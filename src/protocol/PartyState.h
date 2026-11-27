@@ -1,0 +1,134 @@
+#pragma once
+
+#include "protocol/ChatMessage.h"
+#include "protocol/Session.h"
+
+#include <cstddef>
+#include <cstdint>
+#include <variant>
+#include <vector>
+
+namespace Multiplayer
+{
+    using PartyID = std::uint32_t;
+    using PartyInviteID = std::uint32_t;
+
+    // The nanopb max_count of PartyState.members and the server's validate.MaximumPartyMembers.
+    inline constexpr std::size_t kMaximumPartyMembers = 5;
+    // Health travels in per mille of the maximum.
+    inline constexpr std::uint16_t kMaximumPartyHealth = 1000;
+
+    enum class PartyInviteCloseReason : std::uint8_t
+    {
+        kAccepted = 1,
+        kDeclined,
+        kExpired,
+        kBusy,
+        kFull,
+        kUnavailable,
+        kCancelled,
+        kDisconnected
+    };
+
+    [[nodiscard]] constexpr const char* GetPartyInviteCloseReasonName(PartyInviteCloseReason a_reason) noexcept
+    {
+        switch (a_reason)
+        {
+            case PartyInviteCloseReason::kAccepted:
+                return "accepted";
+            case PartyInviteCloseReason::kDeclined:
+                return "declined";
+            case PartyInviteCloseReason::kExpired:
+                return "expired";
+            case PartyInviteCloseReason::kBusy:
+                return "busy";
+            case PartyInviteCloseReason::kFull:
+                return "full";
+            case PartyInviteCloseReason::kUnavailable:
+                return "unavailable";
+            case PartyInviteCloseReason::kCancelled:
+                return "cancelled";
+            case PartyInviteCloseReason::kDisconnected:
+                return "disconnected";
+        }
+        return "unknown";
+    }
+
+    enum class PartyChange : std::uint8_t
+    {
+        kNone,
+        kJoined,
+        kLeft,
+        kKicked,
+        kDisconnected,
+        kReconnected,
+        kTimedOut,
+        kDisbanded
+    };
+
+    [[nodiscard]] constexpr const char* GetPartyChangeName(PartyChange a_change) noexcept
+    {
+        switch (a_change)
+        {
+            case PartyChange::kNone:
+                return "none";
+            case PartyChange::kJoined:
+                return "joined";
+            case PartyChange::kLeft:
+                return "left";
+            case PartyChange::kKicked:
+                return "kicked";
+            case PartyChange::kDisconnected:
+                return "disconnected";
+            case PartyChange::kReconnected:
+                return "reconnected";
+            case PartyChange::kTimedOut:
+                return "timed out";
+            case PartyChange::kDisbanded:
+                return "disbanded";
+        }
+        return "unknown";
+    }
+
+    struct PartyMember
+    {
+        // playerID is 0 while the member is disconnected and its seat is kept.
+        PlayerIdentity player;
+        std::uint16_t health{ kMaximumPartyHealth };
+    };
+
+    struct PartyInvite
+    {
+        PartyInviteID id{ 0 };
+        PlayerIdentity sender;
+        PlayerIdentity recipient;
+        // Set by the transport when the local player sent the invitation.
+        bool outgoing{ false };
+    };
+
+    // An ID of 0 refuses the local player's oldest unanswered request.
+    struct PartyInviteClose
+    {
+        PartyInviteID id{ 0 };
+        PartyInviteCloseReason reason{ PartyInviteCloseReason::kCancelled };
+    };
+
+    // The local player's whole party after a change; an ID of 0 when it is in none.
+    struct PartyState
+    {
+        PartyID id{ 0 };
+        SessionID leader{ 0 };
+        // In joining order, the leader first.
+        std::vector<PartyMember> members;
+        PartyChange change{ PartyChange::kNone };
+        SessionID subject{ 0 };
+    };
+
+    struct PartyVitals
+    {
+        SessionID session{ 0 };
+        std::uint16_t health{ kMaximumPartyHealth };
+    };
+
+    using PartyEvent = std::variant<PartyInvite, PartyInviteClose, PartyState, PartyVitals>;
+}

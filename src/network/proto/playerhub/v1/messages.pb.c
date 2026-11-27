@@ -60,6 +60,21 @@ PB_BIND(playerhub_v1_TradePluginQuery, playerhub_v1_TradePluginQuery, AUTO)
 PB_BIND(playerhub_v1_TradePluginReply, playerhub_v1_TradePluginReply, 2)
 
 
+PB_BIND(playerhub_v1_PartyRequest, playerhub_v1_PartyRequest, AUTO)
+
+
+PB_BIND(playerhub_v1_PartyAnswer, playerhub_v1_PartyAnswer, AUTO)
+
+
+PB_BIND(playerhub_v1_PartyLeave, playerhub_v1_PartyLeave, AUTO)
+
+
+PB_BIND(playerhub_v1_PartyKick, playerhub_v1_PartyKick, AUTO)
+
+
+PB_BIND(playerhub_v1_PartyVitals, playerhub_v1_PartyVitals, AUTO)
+
+
 PB_BIND(playerhub_v1_ClientMessage, playerhub_v1_ClientMessage, 4)
 
 
@@ -132,7 +147,23 @@ PB_BIND(playerhub_v1_TradeCommit, playerhub_v1_TradeCommit, AUTO)
 PB_BIND(playerhub_v1_TradeClose, playerhub_v1_TradeClose, AUTO)
 
 
+PB_BIND(playerhub_v1_PartyInvite, playerhub_v1_PartyInvite, 2)
+
+
+PB_BIND(playerhub_v1_PartyInviteClose, playerhub_v1_PartyInviteClose, AUTO)
+
+
+PB_BIND(playerhub_v1_PartyMember, playerhub_v1_PartyMember, AUTO)
+
+
+PB_BIND(playerhub_v1_PartyState, playerhub_v1_PartyState, 2)
+
+
 PB_BIND(playerhub_v1_ServerMessage, playerhub_v1_ServerMessage, 4)
+
+
+
+
 
 
 

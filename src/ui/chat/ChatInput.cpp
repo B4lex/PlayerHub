@@ -2,6 +2,7 @@
 #include "config/PluginConfig.h"
 #include "protocol/ChatMessage.h"
 #include "sync/chat/ChatRoster.h"
+#include "sync/party/PartySync.h"
 #include "text/Text.h"
 #include "ui/chat/ChatStyle.h"
 
@@ -49,6 +50,8 @@ namespace UI
                     return std::string{ Text::Get(Text::ID::kChatNearby) };
                 case Multiplayer::ChatChannel::kGlobal:
                     return std::string{ Text::Get(Text::ID::kChatGlobal) };
+                case Multiplayer::ChatChannel::kParty:
+                    return std::string{ Text::Get(Text::ID::kChatParty) };
                 case Multiplayer::ChatChannel::kWhisper:
                     break;
             }
@@ -218,6 +221,7 @@ namespace UI
 
     void ChatInput::DrawChip(bool a_closeMenu, float a_rowTop)
     {
+        composer.DropStaleTarget();
         const auto& target = composer.GetTarget();
         if (!(target == chipTarget) || target.player.name != chipTarget.player.name
             || chipLanguage != Text::GetLanguage())
@@ -280,6 +284,9 @@ namespace UI
                     case Multiplayer::ChatChannel::kNearby:
                         ImGui::SetTooltip("%s", Text::GetCString(Text::ID::kChatNearbyTargetHint));
                         break;
+                    case Multiplayer::ChatChannel::kParty:
+                        ImGui::SetTooltip("%s", Text::GetCString(Text::ID::kChatPartyTargetHint));
+                        break;
                     case Multiplayer::ChatChannel::kWhisper:
                         ImGui::SetTooltip(
                             "%s", Text::Format(Text::ID::kChatWhisperTargetHint, a_target.player.name).c_str());
@@ -295,6 +302,10 @@ namespace UI
         };
         pick(ChatSync::ChatTarget{ .channel = Multiplayer::ChatChannel::kGlobal }, Text::Get(Text::ID::kChatGlobal), 0);
         pick(ChatSync::ChatTarget{ .channel = Multiplayer::ChatChannel::kNearby }, Text::Get(Text::ID::kChatNearby), 1);
+        if (PartySync::IsInParty())
+        {
+            pick(ChatSync::ChatTarget{ .channel = Multiplayer::ChatChannel::kParty }, Text::Get(Text::ID::kChatParty), 2);
+        }
         partners.clear();
         ChatRoster::GetRecentPartners(partners, kMaximumMenuPartners);
         if (!partners.empty())
@@ -304,7 +315,7 @@ namespace UI
         for (std::size_t index = 0; index < partners.size(); ++index)
         {
             pick(ChatSync::ChatTarget{ .channel = Multiplayer::ChatChannel::kWhisper, .player = partners[index] },
-                partners[index].name, static_cast<int>(index) + 2);
+                partners[index].name, static_cast<int>(index) + 3);
         }
         ImGui::EndPopup();
     }
