@@ -20,11 +20,12 @@ namespace UI
     {
         constexpr float kListWidthFonts = 13.0F;
         constexpr float kFilterMarkFonts = 0.75F;
-        // U+E003, U+E004, U+E00B, and U+E00C of the logo font.
+        // U+E003, U+E004, U+E00B, U+E00C, and U+E022 of the logo font.
         constexpr const char* kMutedGlyph = "\xEE\x80\x83";
         constexpr const char* kVanishedGlyph = "\xEE\x80\x84";
         constexpr const char* kPersonGlyph = "\xEE\x80\x8B";
         constexpr const char* kSpeakerGlyph = "\xEE\x80\x8C";
+        constexpr const char* kPartyGlyph = "\xEE\x80\xA2";
         constexpr double kNearbySeconds = 0.5;
         constexpr ImVec4 kDistantPlayerColor{ 0.76F, 0.75F, 0.73F, 1.0F };
     }
@@ -145,6 +146,16 @@ namespace UI
             std::ranges::sort(muted);
             std::ranges::sort(vanished);
         }
+        if (PartySync::CopyView(partyRevision, party))
+        {
+            partyMembers.clear();
+            for (const auto& member : party.members)
+            {
+                partyMembers.push_back(member.player.session);
+            }
+            std::ranges::sort(partyMembers);
+            Match();
+        }
     }
 
     void ChatPlayers::Match()
@@ -163,6 +174,12 @@ namespace UI
         const auto others = std::ranges::stable_partition(matches,
             [this](std::uint32_t a_index) { return std::ranges::binary_search(nearby, players[a_index].player.playerID); });
         nearbyMatches = static_cast<std::size_t>(others.begin() - matches.begin());
+        // Party members lead each group, so the nearby color still tells who Nearby chat reaches.
+        const auto byParty = [this](std::uint32_t a_index) {
+            return std::ranges::binary_search(partyMembers, players[a_index].player.session);
+        };
+        std::ranges::stable_partition(matches.begin(), matches.begin() + static_cast<std::ptrdiff_t>(nearbyMatches), byParty);
+        std::ranges::stable_partition(matches.begin() + static_cast<std::ptrdiff_t>(nearbyMatches), matches.end(), byParty);
     }
 
     ChatPlayers::ListOutcome ChatPlayers::DrawList(float a_ruleGap, bool a_closeMenu)
@@ -240,7 +257,9 @@ namespace UI
                     const bool isMuted = markFont && std::ranges::binary_search(muted, player.session);
                     const bool isVanished = markFont && std::ranges::binary_search(vanished, player.session);
                     const bool isSpeaking = markFont && VoiceChatSync::IsSpeaking(player.playerID);
-                    const auto marksLeft = max.x - markSpace * static_cast<float>(isMuted + isVanished + isSpeaking);
+                    const bool isMember = markFont && std::ranges::binary_search(partyMembers, player.session);
+                    const auto marksLeft
+                        = max.x - markSpace * static_cast<float>(isMember + isMuted + isVanished + isSpeaking);
                     const ImVec4 nameClip{ min.x, min.y, marksLeft, max.y };
                     const ImVec2 nameMin{ min.x + (entry.role ? roleSpace : 0.0F), min.y };
 
@@ -252,10 +271,22 @@ namespace UI
                             roleSize, entry.role, style.Alpha);
                     }
                     drawList->AddText(nullptr, 0.0F, nameMin, nameColor, name, nameEnd, 0.0F, &nameClip);
+                    // The party mark comes first, then who is talking, then the filters.
+                    const auto speakingLeft = marksLeft + (isMember ? markSpace : 0.0F);
+                    if (isMember)
+                    {
+                        drawList->AddText(markFont, markSize,
+                            ImVec2{ marksLeft + style.ItemSpacing.x, std::floor((min.y + max.y - markSize) * 0.5F) },
+                            ImGui::GetColorU32(ChatStyle::kPartyColor), kPartyGlyph);
+                        if (hovered && ImGui::IsMouseHoveringRect(ImVec2{ marksLeft, min.y }, ImVec2{ speakingLeft, max.y }))
+                        {
+                            ImGui::SetTooltip("%s", Text::GetCString(Text::ID::kPlayersPartyMember));
+                        }
+                    }
                     if (isSpeaking)
                     {
-                        // Ahead of the marks, where the player looks for who is talking.
-                        const ImVec2 speakingMin{ marksLeft + style.ItemSpacing.x,
+                        // Ahead of the filter marks, where the player looks for who is talking.
+                        const ImVec2 speakingMin{ speakingLeft + style.ItemSpacing.x,
                             std::floor((min.y + max.y - markSize) * 0.5F) };
                         drawList->AddText(markFont, markSize, speakingMin, ImGui::GetColorU32(Theme::GetAccent()),
                             kSpeakerGlyph);
@@ -263,8 +294,8 @@ namespace UI
                     if (isMuted || isVanished)
                     {
                         const auto markColor = ImGui::GetColorU32(mutedColor);
-                        ImVec2 markMin{ marksLeft + style.ItemSpacing.x + (isSpeaking ? markSpace : 0.0F),
-                            std::floor((min.y + max.y - markSize) * 0.5F) };
+                        const auto filtersLeft = speakingLeft + (isSpeaking ? markSpace : 0.0F);
+                        ImVec2 markMin{ filtersLeft + style.ItemSpacing.x, std::floor((min.y + max.y - markSize) * 0.5F) };
                         if (isMuted)
                         {
                             drawList->AddText(markFont, markSize, markMin, markColor, kMutedGlyph);
@@ -274,7 +305,7 @@ namespace UI
                         {
                             drawList->AddText(markFont, markSize, markMin, markColor, kVanishedGlyph);
                         }
-                        if (hovered && ImGui::IsMouseHoveringRect(ImVec2{ marksLeft + (isSpeaking ? markSpace : 0.0F), min.y }, max))
+                        if (hovered && ImGui::IsMouseHoveringRect(ImVec2{ filtersLeft, min.y }, max))
                         {
                             const auto marks = isMuted && isVanished ? Text::ID::kChatMutedAndVanished
                                 : isMuted                            ? Text::ID::kPlayersMuted

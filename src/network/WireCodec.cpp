@@ -65,8 +65,14 @@ namespace Network::Wire
         static_assert(static_cast<int>(Multiplayer::FlyState::kHovering) == playerhub_v1_FlyState_FLY_STATE_HOVERING);
         static_assert(static_cast<int>(Multiplayer::kMaximumWingState) == playerhub_v1_WingState_WING_STATE_FEATHERING);
         static_assert(static_cast<int>(Multiplayer::WingState::kGliding) == playerhub_v1_WingState_WING_STATE_GLIDING);
-        static_assert(static_cast<int>(Multiplayer::ChatRejection::kUnknownRecipient)
-            == playerhub_v1_ChatRejection_CHAT_REJECTION_UNKNOWN_RECIPIENT);
+        static_assert(static_cast<int>(Multiplayer::ChatRejection::kNotInParty)
+            == playerhub_v1_ChatRejection_CHAT_REJECTION_NOT_IN_PARTY);
+        static_assert(static_cast<int>(Multiplayer::PartyInviteCloseReason::kDisconnected)
+            == playerhub_v1_PartyInviteCloseReason_PARTY_INVITE_CLOSE_REASON_DISCONNECTED);
+        static_assert(static_cast<int>(Multiplayer::PartyChange::kDisbanded)
+            == playerhub_v1_PartyChange_PARTY_CHANGE_DISBANDED);
+        static_assert(Multiplayer::kMaximumPartyMembers
+            == sizeof(playerhub_v1_PartyState::members) / sizeof(playerhub_v1_PartyMember));
 
         // The generated ClientMessage union is large, so the envelope is written by hand.
         std::string EncodeClientMessage(pb_size_t a_tag, const pb_msgdesc_t* a_fields, const void* a_value)
@@ -685,6 +691,66 @@ namespace Network::Wire
                 && Multiplayer::IsValidAppearanceName(a_result.name);
         }
 
+        // A member's identity, whose slot is 0 while it is disconnected.
+        bool ReadPartyMember(const playerhub_v1_PartyMember& a_member, Multiplayer::PartyMember& a_result)
+        {
+            const auto& identity = a_member.player;
+            a_result = Multiplayer::PartyMember{ .player = Multiplayer::PlayerIdentity{ .playerID = identity.slot,
+                                                     .name = identity.name,
+                                                     .session = identity.session_id,
+                                                     .role = identity.role },
+                .health = static_cast<std::uint16_t>(
+                    (std::min)(a_member.health, static_cast<std::uint32_t>(Multiplayer::kMaximumPartyHealth))) };
+            return a_member.has_player && identity.session_id != 0 && !a_result.player.name.empty()
+                && Multiplayer::IsValidAppearanceName(a_result.player.name)
+                && a_member.health <= Multiplayer::kMaximumPartyHealth;
+        }
+
+        std::expected<ServerMessage, std::string> ReadPartyState(const playerhub_v1_PartyState& a_state)
+        {
+            if (a_state.change > playerhub_v1_PartyChange_PARTY_CHANGE_DISBANDED
+                || a_state.change < playerhub_v1_PartyChange_PARTY_CHANGE_NONE)
+            {
+                return std::unexpected("party state change");
+            }
+            Multiplayer::PartyState result{ .id = a_state.party_id,
+                .leader = a_state.leader,
+                .change = static_cast<Multiplayer::PartyChange>(a_state.change),
+                .subject = a_state.subject };
+            if (result.id == 0)
+            {
+                if (a_state.members_count != 0 || a_state.leader != 0)
+                {
+                    return std::unexpected("party state without a party");
+                }
+                return Multiplayer::PartyEvent{ std::move(result) };
+            }
+            if (a_state.members_count < 2 || a_state.members_count > Multiplayer::kMaximumPartyMembers)
+            {
+                return std::unexpected("party state member count");
+            }
+            result.members.resize(a_state.members_count);
+            for (pb_size_t i = 0; i < a_state.members_count; ++i)
+            {
+                if (!ReadPartyMember(a_state.members[i], result.members[i]))
+                {
+                    return std::unexpected("party state member");
+                }
+                for (pb_size_t j = 0; j < i; ++j)
+                {
+                    if (result.members[j].player.session == result.members[i].player.session)
+                    {
+                        return std::unexpected("party state repeated member");
+                    }
+                }
+            }
+            if (result.members.front().player.session != result.leader)
+            {
+                return std::unexpected("party state leader");
+            }
+            return Multiplayer::PartyEvent{ std::move(result) };
+        }
+
         std::optional<Multiplayer::ChatChannel> ReadChatChannel(playerhub_v1_ChatChannel a_channel)
         {
             switch (a_channel)
@@ -695,6 +761,8 @@ namespace Network::Wire
                     return Multiplayer::ChatChannel::kNearby;
                 case playerhub_v1_ChatChannel_CHAT_CHANNEL_WHISPER:
                     return Multiplayer::ChatChannel::kWhisper;
+                case playerhub_v1_ChatChannel_CHAT_CHANNEL_PARTY:
+                    return Multiplayer::ChatChannel::kParty;
             }
             return std::nullopt;
         }
@@ -707,6 +775,8 @@ namespace Network::Wire
                     return playerhub_v1_ChatChannel_CHAT_CHANNEL_NEARBY;
                 case Multiplayer::ChatChannel::kWhisper:
                     return playerhub_v1_ChatChannel_CHAT_CHANNEL_WHISPER;
+                case Multiplayer::ChatChannel::kParty:
+                    return playerhub_v1_ChatChannel_CHAT_CHANNEL_PARTY;
                 case Multiplayer::ChatChannel::kGlobal:
                     break;
             }
@@ -1531,6 +1601,37 @@ namespace Network::Wire
         return EncodeClientMessage(playerhub_v1_ClientMessage_inspect_tag, playerhub_v1_Inspect_fields, &inspect);
     }
 
+    std::string EncodePartyRequest(Multiplayer::PeerSlot a_slot)
+    {
+        playerhub_v1_PartyRequest request{ a_slot };
+        return EncodeClientMessage(playerhub_v1_ClientMessage_party_request_tag, playerhub_v1_PartyRequest_fields, &request);
+    }
+
+    std::string EncodePartyAnswer(Multiplayer::PartyInviteID a_invite, bool a_accept)
+    {
+        playerhub_v1_PartyAnswer answer{ a_invite, a_accept };
+        return EncodeClientMessage(playerhub_v1_ClientMessage_party_answer_tag, playerhub_v1_PartyAnswer_fields, &answer);
+    }
+
+    std::string EncodePartyLeave()
+    {
+        playerhub_v1_PartyLeave leave = playerhub_v1_PartyLeave_init_zero;
+        return EncodeClientMessage(playerhub_v1_ClientMessage_party_leave_tag, playerhub_v1_PartyLeave_fields, &leave);
+    }
+
+    std::string EncodePartyKick(Multiplayer::SessionID a_session)
+    {
+        playerhub_v1_PartyKick kick{ a_session };
+        return EncodeClientMessage(playerhub_v1_ClientMessage_party_kick_tag, playerhub_v1_PartyKick_fields, &kick);
+    }
+
+    std::string EncodePartyVitals(std::uint16_t a_health)
+    {
+        playerhub_v1_PartyVitals vitals = playerhub_v1_PartyVitals_init_zero;
+        vitals.health = (std::min)(a_health, Multiplayer::kMaximumPartyHealth);
+        return EncodeClientMessage(playerhub_v1_ClientMessage_party_vitals_tag, playerhub_v1_PartyVitals_fields, &vitals);
+    }
+
     std::string EncodeTradeRequest(Multiplayer::PeerSlot a_slot)
     {
         playerhub_v1_TradeRequest request{ a_slot };
@@ -1898,7 +1999,7 @@ namespace Network::Wire
             {
                 const auto& result = message.message.chat_result;
                 if (result.rejection < playerhub_v1_ChatRejection_CHAT_REJECTION_NONE
-                    || result.rejection > playerhub_v1_ChatRejection_CHAT_REJECTION_UNKNOWN_RECIPIENT)
+                    || result.rejection > playerhub_v1_ChatRejection_CHAT_REJECTION_NOT_IN_PARTY)
                 {
                     return std::unexpected("chat result rejection");
                 }
@@ -2168,6 +2269,40 @@ namespace Network::Wire
                     return std::unexpected("trade close reason");
                 }
                 return Multiplayer::TradeEvent{ Multiplayer::TradeClose{ .id = close.trade_id, .reason = *reason } };
+            }
+            case playerhub_v1_ServerMessage_party_invite_tag:
+            {
+                const auto& invite = message.message.party_invite;
+                Multiplayer::PartyInvite result{ .id = invite.invite_id };
+                if (invite.invite_id == 0 || !invite.has_sender || !ReadPlayerIdentity(invite.sender, result.sender)
+                    || !invite.has_recipient || !ReadPlayerIdentity(invite.recipient, result.recipient))
+                {
+                    return std::unexpected("party invite");
+                }
+                return Multiplayer::PartyEvent{ std::move(result) };
+            }
+            case playerhub_v1_ServerMessage_party_invite_close_tag:
+            {
+                const auto& close = message.message.party_invite_close;
+                if (close.reason < playerhub_v1_PartyInviteCloseReason_PARTY_INVITE_CLOSE_REASON_ACCEPTED
+                    || close.reason > playerhub_v1_PartyInviteCloseReason_PARTY_INVITE_CLOSE_REASON_DISCONNECTED)
+                {
+                    return std::unexpected("party invite close reason");
+                }
+                return Multiplayer::PartyEvent{ Multiplayer::PartyInviteClose{
+                    .id = close.invite_id, .reason = static_cast<Multiplayer::PartyInviteCloseReason>(close.reason) } };
+            }
+            case playerhub_v1_ServerMessage_party_state_tag:
+                return ReadPartyState(message.message.party_state);
+            case playerhub_v1_ServerMessage_party_vitals_tag:
+            {
+                const auto& vitals = message.message.party_vitals;
+                if (vitals.session_id == 0 || vitals.health > Multiplayer::kMaximumPartyHealth)
+                {
+                    return std::unexpected("party vitals");
+                }
+                return Multiplayer::PartyEvent{ Multiplayer::PartyVitals{
+                    .session = vitals.session_id, .health = static_cast<std::uint16_t>(vitals.health) } };
             }
             default:
                 return std::unexpected("unknown message");
