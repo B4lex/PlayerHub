@@ -34,6 +34,7 @@
 #include "sync/skeleton/PoseWindow.h"
 #include "sync/skeleton/SkeletonSync.h"
 #include "sync/voice/VoiceSync.h"
+#include "sync/party/PartySync.h"
 #include "sync/trade/TradeSync.h"
 #include "sync/unsynced/UnsyncedCells.h"
 #include "sync/voicechat/VoiceChatSync.h"
@@ -217,6 +218,7 @@ namespace SyncCoordinator
 
             PlayerDetails::Accept(changes.inspections);
             TradeSync::QueueNetworkChanges(changes);
+            PartySync::QueueNetworkChanges(changes);
         }
 
         void PlayCheckpoints(Peers& a_peers)
@@ -585,6 +587,7 @@ namespace SyncCoordinator
         ServePlayerDetails(s_peers);
         PlayCheckpoints(s_peers);
         ActorLifecycle::RefillSpawnAllowance(a_delta);
+        PartySync::Sync(a_player, a_delta);
         if (!a_player)
         {
             (void)UnsyncedCells::UpdateLocal(nullptr);

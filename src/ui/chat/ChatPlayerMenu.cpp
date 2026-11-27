@@ -2,6 +2,7 @@
 #include "sync/chat/ChatRoster.h"
 #include "sync/chat/PlayerDetails.h"
 #include "sync/filters/PlayerFilters.h"
+#include "sync/party/PartySync.h"
 #include "sync/trade/TradeSync.h"
 #include "text/Text.h"
 #include "ui/Fonts.h"
@@ -88,6 +89,7 @@ namespace UI
         // An offline player has no slot to whisper.
         const bool whisper = ImGui::MenuItem(Text::GetCString(ID::kPlayerMenuWhisper), nullptr, false, player.playerID != 0);
         DrawTradeItems();
+        DrawPartyItems();
         DrawFilterItems();
         return whisper;
     }
@@ -178,6 +180,53 @@ namespace UI
             : pending              ? ID::kPlayerMenuTradeChecking
                                    : ID::kPlayerMenuTradeTooFar;
         ImGui::SetItemTooltip("%s", Text::GetCString(tooltip));
+    }
+
+    void ChatPlayerMenu::DrawPartyItems()
+    {
+        if (player.session == 0 || player.session == ChatRoster::GetLocalSession())
+        {
+            return;
+        }
+        static_cast<void>(PartySync::CopyView(partyRevision, party));
+        if (party.invitation && player.playerID != 0 && party.invitation->sender.playerID == player.playerID)
+        {
+            if (ImGui::MenuItem(Text::GetCString(ID::kPlayerMenuAcceptParty)))
+            {
+                PartySync::AnswerInvitation(true);
+            }
+            if (ImGui::MenuItem(Text::GetCString(ID::kPlayerMenuDeclineParty)))
+            {
+                PartySync::AnswerInvitation(false);
+            }
+            return;
+        }
+        if (party.IsMember(player.session))
+        {
+            if (party.localLeader && ImGui::MenuItem(Text::GetCString(ID::kPlayerMenuRemoveFromParty)))
+            {
+                PartySync::Kick(player);
+            }
+            if (ImGui::MenuItem(Text::GetCString(ID::kPlayerMenuLeaveParty)))
+            {
+                PartySync::Leave();
+            }
+            return;
+        }
+        if (party.IsInvited(player.playerID))
+        {
+            if (ImGui::MenuItem(Text::GetCString(ID::kPlayerMenuWithdrawParty)))
+            {
+                PartySync::Withdraw(player.playerID);
+            }
+            return;
+        }
+        const bool full = party.IsFull();
+        if (ImGui::MenuItem(Text::GetCString(ID::kPlayerMenuInviteParty), nullptr, false, player.playerID != 0 && !full))
+        {
+            PartySync::Invite(player);
+        }
+        ImGui::SetItemTooltip("%s", Text::GetCString(full ? ID::kPlayerMenuInvitePartyFull : ID::kPlayerMenuInvitePartyHint));
     }
 
     void ChatPlayerMenu::DrawFilterItems() const

@@ -20,6 +20,8 @@
 #include "ui/render/Backdrop.h"
 #include "ui/render/GPU.h"
 #include "ui/settings/SettingsWindow.h"
+#include "ui/party/PartyPanel.h"
+#include "ui/party/PartyPrompt.h"
 #include "ui/trade/TradePrompt.h"
 #include "ui/trade/TradeWindow.h"
 
@@ -263,7 +265,10 @@ namespace UI::Overlay
 #endif
         WindowManager::Register(CreateNoticeStack());
         WindowManager::Register(CreateWorldPlayerMenu());
+        WindowManager::Register(CreatePartyPanel());
         WindowManager::Register(CreateTradePrompt());
+        // After the trade prompt, which takes the shared answer keys first.
+        WindowManager::Register(CreatePartyPrompt());
         WindowManager::Register(CreateDisplayNameHint());
         WindowManager::Register(CreateTradeWindow());
         // After the trade window, which places the chat's column in the frame it draws.

@@ -27,6 +27,7 @@ type Config struct {
 	Budget              Budget   `toml:"budget"`
 	Chat                Chat     `toml:"chat"`
 	Trade               Trade    `toml:"trade"`
+	Party               Party    `toml:"party"`
 	Sessions            Sessions `toml:"sessions"`
 	Voice               Voice    `toml:"voice"`
 	Metrics             Metrics  `toml:"metrics"`
@@ -56,6 +57,11 @@ type Trade struct {
 	RequestRadius float64 `toml:"request_radius"`
 	KeepRadius    float64 `toml:"keep_radius"`
 	InviteSeconds float64 `toml:"invite_seconds"`
+}
+
+type Party struct {
+	InviteSeconds    float64 `toml:"invite_seconds"`
+	ReconnectSeconds float64 `toml:"reconnect_seconds"`
 }
 
 type Chat struct {
@@ -127,6 +133,7 @@ func Default() Config {
 		Budget:   Budget{UplinkBytesPerSecond: 6_250_000, EntersPerSecond: 20},
 		Chat:     Chat{NearbyRadius: 8192},
 		Trade:    Trade{RequestRadius: 400, KeepRadius: 1000, InviteSeconds: 30},
+		Party:    Party{InviteSeconds: 30, ReconnectSeconds: 60},
 		Sessions: Sessions{Database: "sessions.db", LifetimeDays: 30},
 		Metrics:  Metrics{Database: "metrics.db", RetentionDays: 365},
 		Voice: Voice{Enabled: true, Listen: "0.0.0.0:14201", Radius: 3072, PacketsPerSecond: 60,
@@ -190,6 +197,8 @@ func (c Config) Validate() error {
 		return errors.New("trade.request_radius must be positive and at most trade.keep_radius")
 	case c.Trade.InviteSeconds <= 0:
 		return errors.New("trade.invite_seconds must be positive")
+	case c.Party.InviteSeconds <= 0 || c.Party.ReconnectSeconds <= 0:
+		return errors.New("party.invite_seconds and party.reconnect_seconds must be positive")
 	case c.Sessions.LifetimeDays <= 0:
 		return errors.New("sessions.lifetime_days must be positive")
 	case c.Metrics.RetentionDays < 1:
