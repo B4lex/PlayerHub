@@ -56,6 +56,7 @@ Non-goals:
 | `ui/party/PartyPrompt` | The invitation prompt ([UI overlay](ui-overlay.md#party-prompt)) |
 | `ui/party/PartyPanel` | The members and their health on screen ([UI overlay](ui-overlay.md#party-panel)) |
 | `ui/party/PartyManage` | The open chat's button above the panel and its menu, which leaves the party ([UI overlay](ui-overlay.md#party-panel)) |
+| `server/cmd/partybot` | Scripted party members ([Party bot](#party-bot)) |
 
 ## Invitation
 
@@ -177,6 +178,41 @@ being removed, disconnecting, returning, or timing out; the local player
 leaving, being removed, or returning; the party ending because its leader
 left or the last other member went; and the party ending while the player was
 disconnected. Answering an invitation and withdrawing one post nothing.
+
+## Party bot
+
+`cmd/partybot` lets one player test parties against scripted members. Each
+bot joins as a real client with a session from the admin API (`--admin`, kept
+in `<user cache>/playerhub/partybot-<host>.json`), so it can only send what a
+client may. `--bots` (1..10) runs that many from one process, named `--name`
+(`PartyBot`) with a number from 1 when there are several; more than the
+server's `max_players_per_address` need it raised.
+
+- A bot finds its target in the admin state as the [trade bot](trade.md#trade-bot)
+  does: the only other non-virtual player in the world that is not one of its
+  bots, or `--target` by display name. It copies the target's space and
+  appears in front of it, the bots side by side. Accepting an invitation from
+  a player who is not one of its bots makes that player the target.
+- `--follow` decides when a bot runs after the target: `party` (default)
+  while it is in a party, `always`, or `never`. Outside a party in `party`
+  mode it only jumps next to the target from another space or past 2500
+  units. The first bot keeps `--distance` (200) units and each next one
+  `--spacing` (100) more, running at the target's speed or `--speed` (350).
+  Its checkpoints are `GROUNDED`, so receivers put it on their own ground.
+- `--auto-answer` (on) accepts an invitation at once. In a party a bot sends
+  `PartyVitals` as `PartySync` does: at once after joining, then on a change
+  of 5 per mille or reaching 0 or 1000, at most every 0.25 s.
+- The console (`help`) drives the rest, for every bot or, with a bot's name or
+  number first, one: `invite` (the target or a named player, another bot
+  too), `withdraw`, `accept`, `decline`, `auto`, `leave`, `kick`, `say` on the
+  Party channel, `health` in percent, `drain` (falls to 10 % and refills at
+  15 % per second), `drop` (disconnects and connects again after the given
+  seconds, to test a kept seat or its time-out), `follow`, `target`, and
+  `status`. A party state and a party chat line every bot receives are
+  printed once.
+- A bot reconnects 5 s after losing its connection, except after a close that
+  would refuse it again or take its session from a new holder (protocol
+  mismatch, name taken or invalid, replaced, banned, kicked).
 
 ## Engine assumptions
 
