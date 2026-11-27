@@ -77,7 +77,7 @@ compatibility shims; a version mismatch is refused at the handshake.
 - The first client message must be
   `Hello{protocol_version, view_radius, session_token, display_name, vanished}`
   within `limits.hello_timeout_seconds` (5). A version other than
-  `Protocol.PROTOCOL_VERSION` (16) is closed with status 4001 and reason
+  `Protocol.PROTOCOL_VERSION` (17) is closed with status 4001 and reason
   `protocol <server version>`; anything else first is closed with 1008. The
   session fields are in [Sessions](#sessions).
 - The server answers a hello with
@@ -137,11 +137,13 @@ retries. What a refusal means for the client is in [Connection](#connection).
 | `Vanish` | `{session_id, vanished}`: stop or resume receiving a session's player ([Vanish](#vanish)) |
 | `Inspect` | `{slot}`: ask for a player's level and place, answered with an `Inspection` ([Inspection](#inspection)) |
 | `TradeRequest`, `TradeAnswer`, `TradeOffer`, `TradeReport`, `TradePluginQuery`, `TradePluginReply`, `TradeAccept`, `TradeCancel` | A trade between two players ([Trade](#trade)) |
+| `PartyRequest`, `PartyAnswer`, `PartyLeave`, `PartyKick`, `PartyVitals` | A party's invitations, membership, and health ([Party](#party)) |
 
 A rejected message is dropped and logged on the server (at most one summary
 per connection every 5 s); only `ChatSend` gets a `ChatResult` (`Ping` gets
 its `Pong` from the connection), an accepted `Inspect` gets an `Inspection`,
-and a refused `TradeRequest` a `TradeClose`. Graph
+a refused `TradeRequest` a `TradeClose`, and a refused `PartyRequest` a
+`PartyInviteClose`. Graph
 event names cross the network only as [idle events](#actions).
 
 ## Checkpoint and context
@@ -540,7 +542,7 @@ The lasting effects that show on the player's actor
 | Message | Fields |
 | --- | --- |
 | `Welcome` | `slot`, `session_id`, `display_name`, and `session_token` only when the session was issued for this connection ([Sessions](#sessions)); `voice`, a `VoiceAccess`, while the server carries voice ([Voice](#voice)) |
-| `ChatResult` | `request_id` and `rejection`: `NONE` accepts the `ChatSend`, else `INVALID`, `RATE_LIMITED`, `NOT_IN_WORLD`, or `UNKNOWN_RECIPIENT` ([Chat](#chat)) |
+| `ChatResult` | `request_id` and `rejection`: `NONE` accepts the `ChatSend`, else `INVALID`, `RATE_LIMITED`, `NOT_IN_WORLD`, `UNKNOWN_RECIPIENT`, or `NOT_IN_PARTY` ([Chat](#chat)) |
 | `Pong` | `request_id` of the `Ping` |
 | `PeerStates` | `repeated Checkpoint` with `player` set; the concatenation of entries encoded once per sender |
 | `PeerEnter` | `slot`, `appearance` and `equipment` when newer than what the recipient holds, `context`, `state` (the stored checkpoint). Effects are not a field: nanopb's static `PeerEnter`, about 63 KB with appearance and equipment, would exceed its 16-bit field limit without `PB_FIELD_32BIT` |
@@ -553,6 +555,7 @@ The lasting effects that show on the player's actor
 | `NearbyPlayers` | `joined` and `left`, packed slots entering and leaving the recipient's Nearby chat reach ([Nearby players](#nearby-players)) |
 | `Inspection` | `slot`, `level`, `interior_cell`, `worldspace`, `location` of the player an `Inspect` named ([Inspection](#inspection)) |
 | `TradeInvite`, `TradeOpen`, `TradeOffer`, `TradeReport`, `TradePluginQuery`, `TradePluginReply`, `TradeAccept`, `TradeCommit`, `TradeClose` | A trade's progress ([Trade](#trade)) |
+| `PartyInvite`, `PartyInviteClose`, `PartyState`, `PartyVitals` | A party's invitations, membership, and members' health ([Party](#party)) |
 
 When each is sent and in what order is
 [Interest and delivery](interest-and-delivery.md#ordering).
@@ -720,7 +723,7 @@ and stopping a player who changes both session and address.
 
 ### Chat
 
-`ChatChannel` is `GLOBAL` (0), `NEARBY`, or `WHISPER`.
+`ChatChannel` is `GLOBAL` (0), `NEARBY`, `WHISPER`, or `PARTY`.
 
 - The server trims surrounding spaces and rejects an unknown channel, empty
   text, control characters (line breaks included), more than 512 characters
@@ -741,6 +744,9 @@ and stopping a player who changes both session and address.
   that is not a connected client, replays and bots included, is `unknown
   recipient` (`UNKNOWN_RECIPIENT`). It goes to sender and recipient (once when
   the same).
+- `PARTY` goes to the connected members of the sender's
+  [party](#party), the sender included; a sender in no party is `not in a
+  party` (`NOT_IN_PARTY`).
 - 5 accepted messages per player in any 5 s over all channels
   (`rate limited`, `RATE_LIMITED`); rejected messages do not count, and a disconnect forgets
   the history.
@@ -770,7 +776,8 @@ Proximity does not limit it.
   listed.
 - `Hub.ConnectClient` sends the new client one `Roster` after its `Welcome`
   with every listed client in `joined`, itself included, and every other
-  listed client a `Roster` with the new one in `joined`.
+  listed client a `Roster` with the new one in `joined`. Its [party](#party)
+  state follows its own `Roster`.
 - A listed client that disconnects, also when its session connects again, is
   sent to every other listed client as `Roster{left}`. A display name changes
   only with a hello ([Sessions](#sessions)), so a rename is a leave and a
@@ -970,6 +977,56 @@ Server messages:
 - `[trade]` in the server's configuration: `request_radius` (400),
   `keep_radius` (1000, at least `request_radius`), `invite_seconds` (30).
 
+### Party
+
+The server's half of [Party](party.md): it holds each party, its seats by
+session, and the invitations, and relays states, health, and party chat. It
+keeps nothing of a party across a restart.
+
+Client messages:
+
+| Message | Fields | Validation and handling |
+| --- | --- | --- |
+| `PartyRequest` | `slot` | `slot` non-zero. Only a client with a session asks; replays and bots are ignored. 0.5 per s, burst 3 (`partyRequestsPerSecond`, `partyRequestBurst`). Refused with `PartyInviteClose{0, reason}`: `UNAVAILABLE` for an unlisted slot, oneself, a player the sender vanished, or over the rate limit; `BUSY` for a player in a party, one whose visible invitation waits, or one the sender already invited; `FULL` when the sender's party size (1 without one) and the invitations waiting to join it reach `validate.MaximumPartyMembers` (5). Otherwise both get `PartyInvite`, except that a target who vanished the sender is not told |
+| `PartyAnswer` | `invite_id`, `accept` | `invite_id` non-zero. From the invited player, for its visible invitation: declining closes it with `DECLINED`; accepting closes it with `ACCEPTED`, or `BUSY` when that player is in a party, `FULL` when the sender's party has five members, `UNAVAILABLE` when the sender is gone, and then seats the player. From the sender with `accept` false: closes it with `CANCELLED`. Anything else is `unknown party invitation` |
+| `PartyLeave` | none | Leaves the sender's party; nothing outside one |
+| `PartyKick` | `session_id` | `session_id` non-zero; from the leader (`not the party leader`) for another member's seat, connected or not (`not a party member`) |
+| `PartyVitals` | `session_id`, `health` | `session_id` unset and `health` `0..1000` (`validate.MaximumPartyHealth`). 5 per s, burst 10 (`partyVitalsPerSecond`, `partyVitalsBurst`). Kept on the sender's seat while it is in a party and, when changed, relayed to the other connected members |
+
+Server messages:
+
+| Message | Fields |
+| --- | --- |
+| `PartyInvite` | `invite_id`, `sender` and `recipient` as `PlayerIdentity`s; to both players |
+| `PartyInviteClose` | `invite_id`, 0 for a refused request; `reason`: `ACCEPTED`, `DECLINED`, `EXPIRED`, `BUSY`, `FULL`, `UNAVAILABLE`, `CANCELLED`, `DISCONNECTED`; to the sender and, while it was told, the invited player |
+| `PartyState` | `party_id`, 0 without a party; `leader`, a session; `members`, at most 5 `PartyMember{player, health}` in joining order with the leader first, `player.slot` 0 while disconnected; `change`: `NONE`, `JOINED`, `LEFT`, `KICKED`, `DISCONNECTED`, `RECONNECTED`, `TIMED_OUT`, `DISBANDED`; `subject`, the session the change is about. To every connected member after each change, and to each new connection after its roster |
+| `PartyVitals` | `session_id` of the member and its `health` |
+
+- Party and invitation IDs are `uint32` counters per server run, never 0.
+  The hub keeps parties by ID and by session (`partySessions`), so a
+  connection of a session with a seat rejoins it (`rejoinParty`); each
+  connected member points at its party (`member.party`), its visible
+  received invitation (`member.partyInvite`), and the invitations it sent.
+  An invitation remembers the sender's party when sent, which keeps
+  `FULL` counting those waiting to join it.
+- A disconnect keeps the seat with slot 0 until `party.reconnect_seconds`
+  pass; `Hub.UpdateInterest` then removes it with `TIMED_OUT`, and expires
+  invitations older than `party.invite_seconds` with `EXPIRED`. It scans
+  parties for seats only while some seat waits (`partyOffline`). A session
+  replaced by a new connection (`Hub.disconnect` with `replaced`) keeps its
+  seat without a `DISCONNECTED` state.
+- A party's formation and end are logged (`party formed`, `party ended`).
+  Parties are not recorded or replayed.
+- The client rejects a `PartyInvite` without an ID or without both
+  identities, a `PartyInviteClose` with an unknown reason, `PartyVitals`
+  without a session or over 1000, and a `PartyState` with an unknown change,
+  members or a leader without a party, fewer than 2 or more than 5 members
+  (nanopb's `max_count`), a member without a session or a valid name or
+  with health over 1000, a repeated session, or a first member other than
+  the leader. A member's slot may be 0.
+- `[party]` in the server's configuration: `invite_seconds` (30),
+  `reconnect_seconds` (60), both positive.
+
 ### Voice
 
 A connection on a server with `voice.enabled` (default) has a voice endpoint: a
@@ -1093,6 +1150,12 @@ Datagrams (`server/internal/voice/datagram.go`, `network/VoiceTransport`):
   `tradeEventsLost` is set, so the trade ends rather than skip a message.
   The queue empties with a lost connection. `Network::PublishTrade*` send
   while connected; `PublishTradeRequest` reports whether it did.
+- Party messages are queued the same way and drained as
+  `RemotePlayerChanges::partyEvents`, at most 128, dropping the oldest,
+  since every `PartyState` carries the whole party. `PartyInvite` is marked
+  `outgoing` when its sender is the connection's own slot.
+  `Network::PublishParty*` send while connected; `PublishPartyRequest`
+  reports whether it did, and `PartyVitals` is clamped to 1000.
 - `Network::RequestInspection` sends `Inspect` while connected and reports
   whether it did. An `Inspection` without a slot, with a level above 65535,
   or with both `interior_cell` and `worldspace` or an invalid place

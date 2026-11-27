@@ -110,6 +110,10 @@ request_radius = 400        # game units, horizontal; both players for an invita
 keep_radius = 1000          # an invited or open trade closes beyond it
 invite_seconds = 30         # an unanswered invitation expires
 
+[party]
+invite_seconds = 30         # an unanswered invitation expires
+reconnect_seconds = 60      # a disconnected member's seat is kept this long
+
 [sessions]
 database = "sessions.db"    # SQLite file of player sessions; "" keeps them in memory
 lifetime_days = 30          # a session unused for this long is gone, with its display name

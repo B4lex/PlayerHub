@@ -87,10 +87,11 @@ func (c *client) send(m *pb.ClientMessage) {
 	}
 }
 
+// receive skips rosters and the party state each connection is sent after its roster.
 func (c *client) receive() *pb.ServerMessage {
 	c.t.Helper()
 	for {
-		if m := c.receiveAny(); m.GetRoster() == nil {
+		if m := c.receiveAny(); m.GetRoster() == nil && m.GetPartyState() == nil {
 			return m
 		}
 	}
@@ -207,6 +208,9 @@ func TestRosterFollowsConnections(t *testing.T) {
 	slotA := a.receiveAny().GetWelcome().GetSlot()
 	if joined := a.receiveAny().GetRoster().GetJoined(); len(joined) != 1 || joined[0].GetSlot() != slotA || joined[0].GetName() != "Lydia" {
 		t.Fatalf("got %v", joined)
+	}
+	if state := a.receiveAny().GetPartyState(); state == nil || state.GetPartyId() != 0 {
+		t.Fatalf("got %v", state)
 	}
 	b, slotB := join(t, s, "Serana")
 	if joined := a.receiveAny().GetRoster().GetJoined(); len(joined) != 1 || joined[0].GetSlot() != slotB || joined[0].GetName() != "Serana" {

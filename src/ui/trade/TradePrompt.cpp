@@ -1,29 +1,24 @@
 #include "ui/trade/TradePrompt.h"
 #include "config/PluginConfig.h"
-#include "config/SettingsSchema.h"
 #include "sync/trade/TradeSync.h"
 #include "text/Text.h"
 #include "ui/MenuFrame.h"
 #include "ui/Theme.h"
 #include "ui/WindowManager.h"
+#include "ui/widgets/PromptLine.h"
 
 #include <imgui.h>
 
-#include <algorithm>
-#include <array>
 #include <atomic>
 #include <cmath>
-#include <cstddef>
+#include <cstdint>
 #include <format>
-#include <string_view>
 
 namespace UI
 {
     namespace
     {
         using Phase = TradeSession::Phase;
-
-        constexpr float kHintGapFonts = 0.5F;
 
         class TradePrompt final : public Window
         {
@@ -91,22 +86,23 @@ namespace UI
             void DrawContent() const
             {
                 using Text::ID;
+                using Tone = PromptLine::Tone;
                 const auto& controls = Config::Get()->controls;
-                Line message;
-                Line hints;
+                PromptLine message;
+                PromptLine hints;
                 switch (view.phase)
                 {
                     // Requesting looks like inviting so the prompt keeps its size when the server's
                     // answer arrives.
                     case Phase::kRequesting:
                     case Phase::kInviting:
-                        AddMessage(message, Text::Get(ID::kTradePromptWaiting), view.peer.name);
-                        AddKey(hints, controls.tradeDeclineKey, Text::Get(ID::kTradePromptWithdraw));
+                        message.AddMessage(Text::Get(ID::kTradePromptWaiting), view.peer.name);
+                        hints.AddKey(controls.tradeDeclineKey, Text::Get(ID::kTradePromptWithdraw));
                         break;
                     case Phase::kInvited:
-                        AddMessage(message, Text::Get(ID::kTradePromptInvited), view.peer.name);
-                        AddKey(hints, controls.tradeAcceptKey, Text::Get(ID::kTradePromptAccept));
-                        AddKey(hints, controls.tradeDeclineKey, Text::Get(ID::kTradePromptDecline));
+                        message.AddMessage(Text::Get(ID::kTradePromptInvited), view.peer.name);
+                        hints.AddKey(controls.tradeAcceptKey, Text::Get(ID::kTradePromptAccept));
+                        hints.AddKey(controls.tradeDeclineKey, Text::Get(ID::kTradePromptDecline));
                         break;
                     default:
                         return;
@@ -118,111 +114,9 @@ namespace UI
                     ID::kTradePromptSeconds, static_cast<std::uint32_t>(std::ceil(TradeSession::kInviteSeconds)));
                 // Laid out at the width of the longest count, so the centered line does not shift
                 // as the count loses a digit.
-                hints.Add(seconds, Tone::kDisabled, hints.count == 0 ? 0.0F : ImGui::GetStyle().ItemSpacing.x,
+                hints.Add(seconds, Tone::kDisabled, hints.IsEmpty() ? 0.0F : ImGui::GetStyle().ItemSpacing.x,
                     ImGui::CalcTextSize(longest.c_str()).x);
-
-                const auto width = (std::max)(message.GetWidth(), hints.GetWidth());
-                message.Draw(width);
-                ImGui::Dummy(ImVec2{ 0.0F, std::floor(kHintGapFonts * ImGui::GetFontSize()) });
-                hints.Draw(width);
-            }
-
-            enum class Tone
-            {
-                kNormal,
-                kAccent,
-                kDisabled
-            };
-
-            // A line of text pieces measured before it is drawn, so it can be centered.
-            struct Line
-            {
-                struct Piece
-                {
-                    std::string_view text;
-                    Tone tone{ Tone::kNormal };
-                    // Space before the piece.
-                    float gap{ 0.0F };
-                    float width{ 0.0F };
-                };
-
-                void Add(std::string_view a_text, Tone a_tone, float a_gap, float a_minimumWidth = 0.0F)
-                {
-                    if (count == pieces.size())
-                    {
-                        return;
-                    }
-                    const auto textWidth = ImGui::CalcTextSize(a_text.data(), a_text.data() + a_text.size()).x;
-                    pieces[count++] = Piece{
-                        .text = a_text, .tone = a_tone, .gap = a_gap, .width = (std::max)(textWidth, a_minimumWidth)
-                    };
-                }
-
-                [[nodiscard]] float GetWidth() const
-                {
-                    float width = 0.0F;
-                    for (std::size_t i = 0; i < count; ++i)
-                    {
-                        width += pieces[i].gap + pieces[i].width;
-                    }
-                    return width;
-                }
-
-                void Draw(float a_width) const
-                {
-                    ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::floor((a_width - GetWidth()) * 0.5F));
-                    for (std::size_t i = 0; i < count; ++i)
-                    {
-                        const auto& piece = pieces[i];
-                        if (i > 0)
-                        {
-                            ImGui::SameLine(0.0F, piece.gap);
-                        }
-                        if (piece.tone != Tone::kNormal)
-                        {
-                            ImGui::PushStyleColor(ImGuiCol_Text,
-                                piece.tone == Tone::kAccent ? Theme::GetAccent()
-                                                            : ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
-                        }
-                        ImGui::TextUnformatted(piece.text.data(), piece.text.data() + piece.text.size());
-                        if (piece.tone != Tone::kNormal)
-                        {
-                            ImGui::PopStyleColor();
-                        }
-                        const auto drawn = ImGui::GetItemRectSize().x;
-                        if (piece.width > drawn)
-                        {
-                            ImGui::SameLine(0.0F, 0.0F);
-                            ImGui::Dummy(ImVec2{ piece.width - drawn, 0.0F });
-                        }
-                    }
-                }
-
-                std::array<Piece, 8> pieces{};
-                std::size_t count{ 0 };
-            };
-
-            // The name in the accent color where the format has its field.
-            static void AddMessage(Line& a_line, std::string_view a_format, std::string_view a_name)
-            {
-                std::array<Text::Piece, 4> pieces;
-                const auto count = Text::Split(a_format, pieces);
-                for (std::size_t i = 0; i < count; ++i)
-                {
-                    const bool name = pieces[i].argument == 0;
-                    a_line.Add(name ? a_name : pieces[i].text, name ? Tone::kAccent : Tone::kNormal, 0.0F);
-                }
-            }
-
-            static void AddKey(Line& a_line, std::uint32_t a_key, std::string_view a_action)
-            {
-                const auto key = Config::FormatKeyLabel(a_key);
-                if (key.empty())
-                {
-                    return;
-                }
-                a_line.Add(key, Tone::kAccent, a_line.count == 0 ? 0.0F : ImGui::GetStyle().ItemSpacing.x);
-                a_line.Add(a_action, Tone::kNormal, ImGui::CalcTextSize(" ").x);
+                DrawPromptLines(message, hints);
             }
 
             TradeSync::View view;

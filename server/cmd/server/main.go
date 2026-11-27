@@ -128,14 +128,16 @@ func run(ctx context.Context, c config.Config, log *slog.Logger, profile bool) e
 		entersPerSecond = c.Budget.EntersPerSecond
 	}
 	h := hub.New(hub.Options{
-		EntersPerSecond:    entersPerSecond,
-		ChatNearbyRadius:   c.Chat.NearbyRadius,
-		TradeRequestRadius: c.Trade.RequestRadius,
-		TradeKeepRadius:    c.Trade.KeepRadius,
-		TradeInviteSeconds: c.Trade.InviteSeconds,
-		VoiceRadius:        c.Voice.Radius,
-		ActionsPerSecond:   c.Limits.ActionsPerSecond,
-		ActionBurst:        c.Limits.ActionBurst,
+		EntersPerSecond:       entersPerSecond,
+		ChatNearbyRadius:      c.Chat.NearbyRadius,
+		TradeRequestRadius:    c.Trade.RequestRadius,
+		TradeKeepRadius:       c.Trade.KeepRadius,
+		TradeInviteSeconds:    c.Trade.InviteSeconds,
+		PartyInviteSeconds:    c.Party.InviteSeconds,
+		PartyReconnectSeconds: c.Party.ReconnectSeconds,
+		VoiceRadius:           c.Voice.Radius,
+		ActionsPerSecond:      c.Limits.ActionsPerSecond,
+		ActionBurst:           c.Limits.ActionBurst,
 		Interest: interest.Config{
 			EnterRadius:       c.Interest.EnterRadius,
 			LeaveRadius:       c.Interest.LeaveRadius,

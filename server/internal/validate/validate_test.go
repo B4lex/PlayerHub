@@ -638,7 +638,7 @@ func TestChat(t *testing.T) {
 			t.Errorf("%q accepted", text)
 		}
 	}
-	if _, err := Chat(send("hi", pb.ChatChannel(3))); err == nil {
+	if _, err := Chat(send("hi", pb.ChatChannel(4))); err == nil {
 		t.Error("unknown channel accepted")
 	}
 	whisper := send("hi", pb.ChatChannel_CHAT_CHANNEL_WHISPER)

@@ -45,14 +45,14 @@ func (f *fixture) connectWithRole(session uint64, displayName string, role uint3
 func TestRolesReachEveryClientBeforeTheRoster(t *testing.T) {
 	f := newFixture(t)
 	a := f.connectWithRole(1, "Lydia", 0)
-	expect(t, f.receivedRoles(a), "welcome 1", "roster +1 Lydia role 0")
+	expect(t, f.receivedRoles(a), "welcome 1", "roster +1 Lydia role 0", "party none")
 
 	moderator := &pb.Role{Id: 1, Name: "Moderator", Color: 0x3366FF}
 	f.hub.SetRoles([]*pb.Role{moderator})
 	expect(t, f.receivedRoles(a), "roles 1 Moderator 3366ff")
 
 	b := f.connectWithRole(2, "Serana", 1)
-	expect(t, f.receivedRoles(b), "welcome 2", "roles 1 Moderator 3366ff", "roster +1 Lydia role 0 +2 Serana role 1")
+	expect(t, f.receivedRoles(b), "welcome 2", "roles 1 Moderator 3366ff", "roster +1 Lydia role 0 +2 Serana role 1", "party none")
 	expect(t, f.receivedRoles(a), "roster +2 Serana role 1")
 
 	f.send(b, chat(1, "hi"))
@@ -89,10 +89,10 @@ func TestADeletedRoleLeavesItsHolders(t *testing.T) {
 	expect(t, f.receivedRoles(a), "roles 2 Author 000000")
 	c := f.connectWithRole(3, "Jordis", 0)
 	expect(t, f.receivedRoles(c), "welcome 3", "roles 2 Author 000000",
-		"roster +1 Lydia role 0 +2 Serana role 2 +3 Jordis role 0")
+		"roster +1 Lydia role 0 +2 Serana role 2 +3 Jordis role 0", "party none")
 
 	f.hub.SetRoles(nil)
 	expect(t, f.receivedRoles(a), "roster +3 Jordis role 0", "roles")
 	d := f.connectWithRole(4, "Mjoll", 0)
-	expect(t, f.receivedRoles(d), "welcome 4", "roster +1 Lydia role 0 +2 Serana role 0 +3 Jordis role 0 +4 Mjoll role 0")
+	expect(t, f.receivedRoles(d), "welcome 4", "roster +1 Lydia role 0 +2 Serana role 0 +3 Jordis role 0 +4 Mjoll role 0", "party none")
 }

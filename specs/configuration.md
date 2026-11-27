@@ -235,8 +235,8 @@ buttons in the game's language.
 | `OpenSettings` | Opens and closes the settings window | `F4` |
 | `OpenChat` | Opens the chat ([UI overlay](ui-overlay.md#window-and-input)) | `Enter` |
 | `ManagePlayers` | Opens the [player manager](ui-overlay.md#player-manager) alone, without the chat | `O` |
-| `AcceptTrade` | Accepts another player's trade invitation while it waits for an answer ([Trade](trade.md#invitation)). It is the game's only while no invitation waits | `Y` |
-| `DeclineTrade` | Declines another player's trade invitation, or withdraws the player's own, while it waits | `N` |
+| `AcceptTrade` | Accepts another player's trade invitation ([Trade](trade.md#invitation)) or party invitation ([Party](party.md#invitation)) while it waits for an answer, the trade's first. It is the game's only while no invitation waits | `Y` |
+| `DeclineTrade` | Declines another player's trade or party invitation, or withdraws the player's own trade invitation, while it waits | `N` |
 | `Microphone` | Held to be heard with push-to-talk; unused with voice activation ([Voice chat](voice-chat.md#activation)). The game keeps the key's own action | `V` |
 
 - A key is `F1`–`F12`, a letter `A`–`Z`, a digit `0`–`9`, `Minus`,

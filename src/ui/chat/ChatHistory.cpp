@@ -1,5 +1,6 @@
 #include "ui/chat/ChatHistory.h"
 #include "sync/filters/PlayerFilters.h"
+#include "sync/party/PartySync.h"
 #include "text/Text.h"
 #include "ui/Fonts.h"
 #include "ui/Theme.h"
@@ -36,6 +37,7 @@ namespace UI
             Filter{ Text::ID::kChatGlobal, Multiplayer::ChatChannel::kGlobal, Text::ID::kChatGlobalFilterHint },
             Filter{ Text::ID::kChatNearby, Multiplayer::ChatChannel::kNearby, Text::ID::kChatNearbyFilterHint },
             Filter{ Text::ID::kChatWhispers, Multiplayer::ChatChannel::kWhisper, Text::ID::kChatWhispersFilterHint },
+            Filter{ Text::ID::kChatParty, Multiplayer::ChatChannel::kParty, Text::ID::kChatPartyFilterHint },
         };
 
         float GetRecentAlpha(double a_receivedAt, double a_now)
@@ -404,8 +406,13 @@ namespace UI
         for (std::size_t index = 0; index < kFilters.size(); ++index)
         {
             const auto& filter = kFilters[index];
-            const auto* const label = Text::GetCString(filter.label);
             const auto channel = static_cast<std::size_t>(filter.channel);
+            // Outside a party its filter shows only while party lines are kept.
+            if (filter.channel == Multiplayer::ChatChannel::kParty && !PartySync::IsInParty() && counts[channel] == 0)
+            {
+                continue;
+            }
+            const auto* const label = Text::GetCString(filter.label);
             if (index > 0)
             {
                 ImGui::SameLine(0.0F, std::floor(kFilterSpacingFonts * fontSize));

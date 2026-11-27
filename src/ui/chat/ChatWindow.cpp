@@ -14,6 +14,7 @@
 #include "ui/chat/ChatPosition.h"
 #include "ui/chat/ChatSize.h"
 #include "ui/chat/ChatStyle.h"
+#include "ui/party/PartyManage.h"
 #include "ui/trade/TradeDock.h"
 #include "ui/widgets/TextShadow.h"
 
@@ -223,6 +224,10 @@ namespace UI
                 wasOpen = open;
                 RouteRejections(open || dock);
 
+                if (!open)
+                {
+                    party.Hide();
+                }
                 if (dock)
                 {
                     size.Release();
@@ -349,8 +354,8 @@ namespace UI
                 const auto& padding = ImGui::GetStyle().WindowPadding;
 
                 const bool escape = ImGui::IsKeyPressed(ImGuiKey_Escape, false);
-                const bool menuOpen
-                    = history.IsMenuOpen() || input.IsMenuOpen() || players.IsMenuOpen() || manager.IsMenuOpen();
+                const bool menuOpen = history.IsMenuOpen() || input.IsMenuOpen() || players.IsMenuOpen()
+                    || manager.IsMenuOpen() || party.IsMenuOpen();
                 const bool closeMenu = escape && menuOpen;
                 const bool closeManager = escape && !menuOpen && manager.IsOpen();
 
@@ -370,7 +375,7 @@ namespace UI
                                      .corner = (std::max)({ MenuFrame::GetMetrics().corner, grip.x, grip.y }) },
                         units, anchor);
                 const auto picked = history.DrawLines(a_input, ImVec2{ 0.0F, -(spacing.y + input.GetFieldHeight()) },
-                    closeMenu, players.IsHovered() || manager.IsHovered(), true);
+                    closeMenu, players.IsHovered() || manager.IsHovered() || party.IsHovered(), true);
                 if (picked)
                 {
                     Whisper(*picked);
@@ -407,6 +412,7 @@ namespace UI
                 {
                     DrawPlayerList(windowPos, windowSize, listSide, ruleGap, closeMenu);
                 }
+                party.Draw(closeMenu);
                 if (closeManager)
                 {
                     manager.Close();
@@ -611,6 +617,7 @@ namespace UI
             ChatInput input;
             ChatPlayers players;
             ChatPlayerManager manager;
+            PartyManage party;
             ChatSize size;
             ChatPosition position;
             float aroundHeight{ 0.0F };

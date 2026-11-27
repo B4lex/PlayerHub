@@ -103,10 +103,11 @@ write before render ([Remote actor](remote-actor.md#frame-order)).
 NameplateSync::Clear                      # an early return leaves no plates
 restore save eligibility after a save
 DefaultLook::Refresh                    # re-resolve a changed [DefaultLook]
-ApplyNetworkChanges                       # the one drain; trade events queued
+ApplyNetworkChanges                       # the one drain; trade and party events queued
 ServePlayerDetails                        # the open player menu's level and place
 PlayCheckpoints                           # each peer's due checkpoints play
 ActorLifecycle::RefillSpawnAllowance
+PartySync::Sync(player or null)           # party events, overlay commands, timers; health with a player (party.md)
 if no player: UnsyncedCells::UpdateLocal(nullptr), VoiceChatSync::UpdateLocal(nullptr, false), return
 YieldActivatedFurniture                   # queued local furniture activations
 OpenActivatedPlayerMenu                   # the latest activated remote actor's player menu

@@ -12,6 +12,7 @@ namespace UI::ChatStyle
     inline constexpr ImVec4 kGlobalColor{ 0.95F, 0.80F, 0.45F, 1.0F };
     inline constexpr ImVec4 kNearbyColor{ 0.60F, 0.95F, 0.35F, 1.0F };
     inline constexpr ImVec4 kWhisperColor{ 0.78F, 0.56F, 1.0F, 1.0F };
+    inline constexpr ImVec4 kPartyColor{ 0.42F, 0.76F, 1.0F, 1.0F };
     inline constexpr ImVec4 kFailureColor{ 0.95F, 0.55F, 0.40F, 1.0F };
 
     inline constexpr float kChipFillAlpha = 0.18F;
@@ -31,6 +32,8 @@ namespace UI::ChatStyle
                 return kNearbyColor;
             case Multiplayer::ChatChannel::kWhisper:
                 return kWhisperColor;
+            case Multiplayer::ChatChannel::kParty:
+                return kPartyColor;
             case Multiplayer::ChatChannel::kGlobal:
                 break;
         }

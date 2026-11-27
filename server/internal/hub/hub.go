@@ -42,9 +42,12 @@ type Options struct {
 	TradeRequestRadius float64
 	TradeKeepRadius    float64
 	TradeInviteSeconds float64
-	Recorder           Recorder
-	Logger             *slog.Logger
-	OnChange           func()
+	PartyInviteSeconds float64
+	// A disconnected party member's seat is kept this long.
+	PartyReconnectSeconds float64
+	Recorder              Recorder
+	Logger                *slog.Logger
+	OnChange              func()
 	// OnGlobalChat runs on the hub loop for each accepted Global line, so it must not block.
 	OnGlobalChat func(speaker *pb.PlayerIdentity, text string)
 	// Listeners beyond it are sent none of a speaker's voice.
@@ -81,6 +84,13 @@ type member struct {
 	trade         *trade
 	tradeRequests limit.TokenBucket
 	tradeOffers   limit.TokenBucket
+
+	party *party
+	// The invitation waiting for this player's answer; a hidden one is not set.
+	partyInvite   *partyInvite
+	partyInvites  []*partyInvite
+	partyRequests limit.TokenBucket
+	partyVitals   limit.TokenBucket
 
 	// Set for a client whose server carries voice.
 	voice        *voice.Endpoint
@@ -146,6 +156,14 @@ type Hub struct {
 	trades    map[uint32]*trade
 	nextTrade uint32
 
+	parties         map[uint32]*party
+	partySessions   map[uint64]*party
+	partyInvites    map[uint32]*partyInvite
+	nextParty       uint32
+	nextPartyInvite uint32
+	// Seats kept for disconnected members, so expiry skips the parties without one.
+	partyOffline int
+
 	voiceDirty   []*member
 	voiceScratch []*voice.Endpoint
 }
@@ -178,6 +196,12 @@ func New(opts Options) *Hub {
 	if opts.TradeInviteSeconds == 0 {
 		opts.TradeInviteSeconds = 30
 	}
+	if opts.PartyInviteSeconds == 0 {
+		opts.PartyInviteSeconds = 30
+	}
+	if opts.PartyReconnectSeconds == 0 {
+		opts.PartyReconnectSeconds = 60
+	}
 	if opts.VoiceRadius == 0 {
 		opts.VoiceRadius = 3072
 	}
@@ -185,6 +209,8 @@ func New(opts Options) *Hub {
 		opts: opts, members: make(map[uint32]*member), sessions: make(map[uint64]uint32),
 		grid: interest.NewGrid(opts.Interest.LeaveRadius), hidden: interest.Hidden{}, pairs: interest.Pairs{},
 		nearbyGrid: interest.NewGrid(opts.ChatNearbyRadius), trades: make(map[uint32]*trade),
+		parties: make(map[uint32]*party), partySessions: make(map[uint64]*party),
+		partyInvites: make(map[uint32]*partyInvite),
 	}
 	h.rules = interest.NewRules(opts.Interest, h.hidden, h.pairs, interest.Vanished{})
 	h.usePhases(1)
@@ -203,7 +229,7 @@ func (h *Hub) Connect(kind world.Kind, outbox *delivery.Outbox) uint32 {
 func (h *Hub) ConnectClient(outbox *delivery.Outbox, identity Identity) (slot, replaced uint32) {
 	if previous, ok := h.sessions[identity.Session]; ok {
 		replaced = previous
-		h.Disconnect(previous)
+		h.disconnect(previous, true)
 	}
 	slot = h.connect(world.KindClient, outbox, identity)
 	h.sessions[identity.Session] = slot
@@ -219,6 +245,7 @@ func (h *Hub) ConnectClient(outbox *delivery.Outbox, identity Identity) (slot, r
 	}
 	outbox.AppendGlobal(rosterMessage(roster))
 	h.announce(m, &pb.Roster{Joined: []*pb.PlayerIdentity{h.identity(m)}})
+	h.rejoinParty(m)
 	return slot, replaced
 }
 
@@ -262,6 +289,7 @@ func (h *Hub) SetRole(session uint64, role uint32) {
 			r.outbox.AppendGlobal(bytes)
 		}
 	}
+	h.refreshPartyRole(m)
 	h.opts.OnChange()
 }
 
@@ -314,6 +342,11 @@ func (h *Hub) connect(kind world.Kind, outbox *delivery.Outbox, identity Identit
 }
 
 func (h *Hub) Disconnect(slot uint32) {
+	h.disconnect(slot, false)
+}
+
+// disconnect with replaced set is for a session whose new connection follows at once.
+func (h *Hub) disconnect(slot uint32, replaced bool) {
 	m, ok := h.members[slot]
 	if !ok {
 		return
@@ -324,6 +357,7 @@ func (h *Hub) Disconnect(slot uint32) {
 	if m.trade != nil {
 		h.closeTrade(m.trade, pb.TradeCloseReason_TRADE_CLOSE_REASON_DISCONNECTED)
 	}
+	h.disconnectParty(m, replaced)
 	for peer := range m.subscribed {
 		h.members[peer].subscribers = remove(h.members[peer].subscribers, m)
 		h.markVoice(h.members[peer])
@@ -418,6 +452,16 @@ func (h *Hub) Handle(slot uint32, message *pb.ClientMessage) error {
 		return h.queryTradePlugins(m, body.TradePluginQuery)
 	case *pb.ClientMessage_TradePluginReply:
 		return h.replyTradePlugins(m, body.TradePluginReply)
+	case *pb.ClientMessage_PartyRequest:
+		return h.requestParty(m, body.PartyRequest)
+	case *pb.ClientMessage_PartyAnswer:
+		return h.answerParty(m, body.PartyAnswer)
+	case *pb.ClientMessage_PartyLeave:
+		return h.leaveParty(m)
+	case *pb.ClientMessage_PartyKick:
+		return h.kickParty(m, body.PartyKick)
+	case *pb.ClientMessage_PartyVitals:
+		return h.partyVitals(m, body.PartyVitals)
 	default:
 		return validate.ErrUnexpected
 	}
@@ -452,6 +496,7 @@ func (h *Hub) UpdateInterest() {
 	}
 	h.updateNearbyPlayers(now)
 	h.expireTrades(now)
+	h.expireParties(now)
 	// Distances change without subscription changes.
 	for _, r := range h.recipients {
 		h.updateVoiceTargets(r)
@@ -798,6 +843,8 @@ func chatRejection(err error) pb.ChatRejection {
 		return pb.ChatRejection_CHAT_REJECTION_NOT_IN_WORLD
 	case errors.Is(err, ErrUnknownRecipient):
 		return pb.ChatRejection_CHAT_REJECTION_UNKNOWN_RECIPIENT
+	case errors.Is(err, ErrNotInParty):
+		return pb.ChatRejection_CHAT_REJECTION_NOT_IN_PARTY
 	}
 	return pb.ChatRejection_CHAT_REJECTION_INVALID
 }
@@ -816,6 +863,10 @@ func (h *Hub) chat(m *member, request *pb.ChatSend) error {
 			recipient = h.members[request.GetRecipient()]
 			if recipient == nil || recipient.outbox == nil {
 				err = ErrUnknownRecipient
+			}
+		case pb.ChatChannel_CHAT_CHANNEL_PARTY:
+			if m.party == nil {
+				err = ErrNotInParty
 			}
 		}
 	}
@@ -848,6 +899,8 @@ func (h *Hub) chat(m *member, request *pb.ChatSend) error {
 		if recipient != m {
 			recipient.outbox.AppendGlobal(bytes)
 		}
+	case pb.ChatChannel_CHAT_CHANNEL_PARTY:
+		h.partyChat(m, bytes)
 	default:
 		for _, r := range h.recipients {
 			r.outbox.AppendGlobal(bytes)

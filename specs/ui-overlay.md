@@ -53,10 +53,13 @@ src/ui/
   chat/ChatPosition           # the open chat's corner, the drag that moves it, saving it
   chat/ChatPlayers            # the players online: the button on the filters' row, the list beside the chat
   chat/ChatStyle.h            # channel and failure colors, the chips' frame, the rule under the filters
-  chat/ChatPlayerMenu         # a player's menu: heading, whisper, trade, friend, mute and vanish items or their undoing
+  chat/ChatPlayerMenu         # a player's menu: heading, whisper, trade, party, friend, mute and vanish items or their undoing
   chat/ChatPlayerManager      # player manager: friends, muted, and vanished tabs, over the chat or alone
   chat/WorldPlayerMenu        # a player's menu at the crosshair, opened by activating its character
   trade/TradePrompt           # a trade invitation waiting for an answer, answered by its keys
+  party/PartyPrompt           # a party invitation waiting for an answer, answered by the same keys
+  party/PartyPanel            # the party's members, leader, offline state, and health on the left edge
+  party/PartyManage           # the open chat's button above the party panel and its menu
   trade/TradeWindow           # the open trade: the layout of chat, panel, and preview column, the panel's offers as grids, own items, Accept and Cancel
   trade/TradeDock             # the trade layout's chat column, set by the trade window for the chat in the same frame
   trade/ItemCard              # the preview column's item card in the vanilla layout
@@ -68,6 +71,7 @@ src/ui/
   widgets/RoleBadge           # a role's letter mark beside a name, and its whole badge
   widgets/ItemPicker          # item dropdown
   widgets/TextShadow          # soft shadow under drawn text, from copies of its vertices
+  widgets/PromptLine          # a centered line of measured text pieces, for the invitation prompts
   preview/ItemPreview         # 3D item model, spinning and turned by dragging, and cached thumbnails
   render/GPU                  # frame target, runtime-compiled full-screen passes, image blend modes
   render/Backdrop             # the game's frame blurred and darkened behind a full-screen window
@@ -292,6 +296,8 @@ any size with the other glyphs and they stay sharp at every scale:
 | U+E00D | The location pin of the [player menu](#player-menu) |
 | U+E00E, U+E00F | The Ko-fi cup and its heart, of the [community links](#community-links) |
 | U+E010 to U+E020 | The move, resize, and text [cursors](#cursor) |
+| U+E021 | The leader's crown of the [party panel](#party-panel) |
+| U+E022 | The party mark of the [player list](#player-list) |
 
 - `assets/logo/generate.py`, run with `uv run --script`, builds the font with
   skia-pathops and fixed timestamps from `assets/logo/logo.svg`,
@@ -886,7 +892,8 @@ action on a notice. What answers the chat's own input is a
 - `Notices` (`sync/notices/`) is a queue of sentences any thread posts to
   with `Notices::Post`. It keeps
   the 32 newest, so it stays small where no overlay drains it, as in VR. Its
-  posters are [trade](trade.md#notices), [mute and vanish](#mute-and-vanish),
+  posters are [trade](trade.md#notices), [party](party.md#notices),
+  [mute and vanish](#mute-and-vanish),
   and `ChatWindow` for a server's rejection while the chat is closed
   ([Sending](#sending)).
 - `NoticeStack` (`ui/hud/`) drains it every frame, with
@@ -944,7 +951,7 @@ action on a notice. What answers the chat's own input is a
 
 ## Chat
 
-Players talk in plain text on three channels. Chat is presentation only. The
+Players talk in plain text on four channels. Chat is presentation only. The
 wire, the roster, routing, and server rules are in [Network](network.md#chat).
 
 Goal: talk to everyone, to players nearby, or to one player; always see where
@@ -963,6 +970,7 @@ chip, and the player list cover what they did), a whisper by an `@` prefix
 | Nearby | placed players within `chat.nearby_radius` (8192) in the same worldspace, or in the same interior |
 | Global | every connected player |
 | Whisper | one player |
+| Party | the connected members of the player's [party](party.md#party-chat) |
 
 Each channel has its own color in `ChatStyle`. `ui/chat/` draws and forwards
 keys; what they mean is in `sync/chat/`, which has no Dear ImGui and no
@@ -978,13 +986,16 @@ the channel or, for a whisper, the recipient.
 
 | Input | Effect |
 | --- | --- |
-| Tab, Shift+Tab | The next or previous of Global, Nearby, and the 3 latest whisper partners, most recent first. A whisper target that is not among them yet stands after Nearby |
-| A click on the chip | A menu of Global, Nearby, and the 5 latest partners |
+| Tab, Shift+Tab | The next or previous of Global, Nearby, Party while in a party, and the 3 latest whisper partners, most recent first. A whisper target that is not among them yet stands after these channels |
+| A click on the chip | A menu of Global, Nearby, Party while in a party, and the 5 latest partners |
 | A click on a sender's name, or the whisper item in a line's menu | A whisper to that player |
 
 - Each row of the chip's menu has a tooltip saying who its target reaches.
   `DrawRow` reports the row's `ImGuiHoveredFlags_ForTooltip` hover from its
   selectable, so the whole row shows it.
+- A Party target falls back to Nearby once `PartySync::IsInParty` stops
+  holding (`Composer::DropStaleTarget`, each frame the chip draws), so the
+  chip never shows a channel the player cannot send on.
 - `ChatRoster` keeps the whisper partners, at most 8, moved to the front by
   every whisper sent or received except one to oneself, and compared by name
   as well as slot, since a player who connects again has another slot.
@@ -1110,7 +1121,8 @@ never a line, so the history holds only what players said.
   `ImGui::GetTime()` when it arrived, so a busy channel only pushes out its
   own lines.
 - A row above the lines has a filter chip for each channel
-  (`ChatStyle::DrawChipFrame`). Each turns its channel's lines off or on, in
+  (`ChatStyle::DrawChipFrame`); Party's shows only while the player is in a
+  party or party lines are kept. Each turns its channel's lines off or on, in
   the open chat and among the closed chat's lines, independently of the
   others. All are on at first. `ChatHistory` keeps collecting the lines of a
   channel that is off, so turning it on shows what arrived meanwhile. A rule
@@ -1200,7 +1212,8 @@ sent and only how it is drawn differs.
 - The names follow, sorted by `ChatRoster`. Players Nearby chat reaches
   (`ChatRoster::CopyNearbyPlayers`, [Network](network.md#nearby-players)),
   so in the same interior at any distance, come first in the Nearby color;
-  the others follow in `kDistantPlayerColor`. The local player is left out;
+  the others follow in `kDistantPlayerColor`; within each group the members
+  of the player's [party](party.md) come first. The local player is left out;
   the chip's count still includes it. A player's [role](#roles) mark
   (`ChatRoster::ListedPlayer::role`) stands before the name. With nothing to
   list, one row says why: no name matches, nobody else is online, or there is
@@ -1208,13 +1221,16 @@ sent and only how it is drawn differs.
 - A name acts as a sender's name does in the lines: a click whispers the
   player, and a right click opens its [player menu](#player-menu). The
   keyboard then returns to the chat's field.
-- A muted or vanished player has the logo font's muted or vanished mark at
-  the list's right edge, both when both, and hovering them names the state.
+- A party member has the logo font's party mark in the Party color at the
+  list's right edge, left of a speaking mark, and hovering it says so. A
+  muted or vanished player has the logo font's muted or vanished mark after
+  them, both when both, and hovering them names the state.
   Without the logo font the list draws no marks; the
   [player manager](#player-manager) still lists both states. A vanished
   player within Nearby chat is still listed as nearby, since its Nearby lines
   still arrive.
 - A button at the list's bottom opens the [player manager](#player-manager).
+  Leaving the party is in the [party panel](#party-panel)'s menu.
 - The [chat in a trade](#chat-in-a-trade) has no players button and draws no
   list; a list left open shows again after the trade.
 - Only the button closes the list. A chat closed by Escape, Enter, or a menu
@@ -1551,7 +1567,7 @@ Goal: wherever another player's menu opens, a right click on its name in
 the chat's lines or the [player list](#player-list) or Activate on its
 character ([below](#player-menu-in-the-world)), it looks the same and says
 who the player is and where: its name, level, and place, then whisper,
-[trade](#trade-window), [friend](#friends), and
+[trade](#trade-window), [party](#party-items), [friend](#friends), and
 [mute and vanish](#mute-and-vanish) items. Non-goals: the player's race
 (its character shows it, and a modded race the local game lacks could only
 be named by its local fallback), the name of a place whose plugin the local
@@ -1610,6 +1626,19 @@ while the menu is open.
   does not grow under the cursor. After `kDetailsWaitSeconds` (2) of clamped
   frame time it stops waiting and shows the known details or the name alone,
   as for a reply the server's rate limit dropped.
+
+### Party items
+
+`ChatPlayerMenu::DrawPartyItems` shows what the local player can do about
+the menu's player in [Party](party.md), from a `PartySync::View` copied when
+its revision changes, for any other player with a session:
+
+| The menu's player | Items |
+| --- | --- |
+| Its invitation waits for the local player's answer | Accept and decline, as the [prompt](#party-prompt)'s keys do |
+| A member of the local player's party | Remove from the party, for the leader only, and leave the party |
+| Invited by the local player, unanswered | Withdraw the invitation |
+| Anyone else | Invite, disabled for a player without a slot and while the party's members and invitations out fill it, with a tooltip saying why or what inviting does |
 
 ## Player menu in the world
 
@@ -1670,7 +1699,8 @@ neither touches an engine object.
   `MenuFrame::BeginPrompt` panel under the compass. It has no inputs and
   never takes focus to show.
 - It has two centered lines: the message, then the key hints and the seconds
-  left.
+  left, each a `PromptLine` (`widgets/`) measured before it is drawn
+  (`DrawPromptLines`).
 - Invited: the inviting player's name and the invitation, then accept and
   decline hints, each with its configured key's label
   ([Configuration](configuration.md#controls)). Requesting and inviting look
@@ -1856,6 +1886,57 @@ tooltip left in the window is Accept's blocker.
 
   The card shows no equipped, favorite, or enchanted note: an enchanted item
   is told by its effects and its glow.
+
+## Party
+
+The overlay half of [Party](party.md): the invitation prompt and the panel
+with its menu. They read `PartySync::View`, copied when its revision changes,
+and send commands (`AnswerInvitation`, `Leave`) that the next pass applies on
+the game thread. The [player menu](#party-items) and the
+[player list](#player-list) carry the rest.
+
+### Party prompt
+
+- `PartyPrompt`, registered after the [trade prompt](#prompt), draws while
+  another player's party invitation waits for an answer and no trade is
+  under way (`TradeSync::GetPhase` idle): both use the place under the
+  compass and the answer keys, so a party invitation waits behind a trade.
+  It is the same `MenuFrame::BeginPrompt` panel without inputs or focus.
+- Its message names the inviting player in the accent; its hints show
+  `[Controls] AcceptTrade` and `DeclineTrade` ([Configuration](configuration.md#controls))
+  and the seconds left of `PartySync::kInviteSeconds`, laid out at the
+  longest count's width. An unbound action's hint is left out.
+- `IsFocusKey` takes the two keys only while it is shown
+  (`PartySync::HasInvitation`, an atomic for the input thread); the key that
+  gave focus answers, and focus goes back in the same frame. An answer hides
+  the prompt at once.
+
+### Party panel
+
+- `PartyPanel`, registered before the trade prompt and window so a trade
+  covers it, draws while the player is in a party, in a game
+  (`GameSession::IsInGame`) with the world on screen (`IsGameViewShown`). It
+  takes no input and stands on the left edge at `kTopFraction` of the screen
+  height, its text drawn like the [status panel](#status-panel)'s.
+- One row per member, leader first, in joining order, the local player
+  included: the leader's name after the logo font's crown, the local
+  player's name in the accent, and under each name a health bar. A
+  disconnected member is shown as offline, with a note saying so and a bar
+  without health.
+- The local player's bar follows its health each pass; the others' follow
+  `PartyVitals` ([Party](party.md#health)). Nothing is drawn outside a
+  party, and the panel costs a revision compare per frame.
+- While the [chat](#chat) is open, not docked in a trade or showing the
+  player manager alone, a button stands above the panel, its left edge on the
+  rows'. `PartyPanel` publishes where its first row starts in the frame's
+  draw (`GetPartyPanelOrigin`), and `ChatWindow`, registered after it, draws
+  `PartyManage` there, so the button shows exactly while the panel does.
+- The button opens a menu under it (`##PartyManageMenu`) whose item leaves
+  the party (`PartySync::Leave`). The chat counts the menu among its open
+  menus (`PartyManage::IsMenuOpen`), so Escape closes it first and the field
+  leaves the keyboard to it; `ChatHistory::DrawLines` leaves the wheel to
+  the button and the menu while `PartyManage::IsHovered`. A member's
+  [player menu](#party-items) also leaves the party.
 
 ## Voice chat
 
