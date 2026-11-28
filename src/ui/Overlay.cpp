@@ -265,7 +265,6 @@ namespace UI::Overlay
 #endif
         WindowManager::Register(CreateNoticeStack());
         WindowManager::Register(CreateWorldPlayerMenu());
-        WindowManager::Register(CreatePartyPanel());
         WindowManager::Register(CreateTradePrompt());
         // After the trade prompt, which takes the shared answer keys first.
         WindowManager::Register(CreatePartyPrompt());
@@ -273,6 +272,8 @@ namespace UI::Overlay
         WindowManager::Register(CreateTradeWindow());
         // After the trade window, which places the chat's column in the frame it draws.
         WindowManager::Register(CreateChatWindow());
+        // After the chat, which asks for the frame in the pass it draws.
+        WindowManager::Register(CreatePartyPanel());
         // After the trade window, whose backdrop on the background draw list would cover it.
         WindowManager::Register(CreateVoiceIndicator());
         WindowManager::Register(CreateSettingsWindow());

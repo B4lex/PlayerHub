@@ -47,7 +47,7 @@ ICONS = {
     0xE00C: "speaker.svg",
     0xE00D: "location.svg",
     0xE021: "leader.svg",
-    0xE022: "party.svg",
+    0xE022: "offline.svg",
     0xE030: "submenu.svg",
 }
 CURSOR_DIRECTORY = HERE.parent / "cursor"
