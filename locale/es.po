@@ -1731,12 +1731,8 @@ msgid "You are not in a party"
 msgstr "No estás en ningún grupo"
 
 msgctxt "PartyLeave"
-msgid "Leave party"
-msgstr "Abandonar el grupo"
-
-msgctxt "PlayersPartyMember"
-msgid "In your party"
-msgstr "En tu grupo"
+msgid "Leave"
+msgstr "Abandonar"
 
 msgctxt "PlayerMenuInviteParty"
 msgid "Invite to party"
@@ -1762,13 +1758,9 @@ msgctxt "PlayerMenuDeclineParty"
 msgid "Decline party invitation"
 msgstr "Rechazar la invitación al grupo"
 
-msgctxt "PlayerMenuRemoveFromParty"
+msgctxt "PartyRemoveMember"
 msgid "Remove from party"
 msgstr "Expulsar del grupo"
-
-msgctxt "PlayerMenuLeaveParty"
-msgid "Leave party"
-msgstr "Abandonar el grupo"
 
 #. {} is the other player's name
 #, c++-format
@@ -1776,25 +1768,23 @@ msgctxt "PartyPromptInvited"
 msgid "{} invites you to a party"
 msgstr "{} te invita a un grupo"
 
-msgctxt "PartyOffline"
-msgid "(offline)"
-msgstr "(desconectado)"
-
 msgctxt "PartyManage"
+msgid "Manage"
+msgstr "Gestionar"
+
+msgctxt "PartyManageTitle"
 msgid "Manage party"
-msgstr "Gestionar el grupo"
+msgstr "Gestionar grupo"
+
+msgctxt "PartyDisband"
+msgid "Disband"
+msgstr "Disolver"
 
 #. {} is the other player's name
 #, c++-format
 msgctxt "PartyInviteSent"
 msgid "Party invitation sent to {}"
 msgstr "Invitación al grupo enviada a {}"
-
-#. {} is the other player's name
-#, c++-format
-msgctxt "PartyInviteBusy"
-msgid "{} is already in a party or has an invitation waiting"
-msgstr "{} ya está en un grupo o tiene una invitación pendiente"
 
 #. {} is the other player's name
 #, c++-format
@@ -1838,27 +1828,13 @@ msgstr "{} ha retirado la invitación al grupo"
 
 #. {} is the other player's name
 #, c++-format
-msgctxt "PartyInvitationFull"
-msgid "The party {} invited you to is full"
-msgstr "El grupo al que te invitó {} está lleno"
-
-#. {} is the other player's name
-#, c++-format
 msgctxt "PartyInvitationUnavailable"
 msgid "The party invitation from {} is no longer valid"
 msgstr "La invitación al grupo de {} ya no es válida"
 
-#. {} is the party leader's name
-#, c++-format
 msgctxt "PartyJoined"
-msgid "You joined the party led by {}"
-msgstr "Te has unido al grupo liderado por {}"
-
-#. {} is the other player's name
-#, c++-format
-msgctxt "PartyFormed"
-msgid "{} joined you, and you now lead a party"
-msgstr "{} se ha unido a ti y ahora lideras un grupo"
+msgid "You joined the party"
+msgstr "Te has unido al grupo"
 
 #. {} is the other player's name
 #, c++-format
@@ -1881,8 +1857,8 @@ msgstr "{} ha sido expulsado del grupo"
 #. {} is the other player's name
 #, c++-format
 msgctxt "PartyMemberDisconnected"
-msgid "{} disconnected; their place in the party is kept for a while"
-msgstr "{} se ha desconectado; su plaza en el grupo se guarda un tiempo"
+msgid "{} disconnected"
+msgstr "{} se ha desconectado"
 
 msgctxt "PartyRejoined"
 msgid "You are back in your party"
@@ -1894,12 +1870,6 @@ msgctxt "PartyMemberReconnected"
 msgid "{} is back in the party"
 msgstr "{} ha vuelto al grupo"
 
-#. {} is the other player's name
-#, c++-format
-msgctxt "PartyMemberTimedOut"
-msgid "{} did not return and left the party"
-msgstr "{} no ha vuelto y ha dejado el grupo"
-
 msgctxt "PartyYouLeft"
 msgid "You left the party"
 msgstr "Has abandonado el grupo"
@@ -1908,30 +1878,6 @@ msgctxt "PartyYouKicked"
 msgid "You were removed from the party"
 msgstr "Te han expulsado del grupo"
 
-#. {} is the other player's name
-#, c++-format
-msgctxt "PartyEndedLeft"
-msgid "{} left, and the party ended"
-msgstr "{} se ha ido y el grupo se ha disuelto"
-
-#. {} is the other player's name
-#, c++-format
-msgctxt "PartyEndedKicked"
-msgid "{} was removed, and the party ended"
-msgstr "{} ha sido expulsado y el grupo se ha disuelto"
-
-#. {} is the other player's name
-#, c++-format
-msgctxt "PartyEndedTimedOut"
-msgid "{} did not return, and the party ended"
-msgstr "{} no ha vuelto y el grupo se ha disuelto"
-
-#. {} is the party leader's name
-#, c++-format
 msgctxt "PartyDisbanded"
-msgid "The party ended because its leader {} left"
-msgstr "El grupo se ha disuelto porque su líder, {}, se ha ido"
-
-msgctxt "PartyEndedAway"
-msgid "Your party ended while you were away"
-msgstr "Tu grupo se disolvió mientras no estabas"
+msgid "The party was disbanded"
+msgstr "El grupo se ha disuelto"

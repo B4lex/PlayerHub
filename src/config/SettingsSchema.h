@@ -51,6 +51,9 @@ namespace Config
         // Not shown in the settings window, so the comment is only English.
         virtual void Layout(std::string_view a_key, std::uint32_t& a_value, std::string_view a_comment,
             std::uint32_t a_minimum, std::uint32_t a_maximum) = 0;
+        // As FinePercent, and not shown in the settings window like Layout.
+        virtual void LayoutPercent(std::string_view a_key, float& a_value, std::string_view a_comment,
+            float a_maximum) = 0;
 
         virtual void AudioDevice(std::string_view a_key, Text::ID a_label, std::string& a_value, Text::ID a_comment,
             bool a_capture)

@@ -47,7 +47,7 @@ ICONS = {
     0xE00C: "speaker.svg",
     0xE00D: "location.svg",
     0xE021: "leader.svg",
-    0xE022: "party.svg",
+    0xE022: "offline.svg",
 }
 CURSOR_DIRECTORY = HERE.parent / "cursor"
 # The normal cursor's SVG height is the em; the others share its scale. Each SVG's

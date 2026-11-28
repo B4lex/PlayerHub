@@ -1,77 +1,42 @@
 #include "ui/party/PartyManage.h"
 #include "sync/party/PartySync.h"
 #include "text/Text.h"
-#include "ui/party/PartyPanel.h"
 
+#include <imgui.h>
+
+#include <algorithm>
 #include <cmath>
 
-namespace UI
+namespace UI::PartyManage
 {
     namespace
     {
-        constexpr float kPanelGapFonts = 0.35F;
-
-        constexpr ImGuiWindowFlags kWindowFlags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoSavedSettings
-            | ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_AlwaysAutoResize
-            | ImGuiWindowFlags_NoFocusOnAppearing;
-    }
-
-    bool PartyManage::IsHovered() const
-    {
-        return shown
-            && (ImGui::IsMouseHoveringRect(shownMin, shownMax, false)
-                || (menuOpen && ImGui::IsMouseHoveringRect(menuMin, menuMax, false)));
-    }
-
-    void PartyManage::Hide()
-    {
-        shown = false;
-        menuOpen = false;
-    }
-
-    void PartyManage::Draw(bool a_closeMenu)
-    {
-        const auto origin = GetPartyPanelOrigin();
-        if (!origin)
+        float GetButtonWidth(const char* a_label)
         {
-            Hide();
-            return;
+            return ImGui::CalcTextSize(a_label, nullptr, true).x + ImGui::GetStyle().FramePadding.x * 2.0F;
         }
-        // The button's edge lines up with the panel's rows.
-        ImGui::SetNextWindowPos(
-            ImVec2{ origin->x, origin->y - std::floor(kPanelGapFonts * ImGui::GetFontSize()) }, ImGuiCond_Always,
-            ImVec2{ 0.0F, 1.0F });
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2{ 0.0F, 0.0F });
-        const bool visible = ImGui::Begin("##PartyManage", nullptr, kWindowFlags);
-        ImGui::PopStyleVar();
-        shown = visible;
-        menuOpen = false;
-        if (visible)
+    }
+
+    bool Draw(bool a_localLeader, float a_width)
+    {
+        const auto* const manage = Text::GetCString(Text::ID::kPartyManage);
+        const auto* const leave = Text::GetCString(a_localLeader ? Text::ID::kPartyDisband : Text::ID::kPartyLeave);
+        auto width = GetButtonWidth(leave);
+        if (a_localLeader)
         {
-            if (ImGui::Button(Text::GetCString(Text::ID::kPartyManage)))
-            {
-                ImGui::OpenPopup("##PartyManageMenu");
-            }
-            shownMin = ImGui::GetItemRectMin();
-            shownMax = ImGui::GetItemRectMax();
-            ImGui::SetNextWindowPos(ImVec2{ shownMin.x, shownMax.y }, ImGuiCond_Appearing);
-            menuOpen = ImGui::BeginPopup("##PartyManageMenu");
-            if (menuOpen)
-            {
-                if (a_closeMenu)
-                {
-                    ImGui::CloseCurrentPopup();
-                }
-                if (ImGui::MenuItem(Text::GetCString(Text::ID::kPartyLeave)))
-                {
-                    PartySync::Leave();
-                }
-                menuMin = ImGui::GetWindowPos();
-                const auto size = ImGui::GetWindowSize();
-                menuMax = ImVec2{ menuMin.x + size.x, menuMin.y + size.y };
-                ImGui::EndPopup();
-            }
+            width += GetButtonWidth(manage) + ImGui::GetStyle().ItemSpacing.x;
         }
-        ImGui::End();
+        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + (std::max)(0.0F, std::floor((a_width - width) * 0.5F)));
+        bool managed = false;
+        if (a_localLeader)
+        {
+            managed = ImGui::Button(manage);
+            ImGui::SameLine();
+        }
+        if (ImGui::Button(leave))
+        {
+            PartySync::Leave();
+        }
+        return managed;
     }
 }

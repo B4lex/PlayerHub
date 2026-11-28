@@ -59,7 +59,9 @@ src/ui/
   trade/TradePrompt           # a trade invitation waiting for an answer, answered by its keys
   party/PartyPrompt           # a party invitation waiting for an answer, answered by the same keys
   party/PartyPanel            # the party's members, leader, offline state, and health on the left edge
-  party/PartyManage           # the open chat's button above the party panel and its menu
+  party/PartyManage           # the framed party panel's buttons
+  party/PartyManager          # party manager: the leader's window over the open chat
+  party/PartyPosition         # the party panel's corner, the drag that moves it, saving it
   trade/TradeWindow           # the open trade: the layout of chat, panel, and preview column, the panel's offers as grids, own items, Accept and Cancel
   trade/TradeDock             # the trade layout's chat column, set by the trade window for the chat in the same frame
   trade/ItemCard              # the preview column's item card in the vanilla layout
@@ -297,7 +299,7 @@ any size with the other glyphs and they stay sharp at every scale:
 | U+E00E, U+E00F | The Ko-fi cup and its heart, of the [community links](#community-links) |
 | U+E010 to U+E020 | The move, resize, and text [cursors](#cursor) |
 | U+E021 | The leader's crown of the [party panel](#party-panel) |
-| U+E022 | The party mark of the [player list](#player-list) |
+| U+E022 | The offline mark of the [party panel](#party-panel) |
 
 - `assets/logo/generate.py`, run with `uv run --script`, builds the font with
   skia-pathops and fixed timestamps from `assets/logo/logo.svg`,
@@ -418,9 +420,9 @@ overlay windows behind a surface.
 
 ### Menu frame
 
-The settings window and the open chat are framed as the game frames its
-message boxes. `UI::MenuFrame` draws the frame from a file, so the game's art
-is not part of the plugin.
+The settings window, the open chat, and the party panel while the chat is
+open are framed as the game frames its message boxes. `UI::MenuFrame` draws
+the frame from a file, so the game's art is not part of the plugin.
 
 - The art is shape 10 of `Interface/messagebox.swf` in the game's
   `Skyrim - Interface.bsa`. `menu-frame.shape` is FFDec's SVG export of the
@@ -1212,8 +1214,7 @@ sent and only how it is drawn differs.
 - The names follow, sorted by `ChatRoster`. Players Nearby chat reaches
   (`ChatRoster::CopyNearbyPlayers`, [Network](network.md#nearby-players)),
   so in the same interior at any distance, come first in the Nearby color;
-  the others follow in `kDistantPlayerColor`; within each group the members
-  of the player's [party](party.md) come first. The local player is left out;
+  the others follow in `kDistantPlayerColor`. The local player is left out;
   the chip's count still includes it. A player's [role](#roles) mark
   (`ChatRoster::ListedPlayer::role`) stands before the name. With nothing to
   list, one row says why: no name matches, nobody else is online, or there is
@@ -1221,16 +1222,16 @@ sent and only how it is drawn differs.
 - A name acts as a sender's name does in the lines: a click whispers the
   player, and a right click opens its [player menu](#player-menu). The
   keyboard then returns to the chat's field.
-- A party member has the logo font's party mark in the Party color at the
-  list's right edge, left of a speaking mark, and hovering it says so. A
-  muted or vanished player has the logo font's muted or vanished mark after
-  them, both when both, and hovering them names the state.
+- A muted or vanished player has the logo font's muted or vanished mark at
+  the list's right edge, after a speaking mark, both when both, and hovering
+  them names the state. The list neither marks nor orders party members;
+  the [party panel](#party-panel) lists them.
   Without the logo font the list draws no marks; the
   [player manager](#player-manager) still lists both states. A vanished
   player within Nearby chat is still listed as nearby, since its Nearby lines
   still arrive.
 - A button at the list's bottom opens the [player manager](#player-manager).
-  Leaving the party is in the [party panel](#party-panel)'s menu.
+  Leaving the party is on the [party panel](#party-panel).
 - The [chat in a trade](#chat-in-a-trade) has no players button and draws no
   list; a list left open shows again after the trade.
 - Only the button closes the list. A chat closed by Escape, Enter, or a menu
@@ -1347,8 +1348,8 @@ sent and only how it is drawn differs.
   is docked in the trade window instead ([Chat in a trade](#chat-in-a-trade)).
   Typing goes only to the chat, and keys already held keep acting until
   released.
-- Escape closes an open menu, else the [player manager](#player-manager),
-  else hides the name list, else discards the text typed since opening or
+- Escape closes an open menu, else the [player manager](#player-manager) or
+  the [party manager](#party-manager), else hides the name list, else discards the text typed since opening or
   since the last line sent ([Sending](#sending)) and closes the chat. Every
   key, console and menu keys included, goes to the chat while it is open, but
   a menu that opens by itself, such as dialogue an NPC starts or a loading
@@ -1544,7 +1545,8 @@ trade window, or notices; and a setting that hides roles.
   in the heading face: `DrawMark` on any draw list at a given size and alpha,
   which the [nameplates](#nameplates) and the [player list](#player-list)
   use, and `Mark` as an item as high as a line of text, which the
-  [chat's lines](#lines-and-filters) use. `Name` is the whole badge, the
+  [chat's lines](#lines-and-filters) and the [party panel](#party-panel)
+  use. `Name` is the whole badge, the
   role's name in a chip, for the [player menu](#player-menu).
 - The letter is centered by its outline's exact bounds
   (`Fonts::FindHeadingBounds`, cached per letter), not by the baked glyph's
@@ -1564,7 +1566,8 @@ trade window, or notices; and a setting that hides roles.
 ## Player menu
 
 Goal: wherever another player's menu opens, a right click on its name in
-the chat's lines or the [player list](#player-list) or Activate on its
+the chat's lines, the [player list](#player-list), or the framed
+[party panel](#party-panel), or Activate on its
 character ([below](#player-menu-in-the-world)), it looks the same and says
 who the player is and where: its name, level, and place, then whisper,
 [trade](#trade-window), [party](#party-items), [friend](#friends), and
@@ -1575,9 +1578,9 @@ game lacks (names are not on the wire), and following a level-up or a move
 while the menu is open.
 
 - `ChatPlayerMenu` is the menu's content. `ChatHistory`, `ChatPlayers`,
-  `ChatPlayerManager`, and `WorldPlayerMenu` each hold one, call `Open` with
-  the roster entry when they open their popup, and `Draw` inside it, which
-  reports a whisper for each to handle.
+  `ChatPlayerManager`, `WorldPlayerMenu`, and `PartyPanel` each hold one,
+  call `Open` with the roster entry when they open their popup, and `Draw`
+  inside it, which reports a whisper for each to handle.
 - It starts with the roster's name in the heading face and the accent,
   followed on its line by the level (`kPlayerMenuLevel`) in the smaller
   secondary size (`kSecondaryTextScale`), none at level zero. Below come the
@@ -1636,7 +1639,7 @@ its revision changes, for any other player with a session:
 | The menu's player | Items |
 | --- | --- |
 | Its invitation waits for the local player's answer | Accept and decline, as the [prompt](#party-prompt)'s keys do |
-| A member of the local player's party | Remove from the party, for the leader only, and leave the party |
+| A member of the local player's party | None: the leader removes members from the [party panel](#party-panel), and leaving is on it |
 | Invited by the local player, unanswered | Withdraw the invitation |
 | Anyone else | Invite, disabled for a player without a slot and while the party's members and invitations out fill it, with a tooltip saying why or what inviting does |
 
@@ -1889,9 +1892,9 @@ tooltip left in the window is Accept's blocker.
 
 ## Party
 
-The overlay half of [Party](party.md): the invitation prompt and the panel
-with its menu. They read `PartySync::View`, copied when its revision changes,
-and send commands (`AnswerInvitation`, `Leave`) that the next pass applies on
+The overlay half of [Party](party.md): the invitation prompt, the panel
+with its buttons, and the leader's party manager. They read `PartySync::View`, copied when its revision
+changes, and send commands (`AnswerInvitation`, `Leave`) that the next pass applies on
 the game thread. The [player menu](#party-items) and the
 [player list](#player-list) carry the rest.
 
@@ -1913,30 +1916,115 @@ the game thread. The [player menu](#party-items) and the
 
 ### Party panel
 
-- `PartyPanel`, registered before the trade prompt and window so a trade
-  covers it, draws while the player is in a party, in a game
+- `PartyPanel` draws while the player is in a party, in a game
   (`GameSession::IsInGame`) with the world on screen (`IsGameViewShown`). It
-  takes no input and stands on the left edge at `kTopFraction` of the screen
-  height, its text drawn like the [status panel](#status-panel)'s.
-- One row per member, leader first, in joining order, the local player
-  included: the leader's name after the logo font's crown, the local
-  player's name in the accent, and under each name a health bar. A
-  disconnected member is shown as offline, with a note saying so and a bar
-  without health.
-- The local player's bar follows its health each pass; the others' follow
-  `PartyVitals` ([Party](party.md#health)). Nothing is drawn outside a
-  party, and the panel costs a revision compare per frame.
-- While the [chat](#chat) is open, not docked in a trade or showing the
-  player manager alone, a button stands above the panel, its left edge on the
-  rows'. `PartyPanel` publishes where its first row starts in the frame's
-  draw (`GetPartyPanelOrigin`), and `ChatWindow`, registered after it, draws
-  `PartyManage` there, so the button shows exactly while the panel does.
-- The button opens a menu under it (`##PartyManageMenu`) whose item leaves
-  the party (`PartySync::Leave`). The chat counts the menu among its open
-  menus (`PartyManage::IsMenuOpen`), so Escape closes it first and the field
-  leaves the keyboard to it; `ChatHistory::DrawLines` leaves the wheel to
-  the button and the menu while `PartyManage::IsHovered`. A member's
-  [player menu](#party-items) also leaves the party.
+  stands at its [position](#party-panel-position), in the [themed](#theme)
+  faces: names in `Fonts::GetHeading`, the rest in `Fonts::GetText`, over the
+  [status panel](#status-panel)'s text shadow.
+- One row per other member, leader first, in joining order; the local
+  player is left out (`PartySync::Member::local`). The leader's name stands
+  after the logo font's crown, so a panel with no crown tells the local
+  player that it leads. A disconnected member's line starts with the offline
+  mark, before the crown; framed, a tooltip on it says the member is offline.
+  A member's [role](#roles) mark stands before its name, as in the
+  [player list](#player-list): the roster's role for a connected member whose entry has the same session, else the one its
+  `PartyState` identity carries, looked up again only when the party's or
+  the roster's revision changes, and faded with an offline name. Under each
+  name is a health bar that follows
+  `PartyVitals` ([Party](party.md#health)), without health for a
+  disconnected member.
+- Nothing is drawn outside a party, and the panel costs a revision compare
+  per frame; in a party, the roster's too.
+- Without the open [chat](#chat), the panel has no background, takes no
+  input, and goes behind every other window when it appears or loses its
+  frame, so a trade covers it.
+- While the chat is open, not docked in a trade or showing the player manager
+  alone, the panel is framed as the chat is ([Menu frame](#menu-frame)), over
+  the theme's window background, with buttons in one row under the rows
+  inside the frame, centered together on the rows' width as laid out in the
+  same pass. The rows keep their place on screen: the frame grows around
+  them and down to the buttons. `ChatWindow`, registered before the panel,
+  calls `FramePartyPanel` in each pass it draws open, and the panel draws framed
+  only in a pass that asked. On the pass it gains the frame it lays out but is
+  not rendered, as a [prompt](#menu-frame) that reappears is, since its
+  auto-fitted size holds the buttons only from the next pass.
+- Framed, the panel stays in front of the chat's windows and every other
+  window: each pass it is brought to the display front, and then the open
+  popups in their stack order, since a popup comes to the front only when it
+  opens and the panel would cover the chat's menus. Tooltips are on Dear
+  ImGui's upper layer and stay above it.
+- `PartyManage::Draw` lays out the buttons. The leader
+  (`PartySync::View::localLeader`) gets a manage button, which opens the
+  [party manager](#party-manager), and beside it a disband button; a
+  member gets only a leave button. Both send `PartySync::Leave` at once,
+  without confirmation: the leader leaving is what ends the party
+  ([Party](party.md#membership)).
+- Framed for the leader (`PartySync::View::localLeader`), each member's row
+  ends in a close icon (`Controls::IconButton` at the name line's height),
+  at the health bar's right end or after a name line that reaches past it,
+  with a tooltip saying what it does. A click removes the member at once
+  (`PartySync::Kick`), offline too. Members see no icon.
+- Framed, a member's mark and name act as a sender's name does in the
+  chat's lines: under the cursor a connected member's name is underlined and
+  a click whispers it, and a right click opens its
+  [player menu](#player-menu) (`##PartyMemberMenu`), offline too. The
+  panel draws after the chat, so a whisper, from a click or the menu, waits
+  in the panel until the chat's next open pass takes it
+  (`TakePartyPanelWhisper`); the panel drops one the chat did not take
+  before its next draw. The chat counts the menu among its open menus
+  (`IsPartyMenuOpen`), so Escape closes it first and the field leaves the
+  keyboard to it; `ChatHistory::DrawLines` leaves the wheel to the panel and
+  the menu while `IsPartyPanelHovered`. Both answer as of the panel's last
+  pass.
+
+#### Party panel position
+
+- `[UI] PartyPositionHorizontal` and `PartyPositionVertical`
+  ([Configuration](configuration.md#ui)) place the upper left corner of the
+  panel's window (`PartyPosition::Get`) at a percentage of the screen's width
+  from its left edge and of its height from its bottom edge, rounded to the
+  nearest pixel, as the chat's [position](#position) does. They are
+  `SettingsVisitor::LayoutPercent` values: the settings window shows no
+  slider, and its Defaults keep them.
+- The corner is moved back onto the screen for the window's size of the last
+  pass, so a panel that grows by a member or by the framed button stays
+  wholly visible. The stored value is kept, so the panel returns where it was
+  once it fits again.
+- Only the framed panel moves: the player drags it by any part that takes no
+  click itself, as the open chat moves. `PartyPosition::Grab` runs after the
+  button, so `ImGui::IsAnyItemHovered` covers it; a press on a member's mark
+  or name (`HandleLabelInput`) and one while a party menu is open
+  (`IsPartyMenuOpen`) start no move. Moving starts past Dear ImGui's drag
+  threshold and shows the move cursor; the names take no clicks while the
+  button is held. The window is `ImGuiWindowFlags_NoMove`, so Dear ImGui's
+  own window move does not compete.
+- During the drag the corner follows the cursor by the whole pixel and stops
+  where the panel touches a screen edge (`PartyPosition::Follow`). Releasing
+  the button, or the panel losing its frame mid-drag, stores the corner as
+  exact percentages, applies them with `Config::Apply` only if they changed,
+  and logs them (`PartyPosition::Release`).
+
+### Party manager
+
+The leader's window for managing the party, over the open chat. It holds
+only a title with a close button.
+
+- `PartyManager` draws it and `ChatWindow` places and begins it as it does
+  the [player manager](#player-manager) (`BeginManager`, `##PartyManager`):
+  in the menu frame, at the player manager's size, opening in the middle of
+  the screen, and draggable by any empty part.
+- The panel's manage button asks for it in the panel's pass, which follows
+  the chat's, so the request waits until the chat's next open pass takes it
+  (`TakePartyManageRequest`); the panel drops one the chat did not take
+  before its next draw. The two managers open in the same place, so opening
+  either closes the other.
+- Escape closes it before the chat, from any field, after an open menu. Its
+  close button closes it alone. Closing the chat, by Escape, Enter, or a menu
+  that opens by itself, docking it in a trade, and showing the player
+  manager alone close it too. It also closes in the pass the copied
+  `PartySync::View` no longer has the local player leading
+  (`PartyManager::Refresh`): the party ended, or the player left it. The
+  wheel over it leaves the chat's lines alone (`PartyManager::IsHovered`).
 
 ## Voice chat
 
@@ -3167,6 +3255,18 @@ IDs matched against 1.5.97 where given.
 44. In an open trade, the microphone shows over the blurred backdrop while
     the player is heard, and the trade's windows draw over it where they
     overlap.
+45. With the chat open, dragging the party panel by a part that takes no
+    click moves it with the move cursor, stopping at each screen edge. A press
+    on the button or a name does what it did and moves nothing, as does a
+    click without a drag. On release the panel stays where it was dropped,
+    also once the chat closes, and the place survives a restart. The settings
+    window shows no party position slider, and its Defaults leave the place.
+    Without the chat open the panel cannot be dragged.
+46. With the chat open, the leader's manage button in the party panel opens
+    the party manager in the middle of the screen, closing the player
+    manager if it was open, and the player list's button does the reverse.
+    Escape, its close button, closing the chat, or the party ending closes
+    it; Escape with it open leaves the chat open.
 
 ## Known limitations
 

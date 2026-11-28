@@ -1690,12 +1690,8 @@ msgid "You are not in a party"
 msgstr "你不在隊伍中"
 
 msgctxt "PartyLeave"
-msgid "Leave party"
-msgstr "離開隊伍"
-
-msgctxt "PlayersPartyMember"
-msgid "In your party"
-msgstr "你的隊伍成員"
+msgid "Leave"
+msgstr "離開"
 
 msgctxt "PlayerMenuInviteParty"
 msgid "Invite to party"
@@ -1721,13 +1717,9 @@ msgctxt "PlayerMenuDeclineParty"
 msgid "Decline party invitation"
 msgstr "拒絕隊伍邀請"
 
-msgctxt "PlayerMenuRemoveFromParty"
+msgctxt "PartyRemoveMember"
 msgid "Remove from party"
 msgstr "移出隊伍"
-
-msgctxt "PlayerMenuLeaveParty"
-msgid "Leave party"
-msgstr "離開隊伍"
 
 #. {} is the other player's name
 #, c++-format
@@ -1735,25 +1727,23 @@ msgctxt "PartyPromptInvited"
 msgid "{} invites you to a party"
 msgstr "{} 邀請你加入隊伍"
 
-msgctxt "PartyOffline"
-msgid "(offline)"
-msgstr "(離線)"
-
 msgctxt "PartyManage"
+msgid "Manage"
+msgstr "管理"
+
+msgctxt "PartyManageTitle"
 msgid "Manage party"
 msgstr "管理隊伍"
+
+msgctxt "PartyDisband"
+msgid "Disband"
+msgstr "解散"
 
 #. {} is the other player's name
 #, c++-format
 msgctxt "PartyInviteSent"
 msgid "Party invitation sent to {}"
 msgstr "已向 {} 送出隊伍邀請"
-
-#. {} is the other player's name
-#, c++-format
-msgctxt "PartyInviteBusy"
-msgid "{} is already in a party or has an invitation waiting"
-msgstr "{} 已在隊伍中，或有尚未回覆的邀請"
 
 #. {} is the other player's name
 #, c++-format
@@ -1797,27 +1787,13 @@ msgstr "{} 撤回了隊伍邀請"
 
 #. {} is the other player's name
 #, c++-format
-msgctxt "PartyInvitationFull"
-msgid "The party {} invited you to is full"
-msgstr "{} 邀請你加入的隊伍已滿"
-
-#. {} is the other player's name
-#, c++-format
 msgctxt "PartyInvitationUnavailable"
 msgid "The party invitation from {} is no longer valid"
 msgstr "{} 的隊伍邀請已失效"
 
-#. {} is the party leader's name
-#, c++-format
 msgctxt "PartyJoined"
-msgid "You joined the party led by {}"
-msgstr "你加入了 {} 帶領的隊伍"
-
-#. {} is the other player's name
-#, c++-format
-msgctxt "PartyFormed"
-msgid "{} joined you, and you now lead a party"
-msgstr "{} 加入了你，你現在是隊伍的隊長"
+msgid "You joined the party"
+msgstr "你加入了隊伍"
 
 #. {} is the other player's name
 #, c++-format
@@ -1840,8 +1816,8 @@ msgstr "{} 已被移出隊伍"
 #. {} is the other player's name
 #, c++-format
 msgctxt "PartyMemberDisconnected"
-msgid "{} disconnected; their place in the party is kept for a while"
-msgstr "{} 已斷線，其隊伍位置會保留一段時間"
+msgid "{} disconnected"
+msgstr "{} 已斷線"
 
 msgctxt "PartyRejoined"
 msgid "You are back in your party"
@@ -1853,12 +1829,6 @@ msgctxt "PartyMemberReconnected"
 msgid "{} is back in the party"
 msgstr "{} 回到了隊伍"
 
-#. {} is the other player's name
-#, c++-format
-msgctxt "PartyMemberTimedOut"
-msgid "{} did not return and left the party"
-msgstr "{} 沒有回來，已離開隊伍"
-
 msgctxt "PartyYouLeft"
 msgid "You left the party"
 msgstr "你離開了隊伍"
@@ -1867,30 +1837,6 @@ msgctxt "PartyYouKicked"
 msgid "You were removed from the party"
 msgstr "你已被移出隊伍"
 
-#. {} is the other player's name
-#, c++-format
-msgctxt "PartyEndedLeft"
-msgid "{} left, and the party ended"
-msgstr "{} 離開了，隊伍已解散"
-
-#. {} is the other player's name
-#, c++-format
-msgctxt "PartyEndedKicked"
-msgid "{} was removed, and the party ended"
-msgstr "{} 已被移出，隊伍已解散"
-
-#. {} is the other player's name
-#, c++-format
-msgctxt "PartyEndedTimedOut"
-msgid "{} did not return, and the party ended"
-msgstr "{} 沒有回來，隊伍已解散"
-
-#. {} is the party leader's name
-#, c++-format
 msgctxt "PartyDisbanded"
-msgid "The party ended because its leader {} left"
-msgstr "隊長 {} 離開了，隊伍已解散"
-
-msgctxt "PartyEndedAway"
-msgid "Your party ended while you were away"
-msgstr "你離開期間，隊伍已解散"
+msgid "The party was disbanded"
+msgstr "隊伍已解散"

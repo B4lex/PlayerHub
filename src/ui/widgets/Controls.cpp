@@ -16,7 +16,6 @@ namespace UI::Controls
         constexpr float kToggleHeightFonts = 1.25F;
         constexpr float kToggleKnobInsetFonts = 0.1875F;
         constexpr float kToggleSeconds = 0.12F;
-        constexpr float kIconFonts = 0.75F;
         // U+E009 and U+E00A of the logo font.
         constexpr const char* kCloseGlyph = "\xEE\x80\x89";
         constexpr const char* kResetGlyph = "\xEE\x80\x8A";
@@ -97,9 +96,9 @@ namespace UI::Controls
         return FilledButton(a_label, a_size, Theme::kNegative, kDangerPressed, Theme::kOnState);
     }
 
-    bool IconButton(const char* a_id, Icon a_icon)
+    bool IconButton(const char* a_id, Icon a_icon, float a_size, const IconStyle& a_style)
     {
-        const auto size = ImGui::GetFrameHeight();
+        const auto size = a_size > 0.0F ? a_size : ImGui::GetFrameHeight();
         const auto position = ImGui::GetCursorScreenPos();
         const bool pressed = ImGui::InvisibleButton(a_id, ImVec2{ size, size });
         const bool hovered = ImGui::IsItemHovered();
@@ -113,10 +112,15 @@ namespace UI::Controls
         }
         if (auto* const font = Fonts::GetLogo())
         {
-            const auto glyph = std::round(kIconFonts * ImGui::GetFontSize());
+            const auto glyph = std::round(a_style.glyphFonts * ImGui::GetFontSize());
             const auto inset = std::floor((size - glyph) * 0.5F);
-            list.AddText(font, glyph, ImVec2{ position.x + inset, position.y + inset },
-                ImGui::GetColorU32(hovered ? ImGuiCol_Text : ImGuiCol_TextDisabled),
+            auto color = ImGui::GetColorU32(ImGuiCol_TextDisabled);
+            if (hovered)
+            {
+                color = a_style.hoveredColor ? ImGui::GetColorU32(*a_style.hoveredColor)
+                                             : ImGui::GetColorU32(ImGuiCol_Text);
+            }
+            list.AddText(font, glyph, ImVec2{ position.x + inset, position.y + inset }, color,
                 a_icon == Icon::kClose ? kCloseGlyph : kResetGlyph);
         }
         return pressed;

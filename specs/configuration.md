@@ -73,7 +73,8 @@ sidebar ([UI overlay](ui-overlay.md#settings-window)).
   (`ParseColor`). It takes the swatches the window offers.
 - `Layout` is a window measure the player sets by dragging that window: an
   unsigned value within both limits, not shown in the window, with a plain
-  English comment for the file.
+  English comment for the file. `LayoutPercent` is the same for a window's
+  place: a `FinePercent` value without a slider.
 - `ShowNextIf` makes the next setting's row depend on a value described before
   it; reading and saving ignore it.
 - `Comment` names a group of the settings after it: a comment line in a new
@@ -201,7 +202,8 @@ Vanilla helmets and hoods cover `Hair` and `Circlet`, not `Head`.
 Four groups: Display (`Language`, `Scale`, `AccentColor`, `BorderColor`,
 `BorderThickness`, `BackgroundOpacity`), Players (`Nameplates`, `NameplateDistance`), Chat
 (`CloseChatOnSend`, `ChatWidth`, `ChatLines`, `ChatPositionHorizontal`,
-`ChatPositionVertical`), and Items (`ItemPreview`).
+`ChatPositionVertical`, and in the file `PartyPositionHorizontal` and
+`PartyPositionVertical`), and Items (`ItemPreview`).
 
 | Key | Meaning | Default |
 | --- | --- | --- |
@@ -219,6 +221,8 @@ Four groups: Display (`Language`, `Scale`, `AccentColor`, `BorderColor`,
 | `ChatLines` | Lines of history the open chat shows, `9..40`; set by dragging its top or bottom edge, and not shown in the settings window | `15` |
 | `ChatPositionHorizontal` | Distance of the open chat's left edge from the screen's left edge in percent of the screen's width, `0..100` with any fraction; the chat stays there and its size is limited to the room left on the screen; also set by dragging the open chat or its left edge ([UI overlay](ui-overlay.md#position)) | `1` |
 | `ChatPositionVertical` | Distance of the open chat's bottom edge from the screen's bottom edge in percent of the screen's height, `0..100` with any fraction; the default keeps it above the magicka bar; also set by dragging the open chat or its bottom edge | `8` |
+| `PartyPositionHorizontal` | Distance of the party panel's left edge from the screen's left edge in percent of the screen's width, `0..100` with any fraction; set by dragging the panel while the chat is open ([UI overlay](ui-overlay.md#party-panel)) and not shown in the settings window | `1` |
+| `PartyPositionVertical` | Distance of the party panel's top edge from the screen's bottom edge in percent of the screen's height, `0..100` with any fraction; set and shown as `PartyPositionHorizontal` | `70` |
 
 ### `[Controls]`
 
@@ -354,6 +358,7 @@ revision before the snapshot never misses a change.
 | `Overlay` | overlay | selecting the text language from `Language` before the frame when the revision changes, and reloading the fonts when it changes the Han font order |
 | `ChatSize` | overlay | reading `ChatWidth` and `ChatLines` each frame the chat draws, outside a drag |
 | `ChatPosition` | overlay | reading `ChatPositionHorizontal` and `ChatPositionVertical` each frame the chat or its recent lines draw, outside a drag |
+| `PartyPosition` | overlay | reading `PartyPositionHorizontal` and `PartyPositionVertical` each frame the party panel draws, outside a drag |
 | `VoiceIndicator` | overlay | reading `[Voice] Indicator` and its two positions each frame the player is heard |
 
 ## Saving

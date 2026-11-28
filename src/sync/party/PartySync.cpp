@@ -98,7 +98,6 @@ namespace PartySync
         // ended meanwhile is noticed on the reconnect.
         std::string s_awayServer;
         std::optional<std::uint16_t> s_sentHealth;
-        std::uint16_t s_health = Multiplayer::kMaximumPartyHealth;
         float s_sinceVitals = kVitalsIntervalSeconds;
         std::uint32_t s_secondsLeft = 0;
         bool s_viewDirty = false;
@@ -133,12 +132,10 @@ namespace PartySync
             view.members.reserve(s_party.members.size());
             for (const auto& member : s_party.members)
             {
-                const bool isLocal = member.player.session == local;
-                const auto health = isLocal ? s_health : member.health;
                 view.members.push_back(Member{ .player = member.player,
-                    .health = static_cast<float>(health) / Multiplayer::kMaximumPartyHealth,
+                    .health = static_cast<float>(member.health) / Multiplayer::kMaximumPartyHealth,
                     .leader = member.player.session == s_party.leader,
-                    .local = isLocal });
+                    .local = member.player.session == local });
             }
             view.localLeader = s_party.id != 0 && s_party.leader == local;
             if (s_received && !s_received->answered)
@@ -229,9 +226,6 @@ namespace PartySync
             logs::debug("Party request for {} refused: {}", name, Multiplayer::GetPartyInviteCloseReasonName(a_reason));
             switch (a_reason)
             {
-                case PartyInviteCloseReason::kBusy:
-                    Post(ID::kPartyInviteBusy, name);
-                    break;
                 case PartyInviteCloseReason::kFull:
                     Post(ID::kPartyFull);
                     break;
@@ -252,15 +246,13 @@ namespace PartySync
                 case PartyInviteCloseReason::kExpired:
                     Post(ID::kPartyInviteNoAnswer, name);
                     break;
-                case PartyInviteCloseReason::kBusy:
-                    Post(ID::kPartyInviteBusy, name);
-                    break;
                 case PartyInviteCloseReason::kFull:
                     Post(ID::kPartyFull);
                     break;
                 case PartyInviteCloseReason::kDisconnected:
                     Post(ID::kPartyInviteDisconnected, name);
                     break;
+                case PartyInviteCloseReason::kBusy:
                 case PartyInviteCloseReason::kUnavailable:
                     Post(ID::kPartyInviteUnavailable, name);
                     break;
@@ -286,10 +278,8 @@ namespace PartySync
                 case PartyInviteCloseReason::kDisconnected:
                     Post(ID::kPartyInviteDisconnected, name);
                     break;
-                case PartyInviteCloseReason::kFull:
-                    Post(ID::kPartyInvitationFull, name);
-                    break;
                 case PartyInviteCloseReason::kBusy:
+                case PartyInviteCloseReason::kFull:
                 case PartyInviteCloseReason::kUnavailable:
                     Post(ID::kPartyInvitationUnavailable, name);
                     break;
@@ -333,11 +323,7 @@ namespace PartySync
                 case PartyChange::kJoined:
                     if (self)
                     {
-                        Post(ID::kPartyJoined, FindName(a_state, a_state.leader));
-                    }
-                    else if (a_previous.id == 0)
-                    {
-                        Post(ID::kPartyFormed, name);
+                        Post(ID::kPartyJoined);
                     }
                     else
                     {
@@ -345,6 +331,7 @@ namespace PartySync
                     }
                     break;
                 case PartyChange::kLeft:
+                case PartyChange::kTimedOut:
                     Post(ID::kPartyMemberLeft, name);
                     break;
                 case PartyChange::kKicked:
@@ -363,9 +350,6 @@ namespace PartySync
                         Post(ID::kPartyMemberReconnected, name);
                     }
                     break;
-                case PartyChange::kTimedOut:
-                    Post(ID::kPartyMemberTimedOut, name);
-                    break;
                 case PartyChange::kNone:
                     // The state after the roster of a reconnect that took the seat back unseen.
                     if (a_previous.id == 0)
@@ -379,38 +363,20 @@ namespace PartySync
         }
 
         // The notice for the local player's party ending, or its leaving one.
-        void PostEnd(const Multiplayer::PartyState& a_previous, const Multiplayer::PartyState& a_state,
-            Multiplayer::SessionID a_local)
+        void PostEnd(const Multiplayer::PartyState& a_state, Multiplayer::SessionID a_local)
         {
             const bool self = a_state.subject == a_local;
-            const auto name = FindName(a_previous, a_state.subject);
             switch (a_state.change)
             {
                 case PartyChange::kLeft:
-                    if (self)
-                    {
-                        Post(ID::kPartyYouLeft);
-                    }
-                    else
-                    {
-                        Post(ID::kPartyEndedLeft, name);
-                    }
+                    Post(self ? ID::kPartyYouLeft : ID::kPartyDisbanded);
                     break;
                 case PartyChange::kKicked:
-                    if (self)
-                    {
-                        Post(ID::kPartyYouKicked);
-                    }
-                    else
-                    {
-                        Post(ID::kPartyEndedKicked, name);
-                    }
+                    Post(self ? ID::kPartyYouKicked : ID::kPartyDisbanded);
                     break;
                 case PartyChange::kTimedOut:
-                    Post(ID::kPartyEndedTimedOut, name);
-                    break;
                 case PartyChange::kDisbanded:
-                    Post(ID::kPartyDisbanded, name);
+                    Post(ID::kPartyDisbanded);
                     break;
                 default:
                     break;
@@ -428,12 +394,12 @@ namespace PartySync
             {
                 if (previous.id != 0)
                 {
-                    PostEnd(previous, a_state, local);
+                    PostEnd(a_state, local);
                     logs::info("Left party {}: {}", previous.id, Multiplayer::GetPartyChangeName(a_state.change));
                 }
                 else if (a_state.change == PartyChange::kNone && !away.empty() && away == Network::GetServerURL())
                 {
-                    Post(ID::kPartyEndedAway);
+                    Post(ID::kPartyDisbanded);
                 }
                 ClearParty();
                 return;
@@ -588,11 +554,6 @@ namespace PartySync
                 return;
             }
             const auto health = ActorHealth::ReadPerMille(a_player);
-            if (health != s_health)
-            {
-                s_health = health;
-                s_viewDirty = true;
-            }
             const bool due = !s_sentHealth
                 || std::abs(static_cast<int>(health) - static_cast<int>(*s_sentHealth)) >= kVitalsStep
                 || (health != *s_sentHealth && (health == 0 || health == Multiplayer::kMaximumPartyHealth));
