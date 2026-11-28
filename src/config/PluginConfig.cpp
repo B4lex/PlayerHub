@@ -95,17 +95,7 @@ namespace Config
 
             void FinePercent(std::string_view a_key, Text::ID, float& a_value, Text::ID, float a_maximum) override
             {
-                const auto value = Take(a_key);
-                if (!value)
-                {
-                    return;
-                }
-                if (const auto parsed = ParseFloat(*value); parsed && *parsed >= 0.0F && *parsed <= a_maximum)
-                {
-                    a_value = *parsed;
-                    return;
-                }
-                WarnInvalid(a_key, *value, std::format("{}", a_value));
+                ReadFraction(a_key, a_value, a_maximum);
             }
 
             void String(std::string_view a_key, Text::ID, std::string& a_value, Text::ID,
@@ -219,6 +209,11 @@ namespace Config
                 ReadUnsigned(a_key, a_value, a_minimum, a_maximum);
             }
 
+            void LayoutPercent(std::string_view a_key, float& a_value, std::string_view, float a_maximum) override
+            {
+                ReadFraction(a_key, a_value, a_maximum);
+            }
+
             void ReportUnknownEntries() const
             {
                 CSimpleIniA::TNamesDepend sections;
@@ -266,6 +261,21 @@ namespace Config
                 }
                 if (const auto parsed = ParseUnsigned(*value);
                     parsed && *parsed >= a_minimum && *parsed <= a_maximum && (*parsed - a_minimum) % a_step == 0)
+                {
+                    a_value = *parsed;
+                    return;
+                }
+                WarnInvalid(a_key, *value, std::format("{}", a_value));
+            }
+
+            void ReadFraction(std::string_view a_key, float& a_value, float a_maximum)
+            {
+                const auto value = Take(a_key);
+                if (!value)
+                {
+                    return;
+                }
+                if (const auto parsed = ParseFloat(*value); parsed && *parsed >= 0.0F && *parsed <= a_maximum)
                 {
                     a_value = *parsed;
                     return;
@@ -346,6 +356,11 @@ namespace Config
 
             void Layout(std::string_view a_key, std::uint32_t& a_value, std::string_view a_comment, std::uint32_t,
                 std::uint32_t) override
+            {
+                Write(a_key, std::format("{}", a_value), a_comment);
+            }
+
+            void LayoutPercent(std::string_view a_key, float& a_value, std::string_view a_comment, float) override
             {
                 Write(a_key, std::format("{}", a_value), a_comment);
             }

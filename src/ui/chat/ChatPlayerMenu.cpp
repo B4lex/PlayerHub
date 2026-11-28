@@ -203,14 +203,6 @@ namespace UI
         }
         if (party.IsMember(player.session))
         {
-            if (party.localLeader && ImGui::MenuItem(Text::GetCString(ID::kPlayerMenuRemoveFromParty)))
-            {
-                PartySync::Kick(player);
-            }
-            if (ImGui::MenuItem(Text::GetCString(ID::kPlayerMenuLeaveParty)))
-            {
-                PartySync::Leave();
-            }
             return;
         }
         if (party.IsInvited(player.playerID))

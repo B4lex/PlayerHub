@@ -3,7 +3,6 @@
 #include "protocol/AppearanceState.h"
 #include "protocol/ChatMessage.h"
 #include "sync/chat/ChatRoster.h"
-#include "sync/party/PartySync.h"
 #include "ui/chat/ChatPlayerMenu.h"
 
 #include <imgui.h>
@@ -56,10 +55,6 @@ namespace UI
         std::optional<std::uint64_t> filtersRevision;
         std::vector<Multiplayer::SessionID> muted;
         std::vector<Multiplayer::SessionID> vanished;
-        std::uint64_t partyRevision{ 0 };
-        PartySync::View party;
-        // Sorted.
-        std::vector<Multiplayer::SessionID> partyMembers;
 
         std::array<char, Multiplayer::PlayerAppearance::kMaximumNameLength + 1> search{};
         std::string foldedSearch;

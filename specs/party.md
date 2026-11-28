@@ -20,7 +20,7 @@ leader, joining, leaving, removing a member, the seat a disconnected member
 keeps, ending the party, and each member's health. The server holds the
 party and relays it; each client mirrors the server's state in `PartySync`
 and posts [notices](#notices). The messages and their validation are in
-[Network](network.md#party); the prompt, panel, menu items, list marks, and
+[Network](network.md#party); the prompt, panel, menu items, and
 the channel's controls are in [UI overlay](ui-overlay.md#party-panel).
 
 The party is scaffolding for later shared play. It changes nothing in a
@@ -40,9 +40,6 @@ Non-goals:
 - Shared quests, experience, loot, or enemies; a party marker on the map or
   the compass; nameplates marked by party; magicka, stamina, level, or place
   in the panel.
-- Removing a disconnected member from the client: the server takes a
-  `PartyKick` for one, but no control sends it, since its seat ends by
-  itself.
 
 ## Components
 
@@ -55,7 +52,9 @@ Non-goals:
 | `actor/ActorHealth` | The local player's health per mille of its maximum |
 | `ui/party/PartyPrompt` | The invitation prompt ([UI overlay](ui-overlay.md#party-prompt)) |
 | `ui/party/PartyPanel` | The members and their health on screen ([UI overlay](ui-overlay.md#party-panel)) |
-| `ui/party/PartyManage` | The open chat's button above the panel and its menu, which leaves the party ([UI overlay](ui-overlay.md#party-panel)) |
+| `ui/party/PartyPosition` | The panel's place on screen and the drag that moves it ([UI overlay](ui-overlay.md#party-panel-position)) |
+| `ui/party/PartyManage` | The buttons in the panel framed for the open chat: manage, for the leader, and leave or disband ([UI overlay](ui-overlay.md#party-panel)) |
+| `ui/party/PartyManager` | The leader's party manager window that manage opens ([UI overlay](ui-overlay.md#party-manager)) |
 | `server/cmd/partybot` | Scripted party members ([Party bot](#party-bot)) |
 
 ## Invitation
@@ -135,8 +134,8 @@ Non-goals:
 - Every connection gets its party state right after its roster, a state
   without a party (`NONE`) when its session holds no seat. `PartySync`
   remembers the server whose party it was in when its connection ended, and a
-  state without a party from that server on the reconnect posts that the
-  party ended meanwhile.
+  state without a party from that server on the reconnect posts the disbanded
+  notice.
 - A lost connection or a new connection generation clears the mirror: the
   party, the invitations both ways, and the waiting requests, so the panel
   hides until the server's state arrives.
@@ -157,8 +156,6 @@ Non-goals:
 - The server keeps each seat's last health, full until the first, lists it
   in `PartyState`, and relays a changed value to the other connected members
   with the sender's session. It allows 5 per second, burst 10.
-- The local player's own entry in the panel follows its health as read,
-  not as sent.
 
 ## Party chat
 
@@ -171,13 +168,16 @@ mirror has no party.
 
 `PartySync` posts [notices](ui-overlay.md#notices), naming the other player
 where there is one: an invitation sent; an invitation declined, unanswered,
-refused (busy, full, unavailable), or ended by a disconnect; a received
-invitation that expired, was withdrawn, could not be joined, or ended by a
-disconnect; joining a party, and forming one; a member joining, leaving,
-being removed, disconnecting, returning, or timing out; the local player
-leaving, being removed, or returning; the party ending because its leader
-left or the last other member went; and the party ending while the player was
-disconnected. Answering an invitation and withdrawing one post nothing.
+refused, or ended by a disconnect, where a full party has its own notice and
+`BUSY` and `UNAVAILABLE` share one that the player cannot be invited; a received
+invitation that expired, was withdrawn, could not be joined (one notice for
+`BUSY`, `FULL`, and `UNAVAILABLE`), or ended by a disconnect; joining a
+party; a member joining, leaving (also when its seat timed out), being
+removed, disconnecting, or returning; the local player leaving, being removed,
+or returning; and the party being disbanded, one notice that names no player or reason, also posted
+when the party ended while the player was disconnected.
+The first member to join forms the party and posts the same notice as any
+later one. Answering an invitation and withdrawing one post nothing.
 
 ## Party bot
 
@@ -223,13 +223,13 @@ server's `max_players_per_address` need it raised.
 ## Acceptance criteria
 
 1. A player invites another from the player menu; the other sees the prompt
-   with the inviter's name, accepts with the accept key, and both see a
-   panel with both names, the inviter marked as leader.
+   with the inviter's name, accepts with the accept key, and each sees a
+   panel with the other's name, the inviter's marked as leader.
 2. A member who is not the leader invites a third player into the same
    party. With five members and invitations counted, another invitation is
    refused because the party is full.
-3. A member who loses health shows a shorter bar on every member's panel
-   within about half a second.
+3. A member who loses health shows a shorter bar on every other member's
+   panel within about half a second.
 4. A member leaving or removed disappears from every panel; the removed
    member is told. When one member would be left, the party ends for it too.
 5. The leader leaving ends the party for everyone.
@@ -240,6 +240,18 @@ server's `max_players_per_address` need it raised.
    one tells the inviter; a withdrawn one closes the prompt.
 8. A player who vanished the inviter never sees the invitation.
 9. A Party chat line reaches every connected member and no one else.
+10. With the chat open, a member's name in the panel has its role mark,
+    whispers the member on a click, and opens its player menu on a right
+    click, as in the chat's player list. The player menu has no party item
+    for a member.
+11. With the chat open, the leader's panel shows a close icon on each
+    member's row, an offline member's too, and a click on it removes that
+    member; a member who does not lead sees no icon.
+12. With the chat open, the leader's panel shows a manage button and a
+    disband button side by side; manage opens the party manager
+    ([UI overlay](ui-overlay.md#party-manager)), and disbanding ends the
+    party for everyone;
+    a member's panel shows only a leave button, which takes that member out.
 
 ## Known limitations
 
