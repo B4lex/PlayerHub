@@ -325,6 +325,14 @@ namespace Config
                 ID::kUIChatHorizontalComment, UISettings::kMaximumChatPosition);
             a_visitor.FinePercent("ChatPositionVertical", ID::kUIChatVertical, a_settings.chatPositionVertical,
                 ID::kUIChatVerticalComment, UISettings::kMaximumChatPosition);
+            a_visitor.LayoutPercent("PartyPositionHorizontal", a_settings.partyPositionHorizontal,
+                "Distance of the party panel's left edge from the screen's left edge, in percent of the screen\n"
+                "width. Dragging the panel while the chat is open sets it.",
+                UISettings::kMaximumPartyPosition);
+            a_visitor.LayoutPercent("PartyPositionVertical", a_settings.partyPositionVertical,
+                "Distance of the party panel's top edge from the screen's bottom edge, in percent of the screen\n"
+                "height. Dragging the panel while the chat is open sets it.",
+                UISettings::kMaximumPartyPosition);
 
             a_visitor.Comment(ID::kUIGroupItems);
             a_visitor.Bool("ItemPreview", ID::kUIItemPreview, a_settings.itemPreview, ID::kUIItemPreviewComment);

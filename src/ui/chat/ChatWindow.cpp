@@ -14,7 +14,8 @@
 #include "ui/chat/ChatPosition.h"
 #include "ui/chat/ChatSize.h"
 #include "ui/chat/ChatStyle.h"
-#include "ui/party/PartyManage.h"
+#include "ui/party/PartyManager.h"
+#include "ui/party/PartyPanel.h"
 #include "ui/trade/TradeDock.h"
 #include "ui/widgets/TextShadow.h"
 
@@ -105,6 +106,21 @@ namespace UI
                 MenuFrame::Draw(ImGui::GetColorU32(Theme::GetFrameColor()), ImGui::GetColorU32(ImGuiCol_WindowBg));
             }
             return visible;
+        }
+
+        // A manager window of a_content inside the frame, opening in the middle of the screen.
+        bool BeginManager(const char* a_name, const ImVec2& a_content, bool a_focus)
+        {
+            const auto& display = ImGui::GetIO().DisplaySize;
+            const auto around = GetSidePadding();
+            ImGui::SetNextWindowPos(
+                ImVec2{ display.x * 0.5F, display.y * 0.5F }, ImGuiCond_Appearing, ImVec2{ 0.5F, 0.5F });
+            ImGui::SetNextWindowSize(ImVec2{ a_content.x + around, a_content.y + around });
+            if (a_focus)
+            {
+                ImGui::SetNextWindowFocus();
+            }
+            return BeginFramed(a_name, kManagerWindowFlags);
         }
 
         // Moves the anchor only for a frame at its minimum size, which the room
@@ -224,15 +240,12 @@ namespace UI
                 wasOpen = open;
                 RouteRejections(open || dock);
 
-                if (!open)
-                {
-                    party.Hide();
-                }
                 if (dock)
                 {
                     size.Release();
                     position.Release();
                     manager.Close();
+                    partyManager.Close();
                     // A click on the column takes focus during the draw.
                     wasOpen = DrawDocked(open, *dock);
                     return;
@@ -253,6 +266,7 @@ namespace UI
                     // A menu that opens by itself closes the chat without Enter or Escape.
                     manager.Close();
                 }
+                partyManager.Close();
                 DrawRecent(now);
             }
 
@@ -355,10 +369,20 @@ namespace UI
 
                 const bool escape = ImGui::IsKeyPressed(ImGuiKey_Escape, false);
                 const bool menuOpen = history.IsMenuOpen() || input.IsMenuOpen() || players.IsMenuOpen()
-                    || manager.IsMenuOpen() || party.IsMenuOpen();
+                    || manager.IsMenuOpen() || IsPartyMenuOpen();
                 const bool closeMenu = escape && menuOpen;
-                const bool closeManager = escape && !menuOpen && manager.IsOpen();
+                const bool closeManager = escape && !menuOpen && (manager.IsOpen() || partyManager.IsOpen());
 
+                if (const auto member = TakePartyPanelWhisper())
+                {
+                    Whisper(*member);
+                }
+                // The two managers open in the same place, so one replaces the other.
+                if (TakePartyManageRequest())
+                {
+                    manager.Close();
+                    partyManager.Open();
+                }
                 ShowTargetChannel();
                 const auto ruleGap = padding.y + framePadding - MenuFrame::GetMetrics().inset;
                 history.DrawFilters();
@@ -375,7 +399,9 @@ namespace UI
                                      .corner = (std::max)({ MenuFrame::GetMetrics().corner, grip.x, grip.y }) },
                         units, anchor);
                 const auto picked = history.DrawLines(a_input, ImVec2{ 0.0F, -(spacing.y + input.GetFieldHeight()) },
-                    closeMenu, players.IsHovered() || manager.IsHovered() || party.IsHovered(), true);
+                    closeMenu,
+                    players.IsHovered() || manager.IsHovered() || partyManager.IsHovered() || IsPartyPanelHovered(),
+                    true);
                 if (picked)
                 {
                     Whisper(*picked);
@@ -395,6 +421,7 @@ namespace UI
                 {
                     WindowManager::ReleaseFocus(*this);
                     manager.Close();
+                    partyManager.Close();
                 }
                 // After every item, so Dear ImGui knows whether one is under the cursor.
                 // A name takes its click without being an item.
@@ -412,14 +439,20 @@ namespace UI
                 {
                     DrawPlayerList(windowPos, windowSize, listSide, ruleGap, closeMenu);
                 }
-                party.Draw(closeMenu);
+                FramePartyPanel(closeMenu);
                 if (closeManager)
                 {
                     manager.Close();
+                    partyManager.Close();
                 }
                 if (manager.IsOpen())
                 {
                     DrawPlayerManager(closeMenu);
+                }
+                partyManager.Refresh();
+                if (partyManager.IsOpen())
+                {
+                    DrawPartyManager();
                 }
             }
 
@@ -528,17 +561,7 @@ namespace UI
 
             void DrawPlayerManager(bool a_closeMenu)
             {
-                const auto& display = ImGui::GetIO().DisplaySize;
-                const auto content = ChatPlayerManager::GetSize();
-                const auto around = GetSidePadding();
-                ImGui::SetNextWindowPos(
-                    ImVec2{ display.x * 0.5F, display.y * 0.5F }, ImGuiCond_Appearing, ImVec2{ 0.5F, 0.5F });
-                ImGui::SetNextWindowSize(ImVec2{ content.x + around, content.y + around });
-                if (manager.TakeFocusRequest())
-                {
-                    ImGui::SetNextWindowFocus();
-                }
-                if (BeginFramed("##ChatPlayerManager", kManagerWindowFlags))
+                if (BeginManager("##ChatPlayerManager", ChatPlayerManager::GetSize(), manager.TakeFocusRequest()))
                 {
                     if (const auto player = manager.Draw(a_closeMenu))
                     {
@@ -549,6 +572,15 @@ namespace UI
                         }
                         Whisper(*player);
                     }
+                }
+                ImGui::End();
+            }
+
+            void DrawPartyManager()
+            {
+                if (BeginManager("##PartyManager", PartyManager::GetSize(), partyManager.TakeFocusRequest()))
+                {
+                    partyManager.Draw();
                 }
                 ImGui::End();
             }
@@ -583,6 +615,7 @@ namespace UI
                     }
                     if (outcome.manage)
                     {
+                        partyManager.Close();
                         manager.Open();
                     }
                 }
@@ -617,7 +650,7 @@ namespace UI
             ChatInput input;
             ChatPlayers players;
             ChatPlayerManager manager;
-            PartyManage party;
+            PartyManager partyManager;
             ChatSize size;
             ChatPosition position;
             float aroundHeight{ 0.0F };

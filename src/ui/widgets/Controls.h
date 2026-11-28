@@ -21,7 +21,15 @@ namespace UI::Controls
 
     bool DangerButton(const char* a_label, const ImVec2& a_size = ImVec2{ 0.0F, 0.0F });
 
-    bool IconButton(const char* a_id, Icon a_icon);
+    struct IconStyle
+    {
+        float glyphFonts{ 0.75F };
+        // The text color when null.
+        const ImVec4* hoveredColor{ nullptr };
+    };
+
+    // A square of a_size, the frame height when 0.
+    bool IconButton(const char* a_id, Icon a_icon, float a_size = 0.0F, const IconStyle& a_style = {});
 
     // A full-width text field with a "Search" hint. It keeps Tab, which would
     // otherwise move the keyboard to the next item.

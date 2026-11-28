@@ -636,6 +636,8 @@ namespace UI
 
             void Layout(std::string_view, std::uint32_t&, std::string_view, std::uint32_t, std::uint32_t) override {}
 
+            void LayoutPercent(std::string_view, float&, std::string_view, float) override {}
+
             void AudioDevice(std::string_view a_key, Text::ID a_label, std::string& a_value, Text::ID a_comment,
                 bool a_capture) override
             {
@@ -1484,12 +1486,15 @@ namespace UI
                 ImGui::EndDisabled();
             }
 
-            // The chat's size is set by dragging the chat, not on the page, so it is kept.
+            // The chat's size and the party panel's position are set by dragging, not on the
+            // page, so they are kept.
             [[nodiscard]] Config::UISettings GetShownUIDefaults() const
             {
                 auto ui = defaults.ui;
                 ui.chatWidth = draft.ui.chatWidth;
                 ui.chatLines = draft.ui.chatLines;
+                ui.partyPositionHorizontal = draft.ui.partyPositionHorizontal;
+                ui.partyPositionVertical = draft.ui.partyPositionVertical;
                 return ui;
             }
 

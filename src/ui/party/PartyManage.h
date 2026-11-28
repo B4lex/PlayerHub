@@ -1,25 +1,9 @@
 #pragma once
 
-#include <imgui.h>
-
-namespace UI
+namespace UI::PartyManage
 {
-    class PartyManage
-    {
-    public:
-        // Draws the button above the party panel, while the panel shows.
-        void Draw(bool a_closeMenu);
-        void Hide();
-
-        [[nodiscard]] bool IsMenuOpen() const { return menuOpen; }
-        [[nodiscard]] bool IsHovered() const;
-
-    private:
-        bool shown{ false };
-        bool menuOpen{ false };
-        ImVec2 shownMin;
-        ImVec2 shownMax;
-        ImVec2 menuMin;
-        ImVec2 menuMax;
-    };
+    // Draws the panel's buttons side by side, centered in a_width from the current window's
+    // cursor: Manage for the leader only, then Disband for the leader or Leave for a member.
+    // Whether Manage was pressed.
+    [[nodiscard]] bool Draw(bool a_localLeader, float a_width);
 }

@@ -1730,12 +1730,8 @@ msgid "You are not in a party"
 msgstr "Вы не состоите в группе"
 
 msgctxt "PartyLeave"
-msgid "Leave party"
-msgstr "Покинуть группу"
-
-msgctxt "PlayersPartyMember"
-msgid "In your party"
-msgstr "В вашей группе"
+msgid "Leave"
+msgstr "Покинуть"
 
 msgctxt "PlayerMenuInviteParty"
 msgid "Invite to party"
@@ -1761,13 +1757,9 @@ msgctxt "PlayerMenuDeclineParty"
 msgid "Decline party invitation"
 msgstr "Отклонить приглашение в группу"
 
-msgctxt "PlayerMenuRemoveFromParty"
+msgctxt "PartyRemoveMember"
 msgid "Remove from party"
 msgstr "Исключить из группы"
-
-msgctxt "PlayerMenuLeaveParty"
-msgid "Leave party"
-msgstr "Покинуть группу"
 
 #. {} is the other player's name
 #, c++-format
@@ -1775,25 +1767,23 @@ msgctxt "PartyPromptInvited"
 msgid "{} invites you to a party"
 msgstr "{} приглашает вас в группу"
 
-msgctxt "PartyOffline"
-msgid "(offline)"
-msgstr "(не в сети)"
-
 msgctxt "PartyManage"
+msgid "Manage"
+msgstr "Управление"
+
+msgctxt "PartyManageTitle"
 msgid "Manage party"
 msgstr "Управление группой"
+
+msgctxt "PartyDisband"
+msgid "Disband"
+msgstr "Распустить"
 
 #. {} is the other player's name
 #, c++-format
 msgctxt "PartyInviteSent"
 msgid "Party invitation sent to {}"
 msgstr "Приглашение в группу отправлено: {}"
-
-#. {} is the other player's name
-#, c++-format
-msgctxt "PartyInviteBusy"
-msgid "{} is already in a party or has an invitation waiting"
-msgstr "{} уже в группе или ещё не ответил на другое приглашение"
 
 #. {} is the other player's name
 #, c++-format
@@ -1837,27 +1827,13 @@ msgstr "{} отозвал приглашение в группу"
 
 #. {} is the other player's name
 #, c++-format
-msgctxt "PartyInvitationFull"
-msgid "The party {} invited you to is full"
-msgstr "Группа, в которую вас пригласил {}, заполнена"
-
-#. {} is the other player's name
-#, c++-format
 msgctxt "PartyInvitationUnavailable"
 msgid "The party invitation from {} is no longer valid"
 msgstr "Приглашение в группу от {} больше недействительно"
 
-#. {} is the party leader's name
-#, c++-format
 msgctxt "PartyJoined"
-msgid "You joined the party led by {}"
-msgstr "Вы вступили в группу, которую ведёт {}"
-
-#. {} is the other player's name
-#, c++-format
-msgctxt "PartyFormed"
-msgid "{} joined you, and you now lead a party"
-msgstr "{} присоединился к вам, и теперь вы лидер группы"
+msgid "You joined the party"
+msgstr "Вы вступили в группу"
 
 #. {} is the other player's name
 #, c++-format
@@ -1880,8 +1856,8 @@ msgstr "{} исключён из группы"
 #. {} is the other player's name
 #, c++-format
 msgctxt "PartyMemberDisconnected"
-msgid "{} disconnected; their place in the party is kept for a while"
-msgstr "{} отключился; его место в группе сохраняется на какое-то время"
+msgid "{} disconnected"
+msgstr "{} отключился"
 
 msgctxt "PartyRejoined"
 msgid "You are back in your party"
@@ -1893,12 +1869,6 @@ msgctxt "PartyMemberReconnected"
 msgid "{} is back in the party"
 msgstr "{} вернулся в группу"
 
-#. {} is the other player's name
-#, c++-format
-msgctxt "PartyMemberTimedOut"
-msgid "{} did not return and left the party"
-msgstr "{} не вернулся и покинул группу"
-
 msgctxt "PartyYouLeft"
 msgid "You left the party"
 msgstr "Вы покинули группу"
@@ -1907,30 +1877,6 @@ msgctxt "PartyYouKicked"
 msgid "You were removed from the party"
 msgstr "Вас исключили из группы"
 
-#. {} is the other player's name
-#, c++-format
-msgctxt "PartyEndedLeft"
-msgid "{} left, and the party ended"
-msgstr "{} ушёл, и группа распалась"
-
-#. {} is the other player's name
-#, c++-format
-msgctxt "PartyEndedKicked"
-msgid "{} was removed, and the party ended"
-msgstr "{} исключён, и группа распалась"
-
-#. {} is the other player's name
-#, c++-format
-msgctxt "PartyEndedTimedOut"
-msgid "{} did not return, and the party ended"
-msgstr "{} не вернулся, и группа распалась"
-
-#. {} is the party leader's name
-#, c++-format
 msgctxt "PartyDisbanded"
-msgid "The party ended because its leader {} left"
-msgstr "Группа распалась: её лидер {} ушёл"
-
-msgctxt "PartyEndedAway"
-msgid "Your party ended while you were away"
-msgstr "Ваша группа распалась, пока вас не было"
+msgid "The party was disbanded"
+msgstr "Группа распущена"
