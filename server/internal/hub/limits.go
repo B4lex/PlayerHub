@@ -15,6 +15,11 @@ const (
 	tradeOfferBurst        = 20.0
 	// Plugin queries share the offers' rate.
 	tradePendingPluginQueries = 8
+
+	partyRequestsPerSecond = 0.5
+	partyRequestBurst      = 3.0
+	partyVitalsPerSecond   = 5.0
+	partyVitalsBurst       = 10.0
 )
 
 type chatThrottle struct {

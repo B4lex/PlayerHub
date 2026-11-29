@@ -13,13 +13,14 @@
 /* Enum definitions */
 typedef enum _playerhub_v1_Protocol {
     playerhub_v1_Protocol_PROTOCOL_UNSPECIFIED = 0,
-    playerhub_v1_Protocol_PROTOCOL_VERSION = 16
+    playerhub_v1_Protocol_PROTOCOL_VERSION = 17
 } playerhub_v1_Protocol;
 
 typedef enum _playerhub_v1_ChatChannel {
     playerhub_v1_ChatChannel_CHAT_CHANNEL_GLOBAL = 0,
     playerhub_v1_ChatChannel_CHAT_CHANNEL_NEARBY = 1,
-    playerhub_v1_ChatChannel_CHAT_CHANNEL_WHISPER = 2
+    playerhub_v1_ChatChannel_CHAT_CHANNEL_WHISPER = 2,
+    playerhub_v1_ChatChannel_CHAT_CHANNEL_PARTY = 3
 } playerhub_v1_ChatChannel;
 
 typedef enum _playerhub_v1_TradeSkipReason {
@@ -50,7 +51,8 @@ typedef enum _playerhub_v1_ChatRejection {
     playerhub_v1_ChatRejection_CHAT_REJECTION_INVALID = 1,
     playerhub_v1_ChatRejection_CHAT_REJECTION_RATE_LIMITED = 2,
     playerhub_v1_ChatRejection_CHAT_REJECTION_NOT_IN_WORLD = 3,
-    playerhub_v1_ChatRejection_CHAT_REJECTION_UNKNOWN_RECIPIENT = 4
+    playerhub_v1_ChatRejection_CHAT_REJECTION_UNKNOWN_RECIPIENT = 4,
+    playerhub_v1_ChatRejection_CHAT_REJECTION_NOT_IN_PARTY = 5
 } playerhub_v1_ChatRejection;
 
 typedef enum _playerhub_v1_LeaveReason {
@@ -61,6 +63,30 @@ typedef enum _playerhub_v1_LeaveReason {
     playerhub_v1_LeaveReason_LEAVE_REASON_DISCONNECTED = 4,
     playerhub_v1_LeaveReason_LEAVE_REASON_VIEWER_UNPLACED = 5
 } playerhub_v1_LeaveReason;
+
+typedef enum _playerhub_v1_PartyInviteCloseReason {
+    playerhub_v1_PartyInviteCloseReason_PARTY_INVITE_CLOSE_REASON_UNSPECIFIED = 0,
+    playerhub_v1_PartyInviteCloseReason_PARTY_INVITE_CLOSE_REASON_ACCEPTED = 1,
+    playerhub_v1_PartyInviteCloseReason_PARTY_INVITE_CLOSE_REASON_DECLINED = 2,
+    playerhub_v1_PartyInviteCloseReason_PARTY_INVITE_CLOSE_REASON_EXPIRED = 3,
+    playerhub_v1_PartyInviteCloseReason_PARTY_INVITE_CLOSE_REASON_BUSY = 4,
+    playerhub_v1_PartyInviteCloseReason_PARTY_INVITE_CLOSE_REASON_FULL = 5,
+    playerhub_v1_PartyInviteCloseReason_PARTY_INVITE_CLOSE_REASON_UNAVAILABLE = 6,
+    playerhub_v1_PartyInviteCloseReason_PARTY_INVITE_CLOSE_REASON_CANCELLED = 7,
+    playerhub_v1_PartyInviteCloseReason_PARTY_INVITE_CLOSE_REASON_DISCONNECTED = 8
+} playerhub_v1_PartyInviteCloseReason;
+
+typedef enum _playerhub_v1_PartyChange {
+    /* A refresh, or the state a connection is sent after its roster. */
+    playerhub_v1_PartyChange_PARTY_CHANGE_NONE = 0,
+    playerhub_v1_PartyChange_PARTY_CHANGE_JOINED = 1,
+    playerhub_v1_PartyChange_PARTY_CHANGE_LEFT = 2,
+    playerhub_v1_PartyChange_PARTY_CHANGE_KICKED = 3,
+    playerhub_v1_PartyChange_PARTY_CHANGE_DISCONNECTED = 4,
+    playerhub_v1_PartyChange_PARTY_CHANGE_RECONNECTED = 5,
+    playerhub_v1_PartyChange_PARTY_CHANGE_TIMED_OUT = 6,
+    playerhub_v1_PartyChange_PARTY_CHANGE_DISBANDED = 7
+} playerhub_v1_PartyChange;
 
 /* Struct definitions */
 typedef PB_BYTES_ARRAY_T(32) playerhub_v1_Hello_session_token_t;
@@ -183,6 +209,33 @@ typedef struct _playerhub_v1_TradePluginReply {
     uint32_t missing[256];
 } playerhub_v1_TradePluginReply;
 
+/* Invites the player in the slot to the sender's party, or to form one with the sender as leader. */
+typedef struct _playerhub_v1_PartyRequest {
+    uint32_t slot;
+} playerhub_v1_PartyRequest;
+
+/* From the invited player: accepts or declines. From the sender, accept false: withdraws. */
+typedef struct _playerhub_v1_PartyAnswer {
+    uint32_t invite_id;
+    bool accept;
+} playerhub_v1_PartyAnswer;
+
+typedef struct _playerhub_v1_PartyLeave {
+    char dummy_field;
+} playerhub_v1_PartyLeave;
+
+/* From the leader: removes the member with that session, online or not. */
+typedef struct _playerhub_v1_PartyKick {
+    uint64_t session_id;
+} playerhub_v1_PartyKick;
+
+/* From a client: its own health, session_id unset. From the server: a party member's. */
+typedef struct _playerhub_v1_PartyVitals {
+    uint64_t session_id;
+    /* Per mille of the player's maximum health. */
+    uint32_t health;
+} playerhub_v1_PartyVitals;
+
 typedef struct _playerhub_v1_ClientMessage {
     pb_size_t which_message;
     union {
@@ -207,6 +260,11 @@ typedef struct _playerhub_v1_ClientMessage {
         playerhub_v1_TradePluginQuery trade_plugin_query;
         playerhub_v1_TradePluginReply trade_plugin_reply;
         playerhub_v1_Effects effects;
+        playerhub_v1_PartyRequest party_request;
+        playerhub_v1_PartyAnswer party_answer;
+        playerhub_v1_PartyLeave party_leave;
+        playerhub_v1_PartyKick party_kick;
+        playerhub_v1_PartyVitals party_vitals;
     } message;
 } playerhub_v1_ClientMessage;
 
@@ -368,6 +426,39 @@ typedef struct _playerhub_v1_TradeClose {
     playerhub_v1_TradeCloseReason reason;
 } playerhub_v1_TradeClose;
 
+typedef struct _playerhub_v1_PartyInvite {
+    uint32_t invite_id;
+    bool has_sender;
+    playerhub_v1_PlayerIdentity sender;
+    bool has_recipient;
+    playerhub_v1_PlayerIdentity recipient;
+} playerhub_v1_PartyInvite;
+
+/* invite_id 0 refuses a PartyRequest. */
+typedef struct _playerhub_v1_PartyInviteClose {
+    uint32_t invite_id;
+    playerhub_v1_PartyInviteCloseReason reason;
+} playerhub_v1_PartyInviteClose;
+
+/* player.slot is 0 while the member is disconnected and its seat is kept. */
+typedef struct _playerhub_v1_PartyMember {
+    bool has_player;
+    playerhub_v1_PlayerIdentity player;
+    /* Per mille of the member's maximum health. */
+    uint32_t health;
+} playerhub_v1_PartyMember;
+
+/* The recipient's whole party after a change; party_id 0 when it is in none, with the
+ change that ended its membership. subject is the session the change is about. */
+typedef struct _playerhub_v1_PartyState {
+    uint32_t party_id;
+    uint64_t leader;
+    pb_size_t members_count;
+    playerhub_v1_PartyMember members[5];
+    playerhub_v1_PartyChange change;
+    uint64_t subject;
+} playerhub_v1_PartyState;
+
 typedef struct _playerhub_v1_ServerMessage {
     pb_callback_t cb_message;
     pb_size_t which_message;
@@ -397,6 +488,10 @@ typedef struct _playerhub_v1_ServerMessage {
         playerhub_v1_Pong pong;
         playerhub_v1_PeerEffects peer_effects;
         playerhub_v1_Roles roles;
+        playerhub_v1_PartyInvite party_invite;
+        playerhub_v1_PartyInviteClose party_invite_close;
+        playerhub_v1_PartyState party_state;
+        playerhub_v1_PartyVitals party_vitals;
     } message;
 } playerhub_v1_ServerMessage;
 
@@ -411,8 +506,8 @@ extern "C" {
 #define _playerhub_v1_Protocol_ARRAYSIZE ((playerhub_v1_Protocol)(playerhub_v1_Protocol_PROTOCOL_VERSION+1))
 
 #define _playerhub_v1_ChatChannel_MIN playerhub_v1_ChatChannel_CHAT_CHANNEL_GLOBAL
-#define _playerhub_v1_ChatChannel_MAX playerhub_v1_ChatChannel_CHAT_CHANNEL_WHISPER
-#define _playerhub_v1_ChatChannel_ARRAYSIZE ((playerhub_v1_ChatChannel)(playerhub_v1_ChatChannel_CHAT_CHANNEL_WHISPER+1))
+#define _playerhub_v1_ChatChannel_MAX playerhub_v1_ChatChannel_CHAT_CHANNEL_PARTY
+#define _playerhub_v1_ChatChannel_ARRAYSIZE ((playerhub_v1_ChatChannel)(playerhub_v1_ChatChannel_CHAT_CHANNEL_PARTY+1))
 
 #define _playerhub_v1_TradeSkipReason_MIN playerhub_v1_TradeSkipReason_TRADE_SKIP_REASON_UNSPECIFIED
 #define _playerhub_v1_TradeSkipReason_MAX playerhub_v1_TradeSkipReason_TRADE_SKIP_REASON_BAD_ENCHANTMENT
@@ -423,12 +518,20 @@ extern "C" {
 #define _playerhub_v1_TradeCloseReason_ARRAYSIZE ((playerhub_v1_TradeCloseReason)(playerhub_v1_TradeCloseReason_TRADE_CLOSE_REASON_TRANSFORMED+1))
 
 #define _playerhub_v1_ChatRejection_MIN playerhub_v1_ChatRejection_CHAT_REJECTION_NONE
-#define _playerhub_v1_ChatRejection_MAX playerhub_v1_ChatRejection_CHAT_REJECTION_UNKNOWN_RECIPIENT
-#define _playerhub_v1_ChatRejection_ARRAYSIZE ((playerhub_v1_ChatRejection)(playerhub_v1_ChatRejection_CHAT_REJECTION_UNKNOWN_RECIPIENT+1))
+#define _playerhub_v1_ChatRejection_MAX playerhub_v1_ChatRejection_CHAT_REJECTION_NOT_IN_PARTY
+#define _playerhub_v1_ChatRejection_ARRAYSIZE ((playerhub_v1_ChatRejection)(playerhub_v1_ChatRejection_CHAT_REJECTION_NOT_IN_PARTY+1))
 
 #define _playerhub_v1_LeaveReason_MIN playerhub_v1_LeaveReason_LEAVE_REASON_UNSPECIFIED
 #define _playerhub_v1_LeaveReason_MAX playerhub_v1_LeaveReason_LEAVE_REASON_VIEWER_UNPLACED
 #define _playerhub_v1_LeaveReason_ARRAYSIZE ((playerhub_v1_LeaveReason)(playerhub_v1_LeaveReason_LEAVE_REASON_VIEWER_UNPLACED+1))
+
+#define _playerhub_v1_PartyInviteCloseReason_MIN playerhub_v1_PartyInviteCloseReason_PARTY_INVITE_CLOSE_REASON_UNSPECIFIED
+#define _playerhub_v1_PartyInviteCloseReason_MAX playerhub_v1_PartyInviteCloseReason_PARTY_INVITE_CLOSE_REASON_DISCONNECTED
+#define _playerhub_v1_PartyInviteCloseReason_ARRAYSIZE ((playerhub_v1_PartyInviteCloseReason)(playerhub_v1_PartyInviteCloseReason_PARTY_INVITE_CLOSE_REASON_DISCONNECTED+1))
+
+#define _playerhub_v1_PartyChange_MIN playerhub_v1_PartyChange_PARTY_CHANGE_NONE
+#define _playerhub_v1_PartyChange_MAX playerhub_v1_PartyChange_PARTY_CHANGE_DISBANDED
+#define _playerhub_v1_PartyChange_ARRAYSIZE ((playerhub_v1_PartyChange)(playerhub_v1_PartyChange_PARTY_CHANGE_DISBANDED+1))
 
 
 
@@ -448,6 +551,11 @@ extern "C" {
 
 
 #define playerhub_v1_TradeCancel_reason_ENUMTYPE playerhub_v1_TradeCloseReason
+
+
+
+
+
 
 
 
@@ -480,6 +588,12 @@ extern "C" {
 #define playerhub_v1_TradeClose_reason_ENUMTYPE playerhub_v1_TradeCloseReason
 
 
+#define playerhub_v1_PartyInviteClose_reason_ENUMTYPE playerhub_v1_PartyInviteCloseReason
+
+
+#define playerhub_v1_PartyState_change_ENUMTYPE playerhub_v1_PartyChange
+
+
 
 /* Initializer values for message structs */
 #define playerhub_v1_Hello_init_default          {0, 0, {0, {0}}, "", {{NULL}, NULL}}
@@ -500,6 +614,11 @@ extern "C" {
 #define playerhub_v1_TradeCancel_init_default    {0, _playerhub_v1_TradeCloseReason_MIN}
 #define playerhub_v1_TradePluginQuery_init_default {0, {{NULL}, NULL}}
 #define playerhub_v1_TradePluginReply_init_default {0, 0, {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}}
+#define playerhub_v1_PartyRequest_init_default   {0}
+#define playerhub_v1_PartyAnswer_init_default    {0, 0}
+#define playerhub_v1_PartyLeave_init_default     {0}
+#define playerhub_v1_PartyKick_init_default      {0}
+#define playerhub_v1_PartyVitals_init_default    {0, 0}
 #define playerhub_v1_ClientMessage_init_default  {0, {playerhub_v1_Hello_init_default}}
 #define playerhub_v1_VoiceAccess_init_default    {"", 0, 0, {0, {0}}, 0}
 #define playerhub_v1_Welcome_init_default        {0, 0, "", {0, {0}}, false, playerhub_v1_VoiceAccess_init_default}
@@ -524,6 +643,10 @@ extern "C" {
 #define playerhub_v1_TradeOpen_init_default      {0}
 #define playerhub_v1_TradeCommit_init_default    {0, 0, 0}
 #define playerhub_v1_TradeClose_init_default     {0, _playerhub_v1_TradeCloseReason_MIN}
+#define playerhub_v1_PartyInvite_init_default    {0, false, playerhub_v1_PlayerIdentity_init_default, false, playerhub_v1_PlayerIdentity_init_default}
+#define playerhub_v1_PartyInviteClose_init_default {0, _playerhub_v1_PartyInviteCloseReason_MIN}
+#define playerhub_v1_PartyMember_init_default    {false, playerhub_v1_PlayerIdentity_init_default, 0}
+#define playerhub_v1_PartyState_init_default     {0, 0, 0, {playerhub_v1_PartyMember_init_default, playerhub_v1_PartyMember_init_default, playerhub_v1_PartyMember_init_default, playerhub_v1_PartyMember_init_default, playerhub_v1_PartyMember_init_default}, _playerhub_v1_PartyChange_MIN, 0}
 #define playerhub_v1_ServerMessage_init_default  {{{NULL}, NULL}, 0, {playerhub_v1_Welcome_init_default}}
 #define playerhub_v1_Hello_init_zero             {0, 0, {0, {0}}, "", {{NULL}, NULL}}
 #define playerhub_v1_Enter_init_zero             {0}
@@ -543,6 +666,11 @@ extern "C" {
 #define playerhub_v1_TradeCancel_init_zero       {0, _playerhub_v1_TradeCloseReason_MIN}
 #define playerhub_v1_TradePluginQuery_init_zero  {0, {{NULL}, NULL}}
 #define playerhub_v1_TradePluginReply_init_zero  {0, 0, {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}}
+#define playerhub_v1_PartyRequest_init_zero      {0}
+#define playerhub_v1_PartyAnswer_init_zero       {0, 0}
+#define playerhub_v1_PartyLeave_init_zero        {0}
+#define playerhub_v1_PartyKick_init_zero         {0}
+#define playerhub_v1_PartyVitals_init_zero       {0, 0}
 #define playerhub_v1_ClientMessage_init_zero     {0, {playerhub_v1_Hello_init_zero}}
 #define playerhub_v1_VoiceAccess_init_zero       {"", 0, 0, {0, {0}}, 0}
 #define playerhub_v1_Welcome_init_zero           {0, 0, "", {0, {0}}, false, playerhub_v1_VoiceAccess_init_zero}
@@ -567,6 +695,10 @@ extern "C" {
 #define playerhub_v1_TradeOpen_init_zero         {0}
 #define playerhub_v1_TradeCommit_init_zero       {0, 0, 0}
 #define playerhub_v1_TradeClose_init_zero        {0, _playerhub_v1_TradeCloseReason_MIN}
+#define playerhub_v1_PartyInvite_init_zero       {0, false, playerhub_v1_PlayerIdentity_init_zero, false, playerhub_v1_PlayerIdentity_init_zero}
+#define playerhub_v1_PartyInviteClose_init_zero  {0, _playerhub_v1_PartyInviteCloseReason_MIN}
+#define playerhub_v1_PartyMember_init_zero       {false, playerhub_v1_PlayerIdentity_init_zero, 0}
+#define playerhub_v1_PartyState_init_zero        {0, 0, 0, {playerhub_v1_PartyMember_init_zero, playerhub_v1_PartyMember_init_zero, playerhub_v1_PartyMember_init_zero, playerhub_v1_PartyMember_init_zero, playerhub_v1_PartyMember_init_zero}, _playerhub_v1_PartyChange_MIN, 0}
 #define playerhub_v1_ServerMessage_init_zero     {{{NULL}, NULL}, 0, {playerhub_v1_Welcome_init_zero}}
 
 /* Field tags (for use in manual encoding/decoding) */
@@ -618,6 +750,12 @@ extern "C" {
 #define playerhub_v1_TradePluginQuery_plugins_tag 2
 #define playerhub_v1_TradePluginReply_trade_id_tag 1
 #define playerhub_v1_TradePluginReply_missing_tag 2
+#define playerhub_v1_PartyRequest_slot_tag       1
+#define playerhub_v1_PartyAnswer_invite_id_tag   1
+#define playerhub_v1_PartyAnswer_accept_tag      2
+#define playerhub_v1_PartyKick_session_id_tag    1
+#define playerhub_v1_PartyVitals_session_id_tag  1
+#define playerhub_v1_PartyVitals_health_tag      2
 #define playerhub_v1_ClientMessage_hello_tag     1
 #define playerhub_v1_ClientMessage_enter_tag     2
 #define playerhub_v1_ClientMessage_exit_tag      3
@@ -639,6 +777,11 @@ extern "C" {
 #define playerhub_v1_ClientMessage_trade_plugin_query_tag 19
 #define playerhub_v1_ClientMessage_trade_plugin_reply_tag 20
 #define playerhub_v1_ClientMessage_effects_tag   22
+#define playerhub_v1_ClientMessage_party_request_tag 23
+#define playerhub_v1_ClientMessage_party_answer_tag 24
+#define playerhub_v1_ClientMessage_party_leave_tag 25
+#define playerhub_v1_ClientMessage_party_kick_tag 26
+#define playerhub_v1_ClientMessage_party_vitals_tag 27
 #define playerhub_v1_VoiceAccess_host_tag        1
 #define playerhub_v1_VoiceAccess_port_tag        2
 #define playerhub_v1_VoiceAccess_id_tag          3
@@ -700,6 +843,18 @@ extern "C" {
 #define playerhub_v1_TradeCommit_peer_revision_tag 3
 #define playerhub_v1_TradeClose_trade_id_tag     1
 #define playerhub_v1_TradeClose_reason_tag       2
+#define playerhub_v1_PartyInvite_invite_id_tag   1
+#define playerhub_v1_PartyInvite_sender_tag      2
+#define playerhub_v1_PartyInvite_recipient_tag   3
+#define playerhub_v1_PartyInviteClose_invite_id_tag 1
+#define playerhub_v1_PartyInviteClose_reason_tag 2
+#define playerhub_v1_PartyMember_player_tag      1
+#define playerhub_v1_PartyMember_health_tag      2
+#define playerhub_v1_PartyState_party_id_tag     1
+#define playerhub_v1_PartyState_leader_tag       2
+#define playerhub_v1_PartyState_members_tag      3
+#define playerhub_v1_PartyState_change_tag       4
+#define playerhub_v1_PartyState_subject_tag      5
 #define playerhub_v1_ServerMessage_welcome_tag   1
 #define playerhub_v1_ServerMessage_chat_result_tag 2
 #define playerhub_v1_ServerMessage_peer_states_tag 3
@@ -725,6 +880,10 @@ extern "C" {
 #define playerhub_v1_ServerMessage_pong_tag      23
 #define playerhub_v1_ServerMessage_peer_effects_tag 24
 #define playerhub_v1_ServerMessage_roles_tag     25
+#define playerhub_v1_ServerMessage_party_invite_tag 26
+#define playerhub_v1_ServerMessage_party_invite_close_tag 27
+#define playerhub_v1_ServerMessage_party_state_tag 28
+#define playerhub_v1_ServerMessage_party_vitals_tag 29
 
 /* Struct field encoding specification for nanopb */
 #define playerhub_v1_Hello_FIELDLIST(X, a) \
@@ -855,6 +1014,33 @@ X(a, STATIC,   REPEATED, UINT32,   missing,           2)
 #define playerhub_v1_TradePluginReply_CALLBACK NULL
 #define playerhub_v1_TradePluginReply_DEFAULT NULL
 
+#define playerhub_v1_PartyRequest_FIELDLIST(X, a) \
+X(a, STATIC,   SINGULAR, UINT32,   slot,              1)
+#define playerhub_v1_PartyRequest_CALLBACK NULL
+#define playerhub_v1_PartyRequest_DEFAULT NULL
+
+#define playerhub_v1_PartyAnswer_FIELDLIST(X, a) \
+X(a, STATIC,   SINGULAR, UINT32,   invite_id,         1) \
+X(a, STATIC,   SINGULAR, BOOL,     accept,            2)
+#define playerhub_v1_PartyAnswer_CALLBACK NULL
+#define playerhub_v1_PartyAnswer_DEFAULT NULL
+
+#define playerhub_v1_PartyLeave_FIELDLIST(X, a) \
+
+#define playerhub_v1_PartyLeave_CALLBACK NULL
+#define playerhub_v1_PartyLeave_DEFAULT NULL
+
+#define playerhub_v1_PartyKick_FIELDLIST(X, a) \
+X(a, STATIC,   SINGULAR, UINT64,   session_id,        1)
+#define playerhub_v1_PartyKick_CALLBACK NULL
+#define playerhub_v1_PartyKick_DEFAULT NULL
+
+#define playerhub_v1_PartyVitals_FIELDLIST(X, a) \
+X(a, STATIC,   SINGULAR, UINT64,   session_id,        1) \
+X(a, STATIC,   SINGULAR, UINT32,   health,            2)
+#define playerhub_v1_PartyVitals_CALLBACK NULL
+#define playerhub_v1_PartyVitals_DEFAULT NULL
+
 #define playerhub_v1_ClientMessage_FIELDLIST(X, a) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (message,hello,message.hello),   1) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (message,enter,message.enter),   2) \
@@ -876,7 +1062,12 @@ X(a, STATIC,   ONEOF,    MESSAGE,  (message,trade_accept,message.trade_accept), 
 X(a, STATIC,   ONEOF,    MESSAGE,  (message,trade_cancel,message.trade_cancel),  18) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (message,trade_plugin_query,message.trade_plugin_query),  19) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (message,trade_plugin_reply,message.trade_plugin_reply),  20) \
-X(a, STATIC,   ONEOF,    MESSAGE,  (message,effects,message.effects),  22)
+X(a, STATIC,   ONEOF,    MESSAGE,  (message,effects,message.effects),  22) \
+X(a, STATIC,   ONEOF,    MESSAGE,  (message,party_request,message.party_request),  23) \
+X(a, STATIC,   ONEOF,    MESSAGE,  (message,party_answer,message.party_answer),  24) \
+X(a, STATIC,   ONEOF,    MESSAGE,  (message,party_leave,message.party_leave),  25) \
+X(a, STATIC,   ONEOF,    MESSAGE,  (message,party_kick,message.party_kick),  26) \
+X(a, STATIC,   ONEOF,    MESSAGE,  (message,party_vitals,message.party_vitals),  27)
 #define playerhub_v1_ClientMessage_CALLBACK NULL
 #define playerhub_v1_ClientMessage_DEFAULT NULL
 #define playerhub_v1_ClientMessage_message_hello_MSGTYPE playerhub_v1_Hello
@@ -900,6 +1091,11 @@ X(a, STATIC,   ONEOF,    MESSAGE,  (message,effects,message.effects),  22)
 #define playerhub_v1_ClientMessage_message_trade_plugin_query_MSGTYPE playerhub_v1_TradePluginQuery
 #define playerhub_v1_ClientMessage_message_trade_plugin_reply_MSGTYPE playerhub_v1_TradePluginReply
 #define playerhub_v1_ClientMessage_message_effects_MSGTYPE playerhub_v1_Effects
+#define playerhub_v1_ClientMessage_message_party_request_MSGTYPE playerhub_v1_PartyRequest
+#define playerhub_v1_ClientMessage_message_party_answer_MSGTYPE playerhub_v1_PartyAnswer
+#define playerhub_v1_ClientMessage_message_party_leave_MSGTYPE playerhub_v1_PartyLeave
+#define playerhub_v1_ClientMessage_message_party_kick_MSGTYPE playerhub_v1_PartyKick
+#define playerhub_v1_ClientMessage_message_party_vitals_MSGTYPE playerhub_v1_PartyVitals
 
 #define playerhub_v1_VoiceAccess_FIELDLIST(X, a) \
 X(a, STATIC,   SINGULAR, STRING,   host,              1) \
@@ -1074,6 +1270,38 @@ X(a, STATIC,   SINGULAR, UENUM,    reason,            2)
 #define playerhub_v1_TradeClose_CALLBACK NULL
 #define playerhub_v1_TradeClose_DEFAULT NULL
 
+#define playerhub_v1_PartyInvite_FIELDLIST(X, a) \
+X(a, STATIC,   SINGULAR, UINT32,   invite_id,         1) \
+X(a, STATIC,   OPTIONAL, MESSAGE,  sender,            2) \
+X(a, STATIC,   OPTIONAL, MESSAGE,  recipient,         3)
+#define playerhub_v1_PartyInvite_CALLBACK NULL
+#define playerhub_v1_PartyInvite_DEFAULT NULL
+#define playerhub_v1_PartyInvite_sender_MSGTYPE playerhub_v1_PlayerIdentity
+#define playerhub_v1_PartyInvite_recipient_MSGTYPE playerhub_v1_PlayerIdentity
+
+#define playerhub_v1_PartyInviteClose_FIELDLIST(X, a) \
+X(a, STATIC,   SINGULAR, UINT32,   invite_id,         1) \
+X(a, STATIC,   SINGULAR, UENUM,    reason,            2)
+#define playerhub_v1_PartyInviteClose_CALLBACK NULL
+#define playerhub_v1_PartyInviteClose_DEFAULT NULL
+
+#define playerhub_v1_PartyMember_FIELDLIST(X, a) \
+X(a, STATIC,   OPTIONAL, MESSAGE,  player,            1) \
+X(a, STATIC,   SINGULAR, UINT32,   health,            2)
+#define playerhub_v1_PartyMember_CALLBACK NULL
+#define playerhub_v1_PartyMember_DEFAULT NULL
+#define playerhub_v1_PartyMember_player_MSGTYPE playerhub_v1_PlayerIdentity
+
+#define playerhub_v1_PartyState_FIELDLIST(X, a) \
+X(a, STATIC,   SINGULAR, UINT32,   party_id,          1) \
+X(a, STATIC,   SINGULAR, UINT64,   leader,            2) \
+X(a, STATIC,   REPEATED, MESSAGE,  members,           3) \
+X(a, STATIC,   SINGULAR, UENUM,    change,            4) \
+X(a, STATIC,   SINGULAR, UINT64,   subject,           5)
+#define playerhub_v1_PartyState_CALLBACK NULL
+#define playerhub_v1_PartyState_DEFAULT NULL
+#define playerhub_v1_PartyState_members_MSGTYPE playerhub_v1_PartyMember
+
 #define playerhub_v1_ServerMessage_FIELDLIST(X, a) \
 X(a, STATIC,   ONEOF,    MSG_W_CB, (message,welcome,message.welcome),   1) \
 X(a, STATIC,   ONEOF,    MSG_W_CB, (message,chat_result,message.chat_result),   2) \
@@ -1099,7 +1327,11 @@ X(a, STATIC,   ONEOF,    MSG_W_CB, (message,trade_plugin_query,message.trade_plu
 X(a, STATIC,   ONEOF,    MSG_W_CB, (message,trade_plugin_reply,message.trade_plugin_reply),  22) \
 X(a, STATIC,   ONEOF,    MSG_W_CB, (message,pong,message.pong),  23) \
 X(a, STATIC,   ONEOF,    MSG_W_CB, (message,peer_effects,message.peer_effects),  24) \
-X(a, STATIC,   ONEOF,    MSG_W_CB, (message,roles,message.roles),  25)
+X(a, STATIC,   ONEOF,    MSG_W_CB, (message,roles,message.roles),  25) \
+X(a, STATIC,   ONEOF,    MSG_W_CB, (message,party_invite,message.party_invite),  26) \
+X(a, STATIC,   ONEOF,    MSG_W_CB, (message,party_invite_close,message.party_invite_close),  27) \
+X(a, STATIC,   ONEOF,    MSG_W_CB, (message,party_state,message.party_state),  28) \
+X(a, STATIC,   ONEOF,    MSG_W_CB, (message,party_vitals,message.party_vitals),  29)
 #define playerhub_v1_ServerMessage_CALLBACK NULL
 #define playerhub_v1_ServerMessage_DEFAULT NULL
 #define playerhub_v1_ServerMessage_message_welcome_MSGTYPE playerhub_v1_Welcome
@@ -1127,6 +1359,10 @@ X(a, STATIC,   ONEOF,    MSG_W_CB, (message,roles,message.roles),  25)
 #define playerhub_v1_ServerMessage_message_pong_MSGTYPE playerhub_v1_Pong
 #define playerhub_v1_ServerMessage_message_peer_effects_MSGTYPE playerhub_v1_PeerEffects
 #define playerhub_v1_ServerMessage_message_roles_MSGTYPE playerhub_v1_Roles
+#define playerhub_v1_ServerMessage_message_party_invite_MSGTYPE playerhub_v1_PartyInvite
+#define playerhub_v1_ServerMessage_message_party_invite_close_MSGTYPE playerhub_v1_PartyInviteClose
+#define playerhub_v1_ServerMessage_message_party_state_MSGTYPE playerhub_v1_PartyState
+#define playerhub_v1_ServerMessage_message_party_vitals_MSGTYPE playerhub_v1_PartyVitals
 
 extern const pb_msgdesc_t playerhub_v1_Hello_msg;
 extern const pb_msgdesc_t playerhub_v1_Enter_msg;
@@ -1146,6 +1382,11 @@ extern const pb_msgdesc_t playerhub_v1_TradeAccept_msg;
 extern const pb_msgdesc_t playerhub_v1_TradeCancel_msg;
 extern const pb_msgdesc_t playerhub_v1_TradePluginQuery_msg;
 extern const pb_msgdesc_t playerhub_v1_TradePluginReply_msg;
+extern const pb_msgdesc_t playerhub_v1_PartyRequest_msg;
+extern const pb_msgdesc_t playerhub_v1_PartyAnswer_msg;
+extern const pb_msgdesc_t playerhub_v1_PartyLeave_msg;
+extern const pb_msgdesc_t playerhub_v1_PartyKick_msg;
+extern const pb_msgdesc_t playerhub_v1_PartyVitals_msg;
 extern const pb_msgdesc_t playerhub_v1_ClientMessage_msg;
 extern const pb_msgdesc_t playerhub_v1_VoiceAccess_msg;
 extern const pb_msgdesc_t playerhub_v1_Welcome_msg;
@@ -1170,6 +1411,10 @@ extern const pb_msgdesc_t playerhub_v1_TradeInvite_msg;
 extern const pb_msgdesc_t playerhub_v1_TradeOpen_msg;
 extern const pb_msgdesc_t playerhub_v1_TradeCommit_msg;
 extern const pb_msgdesc_t playerhub_v1_TradeClose_msg;
+extern const pb_msgdesc_t playerhub_v1_PartyInvite_msg;
+extern const pb_msgdesc_t playerhub_v1_PartyInviteClose_msg;
+extern const pb_msgdesc_t playerhub_v1_PartyMember_msg;
+extern const pb_msgdesc_t playerhub_v1_PartyState_msg;
 extern const pb_msgdesc_t playerhub_v1_ServerMessage_msg;
 
 /* Defines for backwards compatibility with code written before nanopb-0.4.0 */
@@ -1191,6 +1436,11 @@ extern const pb_msgdesc_t playerhub_v1_ServerMessage_msg;
 #define playerhub_v1_TradeCancel_fields &playerhub_v1_TradeCancel_msg
 #define playerhub_v1_TradePluginQuery_fields &playerhub_v1_TradePluginQuery_msg
 #define playerhub_v1_TradePluginReply_fields &playerhub_v1_TradePluginReply_msg
+#define playerhub_v1_PartyRequest_fields &playerhub_v1_PartyRequest_msg
+#define playerhub_v1_PartyAnswer_fields &playerhub_v1_PartyAnswer_msg
+#define playerhub_v1_PartyLeave_fields &playerhub_v1_PartyLeave_msg
+#define playerhub_v1_PartyKick_fields &playerhub_v1_PartyKick_msg
+#define playerhub_v1_PartyVitals_fields &playerhub_v1_PartyVitals_msg
 #define playerhub_v1_ClientMessage_fields &playerhub_v1_ClientMessage_msg
 #define playerhub_v1_VoiceAccess_fields &playerhub_v1_VoiceAccess_msg
 #define playerhub_v1_Welcome_fields &playerhub_v1_Welcome_msg
@@ -1215,6 +1465,10 @@ extern const pb_msgdesc_t playerhub_v1_ServerMessage_msg;
 #define playerhub_v1_TradeOpen_fields &playerhub_v1_TradeOpen_msg
 #define playerhub_v1_TradeCommit_fields &playerhub_v1_TradeCommit_msg
 #define playerhub_v1_TradeClose_fields &playerhub_v1_TradeClose_msg
+#define playerhub_v1_PartyInvite_fields &playerhub_v1_PartyInvite_msg
+#define playerhub_v1_PartyInviteClose_fields &playerhub_v1_PartyInviteClose_msg
+#define playerhub_v1_PartyMember_fields &playerhub_v1_PartyMember_msg
+#define playerhub_v1_PartyState_fields &playerhub_v1_PartyState_msg
 #define playerhub_v1_ServerMessage_fields &playerhub_v1_ServerMessage_msg
 
 /* Maximum encoded size of messages (where known) */
@@ -1234,6 +1488,15 @@ extern const pb_msgdesc_t playerhub_v1_ServerMessage_msg;
 #define playerhub_v1_Exit_size                   0
 #define playerhub_v1_Inspect_size                6
 #define playerhub_v1_Inspection_size             828
+#define playerhub_v1_PartyAnswer_size            8
+#define playerhub_v1_PartyInviteClose_size       8
+#define playerhub_v1_PartyInvite_size            320
+#define playerhub_v1_PartyKick_size              11
+#define playerhub_v1_PartyLeave_size             0
+#define playerhub_v1_PartyMember_size            163
+#define playerhub_v1_PartyRequest_size           6
+#define playerhub_v1_PartyState_size             860
+#define playerhub_v1_PartyVitals_size            17
 #define playerhub_v1_PeerAction_size             314
 #define playerhub_v1_PeerContext_size            1176
 #define playerhub_v1_PeerEffects_size            8980

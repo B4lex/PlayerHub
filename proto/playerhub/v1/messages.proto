@@ -8,7 +8,7 @@ option go_package = "playerhub/server/internal/wire/pb;pb";
 
 enum Protocol {
   PROTOCOL_UNSPECIFIED = 0;
-  PROTOCOL_VERSION = 16;
+  PROTOCOL_VERSION = 17;
 }
 
 message Hello {
@@ -27,6 +27,7 @@ enum ChatChannel {
   CHAT_CHANNEL_GLOBAL = 0;
   CHAT_CHANNEL_NEARBY = 1;
   CHAT_CHANNEL_WHISPER = 2;
+  CHAT_CHANNEL_PARTY = 3;
 }
 
 message ChatSend {
@@ -149,6 +150,31 @@ message TradePluginReply {
   repeated uint32 missing = 2;
 }
 
+// Invites the player in the slot to the sender's party, or to form one with the sender as leader.
+message PartyRequest {
+  uint32 slot = 1;
+}
+
+// From the invited player: accepts or declines. From the sender, accept false: withdraws.
+message PartyAnswer {
+  uint32 invite_id = 1;
+  bool accept = 2;
+}
+
+message PartyLeave {}
+
+// From the leader: removes the member with that session, online or not.
+message PartyKick {
+  uint64 session_id = 1;
+}
+
+// From a client: its own health, session_id unset. From the server: a party member's.
+message PartyVitals {
+  uint64 session_id = 1;
+  // Per mille of the player's maximum health.
+  uint32 health = 2;
+}
+
 message ClientMessage {
   reserved 21;
 
@@ -174,6 +200,11 @@ message ClientMessage {
     TradePluginQuery trade_plugin_query = 19;
     TradePluginReply trade_plugin_reply = 20;
     Effects effects = 22;
+    PartyRequest party_request = 23;
+    PartyAnswer party_answer = 24;
+    PartyLeave party_leave = 25;
+    PartyKick party_kick = 26;
+    PartyVitals party_vitals = 27;
   }
 }
 
@@ -200,6 +231,7 @@ enum ChatRejection {
   CHAT_REJECTION_RATE_LIMITED = 2;
   CHAT_REJECTION_NOT_IN_WORLD = 3;
   CHAT_REJECTION_UNKNOWN_RECIPIENT = 4;
+  CHAT_REJECTION_NOT_IN_PARTY = 5;
 }
 
 // NONE accepts the ChatSend.
@@ -333,6 +365,59 @@ message TradeClose {
   TradeCloseReason reason = 2;
 }
 
+message PartyInvite {
+  uint32 invite_id = 1;
+  PlayerIdentity sender = 2;
+  PlayerIdentity recipient = 3;
+}
+
+enum PartyInviteCloseReason {
+  PARTY_INVITE_CLOSE_REASON_UNSPECIFIED = 0;
+  PARTY_INVITE_CLOSE_REASON_ACCEPTED = 1;
+  PARTY_INVITE_CLOSE_REASON_DECLINED = 2;
+  PARTY_INVITE_CLOSE_REASON_EXPIRED = 3;
+  PARTY_INVITE_CLOSE_REASON_BUSY = 4;
+  PARTY_INVITE_CLOSE_REASON_FULL = 5;
+  PARTY_INVITE_CLOSE_REASON_UNAVAILABLE = 6;
+  PARTY_INVITE_CLOSE_REASON_CANCELLED = 7;
+  PARTY_INVITE_CLOSE_REASON_DISCONNECTED = 8;
+}
+
+// invite_id 0 refuses a PartyRequest.
+message PartyInviteClose {
+  uint32 invite_id = 1;
+  PartyInviteCloseReason reason = 2;
+}
+
+// player.slot is 0 while the member is disconnected and its seat is kept.
+message PartyMember {
+  PlayerIdentity player = 1;
+  // Per mille of the member's maximum health.
+  uint32 health = 2;
+}
+
+enum PartyChange {
+  // A refresh, or the state a connection is sent after its roster.
+  PARTY_CHANGE_NONE = 0;
+  PARTY_CHANGE_JOINED = 1;
+  PARTY_CHANGE_LEFT = 2;
+  PARTY_CHANGE_KICKED = 3;
+  PARTY_CHANGE_DISCONNECTED = 4;
+  PARTY_CHANGE_RECONNECTED = 5;
+  PARTY_CHANGE_TIMED_OUT = 6;
+  PARTY_CHANGE_DISBANDED = 7;
+}
+
+// The recipient's whole party after a change; party_id 0 when it is in none, with the
+// change that ended its membership. subject is the session the change is about.
+message PartyState {
+  uint32 party_id = 1;
+  uint64 leader = 2;
+  repeated PartyMember members = 3;
+  PartyChange change = 4;
+  uint64 subject = 5;
+}
+
 message ServerMessage {
   oneof message {
     Welcome welcome = 1;
@@ -360,5 +445,9 @@ message ServerMessage {
     Pong pong = 23;
     PeerEffects peer_effects = 24;
     Roles roles = 25;
+    PartyInvite party_invite = 26;
+    PartyInviteClose party_invite_close = 27;
+    PartyState party_state = 28;
+    PartyVitals party_vitals = 29;
   }
 }

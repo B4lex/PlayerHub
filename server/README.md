@@ -110,6 +110,10 @@ request_radius = 400        # game units, horizontal; both players for an invita
 keep_radius = 1000          # an invited or open trade closes beyond it
 invite_seconds = 30         # an unanswered invitation expires
 
+[party]
+invite_seconds = 30         # an unanswered invitation expires
+reconnect_seconds = 60      # a disconnected member's seat is kept this long
+
 [sessions]
 database = "sessions.db"    # SQLite file of player sessions; "" keeps them in memory
 lifetime_days = 30          # a session unused for this long is gone, with its display name
@@ -170,7 +174,7 @@ sends `X-Forwarded-Proto: https`, which makes the cookie `Secure`, with the
 proxy's host name in `admin_hosts` and its address in `trusted_proxies`, so
 login limits count each client's own address. An SSH tunnel works too.
 
-`loadgen` and `tradebot` log in with the password in the
+`loadgen`, `tradebot`, and `partybot` log in with the password in the
 `PLAYERHUB_ADMIN_PASSWORD` environment variable, read from the environment so
 that it does not show in the process list.
 
@@ -181,6 +185,7 @@ go test ./...                             # unit and black-box WebSocket tests
 go test -race ./...
 go run ./cmd/loadgen --bots 250 --server-pid <pid>
 go run ./cmd/tradebot --kit
+go run ./cmd/partybot --bots 4
 ```
 
 - `cmd/loadgen` gets its bots' sessions from the admin API (`--admin`,
@@ -205,6 +210,11 @@ go run ./cmd/tradebot --kit
   without a second player: it joins as a real client, follows the only other
   player in the world (`--target` picks one), and is driven from its console
   (`help`). See `../specs/trade.md`, Trade bot.
+- `cmd/partybot` runs scripted party members (`--bots`, up to 10) for testing
+  parties alone: each accepts invitations, follows the player who invited it
+  while in the party, reports its health, and is driven from the console
+  (`help`). More bots than `max_players_per_address` need it raised. See
+  `../specs/party.md`, Party bot.
 - `../proto/generate.sh` regenerates `internal/wire/pb` and the plugin's
   nanopb code from `../proto/`.
 
@@ -213,7 +223,7 @@ go run ./cmd/tradebot --kit
 | Package | Responsibility |
 | --- | --- |
 | `cmd/server` | Entry point and wiring |
-| `cmd/loadgen`, `cmd/tradebot` | Networked bots: load testing, a trade partner |
+| `cmd/loadgen`, `cmd/tradebot`, `cmd/partybot` | Networked bots: load testing, a trade partner, party members |
 | `cmd/hashpassword` | Makes an `admin_password_hash`; not shipped with the server |
 | `internal/adminclient` | The admin API for tools: logging in, issuing sessions, reading players |
 | `internal/config` | TOML configuration and defaults |

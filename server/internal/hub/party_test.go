@@ -1,0 +1,375 @@
+package hub
+
+import (
+	"testing"
+
+	"playerhub/server/internal/wire/pb"
+)
+
+func partyRequest(slot uint32) *pb.ClientMessage {
+	return &pb.ClientMessage{Message: &pb.ClientMessage_PartyRequest{PartyRequest: &pb.PartyRequest{Slot: slot}}}
+}
+
+func partyAnswer(id uint32, accept bool) *pb.ClientMessage {
+	return &pb.ClientMessage{Message: &pb.ClientMessage_PartyAnswer{PartyAnswer: &pb.PartyAnswer{InviteId: id, Accept: accept}}}
+}
+
+func partyLeave() *pb.ClientMessage {
+	return &pb.ClientMessage{Message: &pb.ClientMessage_PartyLeave{PartyLeave: &pb.PartyLeave{}}}
+}
+
+func partyKick(session uint64) *pb.ClientMessage {
+	return &pb.ClientMessage{Message: &pb.ClientMessage_PartyKick{PartyKick: &pb.PartyKick{SessionId: session}}}
+}
+
+func partyVitals(health uint32) *pb.ClientMessage {
+	return &pb.ClientMessage{Message: &pb.ClientMessage_PartyVitals{PartyVitals: &pb.PartyVitals{Health: health}}}
+}
+
+// players connects players with sessions 1..n in slots 1..n and drains their welcomes.
+func players(t *testing.T, n int) (*fixture, []uint32) {
+	f := newFixture(t)
+	names := []string{"Lydia", "Serana", "Aela", "Jordis", "Mjoll", "Uthgerd", "Brelyna"}
+	slots := make([]uint32, n)
+	for i := range n {
+		slots[i] = f.connectAs(names[i])
+	}
+	for _, slot := range slots {
+		f.received(slot)
+	}
+	return f, slots
+}
+
+// join has the player in slot b accept invitation id from a.
+func (f *fixture) join(id, a, b uint32) {
+	f.t.Helper()
+	f.send(a, partyRequest(b))
+	f.send(b, partyAnswer(id, true))
+}
+
+func (f *fixture) drain(slots ...uint32) {
+	for _, slot := range slots {
+		f.received(slot)
+	}
+}
+
+func TestPartyFormsWhenTheFirstInvitationIsAccepted(t *testing.T) {
+	f, p := players(t, 2)
+	f.send(p[0], partyRequest(p[1]))
+	expect(t, f.received(p[0]), "party invite 1 1>2")
+	expect(t, f.received(p[1]), "party invite 1 1>2")
+	f.send(p[1], partyAnswer(1, true))
+	expect(t, f.received(p[0]), "party close 1 ACCEPTED", "party 1 leader 1 1:1 2:2 joined 2")
+	expect(t, f.received(p[1]), "party close 1 ACCEPTED", "party 1 leader 1 1:1 2:2 joined 2")
+}
+
+func TestAnyMemberInvitesIntoTheSameParty(t *testing.T) {
+	f, p := players(t, 3)
+	f.join(1, p[0], p[1])
+	f.drain(p...)
+	f.send(p[1], partyRequest(p[2]))
+	expect(t, f.received(p[2]), "party invite 2 2>3")
+	f.send(p[2], partyAnswer(2, true))
+	want := "party 1 leader 1 1:1 2:2 3:3 joined 3"
+	expect(t, f.received(p[0]), want)
+	expect(t, f.received(p[1]), "party invite 2 2>3", "party close 2 ACCEPTED", want)
+	expect(t, f.received(p[2]), "party close 2 ACCEPTED", want)
+}
+
+func TestPartyInvitationsWaitingCountAgainstTheSeats(t *testing.T) {
+	f, p := players(t, 6)
+	f.join(1, p[0], p[1])
+	f.join(2, p[0], p[2])
+	f.drain(p...)
+	// Three members and two invitations out fill five seats.
+	f.send(p[0], partyRequest(p[3]))
+	f.send(p[1], partyRequest(p[4]))
+	f.drain(p...)
+	f.send(p[2], partyRequest(p[5]))
+	expect(t, f.received(p[2]), "party close 0 FULL")
+	f.send(p[3], partyAnswer(3, true))
+	f.send(p[4], partyAnswer(4, true))
+	f.drain(p...)
+	f.send(p[3], partyRequest(p[5]))
+	expect(t, f.received(p[3]), "party close 0 FULL")
+}
+
+func TestSoloSenderInvitationsJoinThePartyTheyForm(t *testing.T) {
+	f, p := players(t, 6)
+	f.send(p[0], partyRequest(p[1]))
+	f.send(p[0], partyRequest(p[2]))
+	f.send(p[0], partyRequest(p[3]))
+	f.clock.Advance(2)
+	f.send(p[0], partyRequest(p[4]))
+	f.drain(p...)
+	for i, id := range []uint32{1, 2, 3, 4} {
+		f.send(p[i+1], partyAnswer(id, true))
+	}
+	expect(t, f.received(p[4]), "party close 4 ACCEPTED", "party 1 leader 1 1:1 2:2 3:3 4:4 5:5 joined 5")
+	f.send(p[5], partyRequest(p[1]))
+	expect(t, f.received(p[5]), "party close 0 BUSY")
+	f.drain(p[1])
+	f.send(p[1], partyRequest(p[5]))
+	expect(t, f.received(p[1]), "party close 0 FULL")
+}
+
+func TestPartyRequestRefusals(t *testing.T) {
+	f, p := players(t, 4)
+	f.reject(p[0], partyRequest(p[0]), ErrUnknownRecipient)
+	expect(t, f.received(p[0]), "party close 0 UNAVAILABLE")
+	f.reject(p[0], partyRequest(99), ErrUnknownRecipient)
+	expect(t, f.received(p[0]), "party close 0 UNAVAILABLE")
+	f.clock.Advance(10)
+
+	f.send(p[0], partyRequest(p[1]))
+	f.drain(p...)
+	f.send(p[0], partyRequest(p[1]))
+	expect(t, f.received(p[0]), "party close 0 BUSY")
+	// A player with an invitation waiting cannot be sent another.
+	f.send(p[2], partyRequest(p[1]))
+	expect(t, f.received(p[2]), "party close 0 BUSY")
+	f.send(p[1], partyAnswer(1, true))
+	f.drain(p...)
+	f.send(p[2], partyRequest(p[1]))
+	expect(t, f.received(p[2]), "party close 0 BUSY")
+
+	f.send(p[3], vanish(1, true))
+	f.reject(p[3], partyRequest(p[0]), ErrUnknownRecipient)
+	expect(t, f.received(p[3]), "party close 0 UNAVAILABLE")
+}
+
+func TestPartyRequestRateLimit(t *testing.T) {
+	f, p := players(t, 5)
+	for i := 1; i <= 3; i++ {
+		f.send(p[0], partyRequest(p[i]))
+	}
+	f.drain(p...)
+	f.reject(p[0], partyRequest(p[4]), ErrRateLimited)
+	expect(t, f.received(p[0]), "party close 0 UNAVAILABLE")
+}
+
+func TestPartyInvitationDeclinedWithdrawnAndExpired(t *testing.T) {
+	f, p := players(t, 2)
+	f.send(p[0], partyRequest(p[1]))
+	f.drain(p...)
+	f.send(p[1], partyAnswer(1, false))
+	expect(t, f.received(p[0]), "party close 1 DECLINED")
+	expect(t, f.received(p[1]), "party close 1 DECLINED")
+
+	f.send(p[0], partyRequest(p[1]))
+	f.drain(p...)
+	f.reject(p[0], partyAnswer(2, true), ErrUnknownPartyInvite)
+	f.send(p[0], partyAnswer(2, false))
+	expect(t, f.received(p[0]), "party close 2 CANCELLED")
+	expect(t, f.received(p[1]), "party close 2 CANCELLED")
+
+	f.send(p[0], partyRequest(p[1]))
+	f.drain(p...)
+	f.clock.Advance(30.1)
+	f.hub.UpdateInterest()
+	expect(t, f.received(p[0]), "party close 3 EXPIRED")
+	expect(t, f.received(p[1]), "party close 3 EXPIRED")
+	f.reject(p[1], partyAnswer(3, true), ErrUnknownPartyInvite)
+}
+
+func TestPartyInvitationFromAVanishedSenderIsNeverShown(t *testing.T) {
+	f, p := players(t, 3)
+	f.send(p[1], vanish(1, true))
+	f.send(p[0], partyRequest(p[1]))
+	expect(t, f.received(p[0]), "party invite 1 1>2")
+	expect(t, f.received(p[1]))
+	f.reject(p[1], partyAnswer(1, true), ErrUnknownPartyInvite)
+	// The hidden invitation leaves the target free.
+	f.send(p[2], partyRequest(p[1]))
+	expect(t, f.received(p[1]), "party invite 2 3>2")
+	f.clock.Advance(30.1)
+	f.hub.UpdateInterest()
+	expect(t, f.received(p[0]), "party close 1 EXPIRED")
+}
+
+func TestPartyInvitationsOfASoloSenderEndWhenItJoinsAnotherParty(t *testing.T) {
+	f, p := players(t, 3)
+	f.send(p[0], partyRequest(p[1]))
+	f.send(p[2], partyRequest(p[0]))
+	f.drain(p...)
+	f.send(p[0], partyAnswer(2, true))
+	expect(t, f.received(p[0]), "party close 2 ACCEPTED", "party close 1 CANCELLED", "party 1 leader 3 3:3 1:1 joined 1")
+	expect(t, f.received(p[1]), "party close 1 CANCELLED")
+}
+
+func TestMemberLeavingAndTheLastMemberEndingTheParty(t *testing.T) {
+	f, p := players(t, 3)
+	f.join(1, p[0], p[1])
+	f.join(2, p[0], p[2])
+	f.drain(p...)
+	f.send(p[2], partyLeave())
+	expect(t, f.received(p[2]), "party none left 3")
+	expect(t, f.received(p[0]), "party 1 leader 1 1:1 2:2 left 3")
+	f.drain(p[1])
+	f.send(p[1], partyLeave())
+	expect(t, f.received(p[1]), "party none left 2")
+	expect(t, f.received(p[0]), "party none left 2")
+	// Leaving outside a party does nothing.
+	f.send(p[1], partyLeave())
+	expect(t, f.received(p[1]))
+}
+
+func TestLeaderLeavingDisbandsTheParty(t *testing.T) {
+	f, p := players(t, 4)
+	f.join(1, p[0], p[1])
+	f.join(2, p[0], p[2])
+	f.send(p[1], partyRequest(p[3]))
+	f.drain(p...)
+	f.send(p[0], partyLeave())
+	expect(t, f.received(p[0]), "party none left 1")
+	expect(t, f.received(p[1]), "party close 3 CANCELLED", "party none disbanded 1")
+	expect(t, f.received(p[2]), "party none disbanded 1")
+	expect(t, f.received(p[3]), "party close 3 CANCELLED")
+}
+
+func TestOnlyTheLeaderRemovesMembers(t *testing.T) {
+	f, p := players(t, 3)
+	f.join(1, p[0], p[1])
+	f.join(2, p[0], p[2])
+	f.drain(p...)
+	f.reject(p[1], partyKick(3), ErrNotPartyLeader)
+	f.reject(p[0], partyKick(1), ErrNotPartyMember)
+	f.reject(p[0], partyKick(9), ErrNotPartyMember)
+	f.send(p[0], partyKick(3))
+	expect(t, f.received(p[2]), "party none kicked 3")
+	expect(t, f.received(p[1]), "party 1 leader 1 1:1 2:2 kicked 3")
+}
+
+func TestPartyMemberKeepsItsSeatThroughAReconnect(t *testing.T) {
+	f, p := players(t, 3)
+	f.join(1, p[0], p[1])
+	f.join(2, p[0], p[2])
+	f.drain(p...)
+	f.hub.Disconnect(p[1])
+	expect(t, f.received(p[0]), "party 1 leader 1 1:1 0:2 3:3 disconnected 2", "roster -2")
+	f.clock.Advance(59)
+	f.hub.UpdateInterest()
+	again, _ := f.connectSession(2, "Serana")
+	want := "party 1 leader 1 1:1 4:2 3:3 reconnected 2"
+	expect(t, f.received(again), "welcome 4", "roster +1 Lydia +3 Aela +4 Serana", want)
+	expect(t, f.received(p[0]), "roster +4 Serana", want)
+	f.clock.Advance(2)
+	f.hub.UpdateInterest()
+	expect(t, f.received(p[0]))
+}
+
+func TestPartySeatIsGivenUpAfterTheReconnectTime(t *testing.T) {
+	f, p := players(t, 3)
+	f.join(1, p[0], p[1])
+	f.join(2, p[0], p[2])
+	f.drain(p...)
+	f.hub.Disconnect(p[2])
+	f.drain(p...)
+	f.clock.Advance(60.1)
+	f.hub.UpdateInterest()
+	expect(t, f.received(p[0]), "party 1 leader 1 1:1 2:2 timed_out 3")
+	again, _ := f.connectSession(3, "Aela")
+	expect(t, f.received(again), "welcome 4", "roster +1 Lydia +2 Serana +4 Aela", "party none")
+}
+
+func TestPartyLeaderNotReturningDisbandsIt(t *testing.T) {
+	f, p := players(t, 3)
+	f.join(1, p[0], p[1])
+	f.join(2, p[0], p[2])
+	f.drain(p...)
+	f.hub.Disconnect(p[0])
+	f.drain(p...)
+	// Members still talk and invite while the leader is away.
+	f.send(p[1], chatOn(pb.ChatChannel_CHAT_CHANNEL_PARTY, 1, "where"))
+	expect(t, f.received(p[2]), "chat party 2 Serana: where")
+	f.drain(p[1])
+	f.clock.Advance(60.1)
+	f.hub.UpdateInterest()
+	expect(t, f.received(p[1]), "party none disbanded 1")
+	expect(t, f.received(p[2]), "party none disbanded 1")
+}
+
+func TestPartyEndingWhileAMemberIsAwayTellsItOnReconnect(t *testing.T) {
+	f, p := players(t, 2)
+	f.join(1, p[0], p[1])
+	f.drain(p...)
+	f.hub.Disconnect(p[1])
+	f.send(p[0], partyLeave())
+	expect(t, f.received(p[0]), "party 1 leader 1 1:1 0:2 disconnected 2", "roster -2", "party none left 1")
+	again, _ := f.connectSession(2, "Serana")
+	expect(t, f.received(again), "welcome 3", "roster +1 Lydia +3 Serana", "party none")
+}
+
+func TestReplacedConnectionTakesItsSeatUnseen(t *testing.T) {
+	f, p := players(t, 2)
+	f.join(1, p[0], p[1])
+	f.drain(p...)
+	again, replaced := f.connectSession(2, "Serana")
+	if replaced != p[1] {
+		t.Fatalf("replaced %d", replaced)
+	}
+	expect(t, f.received(p[0]), "roster -2", "roster +3 Serana", "party 1 leader 1 1:1 3:2")
+	expect(t, f.received(again), "welcome 3", "roster +1 Lydia +3 Serana", "party 1 leader 1 1:1 3:2")
+}
+
+func TestPartyInvitationsCloseWhenEitherPlayerDisconnects(t *testing.T) {
+	f, p := players(t, 3)
+	f.send(p[0], partyRequest(p[1]))
+	f.send(p[2], partyRequest(p[0]))
+	f.drain(p...)
+	f.hub.Disconnect(p[0])
+	expect(t, f.received(p[1]), "party close 1 DISCONNECTED", "roster -1")
+	expect(t, f.received(p[2]), "party close 2 DISCONNECTED", "roster -1")
+}
+
+func TestPartyVitalsReachTheOtherMembers(t *testing.T) {
+	f, p := players(t, 3)
+	f.join(1, p[0], p[1])
+	f.drain(p...)
+	f.send(p[1], partyVitals(420))
+	expect(t, f.received(p[0]), "party vitals 2 420")
+	expect(t, f.received(p[1]))
+	expect(t, f.received(p[2]))
+	// An unchanged value is not relayed, and a new member sees the last one.
+	f.send(p[1], partyVitals(420))
+	expect(t, f.received(p[0]))
+	f.join(2, p[1], p[2])
+	expect(t, f.received(p[2]), "party invite 2 2>3", "party close 2 ACCEPTED", "party 1 leader 1 1:1 2:2@420 3:3 joined 3")
+	// Outside a party nothing is relayed.
+	f.send(p[2], partyLeave())
+	f.drain(p...)
+	f.send(p[2], partyVitals(10))
+	expect(t, f.received(p[0]))
+}
+
+func TestPartyVitalsRateLimit(t *testing.T) {
+	f, p := players(t, 2)
+	f.join(1, p[0], p[1])
+	for i := range 10 {
+		f.send(p[1], partyVitals(uint32(i)))
+	}
+	f.reject(p[1], partyVitals(500), ErrRateLimited)
+}
+
+func TestPartyChatReachesOnlyMembers(t *testing.T) {
+	f, p := players(t, 3)
+	f.reject(p[0], chatOn(pb.ChatChannel_CHAT_CHANNEL_PARTY, 1, "hello"), ErrNotInParty)
+	expect(t, f.received(p[0]), "chat result 1 not_in_party")
+	f.join(1, p[0], p[1])
+	f.drain(p...)
+	f.send(p[0], chatOn(pb.ChatChannel_CHAT_CHANNEL_PARTY, 2, "hello"))
+	expect(t, f.received(p[0]), "chat result 2 none", "chat party 1 Lydia: hello")
+	expect(t, f.received(p[1]), "chat party 1 Lydia: hello")
+	expect(t, f.received(p[2]))
+}
+
+func TestPartyShowsANewRole(t *testing.T) {
+	f, p := players(t, 2)
+	f.join(1, p[0], p[1])
+	f.drain(p...)
+	f.hub.SetRole(2, 7)
+	expect(t, f.received(p[0]), "roster +2 Serana", "party 1 leader 1 1:1 2:2")
+	if role := f.hub.partySessions[2].seat(2).role; role != 7 {
+		t.Fatalf("role %d", role)
+	}
+}

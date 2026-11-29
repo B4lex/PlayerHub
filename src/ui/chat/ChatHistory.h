@@ -62,11 +62,11 @@ namespace UI
         void Evict(Multiplayer::ChatChannel a_channel);
 
         std::deque<Line> lines;
-        std::array<std::size_t, 3> counts{};
+        std::array<std::size_t, Multiplayer::kChatChannelCount> counts{};
         std::vector<ChatSync::ChatLine> incoming;
 
-        std::array<bool, 3> shown{ true, true, true };
-        std::array<bool, 3> unread{};
+        std::array<bool, Multiplayer::kChatChannelCount> shown{ true, true, true, true };
+        std::array<bool, Multiplayer::kChatChannelCount> unread{};
 
         std::uint64_t filtersRevision{ 0 };
         std::uint64_t rosterRevision{ 0 };

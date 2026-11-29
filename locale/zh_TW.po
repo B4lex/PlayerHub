@@ -391,23 +391,22 @@ msgid ""
 msgstr "開啟列出你的好友以及你已靜音或隱藏之玩家的視窗。"
 
 msgctxt "ControlsAcceptTrade"
-msgid "Accept trade"
-msgstr "接受交易"
+msgid "Accept invitation"
+msgstr "接受邀請"
 
 msgctxt "ControlsAcceptTradeComment"
-msgid "Accepts another player's trade offer while it waits for an answer."
-msgstr "在其他玩家的交易邀請等待回覆時接受它。"
+msgid "Accepts another player's trade or party invitation while it waits for an answer."
+msgstr "在等待回覆時，接受其他玩家的交易或隊伍邀請。"
 
 msgctxt "ControlsDeclineTrade"
-msgid "Decline trade"
-msgstr "拒絕交易"
+msgid "Decline invitation"
+msgstr "拒絕邀請"
 
 msgctxt "ControlsDeclineTradeComment"
 msgid ""
-"Declines another player's trade offer, or withdraws your own, while it "
-"waits\n"
-"for an answer."
-msgstr "在等待回覆時拒絕其他玩家的交易邀請，或撤回你自己的邀請。"
+"Declines another player's trade or party invitation, or withdraws your own\n"
+"trade offer, while it waits for an answer."
+msgstr "在等待回覆時，拒絕其他玩家的交易或隊伍邀請，或撤回你自己的交易邀請。"
 
 msgctxt "GameplayGroupEffects"
 msgid "Effects"
@@ -1673,3 +1672,171 @@ msgstr "麥克風"
 msgctxt "ControlsMicrophoneComment"
 msgid "Hold to talk with push to talk. Not used with voice activation."
 msgstr "按鍵通話時按住以說話。語音啟動時不使用。"
+
+msgctxt "ChatParty"
+msgid "Party"
+msgstr "隊伍"
+
+msgctxt "ChatPartyTargetHint"
+msgid "Send to the members of your party."
+msgstr "傳送給你的隊伍成員。"
+
+msgctxt "ChatPartyFilterHint"
+msgid "Messages from the members of your party."
+msgstr "來自隊伍成員的訊息。"
+
+msgctxt "ChatNotInParty"
+msgid "You are not in a party"
+msgstr "你不在隊伍中"
+
+msgctxt "PartyLeave"
+msgid "Leave"
+msgstr "離開"
+
+msgctxt "PlayerMenuInviteParty"
+msgid "Invite to party"
+msgstr "邀請加入隊伍"
+
+msgctxt "PlayerMenuInvitePartyHint"
+msgid "Ask them to join your party, or to form one with you as its leader."
+msgstr "邀請對方加入你的隊伍，或與你組成由你帶領的隊伍。"
+
+msgctxt "PlayerMenuInvitePartyFull"
+msgid "Your party has no free place."
+msgstr "你的隊伍沒有空位。"
+
+msgctxt "PlayerMenuWithdrawParty"
+msgid "Withdraw party invitation"
+msgstr "撤回隊伍邀請"
+
+msgctxt "PlayerMenuAcceptParty"
+msgid "Accept party invitation"
+msgstr "接受隊伍邀請"
+
+msgctxt "PlayerMenuDeclineParty"
+msgid "Decline party invitation"
+msgstr "拒絕隊伍邀請"
+
+msgctxt "PartyRemoveMember"
+msgid "Remove from party"
+msgstr "移出隊伍"
+
+#. {} is the other player's name
+#, c++-format
+msgctxt "PartyPromptInvited"
+msgid "{} invites you to a party"
+msgstr "{} 邀請你加入隊伍"
+
+msgctxt "PartyManage"
+msgid "Manage"
+msgstr "管理"
+
+msgctxt "PartyManageTitle"
+msgid "Manage party"
+msgstr "管理隊伍"
+
+msgctxt "PartyDisband"
+msgid "Disband"
+msgstr "解散"
+
+#. {} is the other player's name
+#, c++-format
+msgctxt "PartyInviteSent"
+msgid "Party invitation sent to {}"
+msgstr "已向 {} 送出隊伍邀請"
+
+#. {} is the other player's name
+#, c++-format
+msgctxt "PartyInviteUnavailable"
+msgid "{} cannot be invited right now"
+msgstr "目前無法邀請 {}"
+
+msgctxt "PartyFull"
+msgid "Your party is full"
+msgstr "你的隊伍已滿"
+
+#. {} is the other player's name
+#, c++-format
+msgctxt "PartyInviteDeclined"
+msgid "{} declined your party invitation"
+msgstr "{} 拒絕了你的隊伍邀請"
+
+#. {} is the other player's name
+#, c++-format
+msgctxt "PartyInviteNoAnswer"
+msgid "{} did not answer your party invitation"
+msgstr "{} 沒有回覆你的隊伍邀請"
+
+#. {} is the other player's name
+#, c++-format
+msgctxt "PartyInviteDisconnected"
+msgid "The party invitation ended because {} disconnected"
+msgstr "{} 已斷線，隊伍邀請已結束"
+
+#. {} is the other player's name
+#, c++-format
+msgctxt "PartyInvitationExpired"
+msgid "The party invitation from {} expired"
+msgstr "{} 的隊伍邀請已過期"
+
+#. {} is the other player's name
+#, c++-format
+msgctxt "PartyInvitationWithdrawn"
+msgid "{} withdrew the party invitation"
+msgstr "{} 撤回了隊伍邀請"
+
+#. {} is the other player's name
+#, c++-format
+msgctxt "PartyInvitationUnavailable"
+msgid "The party invitation from {} is no longer valid"
+msgstr "{} 的隊伍邀請已失效"
+
+msgctxt "PartyJoined"
+msgid "You joined the party"
+msgstr "你加入了隊伍"
+
+#. {} is the other player's name
+#, c++-format
+msgctxt "PartyMemberJoined"
+msgid "{} joined the party"
+msgstr "{} 加入了隊伍"
+
+#. {} is the other player's name
+#, c++-format
+msgctxt "PartyMemberLeft"
+msgid "{} left the party"
+msgstr "{} 離開了隊伍"
+
+#. {} is the other player's name
+#, c++-format
+msgctxt "PartyMemberKicked"
+msgid "{} was removed from the party"
+msgstr "{} 已被移出隊伍"
+
+#. {} is the other player's name
+#, c++-format
+msgctxt "PartyMemberDisconnected"
+msgid "{} disconnected"
+msgstr "{} 已斷線"
+
+msgctxt "PartyRejoined"
+msgid "You are back in your party"
+msgstr "你已回到隊伍"
+
+#. {} is the other player's name
+#, c++-format
+msgctxt "PartyMemberReconnected"
+msgid "{} is back in the party"
+msgstr "{} 回到了隊伍"
+
+msgctxt "PartyYouLeft"
+msgid "You left the party"
+msgstr "你離開了隊伍"
+
+msgctxt "PartyYouKicked"
+msgid "You were removed from the party"
+msgstr "你已被移出隊伍"
+
+msgctxt "PartyDisbanded"
+msgid "The party was disbanded"
+msgstr "隊伍已解散"

@@ -105,7 +105,7 @@ Connections, replays, and in-server bots enter through the same hub methods
    action after a new `PeerEnter` starts a new boundary.
 6. Appearance, equipment, and effects are latest-wins per (recipient, peer): a newer one
    drops the unsent one and is queued at the end, keeping the true order.
-7. Chat, results, roster and local player changes, inspections, and trade messages are
+7. Chat, results, roster and local player changes, inspections, and trade and party messages are
    ordered with everything else in the outbox, so a player receives the
    other player's report before its acceptance and both before a commit
    ([Trade](trade.md#commit)).

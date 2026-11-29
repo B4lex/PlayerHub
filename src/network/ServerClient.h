@@ -5,6 +5,7 @@
 #include "protocol/ChatMessage.h"
 #include "protocol/EffectState.h"
 #include "protocol/EquipmentState.h"
+#include "protocol/PartyState.h"
 #include "protocol/PeerSlot.h"
 #include "protocol/PlayerInspection.h"
 #include "protocol/PlayerState.h"
@@ -56,6 +57,7 @@ namespace Network
         std::vector<Multiplayer::PlayerInspection> inspections;
         std::vector<Multiplayer::TradeEvent> tradeEvents;
         bool tradeEventsLost = false;
+        std::vector<Multiplayer::PartyEvent> partyEvents;
         std::vector<Multiplayer::PeerSlot> exitedPlayerIDs;
         std::vector<Multiplayer::PeerSlot> disconnectedPlayerIDs;
         std::uint64_t connectionGeneration = 0;
@@ -104,6 +106,12 @@ namespace Network
     void PublishTradePluginReply(const Multiplayer::TradePluginReply& a_reply);
     void PublishTradeAccept(const Multiplayer::TradeAcceptance& a_acceptance);
     void PublishTradeCancel(Multiplayer::TradeID a_trade, Multiplayer::TradeCloseReason a_reason);
+
+    [[nodiscard]] bool PublishPartyRequest(Multiplayer::PeerSlot a_playerID);
+    void PublishPartyAnswer(Multiplayer::PartyInviteID a_invite, bool a_accept);
+    void PublishPartyLeave();
+    void PublishPartyKick(Multiplayer::SessionID a_session);
+    void PublishPartyVitals(std::uint16_t a_health);
 
     [[nodiscard]] std::string GetServerURL();
 

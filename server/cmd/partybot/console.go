@@ -1,0 +1,211 @@
+package main
+
+import (
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+)
+
+const help = `Party:
+  invite [name]               invite the target, or the named player (another bot too)
+  withdraw [name]             withdraw the bot's invitations, or the one to name
+  accept | decline            answer the invitation the bot holds
+  auto on|off                 accept invitations on their own
+  leave                       leave the party
+  kick <name>                 remove a member; only the leader may
+  say <text>                  write to the party chat
+Health:
+  health <percent>            the health the party sees, 0..100 (stops drain)
+  drain on|off                health falls to 10 % and refills, over and over
+Connection:
+  drop [seconds]              disconnect, and connect again after that many seconds (5);
+                              past party.reconnect_seconds (60) the seat times out
+Movement:
+  follow party|always|never   when to run after the target
+  target <name>               follow another player
+Other:
+  status | help | quit
+A line goes to every bot; start it with a bot's name or number to send it to that bot only.`
+
+// command runs one console line and returns false to quit.
+func (s *shared) command(line string) bool {
+	args := strings.Fields(line)
+	if len(args) == 0 {
+		return true
+	}
+	bots := s.bots
+	if b := s.botAt(args[0]); b != nil {
+		bots, args = []*bot{b}, args[1:]
+		if len(args) == 0 {
+			return true
+		}
+	}
+	switch args[0] {
+	case "help", "?":
+		fmt.Println(help)
+		return true
+	case "quit", "exit":
+		return false
+	}
+	for _, b := range bots {
+		b.command(args[0], args[1:])
+	}
+	return true
+}
+
+func (s *shared) botAt(arg string) *bot {
+	if n, err := strconv.Atoi(arg); err == nil && n >= 1 && n <= len(s.bots) {
+		return s.bots[n-1]
+	}
+	for _, b := range s.bots {
+		if strings.EqualFold(b.name, arg) {
+			return b
+		}
+	}
+	return nil
+}
+
+func (b *bot) command(name string, args []string) {
+	if b.conn == nil && name != "status" && name != "follow" && name != "target" && name != "health" && name != "drain" {
+		b.say("not connected")
+		return
+	}
+	switch name {
+	case "status":
+		b.status()
+	case "invite":
+		b.invite(strings.Join(args, " "))
+	case "withdraw":
+		b.withdraw(strings.Join(args, " "))
+	case "accept", "decline":
+		b.answer(name == "accept")
+	case "auto":
+		on, ok := parseSwitch(args)
+		if !ok {
+			b.say("usage: auto on|off")
+			return
+		}
+		b.autoAnswer = on
+		b.say("auto answer %s", onOff(on))
+	case "leave":
+		b.leave()
+	case "kick":
+		if len(args) != 1 {
+			b.say("usage: kick <name>")
+			return
+		}
+		b.kick(args[0])
+	case "say":
+		b.chat(strings.Join(args, " "))
+	case "health":
+		percent, err := strconv.ParseFloat(argAt(args, 0), 64)
+		if err != nil || len(args) != 1 || percent < 0 || percent > 100 {
+			b.say("usage: health <0..100>")
+			return
+		}
+		b.setHealth(percent * 10)
+		b.say("health %.0f%%", percent)
+	case "drain":
+		on, ok := parseSwitch(args)
+		if !ok {
+			b.say("usage: drain on|off")
+			return
+		}
+		b.drain = on
+		b.say("drain %s", onOff(on))
+	case "drop":
+		seconds := 5.0
+		if len(args) > 0 {
+			var err error
+			if seconds, err = strconv.ParseFloat(args[0], 64); err != nil || seconds < 0 {
+				b.say("usage: drop [seconds]")
+				return
+			}
+		}
+		b.disconnect()
+		b.reconnectAt = time.Now().Add(time.Duration(seconds * float64(time.Second)))
+		b.say("disconnected; connecting again in %.0f s", seconds)
+	case "follow":
+		m, ok := parseMode(argAt(args, 0))
+		if !ok || len(args) != 1 {
+			b.say("usage: follow party|always|never")
+			return
+		}
+		b.mode = m
+		b.say("follow %s", modeNames[m])
+	case "target":
+		if len(args) != 1 {
+			b.say("usage: target <name>")
+			return
+		}
+		b.chooseTarget(args[0])
+		b.say("looking for %s", args[0])
+	default:
+		b.say("unknown command %q; type help", name)
+	}
+}
+
+func (b *bot) status() {
+	switch {
+	case b.stopped:
+		b.say("stopped")
+		return
+	case b.conn == nil:
+		b.say("disconnected, connecting again in %.0f s", max(0, time.Until(b.reconnectAt).Seconds()))
+	default:
+		b.say("slot %d, session %d", b.slot, b.session)
+	}
+	t := &b.target
+	switch {
+	case t.slot == 0:
+		b.say("target: none yet")
+	case !t.located:
+		b.say("target: %s (slot %d), not in the world", t.name, t.slot)
+	default:
+		b.say("target: %s (slot %d), %.0f units away", t.name, t.slot, b.distanceToTarget())
+	}
+	health := fmt.Sprintf("%.0f%%", b.health/10)
+	if b.drain {
+		health += ", draining"
+	}
+	b.say("follow %s, auto answer %s, health %s", modeNames[b.mode], onOff(b.autoAnswer), health)
+	if b.party.id == 0 {
+		b.say("no party")
+	} else {
+		b.say("%s", b.describeParty(0, ""))
+	}
+	if b.received != nil {
+		b.say("holds an invitation from %s", b.received.GetSender().GetName())
+	}
+	for _, name := range b.sent {
+		b.say("invited %s, no answer yet", name)
+	}
+}
+
+func argAt(args []string, i int) string {
+	if i < len(args) {
+		return args[i]
+	}
+	return ""
+}
+
+func parseSwitch(args []string) (bool, bool) {
+	if len(args) != 1 {
+		return false, false
+	}
+	switch args[0] {
+	case "on":
+		return true, true
+	case "off":
+		return false, true
+	}
+	return false, false
+}
+
+func onOff(on bool) string {
+	if on {
+		return "on"
+	}
+	return "off"
+}
