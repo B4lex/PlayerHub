@@ -5,12 +5,16 @@
 
 namespace ActorHealth
 {
+    float ReadMaximum(RE::Actor& a_actor)
+    {
+        return a_actor.AsActorValueOwner()->GetPermanentActorValue(RE::ActorValue::kHealth)
+            + a_actor.GetActorValueModifier(RE::ACTOR_VALUE_MODIFIER::kTemporary, RE::ActorValue::kHealth);
+    }
+
     std::uint16_t ReadPerMille(RE::Actor& a_actor)
     {
         auto* values = a_actor.AsActorValueOwner();
-        // The base and permanent modifiers, then the temporary one that fortify effects raise.
-        const auto maximum = values->GetPermanentActorValue(RE::ActorValue::kHealth)
-            + a_actor.GetActorValueModifier(RE::ACTOR_VALUE_MODIFIER::kTemporary, RE::ActorValue::kHealth);
+        const auto maximum = ReadMaximum(a_actor);
         if (!(maximum > 0.0F))
         {
             return kFullPerMille;

@@ -114,6 +114,20 @@ invite_seconds = 30         # an unanswered invitation expires
 invite_seconds = 30         # an unanswered invitation expires
 reconnect_seconds = 60      # a disconnected member's seat is kept this long
 
+[combat]
+party_damage = true         # false keeps friendly fire off in every party
+pvp_scale = 1               # a hit's share of a reference enemy's health, times this, is the target's
+pvp_exponent = 1            # below 1 compresses gaps between strong and weak hits; 1 is off
+pvp_pivot = 0.1             # the share the exponent leaves unchanged
+pvp_hit_cap = 1             # the largest share one hit deals, at most 10
+melee_reach = 400           # game units between the players' last checkpoints, swings and bashes
+arrow_reach = 10000         # the same for arrows
+reach_speed = 800           # units per second of latency and checkpoint age added to reach
+melee_hits_per_second = 4   # per attacker, swings and bashes together
+melee_hit_burst = 6
+arrow_hits_per_second = 2
+arrow_hit_burst = 3
+
 [sessions]
 database = "sessions.db"    # SQLite file of player sessions; "" keeps them in memory
 lifetime_days = 30          # a session unused for this long is gone, with its display name

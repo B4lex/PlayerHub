@@ -73,6 +73,19 @@ namespace Network::Wire
             == playerhub_v1_PartyChange_PARTY_CHANGE_DISBANDED);
         static_assert(Multiplayer::kMaximumPartyMembers
             == sizeof(playerhub_v1_PartyState::members) / sizeof(playerhub_v1_PartyMember));
+        static_assert(static_cast<int>(Multiplayer::FriendlyFire::kOn) == playerhub_v1_FriendlyFire_FRIENDLY_FIRE_ON);
+        static_assert(static_cast<int>(Multiplayer::HitKind::kArrow) == playerhub_v1_HitKind_HIT_KIND_ARROW);
+        static_assert(static_cast<int>(Multiplayer::HitBasis::kAttackerBaseHit)
+            == playerhub_v1_HitBasis_HIT_BASIS_ATTACKER_BASE_HIT);
+        static_assert(static_cast<int>(Multiplayer::HitEffectType::kHealth)
+            == playerhub_v1_HitEffectType_HIT_EFFECT_TYPE_HEALTH);
+        static_assert(Multiplayer::HitFlags::kPowerAttack == playerhub_v1_HitFlag_HIT_FLAG_POWER_ATTACK);
+        static_assert(Multiplayer::HitFlags::kLeftHand == playerhub_v1_HitFlag_HIT_FLAG_LEFT_HAND);
+        static_assert(Multiplayer::HitFlags::kTimedBash == playerhub_v1_HitFlag_HIT_FLAG_TIMED_BASH);
+        static_assert(Multiplayer::HitFlags::kCritical == playerhub_v1_HitFlag_HIT_FLAG_CRITICAL);
+        static_assert(Multiplayer::HitFlags::kSneak == playerhub_v1_HitFlag_HIT_FLAG_SNEAK);
+        static_assert(Multiplayer::kMaximumHitEffects
+            == sizeof(playerhub_v1_Hit::effects) / sizeof(playerhub_v1_HitEffect));
 
         // The generated ClientMessage union is large, so the envelope is written by hand.
         std::string EncodeClientMessage(pb_size_t a_tag, const pb_msgdesc_t* a_fields, const void* a_value)
@@ -713,10 +726,16 @@ namespace Network::Wire
             {
                 return std::unexpected("party state change");
             }
+            if (a_state.friendly_fire < playerhub_v1_FriendlyFire_FRIENDLY_FIRE_UNAVAILABLE
+                || a_state.friendly_fire > playerhub_v1_FriendlyFire_FRIENDLY_FIRE_ON)
+            {
+                return std::unexpected("party state friendly fire");
+            }
             Multiplayer::PartyState result{ .id = a_state.party_id,
                 .leader = a_state.leader,
                 .change = static_cast<Multiplayer::PartyChange>(a_state.change),
-                .subject = a_state.subject };
+                .subject = a_state.subject,
+                .friendlyFire = static_cast<Multiplayer::FriendlyFire>(a_state.friendly_fire) };
             if (result.id == 0)
             {
                 if (a_state.members_count != 0 || a_state.leader != 0)
@@ -749,6 +768,57 @@ namespace Network::Wire
                 return std::unexpected("party state leader");
             }
             return Multiplayer::PartyEvent{ std::move(result) };
+        }
+
+        // A received hit: the attacker's session and the server's age.
+        std::expected<ServerMessage, std::string> ReadHit(const playerhub_v1_Hit& a_hit)
+        {
+            const auto maximumShare = Multiplayer::QuantizeHitShare(Multiplayer::kMaximumHitShare);
+            if (a_hit.sequence == 0 || a_hit.which_target != playerhub_v1_Hit_session_id_tag
+                || a_hit.target.session_id == 0 || a_hit.kind < playerhub_v1_HitKind_HIT_KIND_MELEE
+                || a_hit.kind > playerhub_v1_HitKind_HIT_KIND_ARROW
+                || a_hit.basis < playerhub_v1_HitBasis_HIT_BASIS_REFERENCE_HEALTH
+                || a_hit.basis > playerhub_v1_HitBasis_HIT_BASIS_ATTACKER_BASE_HIT
+                || (a_hit.flags & ~Multiplayer::HitFlags::kKnown) != 0 || a_hit.physical > maximumShare
+                || a_hit.stagger > Multiplayer::QuantizeHitStagger(Multiplayer::kMaximumHitStagger)
+                || a_hit.weapon_type > Multiplayer::kMaximumHitWeaponType)
+            {
+                return std::unexpected("hit");
+            }
+            Multiplayer::Hit result{ .sequence = a_hit.sequence,
+                .session = a_hit.target.session_id,
+                .kind = static_cast<Multiplayer::HitKind>(a_hit.kind),
+                .flags = a_hit.flags,
+                .basis = static_cast<Multiplayer::HitBasis>(a_hit.basis),
+                .physical = Multiplayer::DequantizeHitShare(a_hit.physical),
+                .effectCount = static_cast<std::uint8_t>(a_hit.effects_count),
+                .stagger = Multiplayer::DequantizeHitStagger(a_hit.stagger),
+                .weaponType = static_cast<std::uint8_t>(a_hit.weapon_type),
+                .ageSeconds = static_cast<float>(a_hit.age_ms) / 1000.0F };
+            for (pb_size_t i = 0; i < a_hit.effects_count; ++i)
+            {
+                const auto& effect = a_hit.effects[i];
+                if (effect.type < playerhub_v1_HitEffectType_HIT_EFFECT_TYPE_FIRE
+                    || effect.type > playerhub_v1_HitEffectType_HIT_EFFECT_TYPE_HEALTH || effect.amount == 0
+                    || effect.amount > maximumShare
+                    || effect.duration_ms > static_cast<std::uint32_t>(Multiplayer::kMaximumHitEffectSeconds * 1000.0F))
+                {
+                    return std::unexpected("hit effect");
+                }
+                result.effects[i] = Multiplayer::HitEffect{ .type = static_cast<Multiplayer::HitEffectType>(effect.type),
+                    .share = Multiplayer::DequantizeHitShare(effect.amount),
+                    .durationSeconds = static_cast<float>(effect.duration_ms) / 1000.0F };
+            }
+            if (a_hit.has_weapon)
+            {
+                Multiplayer::FormReference weapon;
+                if (!ReadFormReference(a_hit.weapon, weapon))
+                {
+                    return std::unexpected("hit weapon");
+                }
+                result.weapon = std::move(weapon);
+            }
+            return result;
         }
 
         std::optional<Multiplayer::ChatChannel> ReadChatChannel(playerhub_v1_ChatChannel a_channel)
@@ -1632,6 +1702,49 @@ namespace Network::Wire
         return EncodeClientMessage(playerhub_v1_ClientMessage_party_vitals_tag, playerhub_v1_PartyVitals_fields, &vitals);
     }
 
+    std::string EncodePartySettings(bool a_friendlyFire)
+    {
+        playerhub_v1_PartySettings settings{ a_friendlyFire };
+        return EncodeClientMessage(
+            playerhub_v1_ClientMessage_party_settings_tag, playerhub_v1_PartySettings_fields, &settings);
+    }
+
+    std::string EncodeHit(const Multiplayer::Hit& a_hit)
+    {
+        playerhub_v1_Hit hit = playerhub_v1_Hit_init_zero;
+        hit.sequence = a_hit.sequence;
+        hit.which_target = playerhub_v1_Hit_session_id_tag;
+        hit.target.session_id = a_hit.session;
+        hit.kind = static_cast<playerhub_v1_HitKind>(a_hit.kind);
+        hit.flags = a_hit.flags & Multiplayer::HitFlags::kKnown;
+        hit.basis = static_cast<playerhub_v1_HitBasis>(a_hit.basis);
+        hit.physical = Multiplayer::QuantizeHitShare(a_hit.physical);
+        for (std::size_t i = 0; i < (std::min)(static_cast<std::size_t>(a_hit.effectCount), Multiplayer::kMaximumHitEffects);
+             ++i)
+        {
+            const auto& effect = a_hit.effects[i];
+            const auto amount = Multiplayer::QuantizeHitShare(effect.share);
+            if (amount == 0)
+            {
+                continue;
+            }
+            auto& written = hit.effects[hit.effects_count++];
+            written.type = static_cast<playerhub_v1_HitEffectType>(effect.type);
+            written.amount = amount;
+            written.duration_ms = static_cast<std::uint32_t>(std::lround(
+                std::clamp(std::isfinite(effect.durationSeconds) ? effect.durationSeconds : 0.0F, 0.0F,
+                    Multiplayer::kMaximumHitEffectSeconds)
+                * 1000.0F));
+        }
+        hit.stagger = Multiplayer::QuantizeHitStagger(a_hit.stagger);
+        if (a_hit.weapon && !a_hit.weapon->IsEmpty())
+        {
+            hit.has_weapon = WriteFormReference(*a_hit.weapon, hit.weapon);
+        }
+        hit.weapon_type = (std::min)(a_hit.weaponType, Multiplayer::kMaximumHitWeaponType);
+        return EncodeClientMessage(playerhub_v1_ClientMessage_hit_tag, playerhub_v1_Hit_fields, &hit);
+    }
+
     std::string EncodeTradeRequest(Multiplayer::PeerSlot a_slot)
     {
         playerhub_v1_TradeRequest request{ a_slot };
@@ -2304,6 +2417,8 @@ namespace Network::Wire
                 return Multiplayer::PartyEvent{ Multiplayer::PartyVitals{
                     .session = vitals.session_id, .health = static_cast<std::uint16_t>(vitals.health) } };
             }
+            case playerhub_v1_ServerMessage_hit_tag:
+                return ReadHit(message.message.hit);
             default:
                 return std::unexpected("unknown message");
         }

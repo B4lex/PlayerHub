@@ -90,6 +90,28 @@ namespace Multiplayer
         return "unknown";
     }
 
+    enum class FriendlyFire : std::uint8_t
+    {
+        // The server does not allow party damage.
+        kUnavailable,
+        kOff,
+        kOn
+    };
+
+    [[nodiscard]] constexpr const char* GetFriendlyFireName(FriendlyFire a_state) noexcept
+    {
+        switch (a_state)
+        {
+            case FriendlyFire::kUnavailable:
+                return "unavailable";
+            case FriendlyFire::kOff:
+                return "off";
+            case FriendlyFire::kOn:
+                return "on";
+        }
+        return "unknown";
+    }
+
     struct PartyMember
     {
         // playerID is 0 while the member is disconnected and its seat is kept.
@@ -122,6 +144,7 @@ namespace Multiplayer
         std::vector<PartyMember> members;
         PartyChange change{ PartyChange::kNone };
         SessionID subject{ 0 };
+        FriendlyFire friendlyFire{ FriendlyFire::kUnavailable };
     };
 
     struct PartyVitals

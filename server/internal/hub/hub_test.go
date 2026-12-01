@@ -329,6 +329,8 @@ func describe(m *pb.ServerMessage) string {
 		return describeParty(body.PartyState)
 	case *pb.ServerMessage_PartyVitals:
 		return fmt.Sprintf("party vitals %d %d", body.PartyVitals.SessionId, body.PartyVitals.Health)
+	case *pb.ServerMessage_Hit:
+		return describeHit(body.Hit)
 	case *pb.ServerMessage_Roster:
 		s := "roster"
 		for _, e := range body.Roster.Joined {
@@ -361,6 +363,12 @@ func describeParty(state *pb.PartyState) string {
 	}
 	if state.Change != pb.PartyChange_PARTY_CHANGE_NONE {
 		s += fmt.Sprintf(" %s %d", change, state.Subject)
+	}
+	switch state.FriendlyFire {
+	case pb.FriendlyFire_FRIENDLY_FIRE_ON:
+		s += " ff"
+	case pb.FriendlyFire_FRIENDLY_FIRE_UNAVAILABLE:
+		s += " ff-unavailable"
 	}
 	return s
 }

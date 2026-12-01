@@ -23,8 +23,11 @@ and posts [notices](#notices). The messages and their validation are in
 [Network](network.md#party); the prompt, panel, menu items, and
 the channel's controls are in [UI overlay](ui-overlay.md#party-panel).
 
-The party is scaffolding for later shared play. It changes nothing in a
-player's world.
+The party is scaffolding for later shared play. Outside
+[friendly fire](#friendly-fire), which lets members damage each other through
+[Damage](damage.md), [bleedout](damage.md#bleedout) in place of every death
+while in a party, and [collision](#collision) between members, it changes
+nothing in a player's world.
 
 Goal: a player can form a party with up to four other connected players, see
 who is in it, who leads it, and who is away, see each member's health, talk
@@ -37,6 +40,7 @@ Non-goals:
   leader leaving, or staying away past the reconnect time, ends the party.
 - A party that survives a server restart, or a reconnect after
   `party.reconnect_seconds`.
+- A notice to members when the leader changes friendly fire.
 - Shared quests, experience, loot, or enemies; a party marker on the map or
   the compass; nameplates marked by party; magicka, stamina, level, or place
   in the panel.
@@ -48,13 +52,14 @@ Non-goals:
 | `server/internal/hub/party.go` | Parties, seats by session, invitations: requests, answers, withdrawals, leaving, kicks, health, ending a party, disconnects, reconnects, expiry, party chat recipients |
 | `server/internal/validate/party.go` | The client messages' fields, `MaximumPartyMembers`, `MaximumPartyHealth` |
 | `src/protocol/PartyState.h` | Plain party values: invitations, closes, the state, vitals, the member limit |
-| `sync/party/PartySync` | The local mirror of the party, invitations sent and received, requests waiting for an answer, notices, publishing the local player's health, the `View` the overlay draws |
+| `sync/party/PartySync` | The local mirror of the party, invitations sent and received, requests waiting for an answer, notices, publishing the local player's health, the `View` the overlay draws, membership by peer slot (`IsMember`) |
 | `actor/ActorHealth` | The local player's health per mille of its maximum |
 | `ui/party/PartyPrompt` | The invitation prompt ([UI overlay](ui-overlay.md#party-prompt)) |
 | `ui/party/PartyPanel` | The members and their health on screen ([UI overlay](ui-overlay.md#party-panel)) |
 | `ui/party/PartyPosition` | The panel's place on screen and the drag that moves it ([UI overlay](ui-overlay.md#party-panel-position)) |
 | `ui/party/PartyManage` | The buttons in the panel framed for the open chat: manage, for the leader, and leave or disband ([UI overlay](ui-overlay.md#party-panel)) |
 | `ui/party/PartyManager` | The leader's party manager window that manage opens ([UI overlay](ui-overlay.md#party-manager)) |
+| `server/internal/hub/combat.go` | The leader's `PartySettings` and the friendly fire each `PartyState` carries ([Friendly fire](#friendly-fire)) |
 | `server/cmd/partybot` | Scripted party members ([Party bot](#party-bot)) |
 
 ## Invitation
@@ -179,6 +184,30 @@ when the party ended while the player was disconnected.
 The first member to join forms the party and posts the same notice as any
 later one. Answering an invitation and withdrawing one post nothing.
 
+## Friendly fire
+
+Where the server allows party damage (`combat.party_damage`, default true), the
+leader turns friendly fire on or off for the party from the
+[party manager](ui-overlay.md#party-manager); `PartySync::SetFriendlyFire`
+sends `PartySettings`, which the server takes from the leader only. A new party
+starts with it off. Every member gets the setting in `PartyState.friendly_fire`
+(`UNAVAILABLE`, `OFF`, `ON`), so an attacker sends nothing while it is off, but
+no notice is posted; a change is logged (`Party <id> friendly fire`).
+`PartySync::GetParty` gives the game thread the party with it for
+[Damage](damage.md#capture); `View::friendlyFire` gives it to the overlay.
+
+## Collision
+
+Goal: party members bump into each other as into local NPCs, so they can
+stand in formation, block a doorway, and stop each other's arrows. A remote
+actor and its mount are solid while their player is in the local player's
+party, and every other remote actor is passed through; there is no setting.
+Each pass, `SyncCoordinator` hands `PartySync::IsMember` for the peer to
+`RemoteCollision::SetSolid` for its actor and mount, which takes effect on the
+actor's next network placement
+([Remote actor](remote-actor.md#solid-remote-actors)). Joining, leaving, a
+removal, and the party ending change it on the next pass.
+
 ## Party bot
 
 `cmd/partybot` lets one player test parties against scripted members. Each
@@ -208,8 +237,15 @@ server's `max_players_per_address` need it raised.
   Party channel, `health` in percent, `drain` (falls to 10 % and refills at
   15 % per second), `drop` (disconnects and connects again after the given
   seconds, to test a kept seat or its time-out), `follow`, `target`, and
-  `status`. A party state and a party chat line every bot receives are
-  printed once.
+  `status`. A party state, with its friendly fire, and a party chat line every
+  bot receives are printed once.
+- `ff on|off` sets the party's friendly fire as its leader. `hit [name] <share>
+  [melee|bash|arrow] [power]` sends a [`Hit`](network.md#hits) to the target or
+  a named member, the share in reference healths (0.2 is a fifth), with the
+  `REFERENCE_HEALTH` basis and a sequence per connection. A hit the bot receives
+  is printed with its attacker, kind, shares, effects, flags, stagger, and age.
+  A bot is placed only while it follows a target in the world, so its hits pass
+  the server's checks only then.
 - A bot reconnects 5 s after losing its connection, except after a close that
   would refuse it again or take its session from a new holder (protocol
   mismatch, name taken or invalid, replaced, banned, kicked).
@@ -252,8 +288,19 @@ server's `max_players_per_address` need it raised.
     ([UI overlay](ui-overlay.md#party-manager)), and disbanding ends the
     party for everyone;
     a member's panel shows only a leave button, which takes that member out.
+13. On a server that allows party damage, the leader's party manager has a
+    friendly fire switch, off for a new party; turning it on lets members'
+    hits land ([Damage](damage.md#acceptance-criteria)). A member sees no
+    switch and no notice. On a server that forbids it, no switch shows.
+14. A member's actor and mount block the local player, stop the player's
+    arrows, and are blocked by a walking NPC; a player outside the party,
+    and a member after leaving or being removed, is walked through.
 
 ## Known limitations
+
+- A member's solid actor sets off local traps, pressure plates, and trigger
+  volumes and pushes clutter, so it can change the other members' worlds
+  ([Remote actor](remote-actor.md#known-limitations)).
 
 - A trade invitation and a party invitation share the answer keys, so the
   party prompt waits while a trade is under way, its seconds still counting

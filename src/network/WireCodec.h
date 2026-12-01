@@ -4,6 +4,7 @@
 #include "protocol/ChatMessage.h"
 #include "protocol/EffectState.h"
 #include "protocol/EquipmentState.h"
+#include "protocol/HitState.h"
 #include "protocol/PartyState.h"
 #include "protocol/PeerSlot.h"
 #include "protocol/PlayerInspection.h"
@@ -62,6 +63,8 @@ namespace Network::Wire
     [[nodiscard]] std::string EncodePartyLeave();
     [[nodiscard]] std::string EncodePartyKick(Multiplayer::SessionID a_session);
     [[nodiscard]] std::string EncodePartyVitals(std::uint16_t a_health);
+    [[nodiscard]] std::string EncodePartySettings(bool a_friendlyFire);
+    [[nodiscard]] std::string EncodeHit(const Multiplayer::Hit& a_hit);
 
     struct Welcome
     {
@@ -179,7 +182,8 @@ namespace Network::Wire
 
     using ServerMessage = std::variant<Welcome, ChatResult, Pong, PeerStates, PeerEnter, PeerContext, PeerLeave,
         AnimationAction, PeerAppearance, PeerEquipment, PeerEffects, Multiplayer::ChatMessage, RosterChange, RoleList,
-        NearbyPlayersChange, Multiplayer::PlayerInspection, Multiplayer::TradeEvent, Multiplayer::PartyEvent>;
+        NearbyPlayersChange, Multiplayer::PlayerInspection, Multiplayer::TradeEvent, Multiplayer::PartyEvent,
+        Multiplayer::Hit>;
 
     class Decoder
     {

@@ -137,7 +137,8 @@ retries. What a refusal means for the client is in [Connection](#connection).
 | `Vanish` | `{session_id, vanished}`: stop or resume receiving a session's player ([Vanish](#vanish)) |
 | `Inspect` | `{slot}`: ask for a player's level and place, answered with an `Inspection` ([Inspection](#inspection)) |
 | `TradeRequest`, `TradeAnswer`, `TradeOffer`, `TradeReport`, `TradePluginQuery`, `TradePluginReply`, `TradeAccept`, `TradeCancel` | A trade between two players ([Trade](#trade)) |
-| `PartyRequest`, `PartyAnswer`, `PartyLeave`, `PartyKick`, `PartyVitals` | A party's invitations, membership, and health ([Party](#party)) |
+| `PartyRequest`, `PartyAnswer`, `PartyLeave`, `PartyKick`, `PartyVitals`, `PartySettings` | A party's invitations, membership, health, and friendly fire ([Party](#party)) |
+| `Hit` | A hit the sender dealt a party member ([Hits](#hits)) |
 
 A rejected message is dropped and logged on the server (at most one summary
 per connection every 5 s); only `ChatSend` gets a `ChatResult` (`Ping` gets
@@ -555,7 +556,8 @@ The lasting effects that show on the player's actor
 | `NearbyPlayers` | `joined` and `left`, packed slots entering and leaving the recipient's Nearby chat reach ([Nearby players](#nearby-players)) |
 | `Inspection` | `slot`, `level`, `interior_cell`, `worldspace`, `location` of the player an `Inspect` named ([Inspection](#inspection)) |
 | `TradeInvite`, `TradeOpen`, `TradeOffer`, `TradeReport`, `TradePluginQuery`, `TradePluginReply`, `TradeAccept`, `TradeCommit`, `TradeClose` | A trade's progress ([Trade](#trade)) |
-| `PartyInvite`, `PartyInviteClose`, `PartyState`, `PartyVitals` | A party's invitations, membership, and members' health ([Party](#party)) |
+| `PartyInvite`, `PartyInviteClose`, `PartyState`, `PartyVitals` | A party's invitations, membership, members' health, and friendly fire ([Party](#party)) |
+| `Hit` | A hit a party member dealt the recipient ([Hits](#hits)) |
 
 When each is sent and in what order is
 [Interest and delivery](interest-and-delivery.md#ordering).
@@ -998,6 +1000,7 @@ Client messages:
 | `PartyLeave` | none | Leaves the sender's party; nothing outside one |
 | `PartyKick` | `session_id` | `session_id` non-zero; from the leader (`not the party leader`) for another member's seat, connected or not (`not a party member`) |
 | `PartyVitals` | `session_id`, `health` | `session_id` unset and `health` `0..1000` (`validate.MaximumPartyHealth`). 5 per s, burst 10 (`partyVitalsPerSecond`, `partyVitalsBurst`). Kept on the sender's seat while it is in a party and, when changed, relayed to the other connected members |
+| `PartySettings` | `friendly_fire` | From the leader (`not the party leader`, `not in a party`); `friendly fire unavailable` while `combat.party_damage` is false. 1 per s, burst 5 (`partySettingsPerSecond`, `partySettingsBurst`). A change is logged (`party friendly fire`) and sent to every member as a `PartyState` with change `NONE` and the leader as subject |
 
 Server messages:
 
@@ -1005,7 +1008,7 @@ Server messages:
 | --- | --- |
 | `PartyInvite` | `invite_id`, `sender` and `recipient` as `PlayerIdentity`s; to both players |
 | `PartyInviteClose` | `invite_id`, 0 for a refused request; `reason`: `ACCEPTED`, `DECLINED`, `EXPIRED`, `BUSY`, `FULL`, `UNAVAILABLE`, `CANCELLED`, `DISCONNECTED`; to the sender and, while it was told, the invited player |
-| `PartyState` | `party_id`, 0 without a party; `leader`, a session; `members`, at most 5 `PartyMember{player, health}` in joining order with the leader first, `player.slot` 0 while disconnected; `change`: `NONE`, `JOINED`, `LEFT`, `KICKED`, `DISCONNECTED`, `RECONNECTED`, `TIMED_OUT`, `DISBANDED`; `subject`, the session the change is about. To every connected member after each change, and to each new connection after its roster |
+| `PartyState` | `party_id`, 0 without a party; `leader`, a session; `members`, at most 5 `PartyMember{player, health}` in joining order with the leader first, `player.slot` 0 while disconnected; `change`: `NONE`, `JOINED`, `LEFT`, `KICKED`, `DISCONNECTED`, `RECONNECTED`, `TIMED_OUT`, `DISBANDED`; `subject`, the session the change is about; `friendly_fire`: `UNAVAILABLE` (0, also without a party) while `combat.party_damage` is false, otherwise `OFF`, which a new party starts with, or `ON`. To every connected member after each change, and to each new connection after its roster |
 | `PartyVitals` | `session_id` of the member and its `health` |
 
 - Party and invitation IDs are `uint32` counters per server run, never 0.
@@ -1026,12 +1029,68 @@ Server messages:
 - The client rejects a `PartyInvite` without an ID or without both
   identities, a `PartyInviteClose` with an unknown reason, `PartyVitals`
   without a session or over 1000, and a `PartyState` with an unknown change,
-  members or a leader without a party, fewer than 2 or more than 5 members
+  members or a leader without a party, an unknown `friendly_fire`, fewer than 2 or more than 5 members
   (nanopb's `max_count`), a member without a session or a valid name or
   with health over 1000, a repeated session, or a first member other than
   the leader. A member's slot may be 0.
 - `[party]` in the server's configuration: `invite_seconds` (30),
   `reconnect_seconds` (60), both positive.
+
+### Hits
+
+The server's half of [Damage](damage.md): it checks a hit between party members,
+applies the PvP curve, ages it, and relays it to the target. A hit is not
+recorded or replayed.
+
+`Hit` is one message both ways. From a client, `target.session_id` is the
+target's session; from the server it is the attacker's, and `age_ms` is set.
+
+| Field | Type | Validation (`validate.Hit`, `ErrHit`) |
+| --- | --- | --- |
+| `sequence` | `uint32` | non-zero; per connection, each above the last accepted (hub) |
+| `target` | oneof `session_id` (`uint64`); field 3 (`enemy_id`) reserved for enemy sync | `session_id` non-zero |
+| `kind` | `HitKind`: `MELEE`, `BASH`, `ARROW` | known, non-zero |
+| `flags` | `HitFlag` bits: `POWER_ATTACK` 1, `LEFT_HAND` 2, `TIMED_BASH` 4, `CRITICAL` 8, `SNEAK` 16 | no other bit; the server clears `SNEAK` |
+| `basis` | `HitBasis`: `REFERENCE_HEALTH`, `TARGET_HEALTH`, `ATTACKER_BASE_HIT` | known, non-zero; the hub accepts `REFERENCE_HEALTH` only |
+| `physical` | `uint32`, the share × 10000 (`HitShareScale`) | at most `MaximumHitShare`, 10 bases |
+| `effects` | at most 4 (`MaximumHitEffects`, nanopb `max_count`) `HitEffect{type, amount, duration_ms}`; `type` `FIRE`, `FROST`, `SHOCK`, `POISON`, `HEALTH` | known type, `amount` 1..`MaximumHitShare` (the total over the duration, × 10000), `duration_ms` at most 60000 |
+| `stagger` | `uint32`, the engine's stagger magnitude × 1000 | at most 10000 |
+| `weapon`, `weapon_type` | `FormRef`, `uint32` | an optional valid form reference; `weapon_type` at most 9; the victim's impact only |
+| `age_ms` | `uint32` | 0 from a client |
+
+The hub's rules (`hub/combat.go`), in order, drop a hit with a reason counted
+through `Options.OnHitRejected` into [metrics](metrics.md#recording) and logged
+at most every 5 s (`rejected hits`): `stale_sequence`; `rate_limited`, per
+attacker, melee (swings and bashes) `melee_hits_per_second` (4) burst
+`melee_hit_burst` (6), arrows `arrow_hits_per_second` (2) burst
+`arrow_hit_burst` (3); `unsupported_basis`; `unknown_target`, a session with no
+listed connection; `self`; `not_in_party`, unless both are in one party;
+`friendly_fire_off`; `not_placed`, unless both are in the world with a
+checkpoint; `other_space`; and `out_of_reach`, when the 3D distance between the
+two last checkpoints exceeds the kind's reach (`melee_reach` 400, `arrow_reach`
+10000) plus `reach_speed` (800 units/s) × (both one-way latencies + 0.25 s of
+checkpoint age). A hit that fails validation counts as `invalid`. Only a client
+with a session hits; replays and bots are ignored.
+
+A hit that passes loses `SNEAK`, is scaled by the [curve](damage.md#curve),
+gets the attacker's session as `target`, and `age_ms` = the attacker's one-way
+latency plus the time between the session reading it and the hub handling it
+(`Hub.HandleReceived`). It goes to the target's global stream.
+
+Latency: each WebSocket ping of the session's keepalive
+(`liveness.ping_interval_seconds`) hands its round trip to the hub
+(`Hub.SetLatency`); one-way is half of it, at most 1 s. Until the first ping it
+is 0.
+
+The client rejects a received `Hit` without a sequence or an attacker session,
+with an unknown kind, basis, flag, or effect type, or with a value over the
+limits above; `PublishHit` quantizes and clamps, and leaves out an effect that
+rounds to 0. Received hits wait in a queue of 64 that drops the oldest.
+
+`[combat]` in the server's configuration: `party_damage` (true), `pvp_scale`
+(1), `pvp_exponent` (1), `pvp_pivot` (0.1), `pvp_hit_cap` (1, at most 10), all
+positive; `melee_reach`, `arrow_reach` positive, `reach_speed` at least 0; the
+rates positive and bursts at least 1.
 
 ### Voice
 

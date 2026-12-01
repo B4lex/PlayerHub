@@ -15,11 +15,15 @@ namespace RemoteCollision
     struct State
     {
         bool networkPlaced{ false };
+        bool solid{ false };
         bool skeletonIsolated{ false };
         float skeletonRecheckElapsed{ 0.0F };
     };
 
     void InstallHooks();
+
+    // Takes effect from the next PlaceByNetwork.
+    void SetSolid(RemoteActor& a_remote, bool a_solid);
 
     void PlaceByNetwork(RE::Actor& a_actor, RemoteActor& a_remote);
 

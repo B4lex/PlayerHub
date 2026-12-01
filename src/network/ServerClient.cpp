@@ -20,6 +20,7 @@
 #include <cstdint>
 #include <deque>
 #include <exception>
+#include <iterator>
 #include <limits>
 #include <memory>
 #include <mutex>
@@ -74,6 +75,9 @@ namespace Network
         // A PartyState carries the whole party, so a full queue drops its oldest events.
         constexpr std::size_t kMaximumPendingPartyEvents = 128;
         std::deque<Multiplayer::PartyEvent> pendingPartyEvents;
+        // The server's rate limits keep this far above what a party deals; a full queue drops the oldest.
+        constexpr std::size_t kMaximumPendingHits = 64;
+        std::deque<ReceivedHit> pendingHits;
         std::unordered_set<PeerSlot> pendingExits;
         std::unordered_set<PeerSlot> pendingDisconnects;
         struct ReceivedPose
@@ -295,6 +299,7 @@ namespace Network
             pendingTradeEvents.clear();
             tradeEventsLost = false;
             pendingPartyEvents.clear();
+            pendingHits.clear();
             pendingExits.clear();
             pendingDisconnects.clear();
             receivedPoses.clear();
@@ -677,6 +682,18 @@ namespace Network
             pendingPartyEvents.push_back(std::move(a_event));
         }
 
+        void OnHit(Multiplayer::Hit&& a_hit)
+        {
+            const auto received = std::chrono::steady_clock::now();
+            std::scoped_lock lock{ remoteChangesLock };
+            if (pendingHits.size() >= kMaximumPendingHits)
+            {
+                logs::warn("Dropped the oldest queued hit");
+                pendingHits.pop_front();
+            }
+            pendingHits.push_back(ReceivedHit{ .hit = std::move(a_hit), .received = received });
+        }
+
         void OnRosterChange(Wire::RosterChange&& a_change)
         {
             logs::debug("Roster changed: joined={} left={}", a_change.joined.size(), a_change.left);
@@ -811,6 +828,10 @@ namespace Network
                     else if constexpr (std::is_same_v<T, Multiplayer::PartyEvent>)
                     {
                         OnPartyEvent(std::move(a_value));
+                    }
+                    else if constexpr (std::is_same_v<T, Multiplayer::Hit>)
+                    {
+                        OnHit(std::move(a_value));
                     }
                 },
                 std::move(a_message));
@@ -1213,6 +1234,22 @@ namespace Network
         }
     }
 
+    void PublishPartySettings(bool a_friendlyFire)
+    {
+        if (IsConnected())
+        {
+            Send(Wire::EncodePartySettings(a_friendlyFire));
+        }
+    }
+
+    void PublishHit(const Multiplayer::Hit& a_hit)
+    {
+        if (IsConnected())
+        {
+            Send(Wire::EncodeHit(a_hit));
+        }
+    }
+
     bool PublishTradeRequest(PeerSlot a_playerID)
     {
         if (!IsConnected())
@@ -1444,6 +1481,9 @@ namespace Network
             changes.partyEvents.push_back(std::move(event));
         }
         pendingPartyEvents.clear();
+
+        changes.hits.assign(std::make_move_iterator(pendingHits.begin()), std::make_move_iterator(pendingHits.end()));
+        pendingHits.clear();
 
         changes.exitedPlayerIDs.assign(pendingExits.begin(), pendingExits.end());
         pendingExits.clear();

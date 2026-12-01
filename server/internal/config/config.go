@@ -28,6 +28,7 @@ type Config struct {
 	Chat                Chat     `toml:"chat"`
 	Trade               Trade    `toml:"trade"`
 	Party               Party    `toml:"party"`
+	Combat              Combat   `toml:"combat"`
 	Sessions            Sessions `toml:"sessions"`
 	Voice               Voice    `toml:"voice"`
 	Metrics             Metrics  `toml:"metrics"`
@@ -62,6 +63,27 @@ type Trade struct {
 type Party struct {
 	InviteSeconds    float64 `toml:"invite_seconds"`
 	ReconnectSeconds float64 `toml:"reconnect_seconds"`
+}
+
+// Combat is the hits players deal each other. A hit's shares are unitless, measured against a
+// reference enemy's health in the attacker's world (specs/damage.md).
+type Combat struct {
+	// Whether party leaders may turn friendly fire on.
+	PartyDamage bool `toml:"party_damage"`
+	// The PvP curve: min(hit_cap, scale × pivot × (share / pivot)^exponent).
+	PvPScale    float64 `toml:"pvp_scale"`
+	PvPExponent float64 `toml:"pvp_exponent"`
+	PvPPivot    float64 `toml:"pvp_pivot"`
+	PvPHitCap   float64 `toml:"pvp_hit_cap"`
+	// Game units between the players' last checkpoints, plus reach_speed × their latency.
+	MeleeReach float64 `toml:"melee_reach"`
+	ArrowReach float64 `toml:"arrow_reach"`
+	ReachSpeed float64 `toml:"reach_speed"`
+	// Melee covers swings and bashes.
+	MeleeHitsPerSecond float64 `toml:"melee_hits_per_second"`
+	MeleeHitBurst      float64 `toml:"melee_hit_burst"`
+	ArrowHitsPerSecond float64 `toml:"arrow_hits_per_second"`
+	ArrowHitBurst      float64 `toml:"arrow_hit_burst"`
 }
 
 type Chat struct {
@@ -138,6 +160,9 @@ func Default() Config {
 		Metrics:  Metrics{Database: "metrics.db", RetentionDays: 365},
 		Voice: Voice{Enabled: true, Listen: "0.0.0.0:14201", Radius: 3072, PacketsPerSecond: 60,
 			PacketBurst: 25},
+		Combat: Combat{PartyDamage: true, PvPScale: 1, PvPExponent: 1, PvPPivot: 0.1, PvPHitCap: 1,
+			MeleeReach: 400, ArrowReach: 10000, ReachSpeed: 800, MeleeHitsPerSecond: 4, MeleeHitBurst: 6,
+			ArrowHitsPerSecond: 2, ArrowHitBurst: 3},
 	}
 }
 
@@ -199,6 +224,15 @@ func (c Config) Validate() error {
 		return errors.New("trade.invite_seconds must be positive")
 	case c.Party.InviteSeconds <= 0 || c.Party.ReconnectSeconds <= 0:
 		return errors.New("party.invite_seconds and party.reconnect_seconds must be positive")
+	case c.Combat.PvPScale <= 0 || c.Combat.PvPExponent <= 0 || c.Combat.PvPPivot <= 0 || c.Combat.PvPHitCap <= 0:
+		return errors.New("combat.pvp_scale, pvp_exponent, pvp_pivot, and pvp_hit_cap must be positive")
+	case c.Combat.PvPHitCap > 10:
+		return errors.New("combat.pvp_hit_cap must be at most 10, the largest share a hit carries")
+	case c.Combat.MeleeReach <= 0 || c.Combat.ArrowReach <= 0 || c.Combat.ReachSpeed < 0:
+		return errors.New("combat.melee_reach and arrow_reach must be positive and combat.reach_speed >= 0")
+	case c.Combat.MeleeHitsPerSecond <= 0 || c.Combat.MeleeHitBurst < 1 || c.Combat.ArrowHitsPerSecond <= 0 ||
+		c.Combat.ArrowHitBurst < 1:
+		return errors.New("combat hit rates must be positive and their bursts at least 1")
 	case c.Sessions.LifetimeDays <= 0:
 		return errors.New("sessions.lifetime_days must be positive")
 	case c.Metrics.RetentionDays < 1:

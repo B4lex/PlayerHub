@@ -1,0 +1,345 @@
+#include "actor/HitApplication.h"
+#include "actor/DamageScale.h"
+#include "actor/PlayerBleedout.h"
+#include "forms/DynamicForm.h"
+#include "forms/FormLookup.h"
+#include "runtime/GameThread.h"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <deque>
+#include <map>
+#include <utility>
+
+namespace HitApplication
+{
+    namespace
+    {
+        using Flag = RE::HitData::Flag;
+        using Seconds = std::chrono::duration<float>;
+
+        constexpr Seconds kBlockGrace{ 0.15F };
+        constexpr Seconds kBlockHistory{ 3.0F };
+
+        // Candlelight: a fire-and-forget self spell with one effect and no conditions.
+        const Multiplayer::FormReference kTemplateSpell{ .plugin = "Skyrim.esm", .localFormID = 0x043324 };
+        // Contact damage effects whose resistance matches the type.
+        constexpr std::array<RE::FormID, 5> kEffects{
+            0x0004605A, // EnchFireDamageFFContact, ResistFire
+            0x0004605B, // EnchFrostDamageFFContact, ResistFrost
+            0x0004605C, // EnchShockDamageFFContact, ResistShock
+            0x00105831, // dunHaltedStreamDamageFFContact, PoisonResist
+            0x000EA075, // UnspecifiedDamageFFAimed, no resistance
+        };
+
+        struct Context
+        {
+            RE::Actor* standIn{ nullptr };
+            RE::PlayerCharacter* player{ nullptr };
+            const Multiplayer::Hit* hit{ nullptr };
+            float damage{ 0.0F };
+            bool blocked{ false };
+        };
+
+        // Set on the game thread for the length of Apply's actor hit, so the hooks see it
+        // only there.
+        thread_local Context* t_context = nullptr;
+
+        struct BlockChange
+        {
+            Clock::time_point at;
+            bool blocking{ false };
+        };
+
+        // Game thread only.
+        std::deque<BlockChange> s_blockChanges;
+        // Damage spells by effect type and whole seconds; never deleted.
+        std::map<std::pair<Multiplayer::HitEffectType, std::uint32_t>, RE::SpellItem*> s_spells;
+
+        bool IsLocalVictim(const RE::TESObjectREFR* a_target)
+        {
+            return t_context && a_target == t_context->player;
+        }
+
+        // Whether the player blocked at any moment within the grace window around a_time.
+        // Each change holds until the next; before the oldest kept one, its opposite held.
+        bool WasBlocking(RE::PlayerCharacter& a_player, Clock::time_point a_time)
+        {
+            if (s_blockChanges.empty())
+            {
+                return a_player.IsBlocking();
+            }
+            const auto from = a_time - std::chrono::duration_cast<Clock::duration>(kBlockGrace);
+            const auto to = a_time + std::chrono::duration_cast<Clock::duration>(kBlockGrace);
+            auto end = (Clock::time_point::max)();
+            for (auto change = s_blockChanges.rbegin(); change != s_blockChanges.rend(); ++change)
+            {
+                if (change->blocking && change->at <= to && end > from)
+                {
+                    return true;
+                }
+                end = change->at;
+                if (end <= from)
+                {
+                    return false;
+                }
+            }
+            return !s_blockChanges.front().blocking;
+        }
+
+        RE::SpellItem* GetSpell(Multiplayer::HitEffectType a_type, std::uint32_t a_seconds)
+        {
+            const auto key = std::pair{ a_type, a_seconds };
+            if (const auto found = s_spells.find(key); found != s_spells.end())
+            {
+                return found->second;
+            }
+            auto* spellTemplate = FormLookup::ResolveForm<RE::SpellItem>(kTemplateSpell);
+            auto* effect = RE::TESForm::LookupByID<RE::EffectSetting>(
+                kEffects[static_cast<std::size_t>(a_type) - static_cast<std::size_t>(Multiplayer::HitEffectType::kFire)]);
+            auto* spell = spellTemplate && effect ? DynamicForm::Create<RE::SpellItem>() : nullptr;
+            if (!spell)
+            {
+                logs::error("Party hit damage spell could not be created: type={} template={} effect={}",
+                    Multiplayer::GetHitEffectTypeName(a_type), spellTemplate != nullptr, effect != nullptr);
+                s_spells.emplace(key, nullptr);
+                return nullptr;
+            }
+            spell->Copy(spellTemplate);
+            auto* entry = spell->effects.empty() ? nullptr : spell->effects.front();
+            if (!entry)
+            {
+                s_spells.emplace(key, nullptr);
+                return nullptr;
+            }
+            entry->baseEffect = effect;
+            entry->effectItem.magnitude = 0.0F;
+            entry->effectItem.area = 0;
+            entry->effectItem.duration = a_seconds;
+            entry->cost = 0.0F;
+            spell->data.spellType = RE::MagicSystem::SpellType::kSpell;
+            spell->data.castingType = RE::MagicSystem::CastingType::kFireAndForget;
+            spell->data.delivery = RE::MagicSystem::Delivery::kSelf;
+            spell->data.chargeTime = 0.0F;
+            spell->avEffectSetting = nullptr;
+            s_spells.emplace(key, spell);
+            return spell;
+        }
+
+        // The magnitude override is per second over the spell's duration, as the effects'
+        // own magnitudes are.
+        void ApplyEffects(RE::PlayerCharacter& a_player, const Multiplayer::Hit& a_hit, float a_yardstick)
+        {
+            auto* caster = a_player.GetMagicCaster(RE::MagicSystem::CastingSource::kInstant);
+            if (!caster)
+            {
+                return;
+            }
+            for (std::uint8_t i = 0; i < a_hit.effectCount; ++i)
+            {
+                const auto& effect = a_hit.effects[i];
+                const auto seconds = static_cast<std::uint32_t>(std::lround(effect.durationSeconds));
+                auto* spell = GetSpell(effect.type, seconds);
+                if (!spell)
+                {
+                    continue;
+                }
+                const auto total = effect.share * a_yardstick;
+                caster->CastSpellImmediate(spell, false, &a_player, 1.0F, false,
+                    total / static_cast<float>((std::max)(seconds, 1U)), nullptr);
+            }
+        }
+
+        // HitData::Populate (ID 44001 + 0x358, SE 42832 + 0x37C) calls the armor and block
+        // step (ID 44014, SE 42842), which copies totalDamage into physicalDamage first. The
+        // stand-in's own weapon damage, critical, and sneak bonus are replaced by the hit's
+        // converted damage; the victim's defensive perks run again on it.
+        struct ArmorAndBlockHook
+        {
+            static void Thunk(RE::HitData* a_hitData, std::uint32_t a_arg2)
+            {
+                if (a_hitData && IsLocalVictim(a_hitData->target.get().get()))
+                {
+                    auto& context = *t_context;
+                    auto damage = context.damage;
+                    RE::BGSEntryPoint::HandleEntryPoint(RE::BGSEntryPoint::ENTRY_POINT::kModIncomingDamage,
+                        context.player, context.standIn, a_hitData->weapon, &damage);
+                    a_hitData->totalDamage = (std::max)(0.0F, damage);
+                    a_hitData->stagger = context.hit->stagger;
+                    a_hitData->criticalEffect = nullptr;
+                    a_hitData->bonusHealthDamageMult = 1.0F;
+                    a_hitData->flags.reset(Flag::kCritical, Flag::kSneakAttack, Flag::kPowerAttack, Flag::kTimedBash,
+                        Flag::kBash, Flag::kLeftHand);
+                    const auto flags = context.hit->flags;
+                    if (flags & Multiplayer::HitFlags::kPowerAttack)
+                    {
+                        a_hitData->flags.set(Flag::kPowerAttack);
+                    }
+                    if (flags & Multiplayer::HitFlags::kTimedBash)
+                    {
+                        a_hitData->flags.set(Flag::kTimedBash);
+                    }
+                    if (flags & Multiplayer::HitFlags::kLeftHand)
+                    {
+                        a_hitData->flags.set(Flag::kLeftHand);
+                    }
+                    if (context.hit->kind == Multiplayer::HitKind::kBash)
+                    {
+                        a_hitData->flags.set(Flag::kBash);
+                    }
+                }
+                _original(a_hitData, a_arg2);
+            }
+
+            static inline REL::Relocation<decltype(Thunk)> _original;
+        };
+
+        // Actor::IsBlocking (ID 37952, SE 36927) in the armor and block step (ID 44014 +
+        // 0x21C, SE 42842 + 0x231): the player's block at the hit's estimated time.
+        struct BlockDecisionHook
+        {
+            static bool Thunk(RE::Actor* a_actor)
+            {
+                if (IsLocalVictim(a_actor))
+                {
+                    return t_context->blocked;
+                }
+                return _original(a_actor);
+            }
+
+            static inline REL::Relocation<decltype(Thunk)> _original;
+        };
+
+        // Actor::DoDamage (ID 37335, SE 36345) in hit processing (ID 38586 + 0x4A7, SE 37633
+        // + 0x397). The share was measured without the attacker's difficulty; the victim's
+        // is left out too.
+        struct DoDamageHook
+        {
+            static bool Thunk(RE::Actor* a_actor, float a_damage, RE::Actor* a_source, bool a_dontAdjustDifficulty)
+            {
+                return _original(a_actor, a_damage, a_source, a_dontAdjustDifficulty || IsLocalVictim(a_actor));
+            }
+
+            static inline REL::Relocation<decltype(Thunk)> _original;
+        };
+
+        // Actor::UseSkill (vfunc 0xF7) for the target's block or armor XP in the actor hit
+        // (ID 38627 + 0x460; SE 37673 + 0x349 and + 0x376).
+        struct VictimSkillHook
+        {
+            static void Thunk(
+                RE::Actor* a_actor, RE::ActorValue a_skill, float a_points, RE::TESForm* a_advance, std::uint32_t a_arg5)
+            {
+                if (IsLocalVictim(a_actor))
+                {
+                    return;
+                }
+                using func_t = void(RE::Actor*, RE::ActorValue, float, RE::TESForm*, std::uint32_t);
+                constexpr std::size_t kUseSkill = 0xF7;
+                const auto* vtable = *reinterpret_cast<func_t* const* const*>(a_actor);
+                vtable[kUseSkill](a_actor, a_skill, a_points, a_advance, a_arg5);
+            }
+        };
+
+        constexpr std::array<std::uint8_t, 6> kUseSkillCall{ 0xFF, 0x90, 0xB8, 0x07, 0x00, 0x00 }; // call [rax+7B8h]
+        constexpr std::array<std::uint8_t, 7> kSEUseSkillCallR8{
+            0x41, 0xFF, 0x90, 0xB8, 0x07, 0x00, 0x00 // call [r8+7B8h]
+        };
+
+        void CallActorHit(RE::Actor* a_aggressor, RE::TESObjectREFR* a_target, RE::Projectile* a_projectile,
+            bool a_leftHand)
+        {
+            using func_t = void(RE::Actor*, RE::TESObjectREFR*, RE::Projectile*, bool);
+            static REL::Relocation<func_t> func{ RELOCATION_ID(37673, 38627) };
+            func(a_aggressor, a_target, a_projectile, a_leftHand);
+        }
+    }
+
+    void InstallHooks()
+    {
+        ArmorAndBlockHook::_original = CodeDetour::WriteCallDetour(REL::ID(RELOCATION_ID(42832, 44001)),
+            REL::Relocate(0x37C, 0x358), reinterpret_cast<std::uintptr_t>(&ArmorAndBlockHook::Thunk),
+            "party hit armor and block");
+        BlockDecisionHook::_original = CodeDetour::WriteCallDetour(REL::ID(RELOCATION_ID(42842, 44014)),
+            REL::Relocate(0x231, 0x21C), reinterpret_cast<std::uintptr_t>(&BlockDecisionHook::Thunk),
+            "party hit block decision");
+        DoDamageHook::_original = CodeDetour::WriteCallDetour(REL::ID(RELOCATION_ID(37633, 38586)),
+            REL::Relocate(0x397, 0x4A7), reinterpret_cast<std::uintptr_t>(&DoDamageHook::Thunk),
+            "party hit damage");
+        const REL::ID actorHit{ RELOCATION_ID(37673, 38627) };
+        const auto thunk = reinterpret_cast<std::uintptr_t>(&VictimSkillHook::Thunk);
+        bool skill = false;
+        if (REL::Module::IsAE())
+        {
+            skill = CodeDetour::WriteIndirectCallDetour(actorHit, 0x460, kUseSkillCall, thunk, "party hit victim skill");
+        }
+        else
+        {
+            skill = CodeDetour::WriteIndirectCallDetour(actorHit, 0x349, kUseSkillCall, thunk, "party hit block skill")
+                && CodeDetour::WriteIndirectCallDetour(
+                    actorHit, 0x376, kSEUseSkillCallR8, thunk, "party hit armor skill");
+        }
+        logs::debug("Party hit application hooks: armorAndBlock={} blockDecision={} damage={} skill={}",
+            ArmorAndBlockHook::_original.address() != 0, BlockDecisionHook::_original.address() != 0,
+            DoDamageHook::_original.address() != 0, skill);
+    }
+
+    void Update(RE::PlayerCharacter& a_player)
+    {
+        const auto now = Clock::now();
+        const bool blocking = a_player.IsBlocking();
+        if (s_blockChanges.empty() ? blocking : s_blockChanges.back().blocking != blocking)
+        {
+            s_blockChanges.push_back(BlockChange{ .at = now, .blocking = blocking });
+        }
+        // The oldest change past the history still gives the state before the next one.
+        while (s_blockChanges.size() > 1
+            && s_blockChanges[1].at < now - std::chrono::duration_cast<Clock::duration>(kBlockHistory))
+        {
+            s_blockChanges.pop_front();
+        }
+    }
+
+    void Apply(RE::PlayerCharacter& a_player, RE::Actor& a_standIn, const Multiplayer::Hit& a_hit,
+        Clock::time_point a_hitTime)
+    {
+        if (!GameThread::Require("HitApplication::Apply"))
+        {
+            return;
+        }
+        auto* ui = RE::UI::GetSingleton();
+        const bool down = PlayerBleedout::IsDown(a_player);
+        if (a_player.IsDead() || down || (ui && ui->GameIsPaused()))
+        {
+            logs::debug("Dropped party hit {}: dead={} down={} paused={}", a_hit.sequence, a_player.IsDead(), down,
+                ui && ui->GameIsPaused());
+            return;
+        }
+        const auto yardstick = DamageScale::GetReferenceHealth(a_player.GetLevel());
+        Context context{ .standIn = &a_standIn,
+            .player = &a_player,
+            .hit = &a_hit,
+            .damage = a_hit.physical * yardstick,
+            .blocked = WasBlocking(a_player, a_hitTime) };
+
+        const auto healthBefore = a_player.AsActorValueOwner()->GetActorValue(RE::ActorValue::kHealth);
+        t_context = &context;
+        CallActorHit(&a_standIn, &a_player, nullptr, (a_hit.flags & Multiplayer::HitFlags::kLeftHand) != 0);
+        t_context = nullptr;
+        ApplyEffects(a_player, a_hit, yardstick);
+
+        // A lethal hit leaves its kill queued; PlayerBleedout keeps the player essential for it.
+        const auto healthAfter = a_player.AsActorValueOwner()->GetActorValue(RE::ActorValue::kHealth);
+        logs::debug("Applied party hit {} from {}: kind={} share={:.4f} damage={:.2f} yardstick={:.1f} blocked={} "
+                    "health={:.1f}->{:.1f} effects={} lethal={}",
+            a_hit.sequence, static_cast<unsigned long long>(a_hit.session), Multiplayer::GetHitKindName(a_hit.kind),
+            a_hit.physical, context.damage, yardstick, context.blocked, healthBefore, healthAfter, a_hit.effectCount,
+            healthAfter <= 0.0F);
+    }
+
+    bool IsNetworkHit(const RE::Actor* a_aggressor, const RE::TESObjectREFR* a_target)
+    {
+        return t_context && a_aggressor == t_context->standIn && IsLocalVictim(a_target);
+    }
+}

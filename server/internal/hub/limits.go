@@ -20,6 +20,8 @@ const (
 	partyRequestBurst      = 3.0
 	partyVitalsPerSecond   = 5.0
 	partyVitalsBurst       = 10.0
+	partySettingsPerSecond = 1.0
+	partySettingsBurst     = 5.0
 )
 
 type chatThrottle struct {

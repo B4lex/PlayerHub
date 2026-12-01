@@ -161,7 +161,6 @@ namespace Config
         bool showShoutEffects{ true };
         bool isolateSpellEffects{ true };
         bool isolateShoutEffects{ true };
-        bool disableCollision{ true };
 
         bool operator==(const GameplaySettings&) const = default;
     };

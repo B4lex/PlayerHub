@@ -37,5 +37,14 @@ namespace CodeDetour
     [[nodiscard]] std::uintptr_t WriteCalleeDetour(
         REL::ID a_caller, REL::ID a_callee, std::uintptr_t a_thunk, std::string_view a_name);
 
+    // The 64-bit thunk address WriteIndirectCallDetour keeps in the trampoline.
+    inline constexpr std::size_t kIndirectCallDetourTrampolineSize = 8;
+
+    // Replaces the indirect call whose bytes at a_id + a_offset are a_expected, such
+    // as a virtual call, with call [rip+disp] to a_thunk, padded with nops. The thunk
+    // gets the call's registers and makes the original call itself.
+    [[nodiscard]] bool WriteIndirectCallDetour(REL::ID a_id, std::ptrdiff_t a_offset,
+        std::span<const std::uint8_t> a_expected, std::uintptr_t a_thunk, std::string_view a_name);
+
     [[nodiscard]] std::uintptr_t ReadCallTarget(std::uintptr_t a_site);
 }

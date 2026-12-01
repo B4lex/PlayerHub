@@ -5,6 +5,7 @@
 #include "protocol/ChatMessage.h"
 #include "protocol/EffectState.h"
 #include "protocol/EquipmentState.h"
+#include "protocol/HitState.h"
 #include "protocol/PartyState.h"
 #include "protocol/PeerSlot.h"
 #include "protocol/PlayerInspection.h"
@@ -47,6 +48,12 @@ namespace Network
         Multiplayer::PlayerEffects effects;
     };
 
+    struct ReceivedHit
+    {
+        Multiplayer::Hit hit;
+        std::chrono::steady_clock::time_point received{};
+    };
+
     struct RemotePlayerChanges
     {
         std::vector<RemotePlayerTransform> transforms;
@@ -58,6 +65,7 @@ namespace Network
         std::vector<Multiplayer::TradeEvent> tradeEvents;
         bool tradeEventsLost = false;
         std::vector<Multiplayer::PartyEvent> partyEvents;
+        std::vector<ReceivedHit> hits;
         std::vector<Multiplayer::PeerSlot> exitedPlayerIDs;
         std::vector<Multiplayer::PeerSlot> disconnectedPlayerIDs;
         std::uint64_t connectionGeneration = 0;
@@ -112,6 +120,8 @@ namespace Network
     void PublishPartyLeave();
     void PublishPartyKick(Multiplayer::SessionID a_session);
     void PublishPartyVitals(std::uint16_t a_health);
+    void PublishPartySettings(bool a_friendlyFire);
+    void PublishHit(const Multiplayer::Hit& a_hit);
 
     [[nodiscard]] std::string GetServerKey();
 
