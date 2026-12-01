@@ -2006,8 +2006,17 @@ the game thread. The [player menu](#party-items) and the
 
 ### Party manager
 
-The leader's window for managing the party, over the open chat. It holds
-only a title with a close button.
+The leader's window for managing the party, over the open chat. It holds a
+title with a close button and, while the server allows party damage, the
+[friendly fire](party.md#friendly-fire) switch.
+
+- The switch row (`DrawFriendlyFire`) has the label on the left, a
+  `Controls::Toggle` (`##PartyFriendlyFire`) at the right edge; hovering
+  either shows a hint saying what friendly fire does. It is hidden while
+  `View::friendlyFire` is `UNAVAILABLE`. A click calls
+  `PartySync::SetFriendlyFire` and shows the requested value until the next
+  copied view (`requestedFriendlyFire`), so it does not flick back while the
+  server answers.
 
 - `PartyManager` draws it and `ChatWindow` places and begins it as it does
   the [player manager](#player-manager) (`BeginManager`, `##PartyManager`):

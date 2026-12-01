@@ -452,14 +452,6 @@ msgctxt "GameplayIsolateShoutEffectsComment"
 msgid "Keeps other players' shouts and powers out of your world."
 msgstr "讓其他玩家的龍吼與能力不影響你的世界。"
 
-msgctxt "GameplayDisableCollision"
-msgid "Disable collision"
-msgstr "停用碰撞"
-
-msgctxt "GameplayDisableCollisionComment"
-msgid "Lets you walk through other players."
-msgstr "讓你能穿過其他玩家。"
-
 msgctxt "GameplayUnsyncedLocationsComment"
 msgid "Interiors where you see and hear no other players. They still see you there."
 msgstr "你在其中看不到也聽不到其他玩家的室內地點。他們在那裡仍看得到你。"
@@ -1760,6 +1752,14 @@ msgstr "管理"
 msgctxt "PartyManageTitle"
 msgid "Manage party"
 msgstr "管理隊伍"
+
+msgctxt "PartyFriendlyFire"
+msgid "Friendly fire"
+msgstr "友軍傷害"
+
+msgctxt "PartyFriendlyFireHint"
+msgid "Party members can damage each other."
+msgstr "隊伍成員可以互相造成傷害。"
 
 msgctxt "PartyDisband"
 msgid "Disband"

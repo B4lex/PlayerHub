@@ -4,6 +4,7 @@
 #include "actor/AttackDispatch.h"
 #include "actor/GameplayPolicy.h"
 #include "actor/PrecisionIsolation.h"
+#include "actor/RemoteCollision.h"
 #include "actor/RemoteLights.h"
 #include "network/ServerClient.h"
 #include "runtime/GameThread.h"
@@ -34,6 +35,7 @@
 #include "sync/skeleton/PoseWindow.h"
 #include "sync/skeleton/SkeletonSync.h"
 #include "sync/voice/VoiceSync.h"
+#include "sync/damage/DamageSync.h"
 #include "sync/party/PartySync.h"
 #include "sync/trade/TradeSync.h"
 #include "sync/unsynced/UnsyncedCells.h"
@@ -219,6 +221,7 @@ namespace SyncCoordinator
             PlayerDetails::Accept(changes.inspections);
             TradeSync::QueueNetworkChanges(changes);
             PartySync::QueueNetworkChanges(changes);
+            DamageSync::QueueNetworkChanges(changes);
         }
 
         void PlayCheckpoints(Peers& a_peers)
@@ -408,6 +411,15 @@ namespace SyncCoordinator
             const auto remote = GetRemoteFrame(a_playerID, a_peer);
             PROFILE_ALLOCATIONS("SyncPeer");
             auto& lifecycle = a_peer.lifecycle;
+            const bool partyMember = PartySync::IsMember(a_playerID);
+            if (lifecycle.actor)
+            {
+                RemoteCollision::SetSolid(*lifecycle.actor, partyMember);
+            }
+            if (lifecycle.mount)
+            {
+                RemoteCollision::SetSolid(lifecycle.mount->actor, partyMember);
+            }
 
             // An unsynced cell holds nobody else, so its peers are treated as elsewhere.
             const bool isInLocalSpace
@@ -590,6 +602,7 @@ namespace SyncCoordinator
         PartySync::Sync(a_player, a_delta);
         if (!a_player)
         {
+            DamageSync::Sync(s_peers, nullptr, false);
             (void)UnsyncedCells::UpdateLocal(nullptr);
             VoiceChatSync::UpdateLocal(nullptr, false);
             return;
@@ -599,6 +612,7 @@ namespace SyncCoordinator
         OpenActivatedPlayerMenu(s_peers);
         const bool inWorld = PresenceSync::SyncPresence(LocalFrame{ .player = *a_player });
         VoiceChatSync::UpdateLocal(a_player, inWorld);
+        DamageSync::Sync(s_peers, a_player, inWorld);
         if (inWorld)
         {
             SyncLocalPlayer(*a_player, a_delta);

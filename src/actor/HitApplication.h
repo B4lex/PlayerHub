@@ -1,0 +1,33 @@
+#pragma once
+
+#include "protocol/HitState.h"
+#include "runtime/CodeDetour.h"
+
+#include <RE/Skyrim.h>
+
+#include <chrono>
+#include <cstddef>
+
+// A party member's hit on the local player, applied through the native actor hit
+// with the member's stand-in as the aggressor, so armor, block, perks, stagger,
+// reactions, blood, and sounds are the engine's own.
+namespace HitApplication
+{
+    using Clock = std::chrono::steady_clock;
+
+    // Three call detours, plus the victim XP calls' pointers (two sites on SE).
+    inline constexpr std::size_t kTrampolineSize
+        = 3 * CodeDetour::kCallDetourTrampolineSize + 2 * CodeDetour::kIndirectCallDetourTrampolineSize;
+
+    void InstallHooks();
+
+    // Game thread, every pass with a player: the block history.
+    void Update(RE::PlayerCharacter& a_player);
+
+    // Game thread. a_hitTime is the hit's estimated time on this client's clock.
+    void Apply(RE::PlayerCharacter& a_player, RE::Actor& a_standIn, const Multiplayer::Hit& a_hit,
+        Clock::time_point a_hitTime);
+
+    // The actor hit's and hit processing's thread: whether this is the hit Apply runs.
+    [[nodiscard]] bool IsNetworkHit(const RE::Actor* a_aggressor, const RE::TESObjectREFR* a_target);
+}

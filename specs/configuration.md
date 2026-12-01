@@ -305,9 +305,11 @@ buttons in the game's language.
 
 How other players' actions show and how far they reach into the local world,
 in two groups: Effects (`ShowSpellEffects`, `ShowShoutEffects`) and Isolation
-(`IsolateSpellEffects`, `IsolateShoutEffects`, `DisableCollision`). Each
+(`IsolateSpellEffects`, `IsolateShoutEffects`). Each
 applies to what this client shows of remote actors. Remote weapon attacks
 always hit nothing ([Remote actor](remote-actor.md#combat-isolation)).
+Collision with remote actors follows party membership, not a setting
+([Party](party.md#collision)).
 `GameplayPolicy` mirrors the section for the hooks that read it.
 
 | Key | Meaning | Default |
@@ -316,7 +318,6 @@ always hit nothing ([Remote actor](remote-actor.md#combat-isolation)).
 | `ShowShoutEffects` | Remote shouts and powers fire their spells; off, a shout still charges, speaks its words, and plays its release, without its breath, wave, projectile, or self effects, and a power casts nothing ([Combat presentation](combat-presentation.md#shout-and-power-receiver)) | `true` |
 | `IsolateSpellEffects` | Remote spells act on nothing; off, they act on the local world as a local NPC's would ([Combat presentation](combat-presentation.md#isolation-settings)) | `true` |
 | `IsolateShoutEffects` | The same for remote shouts and powers | `true` |
-| `DisableCollision` | The local player passes through remote actors; off, a network-placed remote actor or mount collides as a local NPC does, with the local player, NPCs, projectiles, clutter, traps, and trigger volumes ([Remote actor](remote-actor.md#solid-remote-actors)); weapon hits between them still do not land | `true` |
 
 The page ends with a button that opens the
 [unsynced locations](sync-pipeline.md#unsynced-locations)

@@ -1,0 +1,404 @@
+# Damage
+
+## Status
+
+Party hits through [Precision](#precision) and the party
+[bleedout](#bleedout)'s 10 s downtime and get-up health have not run in game. The engine
+assumptions below are unconfirmed in game, and `[combat]` defaults await the
+measurement pass.
+
+## Scope
+
+Party members damage each other with melee (swings, power attacks, bashes,
+unarmed) and bows, physical damage plus the health damage of weapon
+enchantments and poisons, while the leader has friendly fire on. A member is
+never killed while in a party, by a party hit or anything else: the death
+becomes the engine's essential bleedout, and the member recovers. Reviving a
+downed member and party checkpoints are planned on top of it.
+
+A hit travels as a unitless share measured in the attacker's world and
+converted in the victim's ([Units](#units)), so two modlists with different
+health and damage scales still trade hits that mean the same. The server checks
+each hit, applies the balance curve, and relays it.
+
+This system owns the hit: its units and yardstick, the capture on the
+attacker's stand-in, the server's rules and curve, the application to the local
+player, and party bleedout. The friendly fire setting belongs to
+[Party](party.md#friendly-fire); the messages and validation are in
+[Network](network.md#hits); the exception to the stand-in's hit isolation is in
+[Remote actor](remote-actor.md#combat-isolation); the leader's switch is in
+[UI overlay](ui-overlay.md#party-manager); rejection counts are in
+[Metrics](metrics.md#recording).
+
+Goal: with friendly fire on, a party member's melee hit or arrow on another
+member lands in the victim's world with the victim's own armor, block,
+resistances, perks, stagger, reaction, blood, and sound; the attacker sees and
+hears its own hit natively on the stand-in; a lethal hit downs the victim into
+bleedout instead of killing it.
+
+Non-goals:
+
+- Spells, shouts, and staves (later).
+- Open PvP outside a party, and enemies owned by the party leader: the
+  `Hit` message, its units, and the server's checks are shaped for both
+  (`target.enemy_id` is reserved, `TARGET_HEALTH` and `ATTACKER_BASE_HIT`
+  bases exist), but only party hits on players are accepted now.
+- A sneak bonus between players: a remote player's stand-in never really
+  detects anyone, so the bonus would apply to nearly every hit. The attacker
+  removes it, and the server drops the flag.
+- Skill XP from party hits: they never kill, so two members could level weapon
+  skills on each other without end.
+- A notice to members when the leader changes friendly fire.
+
+## Components
+
+| Module | Responsibility |
+| --- | --- |
+| `actor/DamageScale` | The yardstick: a reference enemy's health by level, read from vanilla records once after `kDataLoaded` |
+| `actor/HitCapture` | The attacker's party hit: the pass-through decision, the measure after `HitData::Populate`, the stand-in's neutralization, the recoil and XP detours, the queue |
+| `actor/HitApplication` | The victim's side: block history, conversion, the native actor hit with the stand-in as aggressor and its detours, effect spells |
+| `actor/PlayerBleedout` | The local player's essential flag while in a party and until it is back up, held through the engine's flag update; the party bleedout's downtime and get-up health |
+| `sync/damage/DamageSync` | Each pass: the eligible stand-ins for `HitCapture` and `PrecisionIsolation`, sending captured hits with sequences, applying received hits |
+| `protocol/HitState.h` | Plain hit values and their quantization |
+| `server/internal/validate/combat.go` | The `Hit` fields ([Network](network.md#hits)) |
+| `server/internal/hub/combat.go` | Party settings, the hit rules, the curve, latency, rejection counts |
+| `server/cmd/partybot` | `ff` and `hit` commands and printed received hits ([Party bot](party.md#party-bot)) |
+
+## Units
+
+A hit carries `O`, its damage divided by a measure both worlds compute for the
+same thing; the receiver multiplies by that measure in its own world. The basis
+names the measure:
+
+| Basis | Attacker divides by | Receiver multiplies by |
+| --- | --- | --- |
+| `REFERENCE_HEALTH` (player → player, the only one accepted) | the reference health at the victim's `Appearance.level` | its own reference health at its own level, then its defense |
+| `TARGET_HEALTH` (player → enemy, later) | that enemy's max health | the enemy's max health in the owner's world |
+| `ATTACKER_BASE_HIT` (enemy → player, later) | the enemy's basic attack damage | that enemy's basic attack in the victim's world |
+
+`O` is measured before the target's armor, resistances, and block, and without
+either side's difficulty multiplier. The attacker's perks, skill, power attack,
+and critical stay in it.
+
+### Reference health
+
+`DamageScale` reads `TESNPC::playerSkills.health`, which auto-calc fills at
+load, of the Skyrim.esm bandit melee templates `EncBandit01TemplateMelee`
+`00039CFD` through `EncBandit06TemplateMelee` `0001E611` (`0001BCD9`,
+`0001BCDA`, `0001E60D`, `0001E610` between), at their runtime
+`TESActorBaseData::GetLevel`. They own their stats, so an overhaul that edits
+them moves the yardstick with the modlist. Between tiers the value is linear;
+past the last it continues with the last slope; below the first it holds. A
+missing or zero record is skipped with a warning; with fewer than two left the
+yardstick is the Nord race's `startingHealth` plus (level − 1) ×
+`fNPCHealthLevelBonus`. Each tier is logged (`Damage yardstick tier`).
+
+Rejected yardsticks: the player's own max health, since putting level-ups into
+health would lower the damage the player deals; a running average over real
+fights, which is noisy and inflatable by farming weak targets.
+
+### Curve
+
+The server scales a PvP hit's whole share — physical plus effects —
+`O' = min(pvp_hit_cap, pvp_scale × pvp_pivot × (O / pvp_pivot)^pvp_exponent)`,
+then scales the physical part and each effect by `O' / O`, so the cap bounds the
+hit as a whole. An effect that rounds to 0 is dropped. `pvp_scale` is how much
+of a reference enemy a player is worth; `pvp_exponent` below 1 compresses gaps
+between modlists and builds (0.5 turns a 4× stronger attacker into a 2×
+stronger one); `pvp_pivot` is the share the exponent leaves unchanged. The
+receiver never sees the curve.
+
+## Capture
+
+`CombatIsolation`'s actor hit (ID 38627) asks `HitCapture::Begin` first: a hit
+whose aggressor is the local player and whose target is one of the stand-ins
+`DamageSync` listed, by a melee hit or an `ArrowProjectile`, runs the native
+actor hit inside a thread-local capture instead of being dropped. `DamageSync`
+lists the stand-ins of the connected members other than the local player, with
+each member's session and level, while the local player is in the world and
+friendly fire is `ON`; the list changes only when one of them does.
+
+The populate call detours (ID 38627 + 0x1C6 melee, ID 44001; + 0x1B7
+projectile, ID 44002) let `HitData::Populate` run, then:
+
+- read `physicalDamage`, divided by `bonusHealthDamageMult` (+0x70) when
+  `kSneakAttack` is set; the flags; `stagger`; the weapon and its type;
+- add the effects ([Effects](#effects)) measured in the same yardstick;
+- neutralize the `HitData` for the stand-in: `stagger`, `percentBlocked`, and
+  `reflectedDamage` to 0, +0x70 to 1, and clear `kTimedBash`, `kFatal`,
+  `kCriticalOnDeath`, `kDismemberLimb`, `kExplodeLimb`, `kCrippleLimb`,
+  `kDisarm`, `kDisableWeapon`, and `kSneakAttack` (which drives the sneak XP
+  and message). `kBlocked` stays, so the impact still shows a blocked hit;
+- mark the stand-in in `ActorRegistry`, so `SurvivalPolicy`'s `TESHitEvent`
+  sink skips that hit's observation and `GraphRecovery` reverts nothing;
+- queue the hit (32 at most) and log `Captured party hit` with the share,
+  damage, yardstick, and level.
+
+The detour only reads, writes the `HitData`, and queues, since the projectile
+path may run off the main thread. `DamageSync` drains the queue each pass,
+drops hits for a member who left or while friendly fire went off, numbers the
+rest per connection, and sends them.
+
+The rest of the native hit gives the attacker its own feedback: impact sound and
+blood from the impact data set, decals, hit shaders, hit stop and camera shake,
+block sparks, weapon charge and poison doses spent, and its on-hit perks. Blood
+and impact mods keep working, since they hook the same path. What it would do
+to the stand-in is cut where the hit decides it:
+
+- health: `SurvivalPolicy`'s damage and kill guards;
+- combat and hostility: the 37534, 37537, and 38561 hooks;
+- crime and assault: the runtime base has no factions;
+- hit lines and grunts: `ReactionSuppression`;
+- knockbacks: the `KnockExplosion` hook;
+- poisons and harmful enchantment effects: the magic firewall;
+- the recoil hit processing requests (ID 38586 + 0x10D5, SE 37633 + 0xEAD,
+  through ID 44673, SE 43467, kind `0x1D`, the hit actor second): skipped for
+  any registered actor, which hit processing reaches only through a party hit;
+- the attacker's weapon XP, the `UseSkill` vcall (`[rax + 0x7B8]`, vfunc
+  `0xF7`) at ID 38627 + 0x2D2 (SE 37673 + 0x2C8): a 6-byte
+  `call [rip+disp]` to a thunk that skips it during a capture and otherwise
+  makes the same vcall.
+
+The stand-in's own replayed swing still hits nothing (ID 38603 is unchanged).
+
+### Precision
+
+Precision drops the vanilla hit frame's targets for an actor with an active
+attack collision and hits only bodies in its own Havok world, where remote
+actors are [excluded](remote-actor.md#precision). `DamageSync` therefore passes
+the same stand-ins it gives `HitCapture` to `PrecisionIsolation::SetHittable`,
+which keeps them in Precision's world, and Precision's actor hit then reaches
+`HitCapture::Begin` like a vanilla one. Precision's pre-hit callback lets
+through only the local player's hits on those stand-ins (`HitCapture::IsTarget`),
+so their replayed swings, which get attack collisions there too, hit nothing.
+A bash has no Precision attack collision and takes the vanilla path.
+
+### Effects
+
+A melee hit reads the hand's `InventoryEntryData`: its enchantment while its
+charge is above 0 (or it has none), and its `ExtraPoison` with doses left. An
+arrow reads the `ArrowProjectile`'s enchantment and poison. Each effect whose
+archetype is a value modifier (plain, dual, or peak) on health and that is
+hostile or detrimental counts as magnitude × max(1, duration) and takes its
+type from its resistance: `FIRE`, `FROST`, `SHOCK`, `POISON`, otherwise
+`HEALTH`; a poison's effects all count as `POISON`, since the engine resists a
+poison as a whole. Effects of one type merge, at most four.
+
+## Application
+
+`DamageSync` applies each received hit on the game thread, from the attacker's
+stand-in; a hit from someone who is not a member, while friendly fire is off,
+or without a spawned stand-in is dropped with a debug line.
+`HitApplication::Apply` drops it while the player is dead, the game is paused
+by a menu, or the player is [down](#bleedout). Otherwise:
+
+- Block: the player's block at the hit's estimated time — its receipt less the
+  server's `age_ms` and half the client's measured round trip — from a history
+  of block changes over the last 3 s, blocking if it blocked at any moment
+  within 0.15 s of that time.
+- Conversion: damage = `O` × the player's own reference health; each effect
+  likewise.
+- The native hit: ID 38627 is called as `(stand-in, player, null, leftHand)`
+  with a game-thread context set, which `CombatIsolation` and `SpellIsolation`
+  (hit processing, ID 38586) let through. The context's detours:
+
+| Site | AE | SE | Change |
+| --- | --- | --- | --- |
+| Populate → armor and block (44014, SE 42842) | 44001 + 0x358 | 42832 + 0x37C | `totalDamage` = the converted damage after `kModIncomingDamage` for the player with the stand-in and its weapon; `stagger` from the wire; `criticalEffect` cleared and +0x70 = 1; `kCritical` and `kSneakAttack` cleared; `kPowerAttack`, `kTimedBash`, `kLeftHand`, and `kBash` set from the wire |
+| Armor and block → `IsBlocking` (37952, SE 36927) | 44014 + 0x21C | 42842 + 0x231 | the history's block decision |
+| Hit processing → `DoDamage` (37335, SE 36345) | 38586 + 0x4A7 | 37633 + 0x397 | `dontAdjustDifficulty` set |
+| Victim block or armor XP, `UseSkill` vcall | 38627 + 0x460 | 37673 + 0x349, + 0x376 (`41 FF 90`) | skipped |
+
+  The engine then does armor, block, perks, stagger, the hit reaction, blood,
+  sounds, and `TESHitEvent` as for any hit.
+- Effects: each as a runtime fire-and-forget self spell copied from
+  Candlelight (`00043324`) onto a vanilla contact damage effect, cast by the
+  player's instant caster on itself with a magnitude override per second over
+  its whole seconds, so the player's resistances apply natively: fire
+  `0004605A`, frost `0004605B`, shock `0004605C` (the frost and shock effects
+  also drain stamina and magicka as they do in vanilla), poison `00105831`
+  (`PoisonResist`), plain health `000EA075` (no resistance). One spell per type
+  and duration, created when first used and never deleted.
+- A log line, `Applied party hit`, gives the share, damage, yardstick, block,
+  health before and after, and whether the hit was lethal.
+
+### Bleedout
+
+While the local player is in a party (`PartyState` ID not 0), whatever the
+friendly fire setting, `PlayerBleedout` keeps its reference-level
+`Actor::BOOL_FLAGS::kEssential` (+0x204 bit 18 on AE) set; the base record is
+never touched. Every kill then ends in the engine's essential bleedout, as for
+a vanilla essential actor: an enemy, a fall, a trap, drowning, a lingering
+effect, a party hit, and a script's or the console's kill.
+
+The engine owns that bit: the essential flag update (ID 37227, SE 36245)
+rebuilds the essential and protected bits from the base record's flags and the
+reference's quest aliases. The player's update (ID 40447) runs it every frame,
+`Actor::Update` (ID 37347) for every high-process actor, and the kill handler
+at its start, so a bit set from outside is gone before any kill reads it. An
+entry detour on the flag update sets the bit again after the engine's value
+for the player while the protection holds; when the protection ends,
+`PlayerBleedout` runs the update once so the engine's own value returns at
+once.
+
+The engine decides a kill outside the damage that causes it:
+`HandleHealthDamage` (Actor vfunc 0x104, ID 38606) sees health at or below 0
+and calls `Actor::Kill` (ID 37316), which queues a kill task (ID 36911, task
+type 10) that the task queue (ID 36993, run by ID 36991) usually defers. When
+the task runs, `PlayerCharacter::KillImpl` (vfunc 0x10E, ID 40733) calls the
+kill handler (ID 37896, SE 36872), which runs the flag update and then, with
+the bit set, finds that `CanBeKilledBy` (ID 37229, SE 36247) refuses and puts
+the player into essential-down (life state 7) through `SetLifeState` (ID 37612,
+SE 36604), which plays the bleedout, switches the camera, and toggles the
+controls. The handler takes this path only while
+`bEssentialTakeNoDamage:GamePlay` is on, the default; with it off an essential
+actor is killed. Essential health may go down to `fEssentialNPCMinimumHealth`
+(-30 by default) through `CheckClampDamageModifier` (vfunc 0x127), which is why
+a lethal hit leaves health below 0.
+
+The engine ends essential-down on its own. Entering it starts
+`AIProcess::essentialDownTimer` at 2 s (`fEssentialDeathTime` for an NPC in
+combat); `Actor::Update` (ID 37347) counts it down unless
+`kNoBleedoutRecovery` is set, and at 0 stops combat, sets the actor alive, and
+refills its health. The health-change callback (ID 38492, SE 37543) does the
+same as soon as health
+rises to 1 or more through `ModActorValue` while the timer is positive, and
+with the timer at 0 only sets the actor alive. The engine never regenerates an
+essential-down player: `PlayerCharacter::Update` (ID 40447) skips its
+regeneration step (ID 38785, SE 37831) while `IsDead(false)` holds, which
+counts essential-down as dead. That step regenerates for the clock time since
+`Actor::lastUpdate`, so its first run after a get-up covers the whole
+downtime.
+
+A bleedout that begins while the player is in a party lasts
+`kDownSeconds` (10 s), counted in clamped frame time, and ends at
+`kGetUpHealthShare` (10%) of maximum health, fortify effects included, at
+least 1. Each pass while it lasts, `PlayerBleedout` holds the engine's timer
+far above the remaining time, so the engine never gets the player up first,
+and sets the health damage modifier (`Actor::healthModifiers`) directly to
+minus the maximum, so health stays at exactly 0 without the callback getting
+the player up. Health therefore never rises while the player is down, so
+peers' party bars stay empty, and the get-up works even after the killing
+blow, or a hit while down, left health below 0. After
+each write it marks the cached health stale (ID 38483, SE 37534), as
+`ModActorValue` does: `GetActorValue` returns `AIProcess::cachedValues` while
+it is fresh, and the callback adds the rise to that value, so a stale cache
+holding the killing blow's health kept the player down at the end. Each pass
+also sets `lastUpdate` to `ProcessLists::GetSystemTimeClock`, so the downtime
+never counts as regeneration time and the player gets up at the get-up
+health. At the
+end it restores 1 health through `ModActorValue`, which runs the engine's own
+get-up (stop combat, alive, refill), and in the same call damages health back
+to the get-up health, so the full bar never shows. If the player is still down
+afterwards, it logs `Party bleedout get-up failed` and tries again a second
+later. While a script's `kNoBleedoutRecovery` is set, the player stays down
+past the end, as the engine's timer would. A party that ends during the
+bleedout does not shorten it. An essential-down that begins outside a party,
+such as from a quest alias, keeps the engine's timer and refill.
+
+`PartySync::Sync` updates the protection each pass, before `DamageSync`
+applies hits. The player counts as down while essential-down, or alive at 0
+health or less with its kill still queued. The protection lasts while the
+player is in a party or down: a party that ends while the player is down, by
+leaving, a kick, the party ending, or a disconnect, keeps it until the player
+is back up, because `Actor::Update` kills an essential-down actor whose flag is
+off. Party hits are dropped while the player is down. Log lines:
+`Party death protection on` and `off`, `Entered bleedout` and `Left bleedout`
+(with whether the bleedout is held, the health, and the seconds spent down).
+
+A save stores the flag word, but the player's first update after a load
+rebuilds the bit, so the protection never outlives the session in a save. On
+`kPreLoadGame` and `kNewGame` the protection forgets its state; on
+`kPostLoadGame`, `PartySync::OnGameLoaded` applies it again at once, so a save
+made while down and loaded in a party stays down, for a full `kDownSeconds`
+from the load.
+
+The kill path's IDs other than the flag update, `CanBeKilledBy`,
+`SetLifeState`, and the kill handler, and the get-up through the timer and
+the health-change callback, were read on AE only.
+
+Peers see the bleedout through a `bleedout` [pose window](remote-actor.md#source-window)
+reaction.
+
+## Engine assumptions
+
+1. A party hit on a stand-in shows sound and blood, and no stagger, recoil,
+   graph revert, or XP; a blocked hit shows the block impact.
+2. The camera, controls, and getting up behave for the player as for an
+   essential NPC, and health written to the damage modifier during the
+   bleedout shows on the health bar with no other effect.
+3. The victim's armor, block, and `kModIncomingDamage` perks change the damage
+   taken, and difficulty does not; `HandleEntryPoint(kModIncomingDamage, player,
+   stand-in, weapon, &damage)` matches the engine's arguments.
+4. Whether stand-ins collect arrows in their inventory.
+5. What a poise or stagger combat mod acting on `TESHitEvent` or the hit path
+   does to the stand-in on a party hit; damage stays guarded.
+6. The stand-in's runtime base has no perks, so its `kModIncomingDamage` does
+   not enter the attacker's measure.
+7. The bandit templates' runtime levels and health, in vanilla and an overhaul.
+8. ID 44673's second argument (SE 43467) is the hit actor whose recoil it
+   requests, and its return value is unused at that call.
+9. `UseSkill` takes a fifth argument on the stack, which the thunks forward.
+10. A self spell's hostile damage effect cast by the player on itself is
+    resisted by the player's resistances.
+11. Hit processing runs inline for the native hit, not through the task queue
+    (ID 36905), since `Apply` calls it on the main thread.
+12. SE 1.5.97 queues the kill, rebuilds the flag in its updates, and gets an
+    essential-down actor up through its timer and the health-change callback
+    the same way as AE.
+13. No other mod raises an essential-down player's health through
+    `ModActorValue`; one that did would get the player up early with full
+    health.
+14. Precision's hit stop, hit impulse, and `Precision_Hit*` graph events on a
+    hittable stand-in hit by the local player do not disturb its replay, and
+    its active ragdoll does not change how it moves or collides.
+15. `kPostLoadGame` comes before the engine's first actor update of the loaded
+    game.
+16. The engine keeps an essential player out of kill moves, as it does an
+    essential NPC.
+
+## Acceptance criteria
+
+1. With friendly fire `OFF` or `UNAVAILABLE`, a member's hit on another member's
+   stand-in is dropped as before and nothing is sent.
+2. With it `ON`, a melee hit or arrow on a member's stand-in plays the native
+   impact for the attacker, leaves the stand-in unharmed and unstaggered, gives
+   no XP, and sends one `Hit`, also when the attacker has Precision installed
+   and the victim does not, or the reverse.
+3. The victim takes the hit with its own armor, block, resistances, and perks,
+   staggers and reacts natively, and gets no block or armor XP.
+4. A hit blocked by the victim within 0.15 s of its estimated time counts as
+   blocked.
+5. Weapon enchantment and poison health damage reach the victim as resisted
+   damage of their type.
+6. While in a party, any lethal damage or kill, a party hit's or a local
+   enemy's, a fall's, or a script's, downs the player into bleedout instead
+   of killing it; it recovers and is not killed while down; peers see the
+   bleedout. It stays down for 10 s with an empty health bar, then gets up
+   with a tenth of its maximum health. Outside a party the player dies as in
+   vanilla.
+7. The server drops a hit between non-members, with friendly fire off, across
+   spaces, beyond reach, over the rate, with another basis, or with a stale
+   sequence, and counts each reason.
+8. A party that ends while the player is down leaves it down until it gets up;
+   from then on it dies as in vanilla.
+9. A save made while protected and not down, loaded outside a party, leaves
+   the player as essential as it was before the party.
+
+## Known limitations
+
+- Effect magnitudes are the items' own: the attacker's magic perks that scale
+  enchantments or poisons at the hit do not enter the share.
+- A hit from a member whose stand-in is not spawned here, such as an arrow from
+  beyond the interest radius, is dropped.
+- The victim's impact uses its stand-in's current weapon; for an arrow it is the
+  bow's impact, and no arrow is seen in flight.
+- A save made while down and loaded outside a party has no protection, so the
+  engine kills the player on its first update.
+- While the protection holds, a quest alias or base record change that would
+  make the player non-essential has no effect until it ends.
+- `[combat]` defaults are placeholders until the measurement pass (vanilla and
+  one overhaul, same weapons) sets them.
+- Another plugin's Precision weapon-against-weapon callback, such as a parry
+  mod's, still sees a hittable stand-in's attack collisions: Precision runs it
+  in its contact listener, outside the pre-hit callback.

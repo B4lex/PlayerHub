@@ -3,6 +3,7 @@
 #include "ui/Fonts.h"
 #include "ui/widgets/Controls.h"
 
+#include <algorithm>
 #include <cmath>
 
 namespace UI
@@ -42,11 +43,38 @@ namespace UI
         {
             return;
         }
-        static_cast<void>(PartySync::CopyView(revision, view));
+        if (PartySync::CopyView(revision, view))
+        {
+            requestedFriendlyFire.reset();
+        }
         if (!view.localLeader)
         {
             Close();
         }
+    }
+
+    void PartyManager::DrawFriendlyFire()
+    {
+        if (view.friendlyFire == Multiplayer::FriendlyFire::kUnavailable)
+        {
+            return;
+        }
+        const auto& style = ImGui::GetStyle();
+        ImGui::Dummy(ImVec2{ 0.0F, style.ItemSpacing.y });
+        const auto right = ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x;
+        ImGui::AlignTextToFramePadding();
+        const auto* hint = Text::GetCString(Text::ID::kPartyFriendlyFireHint);
+        ImGui::TextUnformatted(Text::GetCString(Text::ID::kPartyFriendlyFire));
+        ImGui::SetItemTooltip("%s", hint);
+        ImGui::SameLine();
+        ImGui::SetCursorPosX(right - Controls::GetToggleWidth());
+        bool on = requestedFriendlyFire.value_or(view.friendlyFire == Multiplayer::FriendlyFire::kOn);
+        if (Controls::Toggle("##PartyFriendlyFire", on))
+        {
+            requestedFriendlyFire = on;
+            PartySync::SetFriendlyFire(on);
+        }
+        ImGui::SetItemTooltip("%s", hint);
     }
 
     void PartyManager::Draw()
@@ -61,10 +89,13 @@ namespace UI
         ImGui::PushFont(Fonts::GetHeading(), style.FontSizeBase * kTitleScale);
         ImGui::TextUnformatted(Text::GetCString(Text::ID::kPartyManageTitle));
         ImGui::PopFont();
+        const auto titleBottom = ImGui::GetCursorPosY();
         ImGui::SetCursorPos(ImVec2{ right - ImGui::GetFrameHeight(), top });
         if (Controls::IconButton("##PartyManagerClose", Controls::Icon::kClose))
         {
             Close();
         }
+        ImGui::SetCursorPosY((std::max)(titleBottom, ImGui::GetCursorPosY()));
+        DrawFriendlyFire();
     }
 }

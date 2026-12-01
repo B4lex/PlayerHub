@@ -20,7 +20,6 @@ namespace GameplayPolicy
 
     [[nodiscard]] bool ShowsSpellEffects();
     [[nodiscard]] bool ShowsShoutEffects();
-    [[nodiscard]] bool DisablesCollision();
 
     [[nodiscard]] Source Classify(const RE::MagicItem* a_item);
     [[nodiscard]] Source Classify(const RE::Projectile& a_projectile);

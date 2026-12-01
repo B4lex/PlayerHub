@@ -48,6 +48,7 @@ type Report struct {
 	TopPlayers     []TopPlayer     `json:"topPlayers"`
 	Disconnects    []ReasonCount   `json:"disconnects"`
 	Refusals       []RefusalSeries `json:"refusals"`
+	HitRejections  []RefusalSeries `json:"hitRejections"`
 }
 
 type Summary struct {
@@ -151,7 +152,11 @@ func (s *Store) Report(name string, loc *time.Location, now time.Time) (Report, 
 	if err := s.reportPlayers(&report, loc, from, now); err != nil {
 		return Report{}, err
 	}
-	if err := s.reportRefusals(&report); err != nil {
+	var err error
+	if report.Refusals, err = s.reportCounts("refusals", &report); err != nil {
+		return Report{}, err
+	}
+	if report.HitRejections, err = s.reportCounts("hit_rejections", &report); err != nil {
 		return Report{}, err
 	}
 	return report, nil
@@ -516,11 +521,12 @@ func (s *Store) reportPlayers(report *Report, loc *time.Location, from, now time
 	return nil
 }
 
-func (s *Store) reportRefusals(report *Report) error {
-	rows, err := s.db.Query(`SELECT at, reason, count FROM refusals WHERE at >= ? AND at <= ?`,
+// reportCounts reads table, one of the (at, reason, count) tables, into series by reason.
+func (s *Store) reportCounts(table string, report *Report) ([]RefusalSeries, error) {
+	rows, err := s.db.Query(`SELECT at, reason, count FROM `+table+` WHERE at >= ? AND at <= ?`,
 		time.UnixMilli(report.FromMs).Truncate(time.Hour).UnixMilli(), report.ToMs)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer rows.Close()
 	byReason := map[string]*RefusalSeries{}
@@ -529,7 +535,7 @@ func (s *Store) reportRefusals(report *Report) error {
 		var reason string
 		var count int
 		if err := rows.Scan(&at, &reason, &count); err != nil {
-			return err
+			return nil, err
 		}
 		series := byReason[reason]
 		if series == nil {
@@ -540,14 +546,14 @@ func (s *Store) reportRefusals(report *Report) error {
 		series.Counts[max(0, bucketOf(report.Coarse.AtMs, at))] += count
 	}
 	if err := rows.Err(); err != nil {
-		return err
+		return nil, err
 	}
-	report.Refusals = []RefusalSeries{}
+	all := []RefusalSeries{}
 	for _, series := range byReason {
-		report.Refusals = append(report.Refusals, *series)
+		all = append(all, *series)
 	}
-	slices.SortFunc(report.Refusals, func(a, b RefusalSeries) int {
+	slices.SortFunc(all, func(a, b RefusalSeries) int {
 		return cmp.Or(cmp.Compare(b.Total, a.Total), cmp.Compare(a.Reason, b.Reason))
 	})
-	return nil
+	return all, nil
 }
