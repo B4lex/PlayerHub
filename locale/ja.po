@@ -459,14 +459,6 @@ msgctxt "GameplayIsolateShoutEffectsComment"
 msgid "Keeps other players' shouts and powers out of your world."
 msgstr "他のプレイヤーのシャウトとパワーがあなたの世界に影響しないようにします。"
 
-msgctxt "GameplayDisableCollision"
-msgid "Disable collision"
-msgstr "衝突を無効化"
-
-msgctxt "GameplayDisableCollisionComment"
-msgid "Lets you walk through other players."
-msgstr "他のプレイヤーをすり抜けられるようにします。"
-
 msgctxt "GameplayUnsyncedLocationsComment"
 msgid "Interiors where you see and hear no other players. They still see you there."
 msgstr "他のプレイヤーが見えず、声も聞こえない屋内です。相手からはそこでもあなたが見えます。"
@@ -1788,6 +1780,14 @@ msgstr "管理"
 msgctxt "PartyManageTitle"
 msgid "Manage party"
 msgstr "パーティー管理"
+
+msgctxt "PartyFriendlyFire"
+msgid "Friendly fire"
+msgstr "フレンドリーファイア"
+
+msgctxt "PartyFriendlyFireHint"
+msgid "Party members can damage each other."
+msgstr "パーティーメンバー同士でダメージを与えられます。"
 
 msgctxt "PartyDisband"
 msgid "Disband"

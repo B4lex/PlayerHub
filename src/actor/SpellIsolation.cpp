@@ -3,6 +3,7 @@
 #include "actor/ActorRegistry.h"
 #include "actor/EffectPresentation.h"
 #include "actor/GameplayPolicy.h"
+#include "actor/HitApplication.h"
 #include "actor/SelfEffects.h"
 #include "runtime/Profiling.h"
 
@@ -297,7 +298,8 @@ namespace SpellIsolation
             static void Thunk(RE::Actor* a_target, RE::HitData& a_hitData)
             {
                 PROFILE_HOOK(s_hitDataProfile);
-                if (ActorRegistry::IsRegistered(a_hitData.aggressor)
+                if (ActorRegistry::IsRegistered(a_hitData.aggressor) && !HitApplication::IsNetworkHit(
+                        a_hitData.aggressor.get().get(), a_target)
                     && (ActorRegistry::IsRegistered(a_target)
                         || !GameplayPolicy::MayAffectWorld(ClassifyHit(a_hitData))))
                 {

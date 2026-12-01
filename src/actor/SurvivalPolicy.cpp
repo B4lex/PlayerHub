@@ -129,6 +129,10 @@ namespace SurvivalPolicy
                 }
 
                 auto* actor = a_event->target->As<RE::Actor>();
+                if (ActorRegistry::ConsumePartyHitMark(actor))
+                {
+                    return RE::BSEventNotifyControl::kContinue;
+                }
                 const auto [actorHandle, requestCount] = ActorRegistry::RequestHitObservation(actor);
                 if (requestCount != 0 && ShouldLogOccurrence(requestCount))
                 {

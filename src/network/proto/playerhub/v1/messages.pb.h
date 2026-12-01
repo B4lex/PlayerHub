@@ -46,6 +46,40 @@ typedef enum _playerhub_v1_TradeCloseReason {
     playerhub_v1_TradeCloseReason_TRADE_CLOSE_REASON_TRANSFORMED = 11
 } playerhub_v1_TradeCloseReason;
 
+typedef enum _playerhub_v1_HitKind {
+    playerhub_v1_HitKind_HIT_KIND_UNSPECIFIED = 0,
+    playerhub_v1_HitKind_HIT_KIND_MELEE = 1,
+    playerhub_v1_HitKind_HIT_KIND_BASH = 2,
+    playerhub_v1_HitKind_HIT_KIND_ARROW = 3
+} playerhub_v1_HitKind;
+
+/* Bits of Hit.flags. */
+typedef enum _playerhub_v1_HitFlag {
+    playerhub_v1_HitFlag_HIT_FLAG_NONE = 0,
+    playerhub_v1_HitFlag_HIT_FLAG_POWER_ATTACK = 1,
+    playerhub_v1_HitFlag_HIT_FLAG_LEFT_HAND = 2,
+    playerhub_v1_HitFlag_HIT_FLAG_TIMED_BASH = 4,
+    playerhub_v1_HitFlag_HIT_FLAG_CRITICAL = 8,
+    playerhub_v1_HitFlag_HIT_FLAG_SNEAK = 16
+} playerhub_v1_HitFlag;
+
+/* What a hit's shares are measured against; the receiver multiplies by the same measure in its world. */
+typedef enum _playerhub_v1_HitBasis {
+    playerhub_v1_HitBasis_HIT_BASIS_UNSPECIFIED = 0,
+    playerhub_v1_HitBasis_HIT_BASIS_REFERENCE_HEALTH = 1,
+    playerhub_v1_HitBasis_HIT_BASIS_TARGET_HEALTH = 2,
+    playerhub_v1_HitBasis_HIT_BASIS_ATTACKER_BASE_HIT = 3
+} playerhub_v1_HitBasis;
+
+typedef enum _playerhub_v1_HitEffectType {
+    playerhub_v1_HitEffectType_HIT_EFFECT_TYPE_UNSPECIFIED = 0,
+    playerhub_v1_HitEffectType_HIT_EFFECT_TYPE_FIRE = 1,
+    playerhub_v1_HitEffectType_HIT_EFFECT_TYPE_FROST = 2,
+    playerhub_v1_HitEffectType_HIT_EFFECT_TYPE_SHOCK = 3,
+    playerhub_v1_HitEffectType_HIT_EFFECT_TYPE_POISON = 4,
+    playerhub_v1_HitEffectType_HIT_EFFECT_TYPE_HEALTH = 5
+} playerhub_v1_HitEffectType;
+
 typedef enum _playerhub_v1_ChatRejection {
     playerhub_v1_ChatRejection_CHAT_REJECTION_NONE = 0,
     playerhub_v1_ChatRejection_CHAT_REJECTION_INVALID = 1,
@@ -75,6 +109,13 @@ typedef enum _playerhub_v1_PartyInviteCloseReason {
     playerhub_v1_PartyInviteCloseReason_PARTY_INVITE_CLOSE_REASON_CANCELLED = 7,
     playerhub_v1_PartyInviteCloseReason_PARTY_INVITE_CLOSE_REASON_DISCONNECTED = 8
 } playerhub_v1_PartyInviteCloseReason;
+
+typedef enum _playerhub_v1_FriendlyFire {
+    /* The server does not allow party damage. */
+    playerhub_v1_FriendlyFire_FRIENDLY_FIRE_UNAVAILABLE = 0,
+    playerhub_v1_FriendlyFire_FRIENDLY_FIRE_OFF = 1,
+    playerhub_v1_FriendlyFire_FRIENDLY_FIRE_ON = 2
+} playerhub_v1_FriendlyFire;
 
 typedef enum _playerhub_v1_PartyChange {
     /* A refresh, or the state a connection is sent after its roster. */
@@ -236,6 +277,42 @@ typedef struct _playerhub_v1_PartyVitals {
     uint32_t health;
 } playerhub_v1_PartyVitals;
 
+/* From the leader: the party's settings. */
+typedef struct _playerhub_v1_PartySettings {
+    bool friendly_fire;
+} playerhub_v1_PartySettings;
+
+typedef struct _playerhub_v1_HitEffect {
+    playerhub_v1_HitEffectType type;
+    /* The share over the whole duration, x 10000 like Hit.physical. */
+    uint32_t amount;
+    uint32_t duration_ms;
+} playerhub_v1_HitEffect;
+
+/* From a client: a hit it dealt. From the server: a hit the recipient took, with session_id the
+ attacker's and age_ms set. */
+typedef struct _playerhub_v1_Hit {
+    uint32_t sequence;
+    pb_size_t which_target;
+    union {
+        uint64_t session_id;
+    } target;
+    playerhub_v1_HitKind kind;
+    /* HitFlag bits. */
+    uint32_t flags;
+    playerhub_v1_HitBasis basis;
+    /* The share before the target's defense, x 10000. */
+    uint32_t physical;
+    pb_size_t effects_count;
+    playerhub_v1_HitEffect effects[4];
+    /* The engine's stagger magnitude, x 1000. */
+    uint32_t stagger;
+    bool has_weapon;
+    playerhub_v1_FormRef weapon;
+    uint32_t weapon_type;
+    uint32_t age_ms;
+} playerhub_v1_Hit;
+
 typedef struct _playerhub_v1_ClientMessage {
     pb_size_t which_message;
     union {
@@ -265,6 +342,8 @@ typedef struct _playerhub_v1_ClientMessage {
         playerhub_v1_PartyLeave party_leave;
         playerhub_v1_PartyKick party_kick;
         playerhub_v1_PartyVitals party_vitals;
+        playerhub_v1_PartySettings party_settings;
+        playerhub_v1_Hit hit;
     } message;
 } playerhub_v1_ClientMessage;
 
@@ -457,6 +536,7 @@ typedef struct _playerhub_v1_PartyState {
     playerhub_v1_PartyMember members[5];
     playerhub_v1_PartyChange change;
     uint64_t subject;
+    playerhub_v1_FriendlyFire friendly_fire;
 } playerhub_v1_PartyState;
 
 typedef struct _playerhub_v1_ServerMessage {
@@ -492,6 +572,7 @@ typedef struct _playerhub_v1_ServerMessage {
         playerhub_v1_PartyInviteClose party_invite_close;
         playerhub_v1_PartyState party_state;
         playerhub_v1_PartyVitals party_vitals;
+        playerhub_v1_Hit hit;
     } message;
 } playerhub_v1_ServerMessage;
 
@@ -517,6 +598,22 @@ extern "C" {
 #define _playerhub_v1_TradeCloseReason_MAX playerhub_v1_TradeCloseReason_TRADE_CLOSE_REASON_TRANSFORMED
 #define _playerhub_v1_TradeCloseReason_ARRAYSIZE ((playerhub_v1_TradeCloseReason)(playerhub_v1_TradeCloseReason_TRADE_CLOSE_REASON_TRANSFORMED+1))
 
+#define _playerhub_v1_HitKind_MIN playerhub_v1_HitKind_HIT_KIND_UNSPECIFIED
+#define _playerhub_v1_HitKind_MAX playerhub_v1_HitKind_HIT_KIND_ARROW
+#define _playerhub_v1_HitKind_ARRAYSIZE ((playerhub_v1_HitKind)(playerhub_v1_HitKind_HIT_KIND_ARROW+1))
+
+#define _playerhub_v1_HitFlag_MIN playerhub_v1_HitFlag_HIT_FLAG_NONE
+#define _playerhub_v1_HitFlag_MAX playerhub_v1_HitFlag_HIT_FLAG_SNEAK
+#define _playerhub_v1_HitFlag_ARRAYSIZE ((playerhub_v1_HitFlag)(playerhub_v1_HitFlag_HIT_FLAG_SNEAK+1))
+
+#define _playerhub_v1_HitBasis_MIN playerhub_v1_HitBasis_HIT_BASIS_UNSPECIFIED
+#define _playerhub_v1_HitBasis_MAX playerhub_v1_HitBasis_HIT_BASIS_ATTACKER_BASE_HIT
+#define _playerhub_v1_HitBasis_ARRAYSIZE ((playerhub_v1_HitBasis)(playerhub_v1_HitBasis_HIT_BASIS_ATTACKER_BASE_HIT+1))
+
+#define _playerhub_v1_HitEffectType_MIN playerhub_v1_HitEffectType_HIT_EFFECT_TYPE_UNSPECIFIED
+#define _playerhub_v1_HitEffectType_MAX playerhub_v1_HitEffectType_HIT_EFFECT_TYPE_HEALTH
+#define _playerhub_v1_HitEffectType_ARRAYSIZE ((playerhub_v1_HitEffectType)(playerhub_v1_HitEffectType_HIT_EFFECT_TYPE_HEALTH+1))
+
 #define _playerhub_v1_ChatRejection_MIN playerhub_v1_ChatRejection_CHAT_REJECTION_NONE
 #define _playerhub_v1_ChatRejection_MAX playerhub_v1_ChatRejection_CHAT_REJECTION_NOT_IN_PARTY
 #define _playerhub_v1_ChatRejection_ARRAYSIZE ((playerhub_v1_ChatRejection)(playerhub_v1_ChatRejection_CHAT_REJECTION_NOT_IN_PARTY+1))
@@ -528,6 +625,10 @@ extern "C" {
 #define _playerhub_v1_PartyInviteCloseReason_MIN playerhub_v1_PartyInviteCloseReason_PARTY_INVITE_CLOSE_REASON_UNSPECIFIED
 #define _playerhub_v1_PartyInviteCloseReason_MAX playerhub_v1_PartyInviteCloseReason_PARTY_INVITE_CLOSE_REASON_DISCONNECTED
 #define _playerhub_v1_PartyInviteCloseReason_ARRAYSIZE ((playerhub_v1_PartyInviteCloseReason)(playerhub_v1_PartyInviteCloseReason_PARTY_INVITE_CLOSE_REASON_DISCONNECTED+1))
+
+#define _playerhub_v1_FriendlyFire_MIN playerhub_v1_FriendlyFire_FRIENDLY_FIRE_UNAVAILABLE
+#define _playerhub_v1_FriendlyFire_MAX playerhub_v1_FriendlyFire_FRIENDLY_FIRE_ON
+#define _playerhub_v1_FriendlyFire_ARRAYSIZE ((playerhub_v1_FriendlyFire)(playerhub_v1_FriendlyFire_FRIENDLY_FIRE_ON+1))
 
 #define _playerhub_v1_PartyChange_MIN playerhub_v1_PartyChange_PARTY_CHANGE_NONE
 #define _playerhub_v1_PartyChange_MAX playerhub_v1_PartyChange_PARTY_CHANGE_DISBANDED
@@ -558,6 +659,12 @@ extern "C" {
 
 
 
+
+
+#define playerhub_v1_HitEffect_type_ENUMTYPE playerhub_v1_HitEffectType
+
+#define playerhub_v1_Hit_kind_ENUMTYPE playerhub_v1_HitKind
+#define playerhub_v1_Hit_basis_ENUMTYPE playerhub_v1_HitBasis
 
 
 
@@ -592,6 +699,7 @@ extern "C" {
 
 
 #define playerhub_v1_PartyState_change_ENUMTYPE playerhub_v1_PartyChange
+#define playerhub_v1_PartyState_friendly_fire_ENUMTYPE playerhub_v1_FriendlyFire
 
 
 
@@ -619,6 +727,9 @@ extern "C" {
 #define playerhub_v1_PartyLeave_init_default     {0}
 #define playerhub_v1_PartyKick_init_default      {0}
 #define playerhub_v1_PartyVitals_init_default    {0, 0}
+#define playerhub_v1_PartySettings_init_default  {0}
+#define playerhub_v1_HitEffect_init_default      {_playerhub_v1_HitEffectType_MIN, 0, 0}
+#define playerhub_v1_Hit_init_default            {0, 0, {0}, _playerhub_v1_HitKind_MIN, 0, _playerhub_v1_HitBasis_MIN, 0, 0, {playerhub_v1_HitEffect_init_default, playerhub_v1_HitEffect_init_default, playerhub_v1_HitEffect_init_default, playerhub_v1_HitEffect_init_default}, 0, false, playerhub_v1_FormRef_init_default, 0, 0}
 #define playerhub_v1_ClientMessage_init_default  {0, {playerhub_v1_Hello_init_default}}
 #define playerhub_v1_VoiceAccess_init_default    {"", 0, 0, {0, {0}}, 0}
 #define playerhub_v1_Welcome_init_default        {0, 0, "", {0, {0}}, false, playerhub_v1_VoiceAccess_init_default}
@@ -646,7 +757,7 @@ extern "C" {
 #define playerhub_v1_PartyInvite_init_default    {0, false, playerhub_v1_PlayerIdentity_init_default, false, playerhub_v1_PlayerIdentity_init_default}
 #define playerhub_v1_PartyInviteClose_init_default {0, _playerhub_v1_PartyInviteCloseReason_MIN}
 #define playerhub_v1_PartyMember_init_default    {false, playerhub_v1_PlayerIdentity_init_default, 0}
-#define playerhub_v1_PartyState_init_default     {0, 0, 0, {playerhub_v1_PartyMember_init_default, playerhub_v1_PartyMember_init_default, playerhub_v1_PartyMember_init_default, playerhub_v1_PartyMember_init_default, playerhub_v1_PartyMember_init_default}, _playerhub_v1_PartyChange_MIN, 0}
+#define playerhub_v1_PartyState_init_default     {0, 0, 0, {playerhub_v1_PartyMember_init_default, playerhub_v1_PartyMember_init_default, playerhub_v1_PartyMember_init_default, playerhub_v1_PartyMember_init_default, playerhub_v1_PartyMember_init_default}, _playerhub_v1_PartyChange_MIN, 0, _playerhub_v1_FriendlyFire_MIN}
 #define playerhub_v1_ServerMessage_init_default  {{{NULL}, NULL}, 0, {playerhub_v1_Welcome_init_default}}
 #define playerhub_v1_Hello_init_zero             {0, 0, {0, {0}}, "", {{NULL}, NULL}}
 #define playerhub_v1_Enter_init_zero             {0}
@@ -671,6 +782,9 @@ extern "C" {
 #define playerhub_v1_PartyLeave_init_zero        {0}
 #define playerhub_v1_PartyKick_init_zero         {0}
 #define playerhub_v1_PartyVitals_init_zero       {0, 0}
+#define playerhub_v1_PartySettings_init_zero     {0}
+#define playerhub_v1_HitEffect_init_zero         {_playerhub_v1_HitEffectType_MIN, 0, 0}
+#define playerhub_v1_Hit_init_zero               {0, 0, {0}, _playerhub_v1_HitKind_MIN, 0, _playerhub_v1_HitBasis_MIN, 0, 0, {playerhub_v1_HitEffect_init_zero, playerhub_v1_HitEffect_init_zero, playerhub_v1_HitEffect_init_zero, playerhub_v1_HitEffect_init_zero}, 0, false, playerhub_v1_FormRef_init_zero, 0, 0}
 #define playerhub_v1_ClientMessage_init_zero     {0, {playerhub_v1_Hello_init_zero}}
 #define playerhub_v1_VoiceAccess_init_zero       {"", 0, 0, {0, {0}}, 0}
 #define playerhub_v1_Welcome_init_zero           {0, 0, "", {0, {0}}, false, playerhub_v1_VoiceAccess_init_zero}
@@ -698,7 +812,7 @@ extern "C" {
 #define playerhub_v1_PartyInvite_init_zero       {0, false, playerhub_v1_PlayerIdentity_init_zero, false, playerhub_v1_PlayerIdentity_init_zero}
 #define playerhub_v1_PartyInviteClose_init_zero  {0, _playerhub_v1_PartyInviteCloseReason_MIN}
 #define playerhub_v1_PartyMember_init_zero       {false, playerhub_v1_PlayerIdentity_init_zero, 0}
-#define playerhub_v1_PartyState_init_zero        {0, 0, 0, {playerhub_v1_PartyMember_init_zero, playerhub_v1_PartyMember_init_zero, playerhub_v1_PartyMember_init_zero, playerhub_v1_PartyMember_init_zero, playerhub_v1_PartyMember_init_zero}, _playerhub_v1_PartyChange_MIN, 0}
+#define playerhub_v1_PartyState_init_zero        {0, 0, 0, {playerhub_v1_PartyMember_init_zero, playerhub_v1_PartyMember_init_zero, playerhub_v1_PartyMember_init_zero, playerhub_v1_PartyMember_init_zero, playerhub_v1_PartyMember_init_zero}, _playerhub_v1_PartyChange_MIN, 0, _playerhub_v1_FriendlyFire_MIN}
 #define playerhub_v1_ServerMessage_init_zero     {{{NULL}, NULL}, 0, {playerhub_v1_Welcome_init_zero}}
 
 /* Field tags (for use in manual encoding/decoding) */
@@ -756,6 +870,21 @@ extern "C" {
 #define playerhub_v1_PartyKick_session_id_tag    1
 #define playerhub_v1_PartyVitals_session_id_tag  1
 #define playerhub_v1_PartyVitals_health_tag      2
+#define playerhub_v1_PartySettings_friendly_fire_tag 1
+#define playerhub_v1_HitEffect_type_tag          1
+#define playerhub_v1_HitEffect_amount_tag        2
+#define playerhub_v1_HitEffect_duration_ms_tag   3
+#define playerhub_v1_Hit_sequence_tag            1
+#define playerhub_v1_Hit_session_id_tag          2
+#define playerhub_v1_Hit_kind_tag                4
+#define playerhub_v1_Hit_flags_tag               5
+#define playerhub_v1_Hit_basis_tag               6
+#define playerhub_v1_Hit_physical_tag            7
+#define playerhub_v1_Hit_effects_tag             8
+#define playerhub_v1_Hit_stagger_tag             9
+#define playerhub_v1_Hit_weapon_tag              10
+#define playerhub_v1_Hit_weapon_type_tag         11
+#define playerhub_v1_Hit_age_ms_tag              12
 #define playerhub_v1_ClientMessage_hello_tag     1
 #define playerhub_v1_ClientMessage_enter_tag     2
 #define playerhub_v1_ClientMessage_exit_tag      3
@@ -782,6 +911,8 @@ extern "C" {
 #define playerhub_v1_ClientMessage_party_leave_tag 25
 #define playerhub_v1_ClientMessage_party_kick_tag 26
 #define playerhub_v1_ClientMessage_party_vitals_tag 27
+#define playerhub_v1_ClientMessage_party_settings_tag 28
+#define playerhub_v1_ClientMessage_hit_tag       29
 #define playerhub_v1_VoiceAccess_host_tag        1
 #define playerhub_v1_VoiceAccess_port_tag        2
 #define playerhub_v1_VoiceAccess_id_tag          3
@@ -855,6 +986,7 @@ extern "C" {
 #define playerhub_v1_PartyState_members_tag      3
 #define playerhub_v1_PartyState_change_tag       4
 #define playerhub_v1_PartyState_subject_tag      5
+#define playerhub_v1_PartyState_friendly_fire_tag 6
 #define playerhub_v1_ServerMessage_welcome_tag   1
 #define playerhub_v1_ServerMessage_chat_result_tag 2
 #define playerhub_v1_ServerMessage_peer_states_tag 3
@@ -884,6 +1016,7 @@ extern "C" {
 #define playerhub_v1_ServerMessage_party_invite_close_tag 27
 #define playerhub_v1_ServerMessage_party_state_tag 28
 #define playerhub_v1_ServerMessage_party_vitals_tag 29
+#define playerhub_v1_ServerMessage_hit_tag       30
 
 /* Struct field encoding specification for nanopb */
 #define playerhub_v1_Hello_FIELDLIST(X, a) \
@@ -1041,6 +1174,35 @@ X(a, STATIC,   SINGULAR, UINT32,   health,            2)
 #define playerhub_v1_PartyVitals_CALLBACK NULL
 #define playerhub_v1_PartyVitals_DEFAULT NULL
 
+#define playerhub_v1_PartySettings_FIELDLIST(X, a) \
+X(a, STATIC,   SINGULAR, BOOL,     friendly_fire,     1)
+#define playerhub_v1_PartySettings_CALLBACK NULL
+#define playerhub_v1_PartySettings_DEFAULT NULL
+
+#define playerhub_v1_HitEffect_FIELDLIST(X, a) \
+X(a, STATIC,   SINGULAR, UENUM,    type,              1) \
+X(a, STATIC,   SINGULAR, UINT32,   amount,            2) \
+X(a, STATIC,   SINGULAR, UINT32,   duration_ms,       3)
+#define playerhub_v1_HitEffect_CALLBACK NULL
+#define playerhub_v1_HitEffect_DEFAULT NULL
+
+#define playerhub_v1_Hit_FIELDLIST(X, a) \
+X(a, STATIC,   SINGULAR, UINT32,   sequence,          1) \
+X(a, STATIC,   ONEOF,    UINT64,   (target,session_id,target.session_id),   2) \
+X(a, STATIC,   SINGULAR, UENUM,    kind,              4) \
+X(a, STATIC,   SINGULAR, UINT32,   flags,             5) \
+X(a, STATIC,   SINGULAR, UENUM,    basis,             6) \
+X(a, STATIC,   SINGULAR, UINT32,   physical,          7) \
+X(a, STATIC,   REPEATED, MESSAGE,  effects,           8) \
+X(a, STATIC,   SINGULAR, UINT32,   stagger,           9) \
+X(a, STATIC,   OPTIONAL, MESSAGE,  weapon,           10) \
+X(a, STATIC,   SINGULAR, UINT32,   weapon_type,      11) \
+X(a, STATIC,   SINGULAR, UINT32,   age_ms,           12)
+#define playerhub_v1_Hit_CALLBACK NULL
+#define playerhub_v1_Hit_DEFAULT NULL
+#define playerhub_v1_Hit_effects_MSGTYPE playerhub_v1_HitEffect
+#define playerhub_v1_Hit_weapon_MSGTYPE playerhub_v1_FormRef
+
 #define playerhub_v1_ClientMessage_FIELDLIST(X, a) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (message,hello,message.hello),   1) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (message,enter,message.enter),   2) \
@@ -1067,7 +1229,9 @@ X(a, STATIC,   ONEOF,    MESSAGE,  (message,party_request,message.party_request)
 X(a, STATIC,   ONEOF,    MESSAGE,  (message,party_answer,message.party_answer),  24) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (message,party_leave,message.party_leave),  25) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (message,party_kick,message.party_kick),  26) \
-X(a, STATIC,   ONEOF,    MESSAGE,  (message,party_vitals,message.party_vitals),  27)
+X(a, STATIC,   ONEOF,    MESSAGE,  (message,party_vitals,message.party_vitals),  27) \
+X(a, STATIC,   ONEOF,    MESSAGE,  (message,party_settings,message.party_settings),  28) \
+X(a, STATIC,   ONEOF,    MESSAGE,  (message,hit,message.hit),  29)
 #define playerhub_v1_ClientMessage_CALLBACK NULL
 #define playerhub_v1_ClientMessage_DEFAULT NULL
 #define playerhub_v1_ClientMessage_message_hello_MSGTYPE playerhub_v1_Hello
@@ -1096,6 +1260,8 @@ X(a, STATIC,   ONEOF,    MESSAGE,  (message,party_vitals,message.party_vitals), 
 #define playerhub_v1_ClientMessage_message_party_leave_MSGTYPE playerhub_v1_PartyLeave
 #define playerhub_v1_ClientMessage_message_party_kick_MSGTYPE playerhub_v1_PartyKick
 #define playerhub_v1_ClientMessage_message_party_vitals_MSGTYPE playerhub_v1_PartyVitals
+#define playerhub_v1_ClientMessage_message_party_settings_MSGTYPE playerhub_v1_PartySettings
+#define playerhub_v1_ClientMessage_message_hit_MSGTYPE playerhub_v1_Hit
 
 #define playerhub_v1_VoiceAccess_FIELDLIST(X, a) \
 X(a, STATIC,   SINGULAR, STRING,   host,              1) \
@@ -1297,7 +1463,8 @@ X(a, STATIC,   SINGULAR, UINT32,   party_id,          1) \
 X(a, STATIC,   SINGULAR, UINT64,   leader,            2) \
 X(a, STATIC,   REPEATED, MESSAGE,  members,           3) \
 X(a, STATIC,   SINGULAR, UENUM,    change,            4) \
-X(a, STATIC,   SINGULAR, UINT64,   subject,           5)
+X(a, STATIC,   SINGULAR, UINT64,   subject,           5) \
+X(a, STATIC,   SINGULAR, UENUM,    friendly_fire,     6)
 #define playerhub_v1_PartyState_CALLBACK NULL
 #define playerhub_v1_PartyState_DEFAULT NULL
 #define playerhub_v1_PartyState_members_MSGTYPE playerhub_v1_PartyMember
@@ -1331,7 +1498,8 @@ X(a, STATIC,   ONEOF,    MSG_W_CB, (message,roles,message.roles),  25) \
 X(a, STATIC,   ONEOF,    MSG_W_CB, (message,party_invite,message.party_invite),  26) \
 X(a, STATIC,   ONEOF,    MSG_W_CB, (message,party_invite_close,message.party_invite_close),  27) \
 X(a, STATIC,   ONEOF,    MSG_W_CB, (message,party_state,message.party_state),  28) \
-X(a, STATIC,   ONEOF,    MSG_W_CB, (message,party_vitals,message.party_vitals),  29)
+X(a, STATIC,   ONEOF,    MSG_W_CB, (message,party_vitals,message.party_vitals),  29) \
+X(a, STATIC,   ONEOF,    MSG_W_CB, (message,hit,message.hit),  30)
 #define playerhub_v1_ServerMessage_CALLBACK NULL
 #define playerhub_v1_ServerMessage_DEFAULT NULL
 #define playerhub_v1_ServerMessage_message_welcome_MSGTYPE playerhub_v1_Welcome
@@ -1363,6 +1531,7 @@ X(a, STATIC,   ONEOF,    MSG_W_CB, (message,party_vitals,message.party_vitals), 
 #define playerhub_v1_ServerMessage_message_party_invite_close_MSGTYPE playerhub_v1_PartyInviteClose
 #define playerhub_v1_ServerMessage_message_party_state_MSGTYPE playerhub_v1_PartyState
 #define playerhub_v1_ServerMessage_message_party_vitals_MSGTYPE playerhub_v1_PartyVitals
+#define playerhub_v1_ServerMessage_message_hit_MSGTYPE playerhub_v1_Hit
 
 extern const pb_msgdesc_t playerhub_v1_Hello_msg;
 extern const pb_msgdesc_t playerhub_v1_Enter_msg;
@@ -1387,6 +1556,9 @@ extern const pb_msgdesc_t playerhub_v1_PartyAnswer_msg;
 extern const pb_msgdesc_t playerhub_v1_PartyLeave_msg;
 extern const pb_msgdesc_t playerhub_v1_PartyKick_msg;
 extern const pb_msgdesc_t playerhub_v1_PartyVitals_msg;
+extern const pb_msgdesc_t playerhub_v1_PartySettings_msg;
+extern const pb_msgdesc_t playerhub_v1_HitEffect_msg;
+extern const pb_msgdesc_t playerhub_v1_Hit_msg;
 extern const pb_msgdesc_t playerhub_v1_ClientMessage_msg;
 extern const pb_msgdesc_t playerhub_v1_VoiceAccess_msg;
 extern const pb_msgdesc_t playerhub_v1_Welcome_msg;
@@ -1441,6 +1613,9 @@ extern const pb_msgdesc_t playerhub_v1_ServerMessage_msg;
 #define playerhub_v1_PartyLeave_fields &playerhub_v1_PartyLeave_msg
 #define playerhub_v1_PartyKick_fields &playerhub_v1_PartyKick_msg
 #define playerhub_v1_PartyVitals_fields &playerhub_v1_PartyVitals_msg
+#define playerhub_v1_PartySettings_fields &playerhub_v1_PartySettings_msg
+#define playerhub_v1_HitEffect_fields &playerhub_v1_HitEffect_msg
+#define playerhub_v1_Hit_fields &playerhub_v1_Hit_msg
 #define playerhub_v1_ClientMessage_fields &playerhub_v1_ClientMessage_msg
 #define playerhub_v1_VoiceAccess_fields &playerhub_v1_VoiceAccess_msg
 #define playerhub_v1_Welcome_fields &playerhub_v1_Welcome_msg
@@ -1486,6 +1661,8 @@ extern const pb_msgdesc_t playerhub_v1_ServerMessage_msg;
 #define playerhub_v1_ChatSend_size               2065
 #define playerhub_v1_Enter_size                  0
 #define playerhub_v1_Exit_size                   0
+#define playerhub_v1_HitEffect_size              14
+#define playerhub_v1_Hit_size                    387
 #define playerhub_v1_Inspect_size                6
 #define playerhub_v1_Inspection_size             828
 #define playerhub_v1_PartyAnswer_size            8
@@ -1495,7 +1672,8 @@ extern const pb_msgdesc_t playerhub_v1_ServerMessage_msg;
 #define playerhub_v1_PartyLeave_size             0
 #define playerhub_v1_PartyMember_size            163
 #define playerhub_v1_PartyRequest_size           6
-#define playerhub_v1_PartyState_size             860
+#define playerhub_v1_PartySettings_size          2
+#define playerhub_v1_PartyState_size             862
 #define playerhub_v1_PartyVitals_size            17
 #define playerhub_v1_PeerAction_size             314
 #define playerhub_v1_PeerContext_size            1176

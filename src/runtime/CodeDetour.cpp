@@ -1,7 +1,9 @@
 #include "runtime/CodeDetour.h"
 
 #include <array>
+#include <cstdint>
 #include <cstring>
+#include <limits>
 
 REX_W32_IMPORT(void*, RtlLookupFunctionEntry, std::uint64_t, std::uint64_t*, void*);
 
@@ -133,6 +135,38 @@ namespace CodeDetour
         }
         logs::error("Did not install {} hook: no call to ID {} in ID {}", a_name, a_callee.id(), a_caller.id());
         return 0;
+    }
+
+    bool WriteIndirectCallDetour(REL::ID a_id, std::ptrdiff_t a_offset, std::span<const std::uint8_t> a_expected,
+        std::uintptr_t a_thunk, std::string_view a_name)
+    {
+        constexpr std::size_t kCallSize = 6;
+        const auto site = REL::Relocation<std::uintptr_t>{ a_id }.address() + a_offset;
+        if (a_expected.size() < kCallSize
+            || std::memcmp(reinterpret_cast<const void*>(site), a_expected.data(), a_expected.size()) != 0)
+        {
+            logs::error("Did not install {} hook: unexpected call bytes at ID {} + {:#x}", a_name, a_id.id(), a_offset);
+            return false;
+        }
+        auto* slot = static_cast<std::uintptr_t*>(SKSE::GetTrampoline().allocate(sizeof(std::uintptr_t)));
+        const auto displacement
+            = static_cast<std::int64_t>(reinterpret_cast<std::uintptr_t>(slot)) - static_cast<std::int64_t>(site + kCallSize);
+        if (displacement < (std::numeric_limits<std::int32_t>::min)()
+            || displacement > (std::numeric_limits<std::int32_t>::max)())
+        {
+            logs::error("Did not install {} hook: trampoline out of reach of ID {} + {:#x}", a_name, a_id.id(), a_offset);
+            return false;
+        }
+        *slot = a_thunk;
+        const auto disp32 = static_cast<std::int32_t>(displacement);
+        std::array<std::uint8_t, kCallSize> call{ 0xFF, 0x15 };
+        std::memcpy(call.data() + 2, &disp32, sizeof(disp32));
+        for (auto offset = kCallSize; offset < a_expected.size(); ++offset)
+        {
+            REL::safe_write(site + offset, std::uint8_t{ 0x90 });
+        }
+        REL::safe_write(site, call.data(), call.size());
+        return true;
     }
 
     std::uintptr_t ReadCallTarget(std::uintptr_t a_site)

@@ -441,8 +441,6 @@ namespace Config
                 ID::kGameplayIsolateSpellEffectsComment);
             a_visitor.Bool("IsolateShoutEffects", ID::kGameplayIsolateShoutEffects, a_settings.isolateShoutEffects,
                 ID::kGameplayIsolateShoutEffectsComment);
-            a_visitor.Bool("DisableCollision", ID::kGameplayDisableCollision, a_settings.disableCollision,
-                ID::kGameplayDisableCollisionComment);
 
             a_visitor.UnsyncedLocations(ID::kGameplayUnsyncedLocationsManage, ID::kGameplayUnsyncedLocationsComment);
         }

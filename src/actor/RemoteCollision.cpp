@@ -1,6 +1,5 @@
 #include "actor/RemoteCollision.h"
 #include "actor/ActorRegistry.h"
-#include "actor/GameplayPolicy.h"
 #include "actor/RemoteActor.h"
 #include "runtime/FrameTime.h"
 #include "runtime/Profiling.h"
@@ -56,45 +55,41 @@ namespace RemoteCollision
         // root motion through its character controller, which pushes out of and
         // pushes local bodies, and then feeds the achieved motion back into the
         // graph. For a network-placed actor all of that fights the network
-        // transform, so it is skipped. Otherwise, while remote actors are not
-        // solid, the character body a moving controller bumped into ignores
-        // collision for that update when either character is remote.
+        // transform, so it is skipped. Otherwise the character body a moving
+        // controller bumped into ignores collision for that update when either
+        // character is a passable remote actor.
         //
         // The player's proxy controller also collides with remote skeleton
         // bodies, such as a seated rider's legs at its mount's flanks. Its
         // phantom's overlap list holds every body its movement can touch, so the
-        // remote skeleton bodies in it, and the character bodies while remote
-        // actors are not solid, ignore collision for the player's update, and
-        // keep it for everything else.
+        // remote skeleton bodies in it, and the passable remote actors' character
+        // bodies, ignore collision for the player's update, and keep it for
+        // everything else.
         PROFILE_HOOK_COUNTER(s_updateMovementProfile, "movement isolation");
 
         struct UpdateMovementHook
         {
-            static void AddBumpedCharacter(RE::Actor* a_mover, PassThrough& a_passThrough, bool a_solid)
+            static void AddBumpedCharacter(RE::Actor* a_mover, PassThrough& a_passThrough)
             {
-                if (a_solid)
-                {
-                    return;
-                }
                 auto* controller = a_mover ? a_mover->GetCharController() : nullptr;
                 auto* bumped = controller ? controller->bumpedCharCollisionObject.get() : nullptr;
                 if (!bumped)
                 {
                     return;
                 }
-                if (ActorRegistry::IsRegistered(a_mover))
+                if (ActorRegistry::IsPassable(a_mover))
                 {
                     a_passThrough.Add(bumped->collidable.broadPhaseHandle.collisionFilterInfo);
                     return;
                 }
                 auto* bumpedRef = RE::TESHavokUtilities::FindCollidableRef(bumped->collidable);
-                if (bumpedRef && ActorRegistry::IsRegistered(bumpedRef->As<RE::Actor>()))
+                if (bumpedRef && ActorRegistry::IsPassable(bumpedRef->As<RE::Actor>()))
                 {
                     a_passThrough.Add(bumped->collidable.broadPhaseHandle.collisionFilterInfo);
                 }
             }
 
-            static void AddRemoteBody(RE::hkpCollidable* a_collidable, PassThrough& a_passThrough, bool a_solid)
+            static void AddRemoteBody(RE::hkpCollidable* a_collidable, PassThrough& a_passThrough)
             {
                 if (!a_collidable)
                 {
@@ -102,19 +97,20 @@ namespace RemoteCollision
                 }
                 auto& filter = a_collidable->broadPhaseHandle.collisionFilterInfo;
                 const auto layer = filter.GetCollisionLayer();
-                if (filter.QNoCollision() || !IsCharacterLayer(layer)
-                    || (a_solid && layer == RE::COL_LAYER::kCharController))
+                if (filter.QNoCollision() || !IsCharacterLayer(layer))
                 {
                     return;
                 }
                 auto* ref = RE::TESHavokUtilities::FindCollidableRef(*a_collidable);
-                if (ref && ActorRegistry::IsRegistered(ref->As<RE::Actor>()))
+                auto* actor = ref ? ref->As<RE::Actor>() : nullptr;
+                if (layer == RE::COL_LAYER::kCharController ? ActorRegistry::IsPassable(actor)
+                                                            : ActorRegistry::IsRegistered(actor))
                 {
                     a_passThrough.Add(filter);
                 }
             }
 
-            static void AddOverlappingRemoteBodies(RE::Actor& a_player, PassThrough& a_passThrough, bool a_solid)
+            static void AddOverlappingRemoteBodies(RE::Actor& a_player, PassThrough& a_passThrough)
             {
                 auto* controller = skyrim_cast<RE::bhkCharProxyController*>(a_player.GetCharController());
                 auto* proxy = controller ? controller->GetCharacterProxy() : nullptr;
@@ -128,13 +124,13 @@ namespace RemoteCollision
                     case RE::hkpPhantomType::kSimpleShape:
                         for (auto* collidable : static_cast<RE::hkpSimpleShapePhantom*>(phantom)->collisionDetails)
                         {
-                            AddRemoteBody(collidable, a_passThrough, a_solid);
+                            AddRemoteBody(collidable, a_passThrough);
                         }
                         break;
                     case RE::hkpPhantomType::kCachingShape:
                         for (auto& detail : static_cast<RE::hkpCachingShapePhantom*>(phantom)->collisionDetails)
                         {
-                            AddRemoteBody(detail.collidable, a_passThrough, a_solid);
+                            AddRemoteBody(detail.collidable, a_passThrough);
                         }
                         break;
                     default:
@@ -167,11 +163,10 @@ namespace RemoteCollision
                 PassThrough passThrough;
                 {
                     PROFILE_HOOK_RESUME(s_updateMovementProfile);
-                    const bool solid = !GameplayPolicy::DisablesCollision();
-                    AddBumpedCharacter(a_actor, passThrough, solid);
+                    AddBumpedCharacter(a_actor, passThrough);
                     if (a_actor && a_actor->IsPlayerRef())
                     {
-                        AddOverlappingRemoteBodies(*a_actor, passThrough, solid);
+                        AddOverlappingRemoteBodies(*a_actor, passThrough);
                     }
                 }
                 _original(a_actor, a_delta);
@@ -196,7 +191,7 @@ namespace RemoteCollision
         // 37171), whose character body is also its world collision: a body the
         // physics step simulates, which collides with and pushes local bodies and
         // triggers. It needs its collision only while Skyrim moves the actor, or while
-        // remote actors are solid.
+        // the remote actor is solid.
         enum class BodyCollision
         {
             kIsolated,
@@ -328,13 +323,24 @@ namespace RemoteCollision
         logs::debug("Installed remote actor movement isolation hook");
     }
 
+    void SetSolid(RemoteActor& a_remote, bool a_solid)
+    {
+        if (a_remote.collision.solid == a_solid)
+        {
+            return;
+        }
+        a_remote.collision.solid = a_solid;
+        ActorRegistry::SetSolid(a_remote, a_solid);
+        logs::debug("Remote actor collision changed: actor={:08X} solid={}", a_remote.handle.native_handle(), a_solid);
+    }
+
     void PlaceByNetwork(RE::Actor& a_actor, RemoteActor& a_remote)
     {
         PROFILE_FUNCTION();
         SetNetworkPlaced(a_remote, true, "network");
         SetBodyPlacesActor(a_actor, false);
-        SetCharacterBodyCollision(a_actor,
-            !GameplayPolicy::DisablesCollision() ? BodyCollision::kSolid : BodyCollision::kIsolated, "network");
+        SetCharacterBodyCollision(
+            a_actor, a_remote.collision.solid ? BodyCollision::kSolid : BodyCollision::kIsolated, "network");
         ReportSupport(a_actor, a_remote);
     }
 

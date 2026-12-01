@@ -475,14 +475,6 @@ msgctxt "GameplayIsolateShoutEffectsComment"
 msgid "Keeps other players' shouts and powers out of your world."
 msgstr "Tient les cris et pouvoirs des autres joueurs à l'écart de votre monde."
 
-msgctxt "GameplayDisableCollision"
-msgid "Disable collision"
-msgstr "Désactiver la collision"
-
-msgctxt "GameplayDisableCollisionComment"
-msgid "Lets you walk through other players."
-msgstr "Vous permet de traverser les autres joueurs."
-
 msgctxt "GameplayUnsyncedLocationsComment"
 msgid "Interiors where you see and hear no other players. They still see you there."
 msgstr "Intérieurs où vous ne voyez ni n'entendez les autres joueurs. Eux vous y voient toujours."
@@ -1819,6 +1811,14 @@ msgstr "Gérer"
 msgctxt "PartyManageTitle"
 msgid "Manage party"
 msgstr "Gérer le groupe"
+
+msgctxt "PartyFriendlyFire"
+msgid "Friendly fire"
+msgstr "Tir allié"
+
+msgctxt "PartyFriendlyFireHint"
+msgid "Party members can damage each other."
+msgstr "Les membres du groupe peuvent se blesser entre eux."
 
 msgctxt "PartyDisband"
 msgid "Disband"

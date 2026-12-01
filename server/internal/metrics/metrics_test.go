@@ -117,7 +117,7 @@ func TestReportGauges(t *testing.T) {
 		t.Helper()
 		v := sample{at: when, seconds: 60, players: players, inWorld: inWorld, bytesIn: 600, bytesOut: bytesOut,
 			busyMs: busyMs, worstMs: worstMs}
-		if err := s.writeSample(v, refusals); err != nil {
+		if err := s.writeSample(v, tallies{refusals: refusals}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -232,7 +232,7 @@ func TestRecorderClosesConnections(t *testing.T) {
 	if err := s.writeEvents([]event{{id: 3, session: 9, displayName: "lost", at: at(10, 10, 0)}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.writeSample(sample{at: at(10, 10, 5), seconds: 30}, nil); err != nil {
+	if err := s.writeSample(sample{at: at(10, 10, 5), seconds: 30}, tallies{}); err != nil {
 		t.Fatal(err)
 	}
 	again, err := NewRecorder(s, log)
@@ -249,5 +249,33 @@ func TestRecorderClosesConnections(t *testing.T) {
 	}
 	if id := again.Connected(1, "next", time.Now()); id != 4 {
 		t.Errorf("next connection ID %d", id)
+	}
+}
+
+func TestSchemaOneGainsHitRejections(t *testing.T) {
+	path := t.TempDir() + "/metrics.db"
+	s, err := Open(path, 365*24*time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.Exec(`DROP TABLE hit_rejections; PRAGMA user_version = 1`); err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+	s, err = Open(path, 365*24*time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if s.Fresh() {
+		t.Error("a migrated database reads as fresh")
+	}
+	if err := s.writeSample(sample{at: at(10, 10, 5), seconds: 30},
+		tallies{hitRejections: map[string]int{HitInvalid: 2}}); err != nil {
+		t.Fatal(err)
+	}
+	var count int
+	if err := s.db.QueryRow(`SELECT count FROM hit_rejections WHERE reason = ?`, HitInvalid).Scan(&count); err != nil || count != 2 {
+		t.Fatalf("count %d, error %v", count, err)
 	}
 }

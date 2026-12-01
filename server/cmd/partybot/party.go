@@ -19,9 +19,10 @@ const (
 )
 
 type partyMirror struct {
-	id      uint32
-	leader  uint64
-	members []*pb.PartyMember
+	id           uint32
+	leader       uint64
+	members      []*pb.PartyMember
+	friendlyFire pb.FriendlyFire
 }
 
 func (p *partyMirror) member(session uint64) *pb.PartyMember {
@@ -66,6 +67,8 @@ func (b *bot) handleParty(m *pb.ServerMessage) {
 		if member := b.party.member(body.PartyVitals.GetSessionId()); member != nil {
 			member.Health = body.PartyVitals.GetHealth()
 		}
+	case *pb.ServerMessage_Hit:
+		b.receiveHit(body.Hit)
 	}
 }
 
@@ -178,7 +181,8 @@ func (b *bot) receiveChat(m *pb.ChatMessage) {
 
 func (b *bot) receiveState(st *pb.PartyState) {
 	previous := b.party
-	b.party = partyMirror{id: st.GetPartyId(), leader: st.GetLeader(), members: st.GetMembers()}
+	b.party = partyMirror{id: st.GetPartyId(), leader: st.GetLeader(), members: st.GetMembers(),
+		friendlyFire: st.GetFriendlyFire()}
 	subject := b.sessionName(st.GetSubject(), &previous)
 	change := st.GetChange()
 	if st.GetPartyId() == 0 {
@@ -242,7 +246,8 @@ func (b *bot) describeParty(change pb.PartyChange, subject string) string {
 		}
 		members[i] = fmt.Sprintf("%s %d%%", entry, m.GetHealth()/10)
 	}
-	return fmt.Sprintf("party %d, %s: %s", b.party.id, describeChange(change, subject), strings.Join(members, ", "))
+	return fmt.Sprintf("party %d, %s: %s; friendly fire %s", b.party.id, describeChange(change, subject),
+		strings.Join(members, ", "), friendlyFireName(b.party.friendlyFire))
 }
 
 func (b *bot) setHealth(perMille float64) {

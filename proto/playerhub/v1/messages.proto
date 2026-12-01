@@ -175,6 +175,76 @@ message PartyVitals {
   uint32 health = 2;
 }
 
+// From the leader: the party's settings.
+message PartySettings {
+  bool friendly_fire = 1;
+}
+
+enum HitKind {
+  HIT_KIND_UNSPECIFIED = 0;
+  HIT_KIND_MELEE = 1;
+  HIT_KIND_BASH = 2;
+  HIT_KIND_ARROW = 3;
+}
+
+// Bits of Hit.flags.
+enum HitFlag {
+  HIT_FLAG_NONE = 0;
+  HIT_FLAG_POWER_ATTACK = 1;
+  HIT_FLAG_LEFT_HAND = 2;
+  HIT_FLAG_TIMED_BASH = 4;
+  HIT_FLAG_CRITICAL = 8;
+  HIT_FLAG_SNEAK = 16;
+}
+
+// What a hit's shares are measured against; the receiver multiplies by the same measure in its world.
+enum HitBasis {
+  HIT_BASIS_UNSPECIFIED = 0;
+  HIT_BASIS_REFERENCE_HEALTH = 1;
+  HIT_BASIS_TARGET_HEALTH = 2;
+  HIT_BASIS_ATTACKER_BASE_HIT = 3;
+}
+
+enum HitEffectType {
+  HIT_EFFECT_TYPE_UNSPECIFIED = 0;
+  HIT_EFFECT_TYPE_FIRE = 1;
+  HIT_EFFECT_TYPE_FROST = 2;
+  HIT_EFFECT_TYPE_SHOCK = 3;
+  HIT_EFFECT_TYPE_POISON = 4;
+  HIT_EFFECT_TYPE_HEALTH = 5;
+}
+
+message HitEffect {
+  HitEffectType type = 1;
+  // The share over the whole duration, x 10000 like Hit.physical.
+  uint32 amount = 2;
+  uint32 duration_ms = 3;
+}
+
+// From a client: a hit it dealt. From the server: a hit the recipient took, with session_id the
+// attacker's and age_ms set.
+message Hit {
+  reserved 3;
+  reserved "enemy_id";
+
+  uint32 sequence = 1;
+  oneof target {
+    uint64 session_id = 2;
+  }
+  HitKind kind = 4;
+  // HitFlag bits.
+  uint32 flags = 5;
+  HitBasis basis = 6;
+  // The share before the target's defense, x 10000.
+  uint32 physical = 7;
+  repeated HitEffect effects = 8;
+  // The engine's stagger magnitude, x 1000.
+  uint32 stagger = 9;
+  FormRef weapon = 10;
+  uint32 weapon_type = 11;
+  uint32 age_ms = 12;
+}
+
 message ClientMessage {
   reserved 21;
 
@@ -205,6 +275,8 @@ message ClientMessage {
     PartyLeave party_leave = 25;
     PartyKick party_kick = 26;
     PartyVitals party_vitals = 27;
+    PartySettings party_settings = 28;
+    Hit hit = 29;
   }
 }
 
@@ -396,6 +468,13 @@ message PartyMember {
   uint32 health = 2;
 }
 
+enum FriendlyFire {
+  // The server does not allow party damage.
+  FRIENDLY_FIRE_UNAVAILABLE = 0;
+  FRIENDLY_FIRE_OFF = 1;
+  FRIENDLY_FIRE_ON = 2;
+}
+
 enum PartyChange {
   // A refresh, or the state a connection is sent after its roster.
   PARTY_CHANGE_NONE = 0;
@@ -416,6 +495,7 @@ message PartyState {
   repeated PartyMember members = 3;
   PartyChange change = 4;
   uint64 subject = 5;
+  FriendlyFire friendly_fire = 6;
 }
 
 message ServerMessage {
@@ -449,5 +529,6 @@ message ServerMessage {
     PartyInviteClose party_invite_close = 27;
     PartyState party_state = 28;
     PartyVitals party_vitals = 29;
+    Hit hit = 30;
   }
 }

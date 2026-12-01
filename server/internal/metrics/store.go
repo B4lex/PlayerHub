@@ -9,7 +9,7 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-const schemaVersion = 1
+const schemaVersion = 2
 
 const schema = `
 CREATE TABLE meta (
@@ -61,6 +61,16 @@ CREATE TABLE refusals (
 	count INTEGER NOT NULL,
 	PRIMARY KEY (at, reason)
 );
+` + hitRejectionsSchema
+
+// Added by schema 2.
+const hitRejectionsSchema = `
+CREATE TABLE hit_rejections (
+	at INTEGER NOT NULL,
+	reason TEXT NOT NULL,
+	count INTEGER NOT NULL,
+	PRIMARY KEY (at, reason)
+);
 `
 
 // Minute samples outlive this only as hourly rows.
@@ -107,6 +117,17 @@ func (s *Store) migrate(now time.Time) error {
 	}
 	switch version {
 	case schemaVersion:
+	case 1:
+		err := s.transact(func(tx *sql.Tx) error {
+			if _, err := tx.Exec(hitRejectionsSchema); err != nil {
+				return err
+			}
+			_, err := tx.Exec(fmt.Sprintf(`PRAGMA user_version = %d`, schemaVersion))
+			return err
+		})
+		if err != nil {
+			return err
+		}
 	case 0:
 		err := s.transact(func(tx *sql.Tx) error {
 			if _, err := tx.Exec(schema); err != nil {
@@ -202,8 +223,20 @@ type sample struct {
 	busyMs, worstMs   float64
 }
 
-// writeSample stores a minute and folds it into its hour, and adds the refusals to their hour.
-func (s *Store) writeSample(v sample, refusals map[string]int) error {
+// Counts by reason, added to their hour.
+type tallies struct {
+	refusals, hitRejections map[string]int
+}
+
+func (t tallies) insert(tx *sql.Tx, hour int64) error {
+	if err := insertCounts(tx, "refusals", hour, t.refusals); err != nil {
+		return err
+	}
+	return insertCounts(tx, "hit_rejections", hour, t.hitRejections)
+}
+
+// writeSample stores a minute and folds it into its hour, and adds the tallies to their hour.
+func (s *Store) writeSample(v sample, t tallies) error {
 	hour := v.at.Truncate(time.Hour).UnixMilli()
 	return s.transact(func(tx *sql.Tx) error {
 		if _, err := tx.Exec(`INSERT OR REPLACE INTO samples (at, seconds, players, in_world, bytes_in, bytes_out, busy_ms, worst_ms)
@@ -223,22 +256,23 @@ func (s *Store) writeSample(v sample, refusals map[string]int) error {
 			hour, hour, hour+time.Hour.Milliseconds()); err != nil {
 			return err
 		}
-		return insertRefusals(tx, hour, refusals)
+		return t.insert(tx, hour)
 	})
 }
 
-func (s *Store) addRefusals(at time.Time, refusals map[string]int) error {
-	if len(refusals) == 0 {
+func (s *Store) addTallies(at time.Time, t tallies) error {
+	if len(t.refusals) == 0 && len(t.hitRejections) == 0 {
 		return nil
 	}
 	return s.transact(func(tx *sql.Tx) error {
-		return insertRefusals(tx, at.Truncate(time.Hour).UnixMilli(), refusals)
+		return t.insert(tx, at.Truncate(time.Hour).UnixMilli())
 	})
 }
 
-func insertRefusals(tx *sql.Tx, hour int64, refusals map[string]int) error {
-	for reason, count := range refusals {
-		if _, err := tx.Exec(`INSERT INTO refusals (at, reason, count) VALUES (?, ?, ?)
+// insertCounts adds to table, one of the (at, reason, count) tables.
+func insertCounts(tx *sql.Tx, table string, hour int64, counts map[string]int) error {
+	for reason, count := range counts {
+		if _, err := tx.Exec(`INSERT INTO `+table+` (at, reason, count) VALUES (?, ?, ?)
 			ON CONFLICT (at, reason) DO UPDATE SET count = count + excluded.count`, hour, reason, count); err != nil {
 			return err
 		}
@@ -256,6 +290,7 @@ func (s *Store) purge(now time.Time) error {
 			{`DELETE FROM samples WHERE at < ?`, max(cutoff, now.Add(-sampleRetention).UnixMilli())},
 			{`DELETE FROM hourly WHERE at < ?`, cutoff},
 			{`DELETE FROM refusals WHERE at < ?`, cutoff},
+			{`DELETE FROM hit_rejections WHERE at < ?`, cutoff},
 			{`DELETE FROM connections WHERE ended_at < ?`, cutoff},
 		}
 		for _, statement := range statements {

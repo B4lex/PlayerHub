@@ -1,5 +1,6 @@
 #include "sync/party/PartySync.h"
 #include "actor/ActorHealth.h"
+#include "actor/PlayerBleedout.h"
 #include "runtime/FrameTime.h"
 #include "runtime/GameThread.h"
 #include "runtime/PluginTime.h"
@@ -44,7 +45,8 @@ namespace PartySync
                 kAnswer,
                 kWithdraw,
                 kLeave,
-                kKick
+                kKick,
+                kFriendlyFire
             };
 
             Kind kind{ Kind::kInvite };
@@ -138,6 +140,7 @@ namespace PartySync
                     .local = member.player.session == local });
             }
             view.localLeader = s_party.id != 0 && s_party.leader == local;
+            view.friendlyFire = s_party.id != 0 ? s_party.friendlyFire : Multiplayer::FriendlyFire::kUnavailable;
             if (s_received && !s_received->answered)
             {
                 view.invitation
@@ -416,6 +419,11 @@ namespace PartySync
                 s_sentHealth.reset();
                 logs::info("In party {} with {} members", a_state.id, a_state.members.size());
             }
+            if (a_state.friendlyFire != previous.friendlyFire || previous.id != a_state.id)
+            {
+                logs::debug(
+                    "Party {} friendly fire: {}", a_state.id, Multiplayer::GetFriendlyFireName(a_state.friendlyFire));
+            }
             PostChange(previous, a_state, local);
             s_party = std::move(a_state);
             s_viewDirty = true;
@@ -497,6 +505,12 @@ namespace PartySync
                     if (s_party.id != 0 && a_command.player.session != 0)
                     {
                         Network::PublishPartyKick(a_command.player.session);
+                    }
+                    break;
+                case Command::Kind::kFriendlyFire:
+                    if (s_party.id != 0 && s_party.friendlyFire != Multiplayer::FriendlyFire::kUnavailable)
+                    {
+                        Network::PublishPartySettings(a_command.accept);
                     }
                     break;
             }
@@ -608,6 +622,23 @@ namespace PartySync
         PushCommand(Command{ .kind = Command::Kind::kKick, .player = a_player });
     }
 
+    void SetFriendlyFire(bool a_on)
+    {
+        PushCommand(Command{ .kind = Command::Kind::kFriendlyFire, .accept = a_on });
+    }
+
+    const Multiplayer::PartyState& GetParty()
+    {
+        return s_party;
+    }
+
+    bool IsMember(Multiplayer::PeerSlot a_player)
+    {
+        return a_player != 0
+            && std::ranges::contains(s_party.members, a_player,
+                [](const Multiplayer::PartyMember& a_member) { return a_member.player.playerID; });
+    }
+
     bool CopyView(std::uint64_t& a_revision, View& a_view)
     {
         const std::scoped_lock lock{ s_viewLock };
@@ -644,6 +675,18 @@ namespace PartySync
         }
     }
 
+    void OnGameLoaded()
+    {
+        if (!GameThread::Require("PartySync::OnGameLoaded"))
+        {
+            return;
+        }
+        if (auto* player = RE::PlayerCharacter::GetSingleton())
+        {
+            PlayerBleedout::Update(*player, s_party.id != 0, 0.0F);
+        }
+    }
+
     void Sync(RE::PlayerCharacter* a_player, float a_delta)
     {
         PROFILE_FUNCTION();
@@ -672,6 +715,7 @@ namespace PartySync
         AdvanceTimers(seconds);
         if (a_player)
         {
+            PlayerBleedout::Update(*a_player, s_party.id != 0, seconds);
             SyncVitals(*a_player, seconds);
         }
         if (std::exchange(s_viewDirty, false))

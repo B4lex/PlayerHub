@@ -117,6 +117,8 @@ type bot struct {
 	sentHealth int
 	vitalsAt   time.Time
 	chatID     uint32
+	// Per connection, as the server counts it.
+	hitSequence uint32
 }
 
 func newBot(s *shared, index int, name string, token []byte, m mode) *bot {
@@ -149,6 +151,7 @@ func (b *bot) connect(ctx context.Context) error {
 	b.players = make(map[uint32]*pb.PlayerIdentity)
 	b.party, b.received, b.sent = partyMirror{}, nil, make(map[uint32]string)
 	b.vitalsDue, b.sentHealth = false, -1
+	b.hitSequence = 0
 	b.placed, b.chasing = false, false
 	b.say("connected, slot %d", b.slot)
 	b.post(&pb.ClientMessage{Message: &pb.ClientMessage_Appearance{Appearance: &pb.Appearance{

@@ -15,6 +15,11 @@ const help = `Party:
   leave                       leave the party
   kick <name>                 remove a member; only the leader may
   say <text>                  write to the party chat
+Combat:
+  ff on|off                   turn the party's friendly fire on or off; only the leader may
+  hit [name] <share> [melee|bash|arrow] [power]
+                              hit the target, or the named member, for a share of a reference
+                              enemy's health (0.2 is a fifth); received hits are printed
 Health:
   health <percent>            the health the party sees, 0..100 (stops drain)
   drain on|off                health falls to 10 % and refills, over and over
@@ -98,6 +103,15 @@ func (b *bot) command(name string, args []string) {
 		b.kick(args[0])
 	case "say":
 		b.chat(strings.Join(args, " "))
+	case "ff":
+		on, ok := parseSwitch(args)
+		if !ok {
+			b.say("usage: ff on|off")
+			return
+		}
+		b.setFriendlyFire(on)
+	case "hit":
+		b.hitCommand(args)
 	case "health":
 		percent, err := strconv.ParseFloat(argAt(args, 0), 64)
 		if err != nil || len(args) != 1 || percent < 0 || percent > 100 {

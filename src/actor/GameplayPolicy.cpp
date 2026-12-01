@@ -16,7 +16,6 @@ namespace GameplayPolicy
         std::atomic_bool s_showShoutEffects{ kDefaults.showShoutEffects };
         std::atomic_bool s_isolateSpellEffects{ kDefaults.isolateSpellEffects };
         std::atomic_bool s_isolateShoutEffects{ kDefaults.isolateShoutEffects };
-        std::atomic_bool s_disableCollision{ kDefaults.disableCollision };
 
         std::optional<std::uint64_t> s_configRevision;
         std::optional<Config::GameplaySettings> s_applied;
@@ -50,11 +49,10 @@ namespace GameplayPolicy
         Store(s_showShoutEffects, settings.showShoutEffects);
         Store(s_isolateSpellEffects, settings.isolateSpellEffects);
         Store(s_isolateShoutEffects, settings.isolateShoutEffects);
-        Store(s_disableCollision, settings.disableCollision);
         logs::debug("Gameplay policy: showSpellEffects={} showShoutEffects={} isolateSpellEffects={} "
-                    "isolateShoutEffects={} disableCollision={}",
+                    "isolateShoutEffects={}",
             settings.showSpellEffects, settings.showShoutEffects, settings.isolateSpellEffects,
-            settings.isolateShoutEffects, settings.disableCollision);
+            settings.isolateShoutEffects);
     }
 
     bool ShowsSpellEffects()
@@ -65,11 +63,6 @@ namespace GameplayPolicy
     bool ShowsShoutEffects()
     {
         return Load(s_showShoutEffects);
-    }
-
-    bool DisablesCollision()
-    {
-        return Load(s_disableCollision);
     }
 
     Source Classify(const RE::MagicItem* a_item)

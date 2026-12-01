@@ -2,6 +2,8 @@
 #include "actor/ActorConstants.h"
 #include "actor/ActorRegistry.h"
 #include "actor/GameplayPolicy.h"
+#include "actor/HitApplication.h"
+#include "actor/HitCapture.h"
 #include "runtime/CodeDetour.h"
 #include "runtime/Profiling.h"
 
@@ -255,12 +257,24 @@ namespace CombatIsolation
         // The actor hit (ID 38627): builds HitData for the aggressor and applies
         // damage, stagger, hit effects, and the target's hit event. The melee hit frame
         // (+0x40A sweep, +0x45A primary target) and the projectile impact
-        // (ID 44218 + 0x90) call it, and Precision calls it directly.
+        // (ID 44218 + 0x90) call it, and Precision calls it directly. A party hit and a
+        // party member's hit on the local player run natively.
         struct ActorHitHook
         {
             static void Thunk(
                 RE::Actor* a_aggressor, RE::TESObjectREFR* a_target, RE::Projectile* a_projectile, bool a_leftHand)
             {
+                if (HitApplication::IsNetworkHit(a_aggressor, a_target))
+                {
+                    _original(a_aggressor, a_target, a_projectile, a_leftHand);
+                    return;
+                }
+                if (HitCapture::Begin(a_aggressor, a_target, a_projectile))
+                {
+                    _original(a_aggressor, a_target, a_projectile, a_leftHand);
+                    HitCapture::End();
+                    return;
+                }
                 if (IsIsolatedHit(a_aggressor, a_target, a_projectile, a_projectile ? "ProjectileHit" : "ActorHit"))
                 {
                     return;

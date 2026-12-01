@@ -4,8 +4,12 @@
 #include "actor/ActorSkeleton.h"
 #include "actor/AimPresentation.h"
 #include "actor/AnimationFirewall.h"
+#include "actor/DamageScale.h"
+#include "actor/HitApplication.h"
+#include "actor/HitCapture.h"
 #include "actor/CombatIsolation.h"
 #include "actor/JumpSound.h"
+#include "actor/PlayerBleedout.h"
 #include "actor/PrecisionIsolation.h"
 #include "actor/ReactionSuppression.h"
 #include "actor/RemoteCollision.h"
@@ -26,6 +30,7 @@
 #include "sync/SyncCoordinator.h"
 #include "sync/equipment/EquipmentSync.h"
 #include "sync/look/DefaultLook.h"
+#include "sync/party/PartySync.h"
 #include "sync/presence/PresenceSync.h"
 #include "sync/skeleton/PoseWindow.h"
 #include "sync/trade/TradeSync.h"
@@ -44,6 +49,9 @@ namespace PluginStartup
             AimPresentation::InstallHooks();
             SurvivalPolicy::InstallHooks();
             CombatIsolation::InstallHooks();
+            HitCapture::InstallHooks();
+            HitApplication::InstallHooks();
+            PlayerBleedout::InstallHooks();
             SpellIsolation::InstallHooks();
             ReactionSuppression::InstallHooks();
             RemoteCollision::InstallHooks();
@@ -54,9 +62,10 @@ namespace PluginStartup
             ActorMount::InstallHooks();
 
             logs::info(
-                "Installed remote-replica actor policy, damage/kill firewall, magic firewall, spell world isolation, "
-                "animation firewall, aim targets, alias and scene package suppression, reaction suppression, "
-                "pass-through collision, jump sound attenuation, skeleton pose and face replacement, and dragon seating");
+                "Installed remote-replica actor policy, damage/kill firewall, party hits, party bleedout, magic "
+                "firewall, spell world isolation, animation firewall, aim targets, alias and scene package "
+                "suppression, reaction suppression, pass-through collision, jump sound attenuation, skeleton pose "
+                "and face replacement, and dragon seating");
         }
 
         void OnDataLoaded()
@@ -65,6 +74,7 @@ namespace PluginStartup
             Text::Initialize();
             SurvivalPolicy::RegisterEventSinks();
             PrecisionIsolation::Initialize();
+            DamageScale::Initialize();
             Forms::BuildItemCatalog();
             Forms::ResolveBeastForms();
             DefaultLook::Initialize();
@@ -81,7 +91,8 @@ namespace PluginStartup
 
     std::size_t TrampolineSize()
     {
-        return 14 + CombatIsolation::kTrampolineSize + SpellIsolation::kTrampolineSize
+        return 14 + CombatIsolation::kTrampolineSize + HitCapture::kTrampolineSize + HitApplication::kTrampolineSize
+            + PlayerBleedout::kTrampolineSize + SpellIsolation::kTrampolineSize
             + ReactionSuppression::kTrampolineSize
             + RemoteCollision::kTrampolineSize + ScenePackageSuppression::kTrampolineSize
             + JumpSound::kTrampolineSize + ActorSkeleton::kTrampolineSize + ActorFace::kTrampolineSize
@@ -112,14 +123,17 @@ namespace PluginStartup
                     // SKSE passes the quest the new game starts.
                     VanillaIntro::OnNewGame(a_message->data);
                     PoseWindow::ReleaseHolds("new-game");
+                    PlayerBleedout::ForgetProtection();
                     break;
                 case SKSE::MessagingInterface::kPreLoadGame:
                     PoseWindow::ReleaseHolds("game-load");
                     PresenceSync::OnGameLoadStarted();
                     VanillaIntro::OnGameLoadStarted();
+                    PlayerBleedout::ForgetProtection();
                     break;
                 case SKSE::MessagingInterface::kPostLoadGame:
                     VanillaIntro::OnGameLoaded();
+                    PartySync::OnGameLoaded();
                     break;
                 case SKSE::MessagingInterface::kSaveGame:
                     // Dispatched before the engine writes the save.

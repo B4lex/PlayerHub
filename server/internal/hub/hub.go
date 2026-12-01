@@ -52,6 +52,9 @@ type Options struct {
 	OnGlobalChat func(speaker *pb.PlayerIdentity, text string)
 	// Listeners beyond it are sent none of a speaker's voice.
 	VoiceRadius float64
+	Combat      CombatOptions
+	// OnHitRejected runs on the hub loop for each hit dropped, with one of the Hit reasons.
+	OnHitRejected func(reason string)
 }
 
 type member struct {
@@ -91,6 +94,14 @@ type member struct {
 	partyInvites  []*partyInvite
 	partyRequests limit.TokenBucket
 	partyVitals   limit.TokenBucket
+	partySettings limit.TokenBucket
+
+	// The last hit sequence accepted from this client.
+	hitSequence uint32
+	meleeHits   limit.TokenBucket
+	arrowHits   limit.TokenBucket
+	// Measured by the session's WebSocket pings; zero until the first.
+	roundTrip time.Duration
 
 	// Set for a client whose server carries voice.
 	voice        *voice.Endpoint
@@ -164,6 +175,9 @@ type Hub struct {
 	// Seats kept for disconnected members, so expiry skips the parties without one.
 	partyOffline int
 
+	hitRejections       map[string]int
+	hitRejectionsLogged time.Time
+
 	voiceDirty   []*member
 	voiceScratch []*voice.Endpoint
 }
@@ -205,12 +219,18 @@ func New(opts Options) *Hub {
 	if opts.VoiceRadius == 0 {
 		opts.VoiceRadius = 3072
 	}
+	if opts.Combat == (CombatOptions{}) {
+		opts.Combat = DefaultCombat()
+	}
+	if opts.OnHitRejected == nil {
+		opts.OnHitRejected = func(string) {}
+	}
 	h := &Hub{
 		opts: opts, members: make(map[uint32]*member), sessions: make(map[uint64]uint32),
 		grid: interest.NewGrid(opts.Interest.LeaveRadius), hidden: interest.Hidden{}, pairs: interest.Pairs{},
 		nearbyGrid: interest.NewGrid(opts.ChatNearbyRadius), trades: make(map[uint32]*trade),
 		parties: make(map[uint32]*party), partySessions: make(map[uint64]*party),
-		partyInvites: make(map[uint32]*partyInvite),
+		partyInvites: make(map[uint32]*partyInvite), hitRejections: make(map[string]int),
 	}
 	h.rules = interest.NewRules(opts.Interest, h.hidden, h.pairs, interest.Vanished{})
 	h.usePhases(1)
@@ -406,6 +426,11 @@ func (h *Hub) disconnect(slot uint32, replaced bool) {
 }
 
 func (h *Hub) Handle(slot uint32, message *pb.ClientMessage) error {
+	return h.HandleReceived(slot, message, h.opts.Clock.Now())
+}
+
+// HandleReceived handles a message read at received, which ages a relayed hit by its wait.
+func (h *Hub) HandleReceived(slot uint32, message *pb.ClientMessage, received time.Time) error {
 	m, ok := h.members[slot]
 	if !ok {
 		return ErrUnknownPlayer
@@ -462,6 +487,10 @@ func (h *Hub) Handle(slot uint32, message *pb.ClientMessage) error {
 		return h.kickParty(m, body.PartyKick)
 	case *pb.ClientMessage_PartyVitals:
 		return h.partyVitals(m, body.PartyVitals)
+	case *pb.ClientMessage_PartySettings:
+		return h.setPartySettings(m, body.PartySettings)
+	case *pb.ClientMessage_Hit:
+		return h.hit(m, body.Hit, received)
 	default:
 		return validate.ErrUnexpected
 	}

@@ -7,8 +7,7 @@ Not run in game: [face](#face) blinks; the server's
 `interest.max_posed`; dropping edge probes before a window;
 [reaction windows](#source-window) for staggers and kill moves (a paralysis
 knockdown has run); [knock isolation](#knockdowns);
-[solid remote actors](#solid-remote-actors), the non-default value of
-`[Gameplay] DisableCollision`.
+[solid remote actors](#solid-remote-actors).
 
 ## Scope
 
@@ -235,7 +234,11 @@ then the newest checkpoint is replayed and a held idle re-entered
 
 Local actors never become hostile to a remote actor, target it, or start combat
 with it. Its replicated attacks hit nothing and the local player's attacks on
-it do not land, whatever the `[Gameplay]` settings. Nothing local staggers or
+it do not land, whatever the `[Gameplay]` settings, except a party hit: with
+friendly fire on, the local player's melee hit or arrow on a party member's
+stand-in runs the native actor hit, made harmless to the stand-in, and the
+member's hit on the local player runs it with the stand-in as aggressor
+([Damage](damage.md#capture)). Nothing local staggers or
 knocks it down ([Knockdowns](#knockdowns)). Its native spells show their
 projectiles but act on nothing
 ([Combat presentation](combat-presentation.md#spell-world-isolation)).
@@ -267,7 +270,7 @@ local hit pipeline. Three more hooks drop hits:
 | --- | --- | --- | --- |
 | 38603 | Melee hit frame `(attacker, leftHand, flag)`: reach sweep, the swing's target (38628), the actor hit (38627) for each swept actor and the target, or the object hit (38620) | entry, `mov rax, rsp; mov [rax+10h], dl` | the attacker is remote; returns without sweeping |
 | 38628 | Swing hit target `(attacker)` (Precision's `CalculateCurrentHitTargetForWeaponSwing`) | entry, `mov rax, rsp; mov [rax+8], rcx` | the same; returns null |
-| 38627 | Actor hit `(aggressor, target, projectile, leftHand)`: damage, stagger, hit effects, `TESHitEvent` | at +9, `mov rax, rsp; mov [rax+8], rcx` | the target is remote, or the aggressor is and the hit has no projectile or `GameplayPolicy::MayAffectWorld` refuses its source ([Isolation settings](combat-presentation.md#isolation-settings)) |
+| 38627 | Actor hit `(aggressor, target, projectile, leftHand)`: damage, stagger, hit effects, `TESHitEvent` | at +9, `mov rax, rsp; mov [rax+8], rcx` | the target is remote, or the aggressor is and the hit has no projectile or `GameplayPolicy::MayAffectWorld` refuses its source ([Isolation settings](combat-presentation.md#isolation-settings)); never for `HitApplication::IsNetworkHit` or a hit `HitCapture::Begin` takes, which run the original ([Damage](damage.md)) |
 
 The melee hook also covers the queued path (ID 36915 defers to task ID 36991,
 which calls 38603 again); bashes and power attacks reach the same hit frame.
@@ -302,15 +305,26 @@ its own hit stop, impulses, and reactions before calling the actor hit.
 vanilla hit frame, which the hooks drop:
 
 - `Initialize` at `kDataLoaded` calls `Precision.dll`'s `RequestPluginAPI` with
-  `InterfaceVersion::V3` and keeps `ToggleDisableActor` (virtual slot 23).
-  Without the module nothing else runs; without V3 a warning is logged and the
-  actor hit hook is the only guard.
+  `InterfaceVersion::V3`, keeps `ToggleDisableActor` (virtual slot 23), and
+  registers a pre-hit callback (`AddPreHitCallback`, slot 0). Without the
+  module nothing else runs; without V3 a warning is logged and the actor hit
+  hook is the only guard.
 - `ActorSpawner::Spawn` excludes each remote actor and mount, and `Remove`
-  releases it; a disabled actor is never added to Precision's world.
+  releases it; a disabled actor is never added to Precision's world, so it gets
+  neither attack collisions nor bodies Precision's weapons can hit.
+- Party hit targets are the exception: while a member's stand-in is one of
+  [`HitCapture`'s targets](damage.md#capture), `DamageSync` passes it to
+  `SetHittable` and it stays in Precision's world. A Precision player's weapon
+  never reaches the vanilla hit frame against an actor, so without this it
+  could not hit a party member at all. Such a stand-in also gets attack
+  collisions from its replayed swings; the pre-hit callback drops every
+  Precision hit with a remote actor on either side, except the local player's
+  hit on a `HitCapture` target, before Precision's hit stop, impulse, and hit
+  events. If Precision refuses the callback, no stand-in is made hittable.
 - Precision clears its disabled actors when the player's `bhkWorld` changes and
   re-adds actors after `fWorldChangedWaitTime` (0.4 s), so
-  `PrecisionIsolation::Update` reasserts every exclusion each pass for 1 s
-  after the player cell's world changes.
+  `PrecisionIsolation::Update` reasserts every exclusion except the hittable
+  ones each pass for 1 s after the player cell's world changes.
 
 ### Detours
 
@@ -523,17 +537,20 @@ actor` and `no longer places the actor` log each change.
 
 ### Solid remote actors
 
-Goal: while `[Gameplay] DisableCollision` is off, a network-placed remote actor
-or mount collides as a local NPC does: it blocks the local player and NPCs,
-stops arrows and spells, pushes clutter, and sets off local traps, pressure
-plates, and trigger volumes, an exception to world isolation the player opts
-into. Non-goal: colliding with only the player and arrows, which would need a
-detour at each of the collision comparison's seven callers and a per-group
-registry.
+Goal: a network-placed remote actor or mount whose player is in the local
+player's [party](party.md#collision) collides as a local NPC does: it blocks
+the local player and NPCs, stops arrows and spells, pushes clutter, and sets
+off local traps, pressure plates, and trigger volumes, an exception to world
+isolation that party membership brings. Every other remote actor is passable.
+Non-goal: colliding with only the player and arrows, which would need a detour
+at each of the collision comparison's seven callers and a per-group registry.
 
-- `RemoteCollision::PlaceByNetwork` then clears the no-collision bit on a
-  network-placed actor's body. A rider stays isolated; furniture and dead
-  actors are Skyrim's.
+- `RemoteCollision::SetSolid` keeps the actor's `State::solid` and the
+  registry's copy, which `ActorRegistry::IsPassable` gives the movement hook on
+  any thread. A new actor starts passable.
+- `RemoteCollision::PlaceByNetwork` clears the no-collision bit on a solid
+  network-placed actor's body and sets it on a passable one's. A rider stays
+  isolated; furniture and dead actors are Skyrim's.
 - The body still does not place the actor (`kNoSim`), and `SetPosition` warps
   it to the network position every pass, so a push moves only the body until
   the next pass.
@@ -548,8 +565,8 @@ overlaps is ignored for the player's own movement update, which also lets the
 player walk through a seated rider's legs
 ([Native interactions](native-interactions.md#collision)), and the character
 body any moving controller bumped is ignored for that update when either side
-is remote. While remote actors are solid, character bodies are left out of
-both; skeleton bodies are still passed through for the player.
+is a passable remote actor. A solid actor's character body is left out of
+both; its skeleton bodies are still passed through for the player.
 
 ## Light budget
 
@@ -664,7 +681,10 @@ is sent ([Interest and delivery](interest-and-delivery.md#skeleton-poses)).
   (the dead block limits it to the attacker), `knockdown` while the knock state
   is not `kNormal` or the actor is ragdolled (`IsInRagdollState`, also set by
   paralysis), `stagger` while `ActorState::IsStaggered` or the graph's
-  `IsStaggering` holds (a script's `staggerStart` sets the latter). A reaction
+  `IsStaggering` holds (a script's `staggerStart` sets the latter), `bleedout`
+  while the life state is `kEssentialDown` or `kBleedout`, as for a
+  [party member](damage.md#bleedout), since a remote actor shows no bleedout of
+  its own; essential-down is not dead, so the dead block leaves it. A reaction
   holds the window like a modded state, without the 1 s minimum, and its end
   closes it after the tail (`reaction-ended`); a modded window entering a
   reaction logs `Pose window entered reaction`.
@@ -897,8 +917,12 @@ around it.
     covered by the `HandleHealthDamage` guard.
 13. Precision (read from its source): `RequestPluginAPI` returns the same
     `IVPrecision4` object for V3; its interfaces declare no virtual destructor,
-    so `ToggleDisableActor` is slot 23; a disabled actor gets no attack
-    collisions; the disabled set clears only on a player world change.
+    so `AddPreHitCallback` is slot 0 and `ToggleDisableActor` slot 23; a
+    disabled actor gets no attack collisions and no hittable bodies; the
+    disabled set clears only on a player world change; pre-hit callbacks run
+    on the main thread, and the callback's `std::function` and returned
+    `std::vector` match across the two DLLs (both MSVC STL, no iterator
+    debugging).
 14. The SE 1.5.97 counterparts, matched by instruction sequence and callees:
     combat 36534 (37534), 36537 (37537), 37608 (38561), 37650 (38603), 37674
     (38628), 37673 (38627), 38858 (39895); spell fire 33629 (34407); reactions
@@ -972,15 +996,15 @@ around it.
 6. Hitting a drawn remote actor does not replay its equip animation; the actor
    stays on the do-nothing package (27) and still uses furniture.
 7. A remote actor walking through NPCs, a doorway, or clutter, or idling inside
-   an object, moves without shaking, also after a dismount. With
-   `DisableCollision` on, the local player walks through it on foot and riding,
-   and nothing local is pushed.
+   an object, moves without shaking, also after a dismount. Outside the party,
+   the local player walks through it on foot and riding, and nothing local is
+   pushed.
 8. A swimming remote actor swims (`supported=false`) and leaves swimming when
    its player wades out (`supported=true`), also up a shallow shore.
 9. Placement owners log `owner=furniture`, `owner=mount`, `owner=death`, and
    `owner=network` around each interaction; a dying actor ragdolls onto the
-   ground. With `DisableCollision` on, a remote actor on a pressure plate does
-   not trigger it.
+   ground. A remote actor outside the party on a pressure plate does not
+   trigger it.
 10. With more remote torches or flame spells than `[Advanced] LightsLimit`,
     only that many nearest the camera light their surroundings, the rest still
     show their flames, and players at about the same distance do not trade the
@@ -1004,13 +1028,15 @@ around it.
     kill move ragdolls on peers as soon as it dies.
 18. A source knocked down by Unrelenting Force or a giant shows the fall,
     ragdoll, and get-up on peers.
-19. With `DisableCollision` on or off, a remote actor's swing, bash, and bow
-    shot do nothing locally (the bow launches no arrow), and the local player's
-    attacks on it show no damage, sound, blood, stagger, or reaction. With it
-    off, the player's arrow stops on the remote actor.
-20. With `DisableCollision` off, a standing remote actor blocks the player and
-    a walking NPC, stops arrows and spells, and sets off a pressure plate; with
-    it on, all pass through. A change applies on each actor's next pass.
+19. Solid or passable, a remote actor's swing, bash, and bow shot do nothing
+    locally (the bow launches no arrow), and the local player's attacks on it
+    show no damage, sound, blood, stagger, or reaction, unless friendly fire
+    lets a party hit land ([Damage](damage.md)). The player's arrow stops on a
+    solid remote actor.
+20. A standing party member's actor blocks the player and a walking NPC, stops
+    arrows and spells, and sets off a pressure plate; through any other remote
+    actor all pass. Joining or leaving the party applies on the actor's next
+    pass.
 21. A remote actor that shouts, then draws and attacks or casts, draws once and
     plays every attack and cast, without `MotionDrivenIdle` blocked every pass
     or repeated `Remote actor weapon state opposes the network` lines.
@@ -1035,8 +1061,7 @@ around it.
   launches no arrow or bolt.
 - [Solid remote actors](#solid-remote-actors) set off local traps, pressure
   plates, and trigger volumes, including quest and scene triggers, and push
-  clutter, so with `DisableCollision` off a remote player can change the local
-  world. An actor turned solid while overlapping a body collides with it only
+  clutter, so a party member can change the local world. An actor turned solid while overlapping a body collides with it only
   once they separate.
 - Skeleton (bone) bodies are not isolated: local spells, melee, traps that test
   them, and the crosshair still find the actor. Isolating them would need the
