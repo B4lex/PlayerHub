@@ -107,6 +107,7 @@ namespace HitApplication
                 return nullptr;
             }
             spell->Copy(spellTemplate);
+            spell->fullName = effect->GetFullName();
             auto* entry = spell->effects.empty() ? nullptr : spell->effects.front();
             if (!entry)
             {

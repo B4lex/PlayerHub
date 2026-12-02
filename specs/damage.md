@@ -224,8 +224,9 @@ by a menu, or the player is [down](#bleedout). Otherwise:
   also drain stamina and magicka as they do in vanilla), poison `0003EB42`
   (`AlchDamageHealth`, `PoisonResist`; the vanilla contact poison effects carry
   conditions such as `HasKeyword ActorTypeAnimal`, which the player fails),
-  plain health `000EA075` (no resistance). One spell per type and duration,
-  created when first used and never deleted.
+  plain health `000EA075` (no resistance). Each spell takes its effect's name
+  in place of the template's. One spell per type and duration, created when
+  first used and never deleted.
 - A log line, `Applied party hit`, gives the share, damage, yardstick, block,
   health before and after, each effect's type, share, and seconds, and whether
   the hit was lethal.
