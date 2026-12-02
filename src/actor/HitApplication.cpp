@@ -29,7 +29,7 @@ namespace HitApplication
             0x0004605A, // EnchFireDamageFFContact, ResistFire
             0x0004605B, // EnchFrostDamageFFContact, ResistFrost
             0x0004605C, // EnchShockDamageFFContact, ResistShock
-            0x00105831, // dunHaltedStreamDamageFFContact, PoisonResist
+            0x0003EB42, // AlchDamageHealth, PoisonResist
             0x000EA075, // UnspecifiedDamageFFAimed, no resistance
         };
 
@@ -334,8 +334,8 @@ namespace HitApplication
         logs::debug("Applied party hit {} from {}: kind={} share={:.4f} damage={:.2f} yardstick={:.1f} blocked={} "
                     "health={:.1f}->{:.1f} effects={} lethal={}",
             a_hit.sequence, static_cast<unsigned long long>(a_hit.session), Multiplayer::GetHitKindName(a_hit.kind),
-            a_hit.physical, context.damage, yardstick, context.blocked, healthBefore, healthAfter, a_hit.effectCount,
-            healthAfter <= 0.0F);
+            a_hit.physical, context.damage, yardstick, context.blocked, healthBefore, healthAfter,
+            Multiplayer::DescribeHitEffects(a_hit), healthAfter <= 0.0F);
     }
 
     bool IsNetworkHit(const RE::Actor* a_aggressor, const RE::TESObjectREFR* a_target)

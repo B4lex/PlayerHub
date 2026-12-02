@@ -132,7 +132,7 @@ projectile, ID 44002) let `HitData::Populate` run, then:
 - mark the stand-in in `ActorRegistry`, so `SurvivalPolicy`'s `TESHitEvent`
   sink skips that hit's observation and `GraphRecovery` reverts nothing;
 - queue the hit (32 at most) and log `Captured party hit` with the share,
-  damage, yardstick, and level.
+  damage, yardstick, level, and each effect's type, share, and seconds.
 
 The detour only reads, writes the `HitData`, and queues, since the projectile
 path may run off the main thread. `DamageSync` drains the queue each pass,
@@ -176,13 +176,18 @@ A bash has no Precision attack collision and takes the vanilla path.
 ### Effects
 
 A melee hit reads the hand's `InventoryEntryData`: its enchantment while its
-charge is above 0 (or it has none), and its `ExtraPoison` with doses left. An
-arrow reads the `ArrowProjectile`'s enchantment and poison. Each effect whose
-archetype is a value modifier (plain, dual, or peak) on health and that is
-hostile or detrimental counts as magnitude × max(1, duration) and takes its
-type from its resistance: `FIRE`, `FROST`, `SHOCK`, `POISON`, otherwise
-`HEALTH`; a poison's effects all count as `POISON`, since the engine resists a
-poison as a whole. Effects of one type merge, at most four.
+charge is above 0 (or it has none), and its `ExtraPoison` with doses left. It
+reads them at the actor hit's weapon effects call (ID 38627 + 0x194 to ID 38748,
+SE 37673 + 0x185 to ID 37799) before letting it run, since that call, ahead of
+`HitData::Populate`, casts both on the target, spends the player's charge, and
+takes a poison dose, removing `ExtraPoison` at the last one. An arrow reads the
+`ArrowProjectile`'s enchantment and poison at the projectile populate call.
+Each effect whose archetype is a value modifier (plain, dual, or peak) on
+health and that is hostile or detrimental counts as magnitude × max(1,
+duration) and takes its type from its resistance: `FIRE`, `FROST`, `SHOCK`,
+`POISON`, otherwise `HEALTH`; a poison's effects all count as `POISON`, since
+the engine resists a poison as a whole. Effects of one type merge, at most
+four.
 
 ## Application
 
@@ -216,11 +221,14 @@ by a menu, or the player is [down](#bleedout). Otherwise:
   player's instant caster on itself with a magnitude override per second over
   its whole seconds, so the player's resistances apply natively: fire
   `0004605A`, frost `0004605B`, shock `0004605C` (the frost and shock effects
-  also drain stamina and magicka as they do in vanilla), poison `00105831`
-  (`PoisonResist`), plain health `000EA075` (no resistance). One spell per type
-  and duration, created when first used and never deleted.
+  also drain stamina and magicka as they do in vanilla), poison `0003EB42`
+  (`AlchDamageHealth`, `PoisonResist`; the vanilla contact poison effects carry
+  conditions such as `HasKeyword ActorTypeAnimal`, which the player fails),
+  plain health `000EA075` (no resistance). One spell per type and duration,
+  created when first used and never deleted.
 - A log line, `Applied party hit`, gives the share, damage, yardstick, block,
-  health before and after, and whether the hit was lethal.
+  health before and after, each effect's type, share, and seconds, and whether
+  the hit was lethal.
 
 ### Bleedout
 

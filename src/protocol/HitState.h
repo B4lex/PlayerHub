@@ -8,7 +8,10 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <format>
+#include <iterator>
 #include <optional>
+#include <string>
 
 namespace Multiplayer
 {
@@ -115,6 +118,19 @@ namespace Multiplayer
         // Received only: the attacker's one-way latency and the server's wait.
         float ageSeconds{ 0.0F };
     };
+
+    // For logs: each effect as type:share/seconds.
+    [[nodiscard]] inline std::string DescribeHitEffects(const Hit& a_hit)
+    {
+        std::string text;
+        for (std::uint8_t i = 0; i < a_hit.effectCount && i < kMaximumHitEffects; ++i)
+        {
+            const auto& effect = a_hit.effects[i];
+            std::format_to(std::back_inserter(text), "{}{}:{:.4f}/{:.0f}s", text.empty() ? "" : ",",
+                GetHitEffectTypeName(effect.type), effect.share, effect.durationSeconds);
+        }
+        return text.empty() ? std::string{ "none" } : text;
+    }
 
     [[nodiscard]] inline std::uint32_t QuantizeHitShare(float a_share) noexcept
     {
