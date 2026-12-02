@@ -1011,7 +1011,7 @@ actor; and spawned hazards, which are placed once when their effect starts.
   resolves, so every applied effect is removed.
 - **Application.** `EffectPresentation` keeps one runtime spell per effect, a
   copy of Candlelight (`Skyrim.esm` `0x043324`, one effect without conditions)
-  whose effect entry is replaced. Its casting type follows the effect's, so
+  whose effect entry and name are replaced by the effect's. Its casting type follows the effect's, so
   the effect runs as its record expects. A constant effect becomes an ability,
   added with `Actor::AddSpell` and ended with `RemoveSpell`; its magnitude is
   set on the shared spell before each add. A fire-and-forget effect becomes a
