@@ -9,6 +9,8 @@ import (
 const (
 	MaximumPartyMembers = 5
 	MaximumPartyHealth  = 1000
+	// Whole health points; far above any modlist's player.
+	MaximumHealthPoints = 1_000_000
 )
 
 var ErrParty = errors.New("invalid party message")
@@ -25,7 +27,8 @@ func party(m *pb.ClientMessage) (bool, error) {
 		return true, checkParty(body.PartyKick.GetSessionId() != 0)
 	case *pb.ClientMessage_PartyVitals:
 		v := body.PartyVitals
-		return true, checkParty(v.GetSessionId() == 0 && v.GetHealth() <= MaximumPartyHealth)
+		return true, checkParty(v.GetSessionId() == 0 && v.GetHealth() <= MaximumPartyHealth &&
+			v.GetMaximumHealth() <= MaximumHealthPoints)
 	}
 	return false, nil
 }

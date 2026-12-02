@@ -713,10 +713,12 @@ namespace Network::Wire
                                                      .session = identity.session_id,
                                                      .role = identity.role },
                 .health = static_cast<std::uint16_t>(
-                    (std::min)(a_member.health, static_cast<std::uint32_t>(Multiplayer::kMaximumPartyHealth))) };
+                    (std::min)(a_member.health, static_cast<std::uint32_t>(Multiplayer::kMaximumPartyHealth))),
+                .maximumHealth = a_member.maximum_health };
             return a_member.has_player && identity.session_id != 0 && !a_result.player.name.empty()
                 && Multiplayer::IsValidAppearanceName(a_result.player.name)
-                && a_member.health <= Multiplayer::kMaximumPartyHealth;
+                && a_member.health <= Multiplayer::kMaximumPartyHealth
+                && a_member.maximum_health <= Multiplayer::kMaximumHealthPoints;
         }
 
         std::expected<ServerMessage, std::string> ReadPartyState(const playerhub_v1_PartyState& a_state)
@@ -1695,10 +1697,11 @@ namespace Network::Wire
         return EncodeClientMessage(playerhub_v1_ClientMessage_party_kick_tag, playerhub_v1_PartyKick_fields, &kick);
     }
 
-    std::string EncodePartyVitals(std::uint16_t a_health)
+    std::string EncodePartyVitals(std::uint16_t a_health, std::uint32_t a_maximumHealth)
     {
         playerhub_v1_PartyVitals vitals = playerhub_v1_PartyVitals_init_zero;
         vitals.health = (std::min)(a_health, Multiplayer::kMaximumPartyHealth);
+        vitals.maximum_health = (std::min)(a_maximumHealth, Multiplayer::kMaximumHealthPoints);
         return EncodeClientMessage(playerhub_v1_ClientMessage_party_vitals_tag, playerhub_v1_PartyVitals_fields, &vitals);
     }
 
@@ -2410,12 +2413,14 @@ namespace Network::Wire
             case playerhub_v1_ServerMessage_party_vitals_tag:
             {
                 const auto& vitals = message.message.party_vitals;
-                if (vitals.session_id == 0 || vitals.health > Multiplayer::kMaximumPartyHealth)
+                if (vitals.session_id == 0 || vitals.health > Multiplayer::kMaximumPartyHealth
+                    || vitals.maximum_health > Multiplayer::kMaximumHealthPoints)
                 {
                     return std::unexpected("party vitals");
                 }
-                return Multiplayer::PartyEvent{ Multiplayer::PartyVitals{
-                    .session = vitals.session_id, .health = static_cast<std::uint16_t>(vitals.health) } };
+                return Multiplayer::PartyEvent{ Multiplayer::PartyVitals{ .session = vitals.session_id,
+                    .health = static_cast<std::uint16_t>(vitals.health),
+                    .maximumHealth = vitals.maximum_health } };
             }
             case playerhub_v1_ServerMessage_hit_tag:
                 return ReadHit(message.message.hit);

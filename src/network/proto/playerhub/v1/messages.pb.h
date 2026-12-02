@@ -275,6 +275,8 @@ typedef struct _playerhub_v1_PartyVitals {
     uint64_t session_id;
     /* Per mille of the player's maximum health. */
     uint32_t health;
+    /* The player's maximum health in whole points, fortify effects included; 0 when unknown. */
+    uint32_t maximum_health;
 } playerhub_v1_PartyVitals;
 
 /* From the leader: the party's settings. */
@@ -525,6 +527,8 @@ typedef struct _playerhub_v1_PartyMember {
     playerhub_v1_PlayerIdentity player;
     /* Per mille of the member's maximum health. */
     uint32_t health;
+    /* The member's maximum health in whole points; 0 until the member sends it. */
+    uint32_t maximum_health;
 } playerhub_v1_PartyMember;
 
 /* The recipient's whole party after a change; party_id 0 when it is in none, with the
@@ -726,7 +730,7 @@ extern "C" {
 #define playerhub_v1_PartyAnswer_init_default    {0, 0}
 #define playerhub_v1_PartyLeave_init_default     {0}
 #define playerhub_v1_PartyKick_init_default      {0}
-#define playerhub_v1_PartyVitals_init_default    {0, 0}
+#define playerhub_v1_PartyVitals_init_default    {0, 0, 0}
 #define playerhub_v1_PartySettings_init_default  {0}
 #define playerhub_v1_HitEffect_init_default      {_playerhub_v1_HitEffectType_MIN, 0, 0}
 #define playerhub_v1_Hit_init_default            {0, 0, {0}, _playerhub_v1_HitKind_MIN, 0, _playerhub_v1_HitBasis_MIN, 0, 0, {playerhub_v1_HitEffect_init_default, playerhub_v1_HitEffect_init_default, playerhub_v1_HitEffect_init_default, playerhub_v1_HitEffect_init_default}, 0, false, playerhub_v1_FormRef_init_default, 0, 0}
@@ -756,7 +760,7 @@ extern "C" {
 #define playerhub_v1_TradeClose_init_default     {0, _playerhub_v1_TradeCloseReason_MIN}
 #define playerhub_v1_PartyInvite_init_default    {0, false, playerhub_v1_PlayerIdentity_init_default, false, playerhub_v1_PlayerIdentity_init_default}
 #define playerhub_v1_PartyInviteClose_init_default {0, _playerhub_v1_PartyInviteCloseReason_MIN}
-#define playerhub_v1_PartyMember_init_default    {false, playerhub_v1_PlayerIdentity_init_default, 0}
+#define playerhub_v1_PartyMember_init_default    {false, playerhub_v1_PlayerIdentity_init_default, 0, 0}
 #define playerhub_v1_PartyState_init_default     {0, 0, 0, {playerhub_v1_PartyMember_init_default, playerhub_v1_PartyMember_init_default, playerhub_v1_PartyMember_init_default, playerhub_v1_PartyMember_init_default, playerhub_v1_PartyMember_init_default}, _playerhub_v1_PartyChange_MIN, 0, _playerhub_v1_FriendlyFire_MIN}
 #define playerhub_v1_ServerMessage_init_default  {{{NULL}, NULL}, 0, {playerhub_v1_Welcome_init_default}}
 #define playerhub_v1_Hello_init_zero             {0, 0, {0, {0}}, "", {{NULL}, NULL}}
@@ -781,7 +785,7 @@ extern "C" {
 #define playerhub_v1_PartyAnswer_init_zero       {0, 0}
 #define playerhub_v1_PartyLeave_init_zero        {0}
 #define playerhub_v1_PartyKick_init_zero         {0}
-#define playerhub_v1_PartyVitals_init_zero       {0, 0}
+#define playerhub_v1_PartyVitals_init_zero       {0, 0, 0}
 #define playerhub_v1_PartySettings_init_zero     {0}
 #define playerhub_v1_HitEffect_init_zero         {_playerhub_v1_HitEffectType_MIN, 0, 0}
 #define playerhub_v1_Hit_init_zero               {0, 0, {0}, _playerhub_v1_HitKind_MIN, 0, _playerhub_v1_HitBasis_MIN, 0, 0, {playerhub_v1_HitEffect_init_zero, playerhub_v1_HitEffect_init_zero, playerhub_v1_HitEffect_init_zero, playerhub_v1_HitEffect_init_zero}, 0, false, playerhub_v1_FormRef_init_zero, 0, 0}
@@ -811,7 +815,7 @@ extern "C" {
 #define playerhub_v1_TradeClose_init_zero        {0, _playerhub_v1_TradeCloseReason_MIN}
 #define playerhub_v1_PartyInvite_init_zero       {0, false, playerhub_v1_PlayerIdentity_init_zero, false, playerhub_v1_PlayerIdentity_init_zero}
 #define playerhub_v1_PartyInviteClose_init_zero  {0, _playerhub_v1_PartyInviteCloseReason_MIN}
-#define playerhub_v1_PartyMember_init_zero       {false, playerhub_v1_PlayerIdentity_init_zero, 0}
+#define playerhub_v1_PartyMember_init_zero       {false, playerhub_v1_PlayerIdentity_init_zero, 0, 0}
 #define playerhub_v1_PartyState_init_zero        {0, 0, 0, {playerhub_v1_PartyMember_init_zero, playerhub_v1_PartyMember_init_zero, playerhub_v1_PartyMember_init_zero, playerhub_v1_PartyMember_init_zero, playerhub_v1_PartyMember_init_zero}, _playerhub_v1_PartyChange_MIN, 0, _playerhub_v1_FriendlyFire_MIN}
 #define playerhub_v1_ServerMessage_init_zero     {{{NULL}, NULL}, 0, {playerhub_v1_Welcome_init_zero}}
 
@@ -870,6 +874,7 @@ extern "C" {
 #define playerhub_v1_PartyKick_session_id_tag    1
 #define playerhub_v1_PartyVitals_session_id_tag  1
 #define playerhub_v1_PartyVitals_health_tag      2
+#define playerhub_v1_PartyVitals_maximum_health_tag 3
 #define playerhub_v1_PartySettings_friendly_fire_tag 1
 #define playerhub_v1_HitEffect_type_tag          1
 #define playerhub_v1_HitEffect_amount_tag        2
@@ -981,6 +986,7 @@ extern "C" {
 #define playerhub_v1_PartyInviteClose_reason_tag 2
 #define playerhub_v1_PartyMember_player_tag      1
 #define playerhub_v1_PartyMember_health_tag      2
+#define playerhub_v1_PartyMember_maximum_health_tag 3
 #define playerhub_v1_PartyState_party_id_tag     1
 #define playerhub_v1_PartyState_leader_tag       2
 #define playerhub_v1_PartyState_members_tag      3
@@ -1170,7 +1176,8 @@ X(a, STATIC,   SINGULAR, UINT64,   session_id,        1)
 
 #define playerhub_v1_PartyVitals_FIELDLIST(X, a) \
 X(a, STATIC,   SINGULAR, UINT64,   session_id,        1) \
-X(a, STATIC,   SINGULAR, UINT32,   health,            2)
+X(a, STATIC,   SINGULAR, UINT32,   health,            2) \
+X(a, STATIC,   SINGULAR, UINT32,   maximum_health,    3)
 #define playerhub_v1_PartyVitals_CALLBACK NULL
 #define playerhub_v1_PartyVitals_DEFAULT NULL
 
@@ -1453,7 +1460,8 @@ X(a, STATIC,   SINGULAR, UENUM,    reason,            2)
 
 #define playerhub_v1_PartyMember_FIELDLIST(X, a) \
 X(a, STATIC,   OPTIONAL, MESSAGE,  player,            1) \
-X(a, STATIC,   SINGULAR, UINT32,   health,            2)
+X(a, STATIC,   SINGULAR, UINT32,   health,            2) \
+X(a, STATIC,   SINGULAR, UINT32,   maximum_health,    3)
 #define playerhub_v1_PartyMember_CALLBACK NULL
 #define playerhub_v1_PartyMember_DEFAULT NULL
 #define playerhub_v1_PartyMember_player_MSGTYPE playerhub_v1_PlayerIdentity
@@ -1670,11 +1678,11 @@ extern const pb_msgdesc_t playerhub_v1_ServerMessage_msg;
 #define playerhub_v1_PartyInvite_size            320
 #define playerhub_v1_PartyKick_size              11
 #define playerhub_v1_PartyLeave_size             0
-#define playerhub_v1_PartyMember_size            163
+#define playerhub_v1_PartyMember_size            169
 #define playerhub_v1_PartyRequest_size           6
 #define playerhub_v1_PartySettings_size          2
-#define playerhub_v1_PartyState_size             862
-#define playerhub_v1_PartyVitals_size            17
+#define playerhub_v1_PartyState_size             892
+#define playerhub_v1_PartyVitals_size            23
 #define playerhub_v1_PeerAction_size             314
 #define playerhub_v1_PeerContext_size            1176
 #define playerhub_v1_PeerEffects_size            8980

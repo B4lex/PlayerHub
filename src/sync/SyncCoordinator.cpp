@@ -602,7 +602,7 @@ namespace SyncCoordinator
         PartySync::Sync(a_player, a_delta);
         if (!a_player)
         {
-            DamageSync::Sync(s_peers, nullptr, false);
+            DamageSync::Sync(s_peers, nullptr, false, a_delta);
             (void)UnsyncedCells::UpdateLocal(nullptr);
             VoiceChatSync::UpdateLocal(nullptr, false);
             return;
@@ -612,7 +612,7 @@ namespace SyncCoordinator
         OpenActivatedPlayerMenu(s_peers);
         const bool inWorld = PresenceSync::SyncPresence(LocalFrame{ .player = *a_player });
         VoiceChatSync::UpdateLocal(a_player, inWorld);
-        DamageSync::Sync(s_peers, a_player, inWorld);
+        DamageSync::Sync(s_peers, a_player, inWorld, a_delta);
         if (inWorld)
         {
             SyncLocalPlayer(*a_player, a_delta);

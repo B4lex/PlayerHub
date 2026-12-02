@@ -1226,11 +1226,11 @@ namespace Network
         }
     }
 
-    void PublishPartyVitals(std::uint16_t a_health)
+    void PublishPartyVitals(std::uint16_t a_health, std::uint32_t a_maximumHealth)
     {
         if (IsConnected())
         {
-            Send(Wire::EncodePartyVitals(a_health));
+            Send(Wire::EncodePartyVitals(a_health, a_maximumHealth));
         }
     }
 

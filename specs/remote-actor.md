@@ -221,7 +221,12 @@ then the newest checkpoint is replayed and a held idle re-entered
   ([Package takeover](#package-takeover)), and clears the do-nothing
   procedure's target ([Do-nothing procedure target](#do-nothing-procedure-target)).
 - Guards on `KillImpl`, `KillDying`, `HandleHealthDamage`, and health
-  `ModActorValue` keep the actor alive. A magic firewall,
+  `ModActorValue` keep the actor alive. Each update also holds its health at
+  `RemoteActor::health` through `ActorHealth::HoldTarget`: full health of the
+  base record's maximum, or a party member's own health and maximum
+  ([Damage](damage.md#member-health)).
+  Raising it back counts as an intervention; a drop to the share, such as
+  after regeneration, does not. A magic firewall,
   `MagicTarget::AddTarget` on `Character`, refuses a hostile or detrimental
   effect, and any shout's (`kVoicePower`) effect unless the actor cast it on
   itself, since effects through projectiles or explosions do not always keep

@@ -92,7 +92,7 @@ namespace ActorRuntime
 
         auto* actor = actorPtr.get();
         AttackDispatch::Advance(*actor, a_remote, a_deltaTime);
-        SurvivalPolicy::ApplyRemoteReplicaPolicy(*actor);
+        SurvivalPolicy::ApplyRemoteReplicaPolicy(*actor, a_remote.health);
         const bool furnitureLifecycleActive = ActorFurniture::IsFurnitureInteractionPlaying(a_remote);
         // Combat packages can be selected before the suppression flags are
         // reasserted, especially during town-wide alarm/flee evaluation. A package
@@ -162,7 +162,7 @@ namespace ActorRuntime
         }
 
         auto* actor = actorPtr.get();
-        SurvivalPolicy::ApplyRemoteReplicaPolicy(*actor);
+        SurvivalPolicy::ApplyRemoteReplicaPolicy(*actor, a_remote.health);
         SurvivalPolicy::SanitizeRemoteCombatState(*actor, a_remote.ready);
         // Skyrim carries a seated rider with its mount.
         const bool carried = actor->IsOnMount();
@@ -199,7 +199,7 @@ namespace ActorRuntime
         }
 
         auto* actor = actorPtr.get();
-        SurvivalPolicy::ApplyRemoteReplicaPolicy(*actor);
+        SurvivalPolicy::ApplyRemoteReplicaPolicy(*actor, a_remote.health);
         SurvivalPolicy::SanitizeRemoteCombatState(*actor, a_remote.ready);
         if (a_flight)
         {

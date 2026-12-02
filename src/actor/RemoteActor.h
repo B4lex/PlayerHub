@@ -2,6 +2,7 @@
 
 #include "actor/ActorAnimation.h"
 #include "actor/ActorFurniture.h"
+#include "actor/ActorHealth.h"
 #include "actor/ActorMovement.h"
 #include "actor/ActorShapeshift.h"
 #include "actor/RemoteCollision.h"
@@ -25,5 +26,7 @@ struct RemoteActor
     float readyElapsed{ 0.0F };
     bool ready{ false };
     RemoteCollision::State collision;
+    // A party member's own health and maximum; otherwise full health of the base record's maximum.
+    ActorHealth::Target health;
     bool dead{ false };
 };

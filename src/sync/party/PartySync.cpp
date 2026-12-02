@@ -100,6 +100,7 @@ namespace PartySync
         // ended meanwhile is noticed on the reconnect.
         std::string s_awayServer;
         std::optional<std::uint16_t> s_sentHealth;
+        std::uint32_t s_sentMaximumHealth = 0;
         float s_sinceVitals = kVitalsIntervalSeconds;
         std::uint32_t s_secondsLeft = 0;
         bool s_viewDirty = false;
@@ -433,7 +434,12 @@ namespace PartySync
         {
             const auto member = std::ranges::find(s_party.members, a_vitals.session,
                 [](const Multiplayer::PartyMember& a_member) { return a_member.player.session; });
-            if (member != s_party.members.end() && member->health != a_vitals.health)
+            if (member == s_party.members.end())
+            {
+                return;
+            }
+            member->maximumHealth = a_vitals.maximumHealth;
+            if (member->health != a_vitals.health)
             {
                 member->health = a_vitals.health;
                 s_viewDirty = true;
@@ -560,6 +566,18 @@ namespace PartySync
             std::erase_if(s_requests, [](const Request& a_request) { return a_request.waited >= kRequestFallbackSeconds; });
         }
 
+        // 0 without a positive maximum.
+        std::uint32_t ReadMaximumPoints(RE::PlayerCharacter& a_player)
+        {
+            const auto maximum = ActorHealth::ReadMaximum(a_player);
+            if (!(maximum > 0.0F) || !std::isfinite(maximum))
+            {
+                return 0;
+            }
+            return static_cast<std::uint32_t>(
+                std::lround((std::min)(maximum, static_cast<float>(Multiplayer::kMaximumHealthPoints))));
+        }
+
         void SyncVitals(RE::PlayerCharacter& a_player, float a_seconds)
         {
             s_sinceVitals += a_seconds;
@@ -568,13 +586,16 @@ namespace PartySync
                 return;
             }
             const auto health = ActorHealth::ReadPerMille(a_player);
+            const auto maximum = ReadMaximumPoints(a_player);
             const bool due = !s_sentHealth
                 || std::abs(static_cast<int>(health) - static_cast<int>(*s_sentHealth)) >= kVitalsStep
-                || (health != *s_sentHealth && (health == 0 || health == Multiplayer::kMaximumPartyHealth));
+                || (health != *s_sentHealth && (health == 0 || health == Multiplayer::kMaximumPartyHealth))
+                || maximum != s_sentMaximumHealth;
             if (s_connected && due && s_sinceVitals >= kVitalsIntervalSeconds)
             {
-                Network::PublishPartyVitals(health);
+                Network::PublishPartyVitals(health, maximum);
                 s_sentHealth = health;
+                s_sentMaximumHealth = maximum;
                 s_sinceVitals = 0.0F;
             }
         }

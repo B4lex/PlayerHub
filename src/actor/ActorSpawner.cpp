@@ -119,7 +119,7 @@ namespace ActorSpawner
             static_cast<unsigned long long>(remoteActor.animation.requestedRevision));
         ActorRegistry::Register(remoteActor, *actor);
         PrecisionIsolation::Exclude(remoteActor.handle);
-        SurvivalPolicy::ApplyRemoteReplicaPolicy(*actor);
+        SurvivalPolicy::ApplyRemoteReplicaPolicy(*actor, remoteActor.health);
         return std::optional<RemoteActor>{ std::move(remoteActor) };
     }
 

@@ -999,7 +999,7 @@ Client messages:
 | `PartyAnswer` | `invite_id`, `accept` | `invite_id` non-zero. From the invited player, for its visible invitation: declining closes it with `DECLINED`; accepting closes it with `ACCEPTED`, or `BUSY` when that player is in a party, `FULL` when the sender's party has five members, `UNAVAILABLE` when the sender is gone, and then seats the player. From the sender with `accept` false: closes it with `CANCELLED`. Anything else is `unknown party invitation` |
 | `PartyLeave` | none | Leaves the sender's party; nothing outside one |
 | `PartyKick` | `session_id` | `session_id` non-zero; from the leader (`not the party leader`) for another member's seat, connected or not (`not a party member`) |
-| `PartyVitals` | `session_id`, `health` | `session_id` unset and `health` `0..1000` (`validate.MaximumPartyHealth`). 5 per s, burst 10 (`partyVitalsPerSecond`, `partyVitalsBurst`). Kept on the sender's seat while it is in a party and, when changed, relayed to the other connected members |
+| `PartyVitals` | `session_id`, `health`, `maximum_health` | `session_id` unset, `health` `0..1000` (`validate.MaximumPartyHealth`), and `maximum_health` in whole points `0..1000000` (`validate.MaximumHealthPoints`), 0 when unknown. 5 per s, burst 10 (`partyVitalsPerSecond`, `partyVitalsBurst`). Kept on the sender's seat while it is in a party and, when either changed, relayed to the other connected members |
 | `PartySettings` | `friendly_fire` | From the leader (`not the party leader`, `not in a party`); `friendly fire unavailable` while `combat.party_damage` is false. 1 per s, burst 5 (`partySettingsPerSecond`, `partySettingsBurst`). A change is logged (`party friendly fire`) and sent to every member as a `PartyState` with change `NONE` and the leader as subject |
 
 Server messages:
@@ -1008,8 +1008,8 @@ Server messages:
 | --- | --- |
 | `PartyInvite` | `invite_id`, `sender` and `recipient` as `PlayerIdentity`s; to both players |
 | `PartyInviteClose` | `invite_id`, 0 for a refused request; `reason`: `ACCEPTED`, `DECLINED`, `EXPIRED`, `BUSY`, `FULL`, `UNAVAILABLE`, `CANCELLED`, `DISCONNECTED`; to the sender and, while it was told, the invited player |
-| `PartyState` | `party_id`, 0 without a party; `leader`, a session; `members`, at most 5 `PartyMember{player, health}` in joining order with the leader first, `player.slot` 0 while disconnected; `change`: `NONE`, `JOINED`, `LEFT`, `KICKED`, `DISCONNECTED`, `RECONNECTED`, `TIMED_OUT`, `DISBANDED`; `subject`, the session the change is about; `friendly_fire`: `UNAVAILABLE` (0, also without a party) while `combat.party_damage` is false, otherwise `OFF`, which a new party starts with, or `ON`. To every connected member after each change, and to each new connection after its roster |
-| `PartyVitals` | `session_id` of the member and its `health` |
+| `PartyState` | `party_id`, 0 without a party; `leader`, a session; `members`, at most 5 `PartyMember{player, health, maximum_health}` in joining order with the leader first, `player.slot` 0 while disconnected; `change`: `NONE`, `JOINED`, `LEFT`, `KICKED`, `DISCONNECTED`, `RECONNECTED`, `TIMED_OUT`, `DISBANDED`; `subject`, the session the change is about; `friendly_fire`: `UNAVAILABLE` (0, also without a party) while `combat.party_damage` is false, otherwise `OFF`, which a new party starts with, or `ON`. To every connected member after each change, and to each new connection after its roster |
+| `PartyVitals` | `session_id` of the member, its `health`, and its `maximum_health` |
 
 - Party and invitation IDs are `uint32` counters per server run, never 0.
   The hub keeps parties by ID and by session (`partySessions`), so a
@@ -1028,7 +1028,8 @@ Server messages:
   Parties are not recorded or replayed.
 - The client rejects a `PartyInvite` without an ID or without both
   identities, a `PartyInviteClose` with an unknown reason, `PartyVitals`
-  without a session or over 1000, and a `PartyState` with an unknown change,
+  without a session, with health over 1000, or with a maximum over 1000000, a
+  `PartyMember` likewise, and a `PartyState` with an unknown change,
   members or a leader without a party, an unknown `friendly_fire`, fewer than 2 or more than 5 members
   (nanopb's `max_count`), a member without a session or a valid name or
   with health over 1000, a repeated session, or a first member other than
@@ -1220,7 +1221,8 @@ Datagrams (`server/internal/voice/datagram.go`, `network/VoiceTransport`):
   since every `PartyState` carries the whole party. `PartyInvite` is marked
   `outgoing` when its sender is the connection's own slot.
   `Network::PublishParty*` send while connected; `PublishPartyRequest`
-  reports whether it did, and `PartyVitals` is clamped to 1000.
+  reports whether it did, and `PartyVitals` is clamped to 1000 and its
+  maximum to 1000000.
 - `Network::RequestInspection` sends `Inspect` while connected and reports
   whether it did. An `Inspection` without a slot, with a level above 65535,
   or with both `interior_cell` and `worldspace` or an invalid place

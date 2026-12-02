@@ -16,6 +16,9 @@ const (
 	vitalsStep            = 5
 	drainPerSecond        = 150.0
 	drainFloor            = 100.0
+	// A bot's maximum health in whole points, a mid-level character's, so a member's stand-in
+	// shows a believable number.
+	maximumHealth = 250
 )
 
 type partyMirror struct {
@@ -66,6 +69,7 @@ func (b *bot) handleParty(m *pb.ServerMessage) {
 	case *pb.ServerMessage_PartyVitals:
 		if member := b.party.member(body.PartyVitals.GetSessionId()); member != nil {
 			member.Health = body.PartyVitals.GetHealth()
+			member.MaximumHealth = body.PartyVitals.GetMaximumHealth()
 		}
 	case *pb.ServerMessage_Hit:
 		b.receiveHit(body.Hit)
@@ -282,10 +286,11 @@ func (b *bot) sendVitals(now time.Time) {
 	if !changed || now.Sub(b.vitalsAt).Seconds() < vitalsIntervalSeconds {
 		return
 	}
-	b.post(&pb.ClientMessage{Message: &pb.ClientMessage_PartyVitals{PartyVitals: &pb.PartyVitals{Health: uint32(health)}}})
+	b.post(&pb.ClientMessage{Message: &pb.ClientMessage_PartyVitals{
+		PartyVitals: &pb.PartyVitals{Health: uint32(health), MaximumHealth: maximumHealth}}})
 	b.sentHealth, b.vitalsAt, b.vitalsDue = health, now, false
 	if own := b.party.member(b.session); own != nil {
-		own.Health = uint32(health)
+		own.Health, own.MaximumHealth = uint32(health), maximumHealth
 	}
 }
 
