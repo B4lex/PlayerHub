@@ -23,9 +23,9 @@ namespace HitCapture
         std::uint16_t level{ 1 };
     };
 
-    // Two populate call detours and the recoil call detour, plus the XP call's pointer.
+    // The weapon effects, two populate, and recoil call detours, plus the XP call's pointer.
     inline constexpr std::size_t kTrampolineSize
-        = 3 * CodeDetour::kCallDetourTrampolineSize + CodeDetour::kIndirectCallDetourTrampolineSize;
+        = 4 * CodeDetour::kCallDetourTrampolineSize + CodeDetour::kIndirectCallDetourTrampolineSize;
 
     void InstallHooks();
 

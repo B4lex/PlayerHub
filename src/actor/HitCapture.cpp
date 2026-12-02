@@ -22,6 +22,8 @@ namespace HitCapture
         struct Capture
         {
             Target target;
+            // Only effects and effectCount: the melee weapon's, read before the engine spends them.
+            Multiplayer::Hit weaponEffects;
             bool measured{ false };
         };
 
@@ -95,33 +97,16 @@ namespace HitCapture
             }
         }
 
-        // The weapon enchantment's and poison's health damage. A melee hit reads the hand's
-        // entry; an arrow carries the bow's enchantment and poison.
-        void CaptureEffects(
-            RE::InventoryEntryData* a_weapon, RE::Projectile* a_projectile, float a_yardstick, Multiplayer::Hit& a_hit)
+        void CaptureWeaponEffects(const RE::InventoryEntryData& a_weapon, float a_yardstick, Multiplayer::Hit& a_hit)
         {
-            if (a_projectile)
-            {
-                if (auto* arrow = a_projectile->As<RE::ArrowProjectile>())
-                {
-                    const auto& data = arrow->GetArrowRuntimeData();
-                    AddEffects(data.enchantItem, false, a_yardstick, a_hit);
-                    AddEffects(data.poison, true, a_yardstick, a_hit);
-                }
-                return;
-            }
-            if (!a_weapon)
-            {
-                return;
-            }
-            const auto charge = a_weapon->GetEnchantmentCharge();
+            const auto charge = a_weapon.GetEnchantmentCharge();
             if (!charge || *charge > 0.0)
             {
-                AddEffects(a_weapon->GetEnchantment(), false, a_yardstick, a_hit);
+                AddEffects(a_weapon.GetEnchantment(), false, a_yardstick, a_hit);
             }
-            if (a_weapon->extraLists)
+            if (a_weapon.extraLists)
             {
-                for (auto* list : *a_weapon->extraLists)
+                for (auto* list : *a_weapon.extraLists)
                 {
                     const auto* poison = list ? list->GetByType<RE::ExtraPoison>() : nullptr;
                     if (poison && poison->count > 0)
@@ -166,7 +151,7 @@ namespace HitCapture
         // After HitData::Populate: physicalDamage is the attacker's damage with its perks,
         // skill, power attack, critical, and sneak multiplier (+0x70), before the target's
         // armor and block, and without difficulty.
-        void Measure(RE::HitData& a_hitData, RE::InventoryEntryData* a_weapon, RE::Projectile* a_projectile)
+        void Measure(RE::HitData& a_hitData, RE::Projectile* a_projectile)
         {
             PROFILE_HOOK(s_captureProfile);
             auto* capture = t_capture;
@@ -193,7 +178,17 @@ namespace HitCapture
                 hit.weapon = FormLookup::MakeFormReference(weapon);
                 hit.weaponType = static_cast<std::uint8_t>(weapon->GetWeaponType());
             }
-            CaptureEffects(a_weapon, a_projectile, yardstick, hit);
+            if (auto* arrow = a_projectile ? a_projectile->As<RE::ArrowProjectile>() : nullptr)
+            {
+                const auto& data = arrow->GetArrowRuntimeData();
+                AddEffects(data.enchantItem, false, yardstick, hit);
+                AddEffects(data.poison, true, yardstick, hit);
+            }
+            else
+            {
+                hit.effects = capture->weaponEffects.effects;
+                hit.effectCount = capture->weaponEffects.effectCount;
+            }
             Neutralize(a_hitData);
             if (auto* target = a_hitData.target.get().get())
             {
@@ -202,13 +197,35 @@ namespace HitCapture
             logs::debug("Captured party hit: target={} kind={} share={:.4f} damage={:.2f} yardstick={:.1f} level={} "
                         "flags={:#x} effects={} stagger={:.2f}",
                 static_cast<unsigned long long>(hit.session), Multiplayer::GetHitKindName(hit.kind), hit.physical,
-                physical, yardstick, capture->target.level, hit.flags, hit.effectCount, hit.stagger);
+                physical, yardstick, capture->target.level, hit.flags, Multiplayer::DescribeHitEffects(hit),
+                hit.stagger);
             const std::scoped_lock lock{ s_lock };
             if (s_queue.size() < kMaximumQueuedHits)
             {
                 s_queue.push_back(std::move(hit));
             }
         }
+
+        // The melee weapon's enchantment and poison cast at the actor hit (ID 38627 + 0x194, SE
+        // 37673 + 0x185, to ID 38748, SE 37799), before HitData::Populate: it spends the charge
+        // through ID 40578 for the player and the poison dose through ID 16000 (SE 15762),
+        // which removes ExtraPoison at the last dose.
+        struct WeaponEffectsHook
+        {
+            static void Thunk(
+                RE::Actor* a_aggressor, RE::InventoryEntryData* a_weapon, bool a_leftHand, RE::TESObjectREFR* a_target)
+            {
+                if (auto* capture = t_capture; capture && a_weapon)
+                {
+                    capture->weaponEffects = {};
+                    CaptureWeaponEffects(*a_weapon, DamageScale::GetReferenceHealth(capture->target.level),
+                        capture->weaponEffects);
+                }
+                _original(a_aggressor, a_weapon, a_leftHand, a_target);
+            }
+
+            static inline REL::Relocation<decltype(Thunk)> _original;
+        };
 
         // HitData::Populate (ID 44001) at the actor hit's melee call.
         struct PopulateHook
@@ -219,7 +236,7 @@ namespace HitCapture
                 _original(a_hitData, a_aggressor, a_target, a_weapon, a_leftHand);
                 if (t_capture && a_hitData)
                 {
-                    Measure(*a_hitData, a_weapon, nullptr);
+                    Measure(*a_hitData, nullptr);
                 }
             }
 
@@ -235,7 +252,7 @@ namespace HitCapture
                 _original(a_hitData, a_aggressor, a_target, a_projectile);
                 if (t_capture && a_hitData)
                 {
-                    Measure(*a_hitData, nullptr, a_projectile);
+                    Measure(*a_hitData, a_projectile);
                 }
             }
 
@@ -286,6 +303,8 @@ namespace HitCapture
     void InstallHooks()
     {
         const REL::ID actorHit{ RELOCATION_ID(37673, 38627) };
+        WeaponEffectsHook::_original = CodeDetour::WriteCallDetour(actorHit, REL::Relocate(0x185, 0x194),
+            reinterpret_cast<std::uintptr_t>(&WeaponEffectsHook::Thunk), "party hit weapon effects");
         PopulateHook::_original = CodeDetour::WriteCallDetour(actorHit, REL::Relocate(0x1B7, 0x1C6),
             reinterpret_cast<std::uintptr_t>(&PopulateHook::Thunk), "party hit populate");
         ProjectilePopulateHook::_original = CodeDetour::WriteCallDetour(actorHit, REL::Relocate(0x1A8, 0x1B7),
@@ -295,9 +314,9 @@ namespace HitCapture
             "remote actor recoil request");
         const bool skill = CodeDetour::WriteIndirectCallDetour(actorHit, REL::Relocate(0x2C8, 0x2D2), kUseSkillCall,
             reinterpret_cast<std::uintptr_t>(&AttackerSkillHook::Thunk), "party hit attacker skill");
-        logs::debug("Party hit capture hooks: populate={} projectilePopulate={} recoil={} skill={}",
-            PopulateHook::_original.address() != 0, ProjectilePopulateHook::_original.address() != 0,
-            RecoilRequestHook::_original.address() != 0, skill);
+        logs::debug("Party hit capture hooks: weaponEffects={} populate={} projectilePopulate={} recoil={} skill={}",
+            WeaponEffectsHook::_original.address() != 0, PopulateHook::_original.address() != 0,
+            ProjectilePopulateHook::_original.address() != 0, RecoilRequestHook::_original.address() != 0, skill);
     }
 
     void SetTargets(std::vector<Target> a_targets)
