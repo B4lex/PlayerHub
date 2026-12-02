@@ -1,8 +1,10 @@
 #include "sync/damage/DamageSync.h"
+#include "actor/ActorHealth.h"
 #include "actor/HitApplication.h"
 #include "actor/HitCapture.h"
 #include "actor/PrecisionIsolation.h"
 #include "network/ConnectionMonitor.h"
+#include "runtime/FrameTime.h"
 #include "runtime/GameThread.h"
 #include "runtime/PluginTime.h"
 #include "runtime/Profiling.h"
@@ -24,6 +26,20 @@ namespace DamageSync
         std::vector<HitCapture::Target> s_targets;
         std::vector<HitCapture::Target> s_nextTargets;
         std::vector<RE::ActorHandle> s_nextTargetHandles;
+        // The peers whose stand-ins hold their party health.
+        std::vector<Multiplayer::PeerSlot> s_heldPeers;
+        std::vector<Multiplayer::PeerSlot> s_nextHeldPeers;
+
+        // How long a sent hit waits for the member's lower health, which returns through the
+        // server, to point the enemy meter at its stand-in.
+        constexpr float kMeterHitSeconds = 2.0F;
+
+        struct MeterHit
+        {
+            Multiplayer::SessionID session{ 0 };
+            float secondsLeft{ 0.0F };
+        };
+        std::vector<MeterHit> s_meterHits;
         // Per connection, as the server counts it.
         std::uint32_t s_sequence = 0;
         std::uint64_t s_connectionGeneration = 0;
@@ -83,6 +99,80 @@ namespace DamageSync
             }
         }
 
+        void RememberMeterHit(Multiplayer::SessionID a_session)
+        {
+            if (auto found = std::ranges::find(s_meterHits, a_session, &MeterHit::session); found != s_meterHits.end())
+            {
+                found->secondsLeft = kMeterHitSeconds;
+                return;
+            }
+            s_meterHits.push_back(MeterHit{ .session = a_session, .secondsLeft = kMeterHitSeconds });
+        }
+
+        void ReleaseHeldHealth(Peers& a_peers, Multiplayer::PeerSlot a_slot)
+        {
+            const auto peer = a_peers.find(a_slot);
+            if (peer == a_peers.end() || !peer->second.lifecycle.actor || peer->second.lifecycle.actor->dead)
+            {
+                return;
+            }
+            auto& remote = *peer->second.lifecycle.actor;
+            remote.health = {};
+            if (auto actor = remote.handle.get())
+            {
+                (void)ActorHealth::HoldTarget(*actor, remote.health);
+            }
+        }
+
+        // Whatever the friendly fire setting, as a companion's health shows whoever wounded it.
+        void HoldMemberHealth(Peers& a_peers, const Multiplayer::PartyState& a_party, float a_seconds)
+        {
+            for (auto& hit : s_meterHits)
+            {
+                hit.secondsLeft -= a_seconds;
+            }
+            std::erase_if(s_meterHits, [](const MeterHit& a_hit) { return a_hit.secondsLeft <= 0.0F; });
+
+            s_nextHeldPeers.clear();
+            const auto local = ChatRoster::GetLocalSession();
+            for (const auto& member : a_party.members)
+            {
+                if (member.player.session == local || member.player.playerID == 0)
+                {
+                    continue;
+                }
+                const auto peer = a_peers.find(member.player.playerID);
+                if (peer == a_peers.end() || !peer->second.lifecycle.actor || peer->second.lifecycle.actor->dead)
+                {
+                    continue;
+                }
+                s_nextHeldPeers.push_back(member.player.playerID);
+                auto& remote = *peer->second.lifecycle.actor;
+                const ActorHealth::Target health{
+                    .share = static_cast<float>(member.health) / Multiplayer::kMaximumPartyHealth,
+                    .maximum = member.maximumHealth };
+                if (remote.health == health)
+                {
+                    continue;
+                }
+                remote.health = health;
+                auto actor = remote.handle.get();
+                if (actor && ActorHealth::HoldTarget(*actor, health).change < 0.0F
+                    && std::ranges::contains(s_meterHits, member.player.session, &MeterHit::session))
+                {
+                    ActorHealth::TargetEnemyMeter(*actor);
+                }
+            }
+            for (const auto slot : s_heldPeers)
+            {
+                if (!std::ranges::contains(s_nextHeldPeers, slot))
+                {
+                    ReleaseHeldHealth(a_peers, slot);
+                }
+            }
+            s_heldPeers.swap(s_nextHeldPeers);
+        }
+
         void SendCaptured(const Multiplayer::PartyState& a_party, bool a_enabled)
         {
             HitCapture::DrainHits(s_captured);
@@ -94,6 +184,7 @@ namespace DamageSync
                 }
                 hit.sequence = ++s_sequence;
                 Network::PublishHit(hit);
+                RememberMeterHit(hit.session);
             }
             s_captured.clear();
         }
@@ -141,7 +232,7 @@ namespace DamageSync
         }
     }
 
-    void Sync(Peers& a_peers, RE::PlayerCharacter* a_player, bool a_inWorld)
+    void Sync(Peers& a_peers, RE::PlayerCharacter* a_player, bool a_inWorld, float a_delta)
     {
         PROFILE_FUNCTION();
         PLUGIN_TIME_STAGE("Damage");
@@ -154,6 +245,7 @@ namespace DamageSync
             && party.friendlyFire == Multiplayer::FriendlyFire::kOn;
         UpdateTargets(a_peers, party, enabled);
         SendCaptured(party, enabled);
+        HoldMemberHealth(a_peers, party, FrameTime::Clamp(a_delta));
         if (!a_player)
         {
             s_received.clear();

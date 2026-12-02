@@ -328,7 +328,11 @@ func describe(m *pb.ServerMessage) string {
 	case *pb.ServerMessage_PartyState:
 		return describeParty(body.PartyState)
 	case *pb.ServerMessage_PartyVitals:
-		return fmt.Sprintf("party vitals %d %d", body.PartyVitals.SessionId, body.PartyVitals.Health)
+		s := fmt.Sprintf("party vitals %d %d", body.PartyVitals.SessionId, body.PartyVitals.Health)
+		if body.PartyVitals.MaximumHealth != 0 {
+			s += fmt.Sprintf("/%d", body.PartyVitals.MaximumHealth)
+		}
+		return s
 	case *pb.ServerMessage_Hit:
 		return describeHit(body.Hit)
 	case *pb.ServerMessage_Roster:
@@ -344,8 +348,8 @@ func describe(m *pb.ServerMessage) string {
 	return "unknown"
 }
 
-// describeParty lists members as slot:session, with the health unless full and "off" while
-// disconnected, the leader first.
+// describeParty lists members as slot:session, with the health unless full, the maximum
+// health once known, and "off" while disconnected, the leader first.
 func describeParty(state *pb.PartyState) string {
 	change := strings.ToLower(strings.TrimPrefix(state.Change.String(), "PARTY_CHANGE_"))
 	if state.PartyId == 0 {
@@ -359,6 +363,9 @@ func describeParty(state *pb.PartyState) string {
 		s += fmt.Sprintf(" %d:%d", m.Player.GetSlot(), m.Player.GetSessionId())
 		if m.Health != 1000 {
 			s += fmt.Sprintf("@%d", m.Health)
+		}
+		if m.MaximumHealth != 0 {
+			s += fmt.Sprintf("/%d", m.MaximumHealth)
 		}
 	}
 	if state.Change != pb.PartyChange_PARTY_CHANGE_NONE {

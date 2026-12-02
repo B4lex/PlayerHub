@@ -34,6 +34,8 @@ type partySeat struct {
 	name   string
 	role   uint32
 	health uint32
+	// Whole points; 0 until the member sends it.
+	maximumHealth uint32
 	// When a disconnected member's seat is given up; zero while connected.
 	offlineUntil time.Time
 }
@@ -233,12 +235,12 @@ func (h *Hub) partyVitals(m *member, vitals *pb.PartyVitals) error {
 		return nil
 	}
 	seat := p.seat(m.Session)
-	if seat.health == vitals.GetHealth() {
+	if seat.health == vitals.GetHealth() && seat.maximumHealth == vitals.GetMaximumHealth() {
 		return nil
 	}
-	seat.health = vitals.GetHealth()
-	bytes := wire.Marshal(&pb.ServerMessage{Message: &pb.ServerMessage_PartyVitals{
-		PartyVitals: &pb.PartyVitals{SessionId: m.Session, Health: seat.health}}})
+	seat.health, seat.maximumHealth = vitals.GetHealth(), vitals.GetMaximumHealth()
+	bytes := wire.Marshal(&pb.ServerMessage{Message: &pb.ServerMessage_PartyVitals{PartyVitals: &pb.PartyVitals{
+		SessionId: m.Session, Health: seat.health, MaximumHealth: seat.maximumHealth}}})
 	for _, s := range p.seats {
 		if r := h.members[s.slot]; s.slot != 0 && r != m && r.outbox != nil {
 			r.outbox.AppendGlobal(bytes)
@@ -253,7 +255,7 @@ func (h *Hub) partyState(p *party, change pb.PartyChange, subject uint64) []byte
 	for _, s := range p.seats {
 		state.Members = append(state.Members, &pb.PartyMember{
 			Player: &pb.PlayerIdentity{Slot: s.slot, Name: s.name, SessionId: s.session, Role: s.role},
-			Health: s.health})
+			Health: s.health, MaximumHealth: s.maximumHealth})
 	}
 	return wire.Marshal(&pb.ServerMessage{Message: &pb.ServerMessage_PartyState{PartyState: state}})
 }

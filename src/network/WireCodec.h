@@ -62,7 +62,7 @@ namespace Network::Wire
     [[nodiscard]] std::string EncodePartyAnswer(Multiplayer::PartyInviteID a_invite, bool a_accept);
     [[nodiscard]] std::string EncodePartyLeave();
     [[nodiscard]] std::string EncodePartyKick(Multiplayer::SessionID a_session);
-    [[nodiscard]] std::string EncodePartyVitals(std::uint16_t a_health);
+    [[nodiscard]] std::string EncodePartyVitals(std::uint16_t a_health, std::uint32_t a_maximumHealth);
     [[nodiscard]] std::string EncodePartySettings(bool a_friendlyFire);
     [[nodiscard]] std::string EncodeHit(const Multiplayer::Hit& a_hit);
 

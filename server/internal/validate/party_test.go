@@ -13,6 +13,8 @@ func TestPartyMessages(t *testing.T) {
 		{Message: &pb.ClientMessage_PartyLeave{PartyLeave: &pb.PartyLeave{}}},
 		{Message: &pb.ClientMessage_PartyKick{PartyKick: &pb.PartyKick{SessionId: 3}}},
 		{Message: &pb.ClientMessage_PartyVitals{PartyVitals: &pb.PartyVitals{Health: MaximumPartyHealth}}},
+		{Message: &pb.ClientMessage_PartyVitals{PartyVitals: &pb.PartyVitals{Health: 5,
+			MaximumHealth: MaximumHealthPoints}}},
 	}
 	for _, m := range valid {
 		if err := Message(m); err != nil {
@@ -25,6 +27,8 @@ func TestPartyMessages(t *testing.T) {
 		{Message: &pb.ClientMessage_PartyKick{PartyKick: &pb.PartyKick{}}},
 		{Message: &pb.ClientMessage_PartyVitals{PartyVitals: &pb.PartyVitals{Health: MaximumPartyHealth + 1}}},
 		{Message: &pb.ClientMessage_PartyVitals{PartyVitals: &pb.PartyVitals{SessionId: 1, Health: 5}}},
+		{Message: &pb.ClientMessage_PartyVitals{PartyVitals: &pb.PartyVitals{Health: 5,
+			MaximumHealth: MaximumHealthPoints + 1}}},
 	}
 	for _, m := range invalid {
 		if err := Message(m); err != ErrParty {
