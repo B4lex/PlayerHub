@@ -1995,7 +1995,9 @@ type PartyVitals struct {
 	state     protoimpl.MessageState `protogen:"open.v1"`
 	SessionId uint64                 `protobuf:"varint,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
 	// Per mille of the player's maximum health.
-	Health        uint32 `protobuf:"varint,2,opt,name=health,proto3" json:"health,omitempty"`
+	Health uint32 `protobuf:"varint,2,opt,name=health,proto3" json:"health,omitempty"`
+	// The player's maximum health in whole points, fortify effects included; 0 when unknown.
+	MaximumHealth uint32 `protobuf:"varint,3,opt,name=maximum_health,json=maximumHealth,proto3" json:"maximum_health,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2040,6 +2042,13 @@ func (x *PartyVitals) GetSessionId() uint64 {
 func (x *PartyVitals) GetHealth() uint32 {
 	if x != nil {
 		return x.Health
+	}
+	return 0
+}
+
+func (x *PartyVitals) GetMaximumHealth() uint32 {
+	if x != nil {
+		return x.MaximumHealth
 	}
 	return 0
 }
@@ -4242,7 +4251,9 @@ type PartyMember struct {
 	state  protoimpl.MessageState `protogen:"open.v1"`
 	Player *PlayerIdentity        `protobuf:"bytes,1,opt,name=player,proto3" json:"player,omitempty"`
 	// Per mille of the member's maximum health.
-	Health        uint32 `protobuf:"varint,2,opt,name=health,proto3" json:"health,omitempty"`
+	Health uint32 `protobuf:"varint,2,opt,name=health,proto3" json:"health,omitempty"`
+	// The member's maximum health in whole points; 0 until the member sends it.
+	MaximumHealth uint32 `protobuf:"varint,3,opt,name=maximum_health,json=maximumHealth,proto3" json:"maximum_health,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -4287,6 +4298,13 @@ func (x *PartyMember) GetPlayer() *PlayerIdentity {
 func (x *PartyMember) GetHealth() uint32 {
 	if x != nil {
 		return x.Health
+	}
+	return 0
+}
+
+func (x *PartyMember) GetMaximumHealth() uint32 {
+	if x != nil {
+		return x.MaximumHealth
 	}
 	return 0
 }
@@ -4992,11 +5010,12 @@ const file_playerhub_v1_messages_proto_rawDesc = "" +
 	"PartyLeave\"*\n" +
 	"\tPartyKick\x12\x1d\n" +
 	"\n" +
-	"session_id\x18\x01 \x01(\x04R\tsessionId\"D\n" +
+	"session_id\x18\x01 \x01(\x04R\tsessionId\"k\n" +
 	"\vPartyVitals\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\x04R\tsessionId\x12\x16\n" +
-	"\x06health\x18\x02 \x01(\rR\x06health\"4\n" +
+	"\x06health\x18\x02 \x01(\rR\x06health\x12%\n" +
+	"\x0emaximum_health\x18\x03 \x01(\rR\rmaximumHealth\"4\n" +
 	"\rPartySettings\x12#\n" +
 	"\rfriendly_fire\x18\x01 \x01(\bR\ffriendlyFire\"u\n" +
 	"\tHitEffect\x12/\n" +
@@ -5163,10 +5182,11 @@ const file_playerhub_v1_messages_proto_rawDesc = "" +
 	"\trecipient\x18\x03 \x01(\v2\x1c.playerhub.v1.PlayerIdentityR\trecipient\"m\n" +
 	"\x10PartyInviteClose\x12\x1b\n" +
 	"\tinvite_id\x18\x01 \x01(\rR\binviteId\x12<\n" +
-	"\x06reason\x18\x02 \x01(\x0e2$.playerhub.v1.PartyInviteCloseReasonR\x06reason\"[\n" +
+	"\x06reason\x18\x02 \x01(\x0e2$.playerhub.v1.PartyInviteCloseReasonR\x06reason\"\x82\x01\n" +
 	"\vPartyMember\x124\n" +
 	"\x06player\x18\x01 \x01(\v2\x1c.playerhub.v1.PlayerIdentityR\x06player\x12\x16\n" +
-	"\x06health\x18\x02 \x01(\rR\x06health\"\x82\x02\n" +
+	"\x06health\x18\x02 \x01(\rR\x06health\x12%\n" +
+	"\x0emaximum_health\x18\x03 \x01(\rR\rmaximumHealth\"\x82\x02\n" +
 	"\n" +
 	"PartyState\x12\x19\n" +
 	"\bparty_id\x18\x01 \x01(\rR\apartyId\x12\x16\n" +

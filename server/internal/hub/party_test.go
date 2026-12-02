@@ -26,6 +26,11 @@ func partyVitals(health uint32) *pb.ClientMessage {
 	return &pb.ClientMessage{Message: &pb.ClientMessage_PartyVitals{PartyVitals: &pb.PartyVitals{Health: health}}}
 }
 
+func partyVitalsOf(health, maximum uint32) *pb.ClientMessage {
+	return &pb.ClientMessage{Message: &pb.ClientMessage_PartyVitals{
+		PartyVitals: &pb.PartyVitals{Health: health, MaximumHealth: maximum}}}
+}
+
 // players connects players with sessions 1..n in slots 1..n and drains their welcomes.
 func players(t *testing.T, n int) (*fixture, []uint32) {
 	f := newFixture(t)
@@ -340,6 +345,20 @@ func TestPartyVitalsReachTheOtherMembers(t *testing.T) {
 	f.drain(p...)
 	f.send(p[2], partyVitals(10))
 	expect(t, f.received(p[0]))
+}
+
+func TestPartyVitalsCarryTheMaximum(t *testing.T) {
+	f, p := players(t, 3)
+	f.join(1, p[0], p[1])
+	f.drain(p...)
+	f.send(p[1], partyVitalsOf(420, 250))
+	expect(t, f.received(p[0]), "party vitals 2 420/250")
+	// A new maximum alone is relayed, and a new member sees it in the state.
+	f.send(p[1], partyVitalsOf(420, 310))
+	expect(t, f.received(p[0]), "party vitals 2 420/310")
+	f.join(2, p[1], p[2])
+	expect(t, f.received(p[2]), "party invite 2 2>3", "party close 2 ACCEPTED",
+		"party 1 leader 1 1:1 2:2@420/310 3:3 joined 3")
 }
 
 func TestPartyVitalsRateLimit(t *testing.T) {

@@ -17,6 +17,8 @@ namespace Multiplayer
     inline constexpr std::size_t kMaximumPartyMembers = 5;
     // Health travels in per mille of the maximum.
     inline constexpr std::uint16_t kMaximumPartyHealth = 1000;
+    // The server's validate.MaximumHealthPoints, for a maximum health in whole points.
+    inline constexpr std::uint32_t kMaximumHealthPoints = 1'000'000;
 
     enum class PartyInviteCloseReason : std::uint8_t
     {
@@ -117,6 +119,8 @@ namespace Multiplayer
         // playerID is 0 while the member is disconnected and its seat is kept.
         PlayerIdentity player;
         std::uint16_t health{ kMaximumPartyHealth };
+        // Whole points; 0 until the member sends it.
+        std::uint32_t maximumHealth{ 0 };
     };
 
     struct PartyInvite
@@ -151,6 +155,7 @@ namespace Multiplayer
     {
         SessionID session{ 0 };
         std::uint16_t health{ kMaximumPartyHealth };
+        std::uint32_t maximumHealth{ 0 };
     };
 
     using PartyEvent = std::variant<PartyInvite, PartyInviteClose, PartyState, PartyVitals>;

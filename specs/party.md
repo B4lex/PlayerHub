@@ -53,7 +53,7 @@ Non-goals:
 | `server/internal/validate/party.go` | The client messages' fields, `MaximumPartyMembers`, `MaximumPartyHealth` |
 | `src/protocol/PartyState.h` | Plain party values: invitations, closes, the state, vitals, the member limit |
 | `sync/party/PartySync` | The local mirror of the party, invitations sent and received, requests waiting for an answer, notices, publishing the local player's health, the `View` the overlay draws, membership by peer slot (`IsMember`) |
-| `actor/ActorHealth` | The local player's health per mille of its maximum |
+| `actor/ActorHealth` | The local player's maximum health and its health per mille of it; a stand-in's health and maximum held ([Damage](damage.md#member-health)) |
 | `ui/party/PartyPrompt` | The invitation prompt ([UI overlay](ui-overlay.md#party-prompt)) |
 | `ui/party/PartyPanel` | The members and their health on screen ([UI overlay](ui-overlay.md#party-panel)) |
 | `ui/party/PartyPosition` | The panel's place on screen and the drag that moves it ([UI overlay](ui-overlay.md#party-panel-position)) |
@@ -150,17 +150,23 @@ Non-goals:
 - Health travels as per mille of the maximum, `0..1000` (`ActorHealth`):
   the permanent health value plus its temporary modifier
   ([assumption 1](#engine-assumptions)); without a positive maximum the
-  player counts as full.
+  player counts as full. The maximum travels with it in whole points, 0
+  without a positive maximum.
 - `PartySync::Sync` runs every pass, before the player check
   ([Sync pipeline](sync-pipeline.md#frame-sequence)), so invitations and
   states are handled in the main menu too. While the local player is in a
   party, it reads the player's health and, while connected, sends
-  `PartyVitals{health}`: at once after joining, then on a change of at least
-  5 per mille or on reaching 0 or 1000, at most every 0.25 s of clamped frame
-  time (`kVitalsIntervalSeconds`).
-- The server keeps each seat's last health, full until the first, lists it
-  in `PartyState`, and relays a changed value to the other connected members
-  with the sender's session. It allows 5 per second, burst 10.
+  `PartyVitals{health, maximum_health}`: at once after joining, then on a
+  change of at least 5 per mille, on reaching 0 or 1000, or on any change of
+  the maximum, at most every 0.25 s of clamped frame time
+  (`kVitalsIntervalSeconds`).
+- The server keeps each seat's last health, full until the first, and its
+  maximum, 0 until the first, lists them in `PartyState`, and relays a change
+  of either to the other connected members with the sender's session. It
+  allows 5 per second, burst 10.
+- Besides the panel, a member's stand-in holds the member's health and
+  maximum, so the vanilla enemy health meter and health bar mods show them
+  ([Damage](damage.md#member-health)).
 
 ## Party chat
 
@@ -230,7 +236,8 @@ server's `max_players_per_address` need it raised.
   Its checkpoints are `GROUNDED`, so receivers put it on their own ground.
 - `--auto-answer` (on) accepts an invitation at once. In a party a bot sends
   `PartyVitals` as `PartySync` does: at once after joining, then on a change
-  of 5 per mille or reaching 0 or 1000, at most every 0.25 s.
+  of 5 per mille or reaching 0 or 1000, at most every 0.25 s, with a fixed
+  maximum of 250 (`maximumHealth`).
 - The console (`help`) drives the rest, for every bot or, with a bot's name or
   number first, one: `invite` (the target or a named player, another bot
   too), `withdraw`, `accept`, `decline`, `auto`, `leave`, `kick`, `say` on the

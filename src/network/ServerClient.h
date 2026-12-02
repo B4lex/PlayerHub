@@ -119,7 +119,7 @@ namespace Network
     void PublishPartyAnswer(Multiplayer::PartyInviteID a_invite, bool a_accept);
     void PublishPartyLeave();
     void PublishPartyKick(Multiplayer::SessionID a_session);
-    void PublishPartyVitals(std::uint16_t a_health);
+    void PublishPartyVitals(std::uint16_t a_health, std::uint32_t a_maximumHealth);
     void PublishPartySettings(bool a_friendlyFire);
     void PublishHit(const Multiplayer::Hit& a_hit);
 

@@ -79,25 +79,15 @@ namespace PlayerBleedout
             }
         }
 
-        // Marks the actor value stale in AIProcess::cachedValues (ID 38483, SE 37534), as
-        // ModActorValue (ID 38468 + 0x17A) does after writing a modifier. GetActorValue (ID 38462)
-        // returns the cached health while it is not stale, so without this a direct modifier write
-        // stays invisible to every reader, including the health callback: it adds the rise to the
-        // cached value, which still held the killing blow's health, and kept the player down.
-        void MarkActorValueStale(RE::Actor& a_actor, RE::ActorValue a_value)
-        {
-            using func_t = void(RE::Actor*, RE::ActorValue);
-            static REL::Relocation<func_t> func{ RELOCATION_ID(37534, 38483) };
-            func(std::addressof(a_actor), a_value);
-        }
-
         // Bypasses ModActorValue, so the health callback does not end essential-down. The get-up
         // needs health at 0 or more: the callback gets the player up only when the old value plus
-        // the rise reaches 1, and the killing blow, or a hit while down, leaves it below 0.
+        // the rise reaches 1, and the killing blow, or a hit while down, leaves it below 0. Without
+        // the stale mark the callback adds the rise to the cached value, which still held the
+        // killing blow's health, and kept the player down.
         void HoldHealthAtZero(RE::PlayerCharacter& a_player, float a_maximum)
         {
             a_player.GetActorRuntimeData().healthModifiers.modifiers[RE::ACTOR_VALUE_MODIFIER::kDamage] = -a_maximum;
-            MarkActorValueStale(a_player, RE::ActorValue::kHealth);
+            ActorHealth::MarkStale(a_player, RE::ActorValue::kHealth);
         }
 
         // The regen step (ID 38785, SE 37831) regenerates for the clock time since lastUpdate, and

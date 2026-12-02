@@ -2,10 +2,7 @@
 
 ## Status
 
-Party hits through [Precision](#precision) and the party
-[bleedout](#bleedout)'s 10 s downtime and get-up health have not run in game. The engine
-assumptions below are unconfirmed in game, and `[combat]` defaults await the
-measurement pass.
+The `[combat]` defaults are placeholders that await a measurement pass.
 
 ## Scope
 
@@ -23,18 +20,20 @@ each hit, applies the balance curve, and relays it.
 
 This system owns the hit: its units and yardstick, the capture on the
 attacker's stand-in, the server's rules and curve, the application to the local
-player, and party bleedout. The friendly fire setting belongs to
-[Party](party.md#friendly-fire); the messages and validation are in
-[Network](network.md#hits); the exception to the stand-in's hit isolation is in
-[Remote actor](remote-actor.md#combat-isolation); the leader's switch is in
-[UI overlay](ui-overlay.md#party-manager); rejection counts are in
-[Metrics](metrics.md#recording).
+player, party bleedout, and members' health on their stand-ins. The friendly
+fire setting belongs to [Party](party.md#friendly-fire); the messages and
+validation are in [Network](network.md#hits); the exception to the stand-in's
+hit isolation is in [Remote actor](remote-actor.md#combat-isolation); the
+leader's switch is in [UI overlay](ui-overlay.md#party-manager); rejection
+counts are in [Metrics](metrics.md#recording).
 
 Goal: with friendly fire on, a party member's melee hit or arrow on another
 member lands in the victim's world with the victim's own armor, block,
 resistances, perks, stagger, reaction, blood, and sound; the attacker sees and
-hears its own hit natively on the stand-in; a lethal hit downs the victim into
-bleedout instead of killing it.
+hears its own hit natively on the stand-in, and the victim's health on the
+stand-in for the vanilla enemy health meter and health bar mods, as for a
+companion; a lethal hit downs the victim
+into bleedout instead of killing it.
 
 Non-goals:
 
@@ -57,8 +56,9 @@ Non-goals:
 | `actor/DamageScale` | The yardstick: a reference enemy's health by level, read from vanilla records once after `kDataLoaded` |
 | `actor/HitCapture` | The attacker's party hit: the pass-through decision, the measure after `HitData::Populate`, the stand-in's neutralization, the recoil and XP detours, the queue |
 | `actor/HitApplication` | The victim's side: block history, conversion, the native actor hit with the stand-in as aggressor and its detours, effect spells |
+| `actor/ActorHealth` | Holding an actor's maximum health and its health at a share of it, the stale mark and below-maximum flag a direct write needs, the enemy meter's target message |
 | `actor/PlayerBleedout` | The local player's essential flag while in a party and until it is back up, held through the engine's flag update; the party bleedout's downtime and get-up health |
-| `sync/damage/DamageSync` | Each pass: the eligible stand-ins for `HitCapture` and `PrecisionIsolation`, sending captured hits with sequences, applying received hits |
+| `sync/damage/DamageSync` | Each pass: the eligible stand-ins for `HitCapture` and `PrecisionIsolation`, each member's health share on its stand-in, the meter after a sent hit, sending captured hits with sequences, applying received hits |
 | `protocol/HitState.h` | Plain hit values and their quantization |
 | `server/internal/validate/combat.go` | The `Hit` fields ([Network](network.md#hits)) |
 | `server/internal/hub/combat.go` | Party settings, the hit rules, the curve, latency, rejection counts |
@@ -320,6 +320,52 @@ the health-change callback, were read on AE only.
 Peers see the bleedout through a `bleedout` [pose window](remote-actor.md#source-window)
 reaction.
 
+## Member health
+
+A party member's stand-in holds the member's own health and maximum health, so
+the vanilla enemy health meter (`EnemyHealth` HUD object) and health bar mods
+that read an actor's health show them as they show a wounded companion's,
+whoever wounded the member and whatever the friendly fire setting. Every other
+stand-in stays at full health of its runtime base's maximum.
+
+`RemoteActor::health` (`ActorHealth::Target`) is what a stand-in keeps: a share
+of its maximum, 1 by default, and a maximum in whole points, 0 for the base
+record's own. Each pass, `DamageSync` sets it for the stand-ins of the
+connected members other than the local player from the member's `PartyState`
+health and maximum ([Party](party.md#health)), and back to the default for a
+stand-in whose player left the party or went offline; a dead stand-in is left
+alone. On a change it applies it at once through `ActorHealth::HoldTarget`.
+Every update, the [survival policy](remote-actor.md#survival-and-ai-policy)
+holds it too, which undoes regeneration and local damage that got past the
+guards.
+
+`HoldTarget` reaches the maximum through the permanent health modifier
+(`Actor::healthModifiers`), which the plugin owns on remote actors: the
+member's maximum less the base value and temporary modifier, or 0 for the base
+record's own. A member who has not sent a maximum yet keeps the base record's.
+Writing it moves health by as much, so the share is held after it.
+
+`HoldTarget` raises health through `RestoreActorValue`, as any healing does. It
+writes a drop straight to the damage modifier: SurvivalPolicy's guard refuses
+a health drop through `ModActorValue` on a remote actor, and its health
+callback (ID 38492, SE 37543) would set the race's injured graph variable (ID
+37223) below its injured health share. After either write it does what that
+path does for readers: marks the cached health stale (ID 38483, SE 37534), and
+after a drop updates the below-maximum flag in the process's cached values (ID
+38488, SE 37539). A member who is down holds its stand-in at 0 health, alive.
+
+The engine points the meter at an actor through HUD message 8 (ID 52844, SE
+51906): the crosshair pick (ID 41246) sends it when the crosshair target
+changes, and the health callback when the player changed an actor's health.
+The meter's handler (ID 51672, SE 50777) takes an actor in combat with the
+player (ID 38571) or below its maximum (ID 38450, SE 37508, which reads that
+flag); its update (`EnemyHealth` vfunc 1, ID 51671, SE 50776) shows health over
+the permanent value (ID 37337, SE 36347) and hides the actor at 0 or dead. A
+party hit's own damage never lands on the stand-in, so after sending a hit
+`DamageSync` waits up to `kMeterHitSeconds` (2 s) for that member's health to
+drop and then sends the message itself (`ActorHealth::TargetEnemyMeter`), and
+the meter shows a member the local player hit out of the crosshair too.
+
 ## Engine assumptions
 
 1. A party hit on a stand-in shows sound and blood, and no stagger, recoil,
@@ -356,14 +402,24 @@ reaction.
     game.
 16. The engine keeps an essential player out of kill moves, as it does an
     essential NPC.
+17. A stand-in alive at 0 health, or below its maximum, is neither killed nor
+    put into bleedout outside the guarded kill and damage paths, and its
+    animation does not change with its health except through the injured
+    graph variable the direct drop skips.
+18. The HUD menu handles the queued message 8 after the pass that lowered the
+    stand-in's health, so the meter sees the below-maximum flag.
+19. Nothing else writes a remote actor's permanent health modifier, and health
+    bar mods read the maximum from the permanent value, with or without the
+    temporary modifier, so they see the member's.
 
 ## Acceptance criteria
 
 1. With friendly fire `OFF` or `UNAVAILABLE`, a member's hit on another member's
    stand-in is dropped as before and nothing is sent.
 2. With it `ON`, a melee hit or arrow on a member's stand-in plays the native
-   impact for the attacker, leaves the stand-in unharmed and unstaggered, gives
-   no XP, and sends one `Hit`, also when the attacker has Precision installed
+   impact for the attacker, does no damage to the stand-in itself (its health
+   follows the victim's), leaves it unstaggered, gives no XP, and sends one
+   `Hit`, also when the attacker has Precision installed
    and the victim does not, or the reverse.
 3. The victim takes the hit with its own armor, block, resistances, and perks,
    staggers and reacts natively, and gets no block or armor XP.
@@ -384,6 +440,13 @@ reaction.
    from then on it dies as in vanilla.
 9. A save made while protected and not down, loaded outside a party, leaves
    the player as essential as it was before the party.
+10. A party member's stand-in has the member's health and maximum health,
+    whoever hurt it and whatever the friendly fire setting: looking at a
+    wounded member shows the vanilla enemy health meter with its name and
+    health, as does the local player's hit on it, also by an arrow off the
+    crosshair; a health bar mod shows the same health and maximum. The meter
+    hides while the member is down. A player outside the party, and a member
+    after leaving, is at full health of its base record's maximum.
 
 ## Known limitations
 
@@ -397,6 +460,12 @@ reaction.
   engine kills the player on its first update.
 - While the protection holds, a quest alias or base record change that would
   make the player non-essential has no effect until it ends.
+- A stand-in's health follows the member's party health, which changes in
+  steps of 5 per mille at most every 0.25 s and arrives through the server, so
+  the meter shows the attacker's hit a moment after the impact.
+- A mod that acts on a wounded NPC, such as a surrender or NPC bleedout mod,
+  sees a wounded member's stand-in as one; what reaches the actor is still
+  bounded by the remote actor's guards and firewalls.
 - `[combat]` defaults are placeholders until the measurement pass (vanilla and
   one overhaul, same weapons) sets them.
 - Another plugin's Precision weapon-against-weapon callback, such as a parry
