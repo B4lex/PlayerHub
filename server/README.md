@@ -60,7 +60,7 @@ listen = "0.0.0.0:14201"
 admin_listen = "127.0.0.1:3001"   # admin panel, API, and pprof; "" serves none of them
 admin_hosts = []            # host names besides localhost and IP addresses that may reach admin_listen, e.g. ["panel.lan"]
 admin_password_hash = ""    # from cmd/hashpassword; "" leaves the admin panel and API without a login
-trusted_proxies = []        # e.g. ["127.0.0.1"] behind a local proxy; X-Forwarded-For then names the player
+trusted_proxies = []        # e.g. ["127.0.0.1"] behind a local proxy; X-Forwarded-For or a PROXY protocol header then names the player
 recordings_directory = "recordings"
 admin_ui_directory = "../admin-ui/dist"
 # Batches per second to each client, at most one tick of batching delay.
@@ -312,3 +312,11 @@ path through unchanged. Add the proxy's address to
 or every player shares the proxy's allowance of new sessions per month. With
 the proxy on the same host, set `listen = "127.0.0.1:14201"` and leave port 14201
 closed, so players cannot connect around the proxy.
+
+A TCP tunnel that cannot add `X-Forwarded-For`, such as a game-server tunnel
+agent, can name the player with a PROXY protocol header instead: switch the
+header on (v1 or v2) for the tunnel to `listen` and list the agent's address in
+`trusted_proxies`. Only trusted peers may send one. Do not switch it on for the
+voice tunnel: the relay reads bare datagrams and needs no player address. If
+the voice tunnel's public host or port differs from the game tunnel's, set
+`voice.public_host` and `voice.public_port` to it.

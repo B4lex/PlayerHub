@@ -16,6 +16,7 @@ import (
 
 	"playerhub/server/internal/admin"
 	"playerhub/server/internal/adminauth"
+	"playerhub/server/internal/admission"
 	"playerhub/server/internal/auth"
 	"playerhub/server/internal/config"
 	"playerhub/server/internal/delivery"
@@ -207,6 +208,12 @@ func run(ctx context.Context, c config.Config, log *slog.Logger, profile bool) e
 		w.Header().Set("Content-Type", "application/json")
 		w.Write([]byte(`{"status":"ok"}`))
 	})
+	gameListener, err := net.Listen("tcp", c.Listen)
+	if err != nil {
+		return fmt.Errorf("cannot listen on %q: %w", c.Listen, err)
+	}
+	trusted, _ := c.TrustedProxyPrefixes()
+	gameListener = admission.ProxyListener(gameListener, trusted)
 	servers := []*http.Server{newServer(ctx, c.Listen, game)}
 
 	if c.AdminListen != "" {
@@ -219,7 +226,6 @@ func run(ctx context.Context, c config.Config, log *slog.Logger, profile bool) e
 			panel.HandleFunc("/debug/pprof/", pprof.Index)
 			panel.HandleFunc("/debug/pprof/profile", pprof.Profile)
 		}
-		trusted, _ := c.TrustedProxyPrefixes()
 		gate := adminauth.New(c.AdminPassword(), trusted, log)
 		servers = append(servers, newServer(ctx, c.AdminListen, admin.Guard(gate.Wrap(panel), c.AdminHosts)))
 		if c.AdminPasswordHash == "" {
@@ -229,7 +235,8 @@ func run(ctx context.Context, c config.Config, log *slog.Logger, profile bool) e
 	}
 
 	serveErr := make(chan error, len(servers))
-	for _, server := range servers {
+	go func() { serveErr <- servers[0].Serve(gameListener) }()
+	for _, server := range servers[1:] {
 		go func() { serveErr <- server.ListenAndServe() }()
 	}
 	log.Info("listening", "address", c.Listen, "admin_address", c.AdminListen, "send_rate_hz", c.SendRateHz)
