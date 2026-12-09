@@ -105,8 +105,8 @@ connection button and every setting it depends on share one page
 Goal: players connect to the official server bundled with the DLL without
 seeing or entering its address, and only those who switch `CustomServer` on
 enter one. Non-goal: keeping the official address secret; it is a plain string
-in the DLL and, as a WebSocket URL, the key of its lines in
-`PlayerHub.session` and `PlayerHub.players` ([Network](network.md#client)).
+in the DLL. The client's files name it `official` rather than by address
+([Network](network.md#server-keys)), so changing it keeps players' sessions.
 
 `Config::GetServerAddress` is the `Config::ServerAddress` (host, port, TLS)
 the client connects to: the build's default while `CustomServer` is `false`,
@@ -129,6 +129,12 @@ them; the defaults, `127.0.0.1` without TLS, reach a server run from `server/`
 on the same machine. An invalid `server_address` fails the configuration and a
 `static_assert` in `SettingsSchema.cpp`.
 
+`legacy_server_address`, empty by default, names the previous release's
+official server in the same form (`PLAYERHUB_LEGACY_SERVER_ADDRESS`). Lines
+saved under its host move to the official key
+([Network](network.md#server-keys)); the port is not compared. An invalid
+value fails the configuration. It exists only for that migration.
+
 #### Server address
 
 `ServerAddress` and `server_address` take the same form
@@ -145,8 +151,8 @@ brackets) is invalid; a host name resolving to IPv6 works. TLS is the separate
 plain one and a TLS-first fallback could be downgraded by anyone on the path;
 it is off by default because a default server serves plain WebSocket. The
 address is the WebSocket's host, the voice relay's host when the server names
-none ([Network](network.md#voice)), and part of the WebSocket URL that keys the
-server's lines in the client's files ([Network](network.md#transport)).
+none ([Network](network.md#voice)), and part of the WebSocket URL that keys a
+custom server's lines in the client's files ([Network](network.md#server-keys)).
 
 ### `[DefaultLook]`
 

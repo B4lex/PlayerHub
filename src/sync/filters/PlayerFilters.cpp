@@ -1,5 +1,6 @@
 #include "sync/filters/PlayerFilters.h"
 #include "network/ServerClient.h"
+#include "network/ServerKey.h"
 #include "sync/notices/Notices.h"
 #include "text/Text.h"
 
@@ -36,7 +37,7 @@ namespace PlayerFilters
                 return;
             }
             s_generation = generation;
-            s_server = Network::GetServerURL();
+            s_server = Network::GetServerKey();
             s_entries.clear();
             Network::PlayerFilterStore::Copy(s_server, s_entries);
             std::ranges::sort(s_entries, {}, &Entry::session);

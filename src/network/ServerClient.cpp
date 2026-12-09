@@ -1,6 +1,7 @@
 #include "network/ServerClient.h"
 #include "config/PluginConfig.h"
 #include "network/PlayerFilterStore.h"
+#include "network/ServerKey.h"
 #include "network/SessionStore.h"
 #include "network/SkeletonDelta.h"
 #include "network/TrafficMeter.h"
@@ -19,7 +20,6 @@
 #include <cstdint>
 #include <deque>
 #include <exception>
-#include <format>
 #include <limits>
 #include <memory>
 #include <mutex>
@@ -125,16 +125,6 @@ namespace Network
             return attemptAddress;
         }
 
-        // The URL keys the server's lines in PlayerHub.session and PlayerHub.players, so it leaves out the
-        // scheme's own port, as a URL is usually written, and stays the same however the port was entered.
-        std::string ToWebSocketURL(const Config::ServerAddress& a_address)
-        {
-            const std::string_view scheme = a_address.tls ? "wss" : "ws";
-            const std::uint16_t schemePort = a_address.tls ? 443 : 80;
-            return a_address.port == schemePort ? std::format("{}://{}/ws", scheme, a_address.host)
-                                                : std::format("{}://{}:{}/ws", scheme, a_address.host, a_address.port);
-        }
-
         std::shared_ptr<ix::WebSocket> GetSocket()
         {
             const std::scoped_lock lock{ socketLock };
@@ -192,7 +182,7 @@ namespace Network
         void SendHello(ix::WebSocket& a_socket)
         {
             const auto config = Config::Get();
-            const auto server = ToWebSocketURL(GetAttemptAddress());
+            const auto server = ToServerKey(GetAttemptAddress());
             const auto token = SessionStore::Find(server);
             {
                 const std::scoped_lock lock{ attemptLock };
@@ -446,7 +436,7 @@ namespace Network
         {
             // Kept even when the connection is closing: the session exists on the server and
             // holds its display name either way.
-            auto server = ToWebSocketURL(GetAttemptAddress());
+            auto server = ToServerKey(GetAttemptAddress());
             if (a_welcome.issuedToken)
             {
                 SessionStore::Save(server, *a_welcome.issuedToken);
@@ -865,7 +855,7 @@ namespace Network
                     transportOpen.store(false, std::memory_order_release);
                     MarkDisconnected();
                     logs::warn("Could not connect to {}: {} (http status {})",
-                        DescribeServer(ToWebSocketURL(GetAttemptAddress())), a_message->errorInfo.reason,
+                        DescribeServer(ToServerKey(GetAttemptAddress())), a_message->errorInfo.reason,
                         a_message->errorInfo.http_status);
                     break;
                 default:
@@ -1223,7 +1213,7 @@ namespace Network
         }
     }
 
-    std::string GetServerURL()
+    std::string GetServerKey()
     {
         {
             const std::scoped_lock lock{ attemptLock };
@@ -1234,13 +1224,7 @@ namespace Network
         }
         const auto config = Config::Get();
         const auto address = Config::GetServerAddress(config->connection);
-        return address ? ToWebSocketURL(*address) : std::string{};
-    }
-
-    std::string_view DescribeServer(std::string_view a_server)
-    {
-        static const auto official = ToWebSocketURL(Config::GetDefaultServerAddress());
-        return a_server == official ? "the official server" : "a custom server";
+        return address ? ToServerKey(*address) : std::string{};
     }
 
     void EmitLatencyProbe(std::function<void()> a_onAcknowledged)
@@ -1257,7 +1241,7 @@ namespace Network
     void AbandonConnection()
     {
         logs::warn("Abandoning the connection to {}; forgetting remote players",
-            DescribeServer(ToWebSocketURL(GetAttemptAddress())));
+            DescribeServer(ToServerKey(GetAttemptAddress())));
         MarkDisconnected();
     }
 

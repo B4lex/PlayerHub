@@ -1390,7 +1390,7 @@ chat (mute covers chat), and admin moderation.
 - `PlayerFilters` (`sync/filters/`) holds the current server's entries by
   session ID: a name, `friended` ([Friends](#friends)), `muted`, and
   `vanished`, each independent of the others. It reads them from
-  `Network::PlayerFilterStore` for `Network::GetServerURL` and again
+  `Network::PlayerFilterStore` for `Network::GetServerKey` and again
   whenever the connection generation changes, so a session is never looked
   up on another server's list ([Network](network.md#player-filters)). A
   revision, the sum of its own change count and the generation, tells

@@ -1,11 +1,12 @@
 #include "network/SessionStore.h"
 #include "config/PluginConfig.h"
 #include "config/PluginFiles.h"
-#include "network/ServerClient.h"
+#include "network/ServerKey.h"
 
 #include <algorithm>
 #include <filesystem>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -68,6 +69,41 @@ namespace Network::SessionStore
             }
         }
 
+        bool WriteLocked();
+
+        // A file can hold the official server under several legacy URLs only from development builds; the
+        // last line wins there. A line already under the key wins over all of them.
+        void MigrateOfficialLocked()
+        {
+            const auto isLegacy = [](const Entry& a_entry) { return IsLegacyOfficialServerKey(a_entry.server); };
+            std::optional<SessionToken> token;
+            for (const auto& entry : s_entries)
+            {
+                if (isLegacy(entry))
+                {
+                    token = entry.token;
+                }
+            }
+            if (!token)
+            {
+                return;
+            }
+            std::erase_if(s_entries, isLegacy);
+            if (std::ranges::find(s_entries, kOfficialServerKey, &Entry::server) == s_entries.end())
+            {
+                s_entries.push_back(Entry{ .server = std::string{ kOfficialServerKey }, .token = *token });
+            }
+            if (WriteLocked())
+            {
+                logs::info("Session store moved the official server's session to its key");
+            }
+            else
+            {
+                logs::error("Session store could not move the official server's session to its key; it is "
+                            "kept until the game exits");
+            }
+        }
+
         void LoadLocked()
         {
             const auto path = GetPath();
@@ -94,6 +130,7 @@ namespace Network::SessionStore
                 s_entries.push_back(Entry{ .server = std::string{ a_line.substr(separator + 1) }, .token = *token });
             });
             logs::info("Session store loaded {} sessions from {}", s_entries.size(), ToUTF8(path));
+            MigrateOfficialLocked();
         }
 
         bool WriteLocked()

@@ -22,6 +22,7 @@ compatibility shims; a version mismatch is refused at the handshake.
 | `network/SkeletonDelta` | Writes a skeleton pose as a [change](#pose-changes) from its stream's previous one, and resolves a received pose against it |
 | `network/ServerClient` | IXWebSocket transport: sends, dispatches received messages, holds both directions' [pose references](#pose-changes), merges each peer's context into its checkpoints, and queues per-player changes for `DrainRemotePlayerChanges` |
 | `network/ConnectionMonitor` | When to connect, reconnect schedule, latency probes, refusal, and the connection state |
+| `network/ServerKey` | The WebSocket URL of a server address, the [server key](#server-keys) that names it in the client's files, and how logs name it |
 | `network/SessionStore` | The session tokens in `PlayerHub.session`, one per server |
 | `network/Refusal.h` | Why the server refused a connection, for the monitor and the UI |
 | `network/TrafficMeter` | Bytes per second in each direction |
@@ -52,10 +53,9 @@ compatibility shims; a version mismatch is refused at the handshake.
 - The server address (`Config::GetServerAddress`: the official server, or
   `[Connection] ServerAddress` and `ServerTls` with `CustomServer` on,
   [Configuration](configuration.md#official-and-custom-server)) is a host,
-  a port, and whether to use TLS. `ServerClient`'s `ToWebSocketURL` makes it
+  a port, and whether to use TLS. `Network::ToWebSocketURL` makes it
   `wss://host:port/ws` or `ws://host:port/ws`, without the port when it is
-  the scheme's own. That URL keys the server's lines in `PlayerHub.session` and
-  `PlayerHub.players`, so `example.org` and `example.org:14201` are one server.
+  the scheme's own, so `example.org` and `example.org:14201` give one URL.
   The server is always reached at `/ws`; TLS is terminated by a reverse proxy
   in front of it.
 - The client's TLS is IXWebSocket 12 on mbedtls, pinned to 3.6 in `xmake.lua`,
@@ -673,10 +673,16 @@ in-server bots do not pass through it and do not count.
   refills it. Resuming and the admin API never spend it. `Server.Maintain`
   prunes full buckets hourly.
 - The address is the TCP peer's, unless the peer is in `trusted_proxies`
-  (addresses or CIDR prefixes, empty by default); then it is the rightmost
-  `X-Forwarded-For` hop not in `trusted_proxies`, since earlier hops may be
-  forged. An unparsable hop stops the walk at the last trusted address. Behind
-  an untrusted proxy every player shares the proxy's allowance.
+  (addresses or CIDR prefixes, empty by default). A trusted peer may open the
+  connection with a PROXY protocol header, v1 or v2
+  (`admission.ProxyListener` on `listen`, read within 10 s), for TCP tunnels
+  that cannot add HTTP headers; its source address then stands for the peer.
+  The header is optional, since neither signature can begin an HTTP request,
+  so an HTTP proxy and a tunnel can share one trusted address. A header from
+  any other peer refuses the connection. Without a header, the address is the
+  rightmost `X-Forwarded-For` hop not in `trusted_proxies`, since earlier hops
+  may be forged. An unparsable hop stops the walk at the last trusted address.
+  Behind an untrusted proxy every player shares the proxy's allowance.
 - Upgrades refused for either hello cap are logged as a throttled summary
   (`refused connections`, with the cap as its reason), since a flood would
   repeat them.
@@ -1074,9 +1080,9 @@ Datagrams (`server/internal/voice/datagram.go`, `network/VoiceTransport`):
   `left` removes one, and a welcome and a disconnect empty them.
   `Network::CopyNearbyPlayers` appends them; chat orders its name list and
   colors its player list by them.
-- `Network::DescribeServer` gives `the official server` or `a custom server`.
-  Every log line naming a server goes through it, so players can share logs
-  without server addresses.
+- `Network::DescribeServer` gives `the official server` or `a custom server`
+  for a [server key](#server-keys). Every log line naming a server goes
+  through it, so players can share logs without server addresses.
 - A `Welcome` with voice access starts `VoiceTransport` for it
   ([Voice chat](voice-chat.md#relay-link)); one without it, and every lost
   connection, stops it. Received frames go straight to the voice sink on the
@@ -1101,16 +1107,38 @@ Datagrams (`server/internal/voice/datagram.go`, `network/VoiceTransport`):
   `RemotePlayerChanges::inspections`, and dropped with them when the
   connection is lost.
 
+### Server keys
+
+- `Network::ToServerKey` names a server in `PlayerHub.session` and
+  `PlayerHub.players`: `official` for the build's official address
+  (`Config::GetDefaultServerAddress`, also when a custom address equals it),
+  and the WebSocket URL for any other. The official server's sessions,
+  friends, mutes, and vanishes therefore survive a build whose official
+  address has another host, port, or TLS setting. A URL always starts with
+  `ws://` or `wss://`, so it never equals `official`.
+- Migration from files that keyed the official server by its URL: each store,
+  when it first reads its file, moves every line whose URL's host is the
+  official host or the host of the `legacy_server_address` build option
+  ([Configuration](configuration.md#official-and-custom-server)), with any
+  scheme and port, to `official` (`Network::IsLegacyOfficialServerKey`),
+  writes the file back, and logs the move. Hosts compare without case. A
+  session line already under `official` wins over moved ones, and of several
+  moved lines the last wins. Player lines that meet under `official` for one
+  session become one line with every flag and the latest line's name. The
+  migration and `legacy_server_address` are temporary: they go in the release
+  after the one that introduced the key, and a player who skips the release
+  with the migration starts a new session on the official server.
+
 ### Session
 
 - `SessionStore` keeps one token per server in `PlayerHub.session`, next to
-  `PlayerHub.ini`: a line of 64 hexadecimal digits, a space, and the WebSocket
-  URL; `;` starts a comment. It is a file of its own because players share
+  `PlayerHub.ini`: a line of 64 hexadecimal digits, a space, and the
+  [server key](#server-keys); `;` starts a comment. It is a file of its own because players share
   their ini and modpacks, and a token is all it takes to connect as its owner.
   Read once on first use, written through `PlayerHub.session.tmp`. Tokens are
   never logged.
 - When the socket opens, the transport thread sends the hello with the token
-  kept for the attempt's URL, or none, and `[Connection] DisplayName`.
+  kept for the attempt's server key, or none, and `[Connection] DisplayName`.
 - A `Welcome` with a token saves it, also when the connection is already being
   closed, since the session exists on the server either way. A failed save is
   logged as an error: the token lasts until the game exits.
@@ -1122,18 +1150,18 @@ Datagrams (`server/internal/voice/datagram.go`, `network/VoiceTransport`):
 - `PlayerFilterStore` keeps the local player's friends and the players it
   muted or vanished in `PlayerHub.players`: a tab-separated line per player and
   server with any of `f`, `m`, and `v` in that order, the session ID, the
-  WebSocket URL, and the name when last seen ([UI overlay](ui-overlay.md#friends));
+  [server key](#server-keys), and the name when last seen ([UI overlay](ui-overlay.md#friends));
   `;` starts a comment, and a malformed line is skipped with a warning. Read
   once on first use, written through `PlayerHub.players.tmp` on every change.
   A player with no flag has no line.
-- The hello carries the sessions vanished on the attempt's URL, at most 1024
+- The hello carries the sessions vanished on the attempt's server key, at most 1024
   with a warning for the rest. `Network::PublishVanish` sends a change only
   when the current socket's hello went to the server the change belongs to,
   under the lock the hello is sent under: a `Vanish` before the hello would
   end the connection, and the hello reads the file, which the caller updates
   before publishing, so a change made meanwhile is in one or the other.
-- `Network::GetServerURL` is the URL of the latest welcomed connection, or
-  of the configured server address before the first, or empty without one: the
+- `Network::GetServerKey` is the server key of the latest welcomed connection,
+  or of the configured server address before the first, or empty without one: the
   server whose session IDs the roster and chat lines carry. `PlayerFilters`
   reads the file for it again whenever the connection generation changes
   ([UI overlay](ui-overlay.md#mute-and-vanish)), and changes nothing while it
@@ -1287,7 +1315,9 @@ window, and are empty after a long gap. The status panel shows them.
    is pressed.
 7. A first connection to a server writes its line to `PlayerHub.session`; later
    games, and reconnects after a loss or a server restart, resume the same
-   session.
+   session. A build whose official address differs from the previous
+   release's, with that address as `legacy_server_address`, resumes the
+   official session, friends, mutes, and vanishes saved under the old address.
 8. Two players never show the same display name, compared without case, also
    while one of them is offline; a session unused for 30 days frees its display
    name.

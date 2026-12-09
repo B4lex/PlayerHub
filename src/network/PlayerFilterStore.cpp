@@ -1,6 +1,7 @@
 #include "network/PlayerFilterStore.h"
 #include "config/PluginConfig.h"
 #include "config/PluginFiles.h"
+#include "network/ServerKey.h"
 
 #include <algorithm>
 #include <array>
@@ -9,6 +10,7 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <utility>
 
 namespace Network::PlayerFilterStore
 {
@@ -77,6 +79,54 @@ namespace Network::PlayerFilterStore
             return result;
         }
 
+        bool WriteLocked();
+
+        // A player found under both the key and a legacy URL, or under several URLs from development
+        // builds, keeps one line with every flag and the latest line's name.
+        void MigrateOfficialLocked()
+        {
+            std::size_t moved = 0;
+            for (auto stored = s_entries.begin(); stored != s_entries.end();)
+            {
+                if (!IsLegacyOfficialServerKey(stored->server))
+                {
+                    ++stored;
+                    continue;
+                }
+                ++moved;
+                const auto kept = std::ranges::find_if(s_entries, [&](const StoredEntry& a_other) {
+                    return a_other.server == kOfficialServerKey && a_other.entry.session == stored->entry.session;
+                });
+                if (kept == s_entries.end())
+                {
+                    stored->server = kOfficialServerKey;
+                    ++stored;
+                    continue;
+                }
+                kept->entry.friended = kept->entry.friended || stored->entry.friended;
+                kept->entry.muted = kept->entry.muted || stored->entry.muted;
+                kept->entry.vanished = kept->entry.vanished || stored->entry.vanished;
+                if (kept < stored)
+                {
+                    kept->entry.name = std::move(stored->entry.name);
+                }
+                stored = s_entries.erase(stored);
+            }
+            if (moved == 0)
+            {
+                return;
+            }
+            if (WriteLocked())
+            {
+                logs::info("Player filters moved {} players of the official server to its key", moved);
+            }
+            else
+            {
+                logs::error("Player filters could not move the official server's players to its key; they are "
+                            "kept until the game exits");
+            }
+        }
+
         void LoadLocked()
         {
             const auto path = GetPath();
@@ -103,6 +153,7 @@ namespace Network::PlayerFilterStore
                 }
             });
             logs::info("Player filters loaded {} players from {}", s_entries.size(), ToUTF8(path));
+            MigrateOfficialLocked();
         }
 
         bool WriteLocked()

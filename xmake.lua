@@ -48,6 +48,13 @@ option("server_tls")
     set_description("Connect to the official server over TLS")
 option_end()
 
+-- Temporary, with the official server key migration: remove both in the release after it.
+option("legacy_server_address")
+    set_default("")
+    set_showmenu(true)
+    set_description("Previous release's official server, host or host:port: its saved sessions move to the official one")
+option_end()
+
 -- Without it the settings window has no Discord link.
 option("discord_invite")
     set_default("")
@@ -192,15 +199,23 @@ target("PlayerHub")
     add_packages("ixwebsocket-patched", "imgui", "simpleini", "libopus-dnn", "miniaudio", "rnnoise", "nlohmann_json")
     add_syslinks("ws2_32")
     on_config(function (target)
+        local function is_server_address(address)
+            local host, port = address:match("^([%w%.%-]+)(.*)$")
+            local number = port and port:match("^:(%d+)$")
+            return host and #host <= 253 and (port == "" or (number and #number <= 5 and tonumber(number) >= 1
+                and tonumber(number) <= 65535))
+        end
         local address = get_config("server_address") or ""
-        local host, port = address:match("^([%w%.%-]+)(.*)$")
-        local number = port and port:match("^:(%d+)$")
-        if not host or #host > 253 or (port ~= "" and not (number and #number <= 5 and tonumber(number) >= 1
-                and tonumber(number) <= 65535)) then
+        if not is_server_address(address) then
             raise("server_address must be a host or host:port, such as example.org or example.org:443")
         end
         target:add("defines", format('PLAYERHUB_DEFAULT_SERVER_ADDRESS="%s"', address))
         target:add("defines", "PLAYERHUB_DEFAULT_SERVER_TLS=" .. (has_config("server_tls") and "true" or "false"))
+        local legacyAddress = get_config("legacy_server_address") or ""
+        if legacyAddress ~= "" and not is_server_address(legacyAddress) then
+            raise("legacy_server_address must be empty, a host, or host:port, such as example.org:14201")
+        end
+        target:add("defines", format('PLAYERHUB_LEGACY_SERVER_ADDRESS="%s"', legacyAddress))
         for _, entry in ipairs({{"discord_invite", "PLAYERHUB_DISCORD_INVITE"}, {"kofi_url", "PLAYERHUB_KOFI_URL"}}) do
             local option, define = entry[1], entry[2]
             local url = get_config(option) or ""
