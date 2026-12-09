@@ -1,11 +1,14 @@
 #include "actor/HitCapture.h"
+#include "actor/ActorConstants.h"
 #include "actor/ActorRegistry.h"
 #include "actor/DamageScale.h"
+#include "actor/SpellIsolation.h"
 #include "forms/FormLookup.h"
 #include "runtime/Profiling.h"
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <mutex>
 #include <span>
 #include <utility>
@@ -18,6 +21,14 @@ namespace HitCapture
 
         // Hits waiting for DamageSync; far above what the server's rate limits relay.
         constexpr std::size_t kMaximumQueuedHits = 32;
+        // A concentration spell fires again every fMagicCasterTargetUpdateInterval (0.25 s,
+        // read by ID 34430 from the spell fire, ID 34407) and a cloak every
+        // fCloakEffectUpdateInterval (0.5 s, ID 34243); each fire adds the effect to the target
+        // again, which refreshes it there. A contact not renewed within this has ended.
+        constexpr double kContactGapSeconds = 1.0;
+        // How much concentration damage one spell hit carries.
+        constexpr double kSpellBatchSeconds = 0.5;
+        constexpr float kDefaultRefreshSeconds = 0.25F;
 
         struct Capture
         {
@@ -27,9 +38,35 @@ namespace HitCapture
             bool measured{ false };
         };
 
+        // A spell effect still reaching a stand-in, as concentration and cloaks do. The pointers
+        // only identify it.
+        struct Contact
+        {
+            std::uint32_t actorHandle{ 0 };
+            const RE::MagicItem* spell{ nullptr };
+            const RE::Effect* effect{ nullptr };
+            double at{ 0.0 };
+        };
+
+        // A stand-in's spell damage waiting to be sent: at once for a spell that hits once, after
+        // kSpellBatchSeconds for concentration.
+        struct OpenSpellHit
+        {
+            std::uint32_t actorHandle{ 0 };
+            Multiplayer::Hit hit;
+            double openedAt{ 0.0 };
+            bool due{ false };
+        };
+
         std::mutex s_lock;
         std::vector<Target> s_targets;
         std::vector<Multiplayer::Hit> s_queue;
+        std::vector<Contact> s_contacts;
+        std::vector<OpenSpellHit> s_spellHits;
+        // Clamped frame time in seconds, advanced on the game thread.
+        double s_clock = 0.0;
+        // The credit of a contact's first fire.
+        float s_refreshSeconds = kDefaultRefreshSeconds;
 
         // The party hit running on this thread, between Begin and End.
         thread_local Capture* t_capture = nullptr;
@@ -63,9 +100,37 @@ namespace HitCapture
             }
         }
 
+        // Effects of one type merge, at most kMaximumHitEffects types.
+        void MergeEffect(Multiplayer::Hit& a_hit, Multiplayer::HitEffectType a_type, float a_share, float a_seconds)
+        {
+            const auto effects = std::span{ a_hit.effects.data(), a_hit.effectCount };
+            if (auto found = std::ranges::find(effects, a_type, &Multiplayer::HitEffect::type); found != effects.end())
+            {
+                found->share += a_share;
+                found->durationSeconds = (std::max)(found->durationSeconds, a_seconds);
+            }
+            else if (a_hit.effectCount < Multiplayer::kMaximumHitEffects)
+            {
+                a_hit.effects[a_hit.effectCount++]
+                    = Multiplayer::HitEffect{ .type = a_type, .share = a_share, .durationSeconds = a_seconds };
+            }
+        }
+
+        // As ActiveEffect's condition check (ID 34062) runs them: the effect's target is the
+        // subject and its caster the target. An effect whose conditions fail stays inactive,
+        // such as Sparks' Disintegrate without the perk.
+        bool ConditionsPass(const RE::Effect& a_effect, RE::TESObjectREFR* a_subject, RE::TESObjectREFR* a_caster)
+        {
+            const auto passes = [&](const RE::TESCondition& a_conditions) {
+                return !a_conditions || a_conditions.IsTrue(a_subject, a_caster);
+            };
+            return passes(a_effect.conditions) && (!a_effect.baseEffect || passes(a_effect.baseEffect->conditions));
+        }
+
         // An item's health damage, as the total over each effect's duration. a_poison counts
         // every effect as poison, since the engine resists a poison as a whole.
-        void AddEffects(const RE::MagicItem* a_item, bool a_poison, float a_yardstick, Multiplayer::Hit& a_hit)
+        void AddEffects(const RE::MagicItem* a_item, bool a_poison, float a_yardstick, RE::TESObjectREFR* a_target,
+            RE::TESObjectREFR* a_caster, Multiplayer::Hit& a_hit)
         {
             if (!a_item)
             {
@@ -75,34 +140,23 @@ namespace HitCapture
             {
                 const auto* base = effect ? effect->baseEffect : nullptr;
                 const auto type = base ? ClassifyEffect(*base) : std::nullopt;
-                if (!type || effect->effectItem.magnitude <= 0.0F)
+                if (!type || effect->effectItem.magnitude <= 0.0F || !ConditionsPass(*effect, a_target, a_caster))
                 {
                     continue;
                 }
-                const auto finalType = a_poison ? Multiplayer::HitEffectType::kPoison : *type;
                 const auto seconds = static_cast<float>(effect->effectItem.duration);
-                const auto share = effect->effectItem.magnitude * (std::max)(1.0F, seconds) / a_yardstick;
-                const auto effects = std::span{ a_hit.effects.data(), a_hit.effectCount };
-                if (auto found = std::ranges::find(effects, finalType, &Multiplayer::HitEffect::type);
-                    found != effects.end())
-                {
-                    found->share += share;
-                    found->durationSeconds = (std::max)(found->durationSeconds, seconds);
-                }
-                else if (a_hit.effectCount < Multiplayer::kMaximumHitEffects)
-                {
-                    a_hit.effects[a_hit.effectCount++]
-                        = Multiplayer::HitEffect{ .type = finalType, .share = share, .durationSeconds = seconds };
-                }
+                MergeEffect(a_hit, a_poison ? Multiplayer::HitEffectType::kPoison : *type,
+                    effect->effectItem.magnitude * (std::max)(1.0F, seconds) / a_yardstick, seconds);
             }
         }
 
-        void CaptureWeaponEffects(const RE::InventoryEntryData& a_weapon, float a_yardstick, Multiplayer::Hit& a_hit)
+        void CaptureWeaponEffects(const RE::InventoryEntryData& a_weapon, float a_yardstick,
+            RE::TESObjectREFR* a_target, RE::TESObjectREFR* a_caster, Multiplayer::Hit& a_hit)
         {
             const auto charge = a_weapon.GetEnchantmentCharge();
             if (!charge || *charge > 0.0)
             {
-                AddEffects(a_weapon.GetEnchantment(), false, a_yardstick, a_hit);
+                AddEffects(a_weapon.GetEnchantment(), false, a_yardstick, a_target, a_caster, a_hit);
             }
             if (a_weapon.extraLists)
             {
@@ -111,7 +165,7 @@ namespace HitCapture
                     const auto* poison = list ? list->GetByType<RE::ExtraPoison>() : nullptr;
                     if (poison && poison->count > 0)
                     {
-                        AddEffects(poison->poison, true, a_yardstick, a_hit);
+                        AddEffects(poison->poison, true, a_yardstick, a_target, a_caster, a_hit);
                         break;
                     }
                 }
@@ -181,8 +235,10 @@ namespace HitCapture
             if (auto* arrow = a_projectile ? a_projectile->As<RE::ArrowProjectile>() : nullptr)
             {
                 const auto& data = arrow->GetArrowRuntimeData();
-                AddEffects(data.enchantItem, false, yardstick, hit);
-                AddEffects(data.poison, true, yardstick, hit);
+                const auto target = a_hitData.target.get();
+                const auto aggressor = a_hitData.aggressor.get();
+                AddEffects(data.enchantItem, false, yardstick, target.get(), aggressor.get(), hit);
+                AddEffects(data.poison, true, yardstick, target.get(), aggressor.get(), hit);
             }
             else
             {
@@ -206,6 +262,109 @@ namespace HitCapture
             }
         }
 
+        // Spells, powers, shouts, staves, and scrolls. A weapon's enchantment and poison count in
+        // its melee hit or arrow instead.
+        bool IsCapturedSpellType(RE::MagicSystem::SpellType a_type)
+        {
+            using SpellType = RE::MagicSystem::SpellType;
+            switch (a_type)
+            {
+                case SpellType::kSpell:
+                case SpellType::kPower:
+                case SpellType::kLesserPower:
+                case SpellType::kVoicePower:
+                case SpellType::kStaffEnchantment:
+                case SpellType::kScroll:
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
+        bool IsPlayer(const RE::Actor& a_actor)
+        {
+            return a_actor.IsPlayerRef();
+        }
+
+        struct SpellEffectStrength
+        {
+            float magnitude{ 0.0F };
+            float seconds{ 0.0F };
+        };
+
+        // What the target's ActiveEffect would start with before its resistance. The ActiveEffect
+        // takes the effect item's magnitude and duration, scales them by the target data's power
+        // (ID 34052, after ID 34547 multiplies power by the resistance): the duration, and the
+        // magnitude only with kPowerAffectsMagnitude, for a dual cast of a kPowerAffectsDuration
+        // effect, otherwise the magnitude to at least 1. Then AdjustForPerks (ActiveEffect vfunc 0,
+        // ID 34053) runs the caster's kModSpellDuration and kModSpellMagnitude with (spell,
+        // target), followed by the target's incoming entry points, which the victim runs.
+        SpellEffectStrength MeasureSpellEffect(
+            const RE::MagicTarget::AddTargetData& a_data, RE::Actor& a_player, RE::Actor& a_target)
+        {
+            using EffectFlag = RE::EffectSetting::EffectSettingData::Flag;
+            const auto& item = a_data.effect->effectItem;
+            SpellEffectStrength strength{ .magnitude = item.magnitude, .seconds = static_cast<float>(item.duration) };
+            const auto flags = a_data.effect->baseEffect->data.flags;
+            if (const auto power = a_data.power; power >= 0.0F && power != 1.0F)
+            {
+                const bool scalesDuration = a_data.dualCasted && flags.any(EffectFlag::kPowerAffectsDuration);
+                if (scalesDuration)
+                {
+                    strength.seconds *= power;
+                }
+                if (!scalesDuration || flags.any(EffectFlag::kPowerAffectsMagnitude))
+                {
+                    strength.magnitude = (std::max)(strength.magnitude * power, 1.0F);
+                }
+            }
+            using EntryPoint = RE::BGSEntryPoint::ENTRY_POINT;
+            RE::BGSEntryPoint::HandleEntryPoint(
+                EntryPoint::kModSpellDuration, &a_player, a_data.magicItem, &a_target, &strength.seconds);
+            RE::BGSEntryPoint::HandleEntryPoint(
+                EntryPoint::kModSpellMagnitude, &a_player, a_data.magicItem, &a_target, &strength.magnitude);
+            return strength;
+        }
+
+        struct ContactCredit
+        {
+            double seconds{ 0.0 };
+            bool started{ false };
+        };
+
+        // Under s_lock: the seconds a concentration or cloak contact adds, the time since its last
+        // fire, or one refresh interval for a new contact.
+        ContactCredit CreditContact(
+            std::uint32_t a_actorHandle, const RE::MagicItem* a_spell, const RE::Effect* a_effect)
+        {
+            const auto found = std::ranges::find_if(s_contacts, [&](const Contact& a_contact) {
+                return a_contact.actorHandle == a_actorHandle && a_contact.spell == a_spell
+                    && a_contact.effect == a_effect;
+            });
+            if (found == s_contacts.end())
+            {
+                s_contacts.push_back(
+                    Contact{ .actorHandle = a_actorHandle, .spell = a_spell, .effect = a_effect, .at = s_clock });
+                return { .seconds = s_refreshSeconds, .started = true };
+            }
+            return { .seconds = std::clamp(s_clock - std::exchange(found->at, s_clock), 0.0, kContactGapSeconds) };
+        }
+
+        // Under s_lock.
+        OpenSpellHit& OpenSpellHitFor(const Target& a_target)
+        {
+            if (auto found = std::ranges::find(s_spellHits, a_target.actorHandle, &OpenSpellHit::actorHandle);
+                found != s_spellHits.end())
+            {
+                return *found;
+            }
+            return s_spellHits.emplace_back(OpenSpellHit{ .actorHandle = a_target.actorHandle,
+                .hit = Multiplayer::Hit{ .session = a_target.session,
+                    .kind = Multiplayer::HitKind::kSpell,
+                    .basis = Multiplayer::HitBasis::kReferenceHealth },
+                .openedAt = s_clock });
+        }
+
         // The melee weapon's enchantment and poison cast at the actor hit (ID 38627 + 0x194, SE
         // 37673 + 0x185, to ID 38748, SE 37799), before HitData::Populate: it spends the charge
         // through ID 40578 for the player and the poison dose through ID 16000 (SE 15762),
@@ -218,8 +377,8 @@ namespace HitCapture
                 if (auto* capture = t_capture; capture && a_weapon)
                 {
                     capture->weaponEffects = {};
-                    CaptureWeaponEffects(*a_weapon, DamageScale::GetReferenceHealth(capture->target.level),
-                        capture->weaponEffects);
+                    CaptureWeaponEffects(*a_weapon, DamageScale::GetReferenceHealth(capture->target.level), a_target,
+                        a_aggressor, capture->weaponEffects);
                 }
                 _original(a_aggressor, a_weapon, a_leftHand, a_target);
             }
@@ -325,11 +484,144 @@ namespace HitCapture
         s_targets = std::move(a_targets);
     }
 
+    void Advance(float a_seconds)
+    {
+        // Game settings live as long as the game; a plugin may change the value at data load.
+        static const auto* setting = [] {
+            auto* settings = RE::GameSettingCollection::GetSingleton();
+            return settings ? settings->GetSetting("fMagicCasterTargetUpdateInterval") : nullptr;
+        }();
+        const auto refreshSeconds = setting ? setting->GetFloat() : 0.0F;
+        const std::scoped_lock lock{ s_lock };
+        s_refreshSeconds = refreshSeconds > 0.0F ? (std::min)(refreshSeconds, static_cast<float>(kContactGapSeconds))
+                                                 : kDefaultRefreshSeconds;
+        s_clock += a_seconds;
+        std::erase_if(s_contacts, [](const Contact& a_contact) { return s_clock - a_contact.at > kContactGapSeconds; });
+    }
+
     void DrainHits(std::vector<Multiplayer::Hit>& a_hits)
     {
         const std::scoped_lock lock{ s_lock };
         a_hits.swap(s_queue);
         s_queue.clear();
+        std::erase_if(s_spellHits, [&](OpenSpellHit& a_open) {
+            if (!a_open.due && s_clock - a_open.openedAt < kSpellBatchSeconds)
+            {
+                return false;
+            }
+            // The server refuses a spell hit without an effect.
+            const auto effects = std::span{ a_open.hit.effects.data(), a_open.hit.effectCount };
+            if (std::ranges::none_of(effects, [](const Multiplayer::HitEffect& a_effect) {
+                    return Multiplayer::QuantizeHitShare(a_effect.share) != 0;
+                }))
+            {
+                return true;
+            }
+            logs::debug("Captured party spell hit: target={} effects={}",
+                static_cast<unsigned long long>(a_open.hit.session), Multiplayer::DescribeHitEffects(a_open.hit));
+            a_hits.push_back(std::move(a_open.hit));
+            return true;
+        });
+    }
+
+    void CaptureSpellEffect(RE::MagicTarget& a_target, const RE::MagicTarget::AddTargetData& a_data)
+    {
+        using EffectFlag = RE::EffectSetting::EffectSettingData::Flag;
+        const auto* item = a_data.magicItem;
+        const auto* base = a_data.effect ? a_data.effect->baseEffect : nullptr;
+        if (!item || !base || !IsCapturedSpellType(item->GetSpellType())
+            || base->data.flags.any(EffectFlag::kNoMagnitude)
+            || !SpellIsolation::FindSourceActor(a_data.caster, IsPlayer))
+        {
+            return;
+        }
+        const auto type = ClassifyEffect(*base);
+        auto* targetRef = a_target.GetTargetStatsObject();
+        auto* standIn = targetRef ? targetRef->As<RE::Actor>() : nullptr;
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        if (!type || !standIn || !player)
+        {
+            return;
+        }
+        if (!IsTarget(*standIn))
+        {
+            return;
+        }
+        PROFILE_HOOK(s_captureProfile);
+        if (!ConditionsPass(*a_data.effect, standIn, player))
+        {
+            static std::atomic_uint32_t skippedCount{ 0 };
+            if (const auto count = ++skippedCount; ActorConstants::ShouldLogOccurrence(count))
+            {
+                logs::debug("Skipped party spell effect whose conditions fail: spell={:08X} effect={:08X} count={}",
+                    item->GetFormID(), base->GetFormID(), count);
+            }
+            return;
+        }
+        const auto handle = standIn->GetHandle().native_handle();
+        const auto strength = MeasureSpellEffect(a_data, *player, *standIn);
+        const bool concentration = item->GetCastingType() == RE::MagicSystem::CastingType::kConcentration;
+
+        const std::scoped_lock lock{ s_lock };
+        const auto target = std::ranges::find(s_targets, handle, &Target::actorHandle);
+        if (target == s_targets.end() || !(strength.magnitude > 0.0F))
+        {
+            return;
+        }
+        const auto yardstick = DamageScale::GetReferenceHealth(target->level);
+        auto& open = OpenSpellHitFor(*target);
+        if (concentration)
+        {
+            const auto credit = CreditContact(handle, item, a_data.effect);
+            if (credit.started)
+            {
+                logs::debug("Started party concentration contact: target={} spell={:08X} effect={:08X} "
+                            "magnitude={:.2f}",
+                    static_cast<unsigned long long>(target->session), item->GetFormID(), base->GetFormID(),
+                    strength.magnitude);
+            }
+            if (const auto seconds = static_cast<float>(credit.seconds); seconds > 0.0F)
+            {
+                MergeEffect(open.hit, *type, strength.magnitude * seconds / yardstick, 0.0F);
+            }
+        }
+        else
+        {
+            const auto seconds = (std::max)(strength.seconds, 0.0F);
+            MergeEffect(open.hit, *type, strength.magnitude * (std::max)(1.0F, seconds) / yardstick, seconds);
+            open.due = true;
+        }
+    }
+
+    void NeutralizeSpellHit(RE::Actor& a_target, RE::HitData& a_hitData)
+    {
+        // A melee hit or arrow is neutralized at its populate, possibly before its hit
+        // processing runs later from the task queue (ID 36905) on a copy.
+        if (t_capture)
+        {
+            return;
+        }
+        const auto source = a_hitData.sourceRef.get();
+        switch (source ? source->GetFormType() : RE::FormType::None)
+        {
+            case RE::FormType::ProjectileMissile:
+            case RE::FormType::ProjectileGrenade:
+            case RE::FormType::ProjectileBeam:
+            case RE::FormType::ProjectileFlame:
+            case RE::FormType::ProjectileCone:
+            case RE::FormType::ProjectileBarrier:
+            case RE::FormType::Explosion:
+                break;
+            default:
+                return;
+        }
+        const auto aggressor = a_hitData.aggressor.get();
+        if (!aggressor || !aggressor->IsPlayerRef() || !IsTarget(a_target))
+        {
+            return;
+        }
+        Neutralize(a_hitData);
+        ActorRegistry::MarkPartyHit(&a_target);
     }
 
     bool IsTarget(const RE::Actor& a_target)

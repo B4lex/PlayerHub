@@ -100,6 +100,7 @@ type member struct {
 	hitSequence uint32
 	meleeHits   limit.TokenBucket
 	arrowHits   limit.TokenBucket
+	spellHits   limit.TokenBucket
 	// Measured by the session's WebSocket pings; zero until the first.
 	roundTrip time.Duration
 

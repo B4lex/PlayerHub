@@ -145,6 +145,13 @@ namespace SelfEffects
             && !(archetype == Archetype::kSpawnHazard && IsVoiceOrPower(a_item)) && !IsIgnoredEffect(a_effect);
     }
 
+    bool IsScripted(const RE::EffectSetting& a_effect, const RE::MagicItem* a_item)
+    {
+        const auto archetype = a_effect.GetArchetype();
+        return (archetype == Archetype::kScript && !IsActorScriptEffect(a_effect))
+            || (archetype == Archetype::kSpawnHazard && IsVoiceOrPower(a_item));
+    }
+
     bool IsPresentationOwned(const RE::EffectSetting& a_effect)
     {
         switch (a_effect.GetArchetype())

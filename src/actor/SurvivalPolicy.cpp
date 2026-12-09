@@ -2,6 +2,7 @@
 #include "actor/ActorConstants.h"
 #include "actor/ActorHealth.h"
 #include "actor/ActorRegistry.h"
+#include "actor/HitCapture.h"
 #include "runtime/Profiling.h"
 
 #include <atomic>
@@ -202,6 +203,7 @@ namespace SurvivalPolicy
                 {
                     return PROFILE_HOOK_ORIGINAL(_original(a_target, a_targetData));
                 }
+                HitCapture::CaptureSpellEffect(*a_target, a_targetData);
 
                 if (ShouldLogOccurrence(blockedEffectCount))
                 {

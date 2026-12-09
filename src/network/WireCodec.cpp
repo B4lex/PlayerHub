@@ -74,7 +74,7 @@ namespace Network::Wire
         static_assert(Multiplayer::kMaximumPartyMembers
             == sizeof(playerhub_v1_PartyState::members) / sizeof(playerhub_v1_PartyMember));
         static_assert(static_cast<int>(Multiplayer::FriendlyFire::kOn) == playerhub_v1_FriendlyFire_FRIENDLY_FIRE_ON);
-        static_assert(static_cast<int>(Multiplayer::HitKind::kArrow) == playerhub_v1_HitKind_HIT_KIND_ARROW);
+        static_assert(static_cast<int>(Multiplayer::HitKind::kSpell) == playerhub_v1_HitKind_HIT_KIND_SPELL);
         static_assert(static_cast<int>(Multiplayer::HitBasis::kAttackerBaseHit)
             == playerhub_v1_HitBasis_HIT_BASIS_ATTACKER_BASE_HIT);
         static_assert(static_cast<int>(Multiplayer::HitEffectType::kHealth)
@@ -778,7 +778,7 @@ namespace Network::Wire
             const auto maximumShare = Multiplayer::QuantizeHitShare(Multiplayer::kMaximumHitShare);
             if (a_hit.sequence == 0 || a_hit.which_target != playerhub_v1_Hit_session_id_tag
                 || a_hit.target.session_id == 0 || a_hit.kind < playerhub_v1_HitKind_HIT_KIND_MELEE
-                || a_hit.kind > playerhub_v1_HitKind_HIT_KIND_ARROW
+                || a_hit.kind > playerhub_v1_HitKind_HIT_KIND_SPELL
                 || a_hit.basis < playerhub_v1_HitBasis_HIT_BASIS_REFERENCE_HEALTH
                 || a_hit.basis > playerhub_v1_HitBasis_HIT_BASIS_ATTACKER_BASE_HIT
                 || (a_hit.flags & ~Multiplayer::HitFlags::kKnown) != 0 || a_hit.physical > maximumShare

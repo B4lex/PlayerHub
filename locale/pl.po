@@ -454,22 +454,6 @@ msgctxt "GameplayGroupIsolation"
 msgid "Isolation"
 msgstr "Izolacja"
 
-msgctxt "GameplayIsolateSpellEffects"
-msgid "Isolate spell effects"
-msgstr "Izoluj efekty zaklęć"
-
-msgctxt "GameplayIsolateSpellEffectsComment"
-msgid "Keeps other players' spells out of your world."
-msgstr "Trzyma zaklęcia innych graczy z dala od twojego świata."
-
-msgctxt "GameplayIsolateShoutEffects"
-msgid "Isolate shout effects"
-msgstr "Izoluj efekty krzyków"
-
-msgctxt "GameplayIsolateShoutEffectsComment"
-msgid "Keeps other players' shouts and powers out of your world."
-msgstr "Trzyma krzyki i moce innych graczy z dala od twojego świata."
-
 msgctxt "GameplayUnsyncedLocationsComment"
 msgid "Interiors where you see and hear no other players. They still see you there."
 msgstr "Wnętrza, w których nie widzisz ani nie słyszysz innych graczy. Oni nadal cię tam widzą."

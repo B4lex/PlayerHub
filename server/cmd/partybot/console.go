@@ -17,9 +17,10 @@ const help = `Party:
   say <text>                  write to the party chat
 Combat:
   ff on|off                   turn the party's friendly fire on or off; only the leader may
-  hit [name] <share> [melee|bash|arrow] [power]
+  hit [name] <share> [melee|bash|arrow|spell] [power]
                               hit the target, or the named member, for a share of a reference
-                              enemy's health (0.2 is a fifth); received hits are printed
+                              enemy's health (0.2 is a fifth; a spell's is fire damage);
+                              received hits are printed
 Health:
   health <percent>            the health the party sees, 0..100 (stops drain)
   drain on|off                health falls to 10 % and refills, over and over

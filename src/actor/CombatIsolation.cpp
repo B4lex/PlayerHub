@@ -68,7 +68,7 @@ namespace CombatIsolation
 
         // A hit on a remote actor never lands, since its health is a replica, and
         // neither does a remote actor's weapon hit. Its spell's hit lands only where
-        // the [Gameplay] isolation of its source allows.
+        // GameplayPolicy lets its source reach the local world.
         bool IsIsolatedHit(const RE::Actor* a_aggressor, const RE::TESObjectREFR* a_target,
             const RE::Projectile* a_projectile, std::string_view a_path)
         {
@@ -80,7 +80,7 @@ namespace CombatIsolation
             }
             using GameplayPolicy::Source;
             const auto source = a_projectile ? GameplayPolicy::Classify(*a_projectile) : Source::kAttack;
-            if (!remoteTarget && GameplayPolicy::MayAffectWorld(source))
+            if (!remoteTarget && GameplayPolicy::MayAffectWorld(source, a_aggressor))
             {
                 return false;
             }

@@ -122,11 +122,14 @@ pvp_pivot = 0.1             # the share the exponent leaves unchanged
 pvp_hit_cap = 1             # the largest share one hit deals, at most 10
 melee_reach = 400           # game units between the players' last checkpoints, swings and bashes
 arrow_reach = 10000         # the same for arrows
+spell_reach = 10000         # the same for spells, staves, and shouts
 reach_speed = 800           # units per second of latency and checkpoint age added to reach
 melee_hits_per_second = 4   # per attacker, swings and bashes together
 melee_hit_burst = 6
 arrow_hits_per_second = 2
 arrow_hit_burst = 3
+spell_hits_per_second = 6   # a concentration spell sends one every half second per target
+spell_hit_burst = 10
 
 [sessions]
 database = "sessions.db"    # SQLite file of player sessions; "" keeps them in memory

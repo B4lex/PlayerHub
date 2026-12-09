@@ -187,6 +187,8 @@ enum HitKind {
   HIT_KIND_MELEE = 1;
   HIT_KIND_BASH = 2;
   HIT_KIND_ARROW = 3;
+  // A spell, staff, or shout: effects only.
+  HIT_KIND_SPELL = 4;
 }
 
 // Bits of Hit.flags.

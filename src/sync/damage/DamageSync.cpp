@@ -243,9 +243,11 @@ namespace DamageSync
         const auto& party = PartySync::GetParty();
         const bool enabled = a_player && a_inWorld && party.id != 0
             && party.friendlyFire == Multiplayer::FriendlyFire::kOn;
+        const auto seconds = FrameTime::Clamp(a_delta);
         UpdateTargets(a_peers, party, enabled);
+        HitCapture::Advance(seconds);
         SendCaptured(party, enabled);
-        HoldMemberHealth(a_peers, party, FrameTime::Clamp(a_delta));
+        HoldMemberHealth(a_peers, party, seconds);
         if (!a_player)
         {
             s_received.clear();
