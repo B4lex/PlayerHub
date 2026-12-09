@@ -9,6 +9,7 @@
 #include "actor/HitCapture.h"
 #include "actor/CombatIsolation.h"
 #include "actor/JumpSound.h"
+#include "actor/PartySpellHealth.h"
 #include "actor/PlayerBleedout.h"
 #include "actor/PrecisionIsolation.h"
 #include "actor/ReactionSuppression.h"
@@ -51,6 +52,7 @@ namespace PluginStartup
             CombatIsolation::InstallHooks();
             HitCapture::InstallHooks();
             HitApplication::InstallHooks();
+            PartySpellHealth::InstallHooks();
             PlayerBleedout::InstallHooks();
             SpellIsolation::InstallHooks();
             ReactionSuppression::InstallHooks();
@@ -62,10 +64,10 @@ namespace PluginStartup
             ActorMount::InstallHooks();
 
             logs::info(
-                "Installed remote-replica actor policy, damage/kill firewall, party hits, party bleedout, magic "
-                "firewall, spell world isolation, animation firewall, aim targets, alias and scene package "
-                "suppression, reaction suppression, pass-through collision, jump sound attenuation, skeleton pose "
-                "and face replacement, and dragon seating");
+                "Installed remote-replica actor policy, damage/kill firewall, party hits, party spell health, party "
+                "bleedout, magic firewall, spell world isolation, animation firewall, aim targets, alias and scene "
+                "package suppression, reaction suppression, pass-through collision, jump sound attenuation, skeleton "
+                "pose and face replacement, and dragon seating");
         }
 
         void OnDataLoaded()
@@ -92,7 +94,7 @@ namespace PluginStartup
     std::size_t TrampolineSize()
     {
         return 14 + CombatIsolation::kTrampolineSize + HitCapture::kTrampolineSize + HitApplication::kTrampolineSize
-            + PlayerBleedout::kTrampolineSize + SpellIsolation::kTrampolineSize
+            + PartySpellHealth::kTrampolineSize + PlayerBleedout::kTrampolineSize + SpellIsolation::kTrampolineSize
             + ReactionSuppression::kTrampolineSize
             + RemoteCollision::kTrampolineSize + ScenePackageSuppression::kTrampolineSize
             + JumpSound::kTrampolineSize + ActorSkeleton::kTrampolineSize + ActorFace::kTrampolineSize

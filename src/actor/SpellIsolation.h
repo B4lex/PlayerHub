@@ -2,6 +2,8 @@
 
 #include "runtime/CodeDetour.h"
 
+#include <RE/Skyrim.h>
+
 #include <cstddef>
 
 namespace SpellIsolation
@@ -15,4 +17,10 @@ namespace SpellIsolation
 
     void InstallHooks();
     [[nodiscard]] bool IsolatesNativeCasts();
+    // Any thread: the actor a magic source acts for, the actor itself or the owner of its
+    // projectile, explosion, or hazard, when a_matches accepts it; null otherwise.
+    [[nodiscard]] RE::NiPointer<RE::Actor> FindSourceActor(
+        const RE::TESObjectREFR* a_source, bool (*a_matches)(const RE::Actor&));
+    // FindSourceActor for a remote actor.
+    [[nodiscard]] RE::NiPointer<RE::Actor> GetRemoteSourceActor(const RE::TESObjectREFR* a_source);
 }

@@ -159,8 +159,6 @@ namespace Config
     {
         bool showSpellEffects{ true };
         bool showShoutEffects{ true };
-        bool isolateSpellEffects{ true };
-        bool isolateShoutEffects{ true };
 
         bool operator==(const GameplaySettings&) const = default;
     };

@@ -60,15 +60,10 @@ func combatants(t *testing.T, options CombatOptions) (*fixture, []uint32, *rejec
 	f.placeAt(p[0], 1, 0)
 	f.placeAt(p[1], 1, 100)
 	f.drain(p...)
-	if options.PartyDamage {
-		f.send(p[0], partySettings(true))
-		expect(t, f.received(p[1]), "party 1 leader 1 1:1 2:2 ff")
-		f.drain(p[0])
-	}
 	return f, p, rejected
 }
 
-func TestNewPartyStartsWithFriendlyFireOff(t *testing.T) {
+func TestNewPartyStartsWithFriendlyFireOn(t *testing.T) {
 	f, p := players(t, 2)
 	f.join(1, p[0], p[1])
 	f.drain(p[0])
@@ -81,12 +76,12 @@ func TestOnlyTheLeaderSetsFriendlyFire(t *testing.T) {
 	f.drain(p...)
 	f.reject(p[2], partySettings(true), ErrNotInParty)
 	f.reject(p[1], partySettings(true), ErrNotPartyLeader)
-	f.send(p[0], partySettings(true))
-	expect(t, f.received(p[0]), "party 1 leader 1 1:1 2:2 ff")
-	expect(t, f.received(p[1]), "party 1 leader 1 1:1 2:2 ff")
-	f.send(p[0], partySettings(true))
-	expect(t, f.received(p[1]))
 	f.send(p[0], partySettings(false))
+	expect(t, f.received(p[0]), "party 1 leader 1 1:1 2:2 ff-off")
+	expect(t, f.received(p[1]), "party 1 leader 1 1:1 2:2 ff-off")
+	f.send(p[0], partySettings(false))
+	expect(t, f.received(p[1]))
+	f.send(p[0], partySettings(true))
 	expect(t, f.received(p[1]), "party 1 leader 1 1:1 2:2")
 }
 
@@ -201,6 +196,32 @@ func TestHitRatesArePerKind(t *testing.T) {
 	f.clock.Advance(0.25)
 	send(pb.HitKind_HIT_KIND_BASH, 1)
 	expect(t, f.received(p[1]), "hit 12 from 1 bash 100")
+}
+
+func spell(sequence uint32, target uint64, amount uint32) *pb.ClientMessage {
+	hit := hitMessage(sequence, target, pb.HitKind_HIT_KIND_SPELL, 0)
+	hit.GetHit().Effects = []*pb.HitEffect{{Type: pb.HitEffectType_HIT_EFFECT_TYPE_FIRE, Amount: amount}}
+	return hit
+}
+
+func TestSpellHitsHaveTheirOwnRateAndReach(t *testing.T) {
+	f, p, rejected := combatants(t, DefaultCombat())
+	for sequence := range uint32(11) {
+		f.send(p[0], spell(sequence+1, 2, 100))
+	}
+	f.send(p[0], melee(12, 2, 100))
+	if got := len(f.received(p[1])); got != 11 {
+		t.Fatalf("%d hits relayed, want 10 spells and 1 melee", got)
+	}
+	expect(t, *rejected, HitRateLimited)
+	f.clock.Advance(1)
+	// 10000 reach + 800 units/s × 0.25 s of checkpoint slack.
+	f.send(p[1], checkpointAt(2, 10150))
+	f.send(p[0], spell(13, 2, 100))
+	f.send(p[1], checkpointAt(3, 10250))
+	f.send(p[0], spell(14, 2, 100))
+	expect(t, f.received(p[1]), "hit 13 from 1 spell 0 fire 100")
+	expect(t, *rejected, HitRateLimited, HitOutOfReach)
 }
 
 func TestCurveScalesTheWholeHit(t *testing.T) {

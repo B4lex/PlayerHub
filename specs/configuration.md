@@ -276,21 +276,21 @@ buttons in the game's language.
 
 ### `[Gameplay]`
 
-How other players' actions show and how far they reach into the local world,
-in two groups: Effects (`ShowSpellEffects`, `ShowShoutEffects`) and Isolation
-(`IsolateSpellEffects`, `IsolateShoutEffects`). Each
-applies to what this client shows of remote actors. Remote weapon attacks
-always hit nothing ([Remote actor](remote-actor.md#combat-isolation)).
-Collision with remote actors follows party membership, not a setting
-([Party](party.md#collision)).
+How other players' actions show, in the Effects group (`ShowSpellEffects`,
+`ShowShoutEffects`); the Isolation group (`ID::kGameplayGroupIsolation`) holds
+the unsynced locations button below. Each setting applies to what this client
+shows of remote actors. How far remote actions reach into the local world
+follows party membership and friendly fire, not a setting: remote weapon
+attacks always hit nothing ([Remote actor](remote-actor.md#combat-isolation)),
+remote spells and shouts act on nothing except a party member's while friendly
+fire is on ([Combat presentation](combat-presentation.md#spell-world-isolation)),
+and collision follows membership ([Party](party.md#collision)).
 `GameplayPolicy` mirrors the section for the hooks that read it.
 
 | Key | Meaning | Default |
 | --- | --- | --- |
 | `ShowSpellEffects` | Remote hands may hold the receiver's own spell, and remote staves cast the receiver's own enchantment ([Combat presentation](combat-presentation.md#staves)), whose fire shows natively; off, every hand holds or casts a stand-in, which shows the cast and the spell's look in hand only ([Combat presentation](combat-presentation.md#spells)). It also governs the lasting effects shown on remote players from their active effects ([Combat presentation](combat-presentation.md#active-effects)) | `true` |
 | `ShowShoutEffects` | Remote shouts and powers fire their spells; off, a shout still charges, speaks its words, and plays its release, without its breath, wave, projectile, or self effects, and a power casts nothing ([Combat presentation](combat-presentation.md#shout-and-power-receiver)) | `true` |
-| `IsolateSpellEffects` | Remote spells act on nothing; off, they act on the local world as a local NPC's would ([Combat presentation](combat-presentation.md#isolation-settings)) | `true` |
-| `IsolateShoutEffects` | The same for remote shouts and powers | `true` |
 
 The page ends with a button that opens the
 [unsynced locations](sync-pipeline.md#unsynced-locations)
@@ -346,7 +346,7 @@ revision before the snapshot never misses a change.
 | --- | --- | --- |
 | `ActorLifecycle` | main loop | reading `SpawnsPerSecond` once per pass in `RefillSpawnAllowance` |
 | `RemoteLights` | main loop | reading `LightsLimit` in the first pass after the revision changes |
-| `GameplayPolicy` | main loop | reading `[Gameplay]` first in `SyncCoordinator::OnFrame` after the revision changes, into atomics the isolation hooks read on any thread |
+| `GameplayPolicy` | main loop | reading `[Gameplay]` first in `SyncCoordinator::OnFrame` after the revision changes, into atomics the spell hooks read on any thread |
 | `EquipmentSync` hands | main loop | resolving a remote actor's hands again when `ShowSpellEffects` differs from the value they were resolved with |
 | `DefaultLook` | main loop | `Refresh`, first in `SyncCoordinator::OnFrame`, resolving every item again when `[DefaultLook]` differs |
 | `EquipmentSync` | main loop | the next capture selecting from the new outfit and publishing a new revision |

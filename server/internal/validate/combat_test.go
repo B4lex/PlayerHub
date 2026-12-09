@@ -59,3 +59,29 @@ func TestHit(t *testing.T) {
 		}
 	}
 }
+
+func validSpellHit() *pb.Hit {
+	return &pb.Hit{Sequence: 1, Target: &pb.Hit_SessionId{SessionId: 7}, Kind: pb.HitKind_HIT_KIND_SPELL,
+		Basis:   pb.HitBasis_HIT_BASIS_REFERENCE_HEALTH,
+		Effects: []*pb.HitEffect{{Type: pb.HitEffectType_HIT_EFFECT_TYPE_SHOCK, Amount: 250}}}
+}
+
+func TestSpellHitCarriesEffectsOnly(t *testing.T) {
+	if err := Hit(validSpellHit()); err != nil {
+		t.Fatalf("valid spell hit rejected: %v", err)
+	}
+	for name, change := range map[string]func(*pb.Hit){
+		"physical":    func(h *pb.Hit) { h.Physical = 1 },
+		"flags":       func(h *pb.Hit) { h.Flags = uint32(pb.HitFlag_HIT_FLAG_POWER_ATTACK) },
+		"stagger":     func(h *pb.Hit) { h.Stagger = 1 },
+		"weapon":      func(h *pb.Hit) { h.Weapon = &pb.FormRef{Plugin: "Skyrim.esm", FormId: 0x12EB7} },
+		"weapon type": func(h *pb.Hit) { h.WeaponType = 1 },
+		"no effects":  func(h *pb.Hit) { h.Effects = nil },
+	} {
+		hit := validSpellHit()
+		change(hit)
+		if err := Hit(hit); err != ErrHit {
+			t.Errorf("%s: got %v", name, err)
+		}
+	}
+}

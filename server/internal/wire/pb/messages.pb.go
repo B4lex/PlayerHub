@@ -257,6 +257,8 @@ const (
 	HitKind_HIT_KIND_MELEE       HitKind = 1
 	HitKind_HIT_KIND_BASH        HitKind = 2
 	HitKind_HIT_KIND_ARROW       HitKind = 3
+	// A spell, staff, or shout: effects only.
+	HitKind_HIT_KIND_SPELL HitKind = 4
 )
 
 // Enum value maps for HitKind.
@@ -266,12 +268,14 @@ var (
 		1: "HIT_KIND_MELEE",
 		2: "HIT_KIND_BASH",
 		3: "HIT_KIND_ARROW",
+		4: "HIT_KIND_SPELL",
 	}
 	HitKind_value = map[string]int32{
 		"HIT_KIND_UNSPECIFIED": 0,
 		"HIT_KIND_MELEE":       1,
 		"HIT_KIND_BASH":        2,
 		"HIT_KIND_ARROW":       3,
+		"HIT_KIND_SPELL":       4,
 	}
 )
 
@@ -5266,12 +5270,13 @@ const file_playerhub_v1_messages_proto_rawDesc = "" +
 	"\x19TRADE_CLOSE_REASON_FAILED\x10\t\x12\"\n" +
 	"\x1eTRADE_CLOSE_REASON_UNAVAILABLE\x10\n" +
 	"\x12\"\n" +
-	"\x1eTRADE_CLOSE_REASON_TRANSFORMED\x10\v*^\n" +
+	"\x1eTRADE_CLOSE_REASON_TRANSFORMED\x10\v*r\n" +
 	"\aHitKind\x12\x18\n" +
 	"\x14HIT_KIND_UNSPECIFIED\x10\x00\x12\x12\n" +
 	"\x0eHIT_KIND_MELEE\x10\x01\x12\x11\n" +
 	"\rHIT_KIND_BASH\x10\x02\x12\x12\n" +
-	"\x0eHIT_KIND_ARROW\x10\x03*\x93\x01\n" +
+	"\x0eHIT_KIND_ARROW\x10\x03\x12\x12\n" +
+	"\x0eHIT_KIND_SPELL\x10\x04*\x93\x01\n" +
 	"\aHitFlag\x12\x11\n" +
 	"\rHIT_FLAG_NONE\x10\x00\x12\x19\n" +
 	"\x15HIT_FLAG_POWER_ATTACK\x10\x01\x12\x16\n" +

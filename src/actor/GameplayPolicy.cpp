@@ -1,4 +1,5 @@
 #include "actor/GameplayPolicy.h"
+#include "actor/HitCapture.h"
 #include "config/PluginConfig.h"
 
 #include <atomic>
@@ -14,8 +15,6 @@ namespace GameplayPolicy
         // Each flag stands alone, so relaxed order is enough.
         std::atomic_bool s_showSpellEffects{ kDefaults.showSpellEffects };
         std::atomic_bool s_showShoutEffects{ kDefaults.showShoutEffects };
-        std::atomic_bool s_isolateSpellEffects{ kDefaults.isolateSpellEffects };
-        std::atomic_bool s_isolateShoutEffects{ kDefaults.isolateShoutEffects };
 
         std::optional<std::uint64_t> s_configRevision;
         std::optional<Config::GameplaySettings> s_applied;
@@ -47,12 +46,8 @@ namespace GameplayPolicy
         s_applied = settings;
         Store(s_showSpellEffects, settings.showSpellEffects);
         Store(s_showShoutEffects, settings.showShoutEffects);
-        Store(s_isolateSpellEffects, settings.isolateSpellEffects);
-        Store(s_isolateShoutEffects, settings.isolateShoutEffects);
-        logs::debug("Gameplay policy: showSpellEffects={} showShoutEffects={} isolateSpellEffects={} "
-                    "isolateShoutEffects={}",
-            settings.showSpellEffects, settings.showShoutEffects, settings.isolateSpellEffects,
-            settings.isolateShoutEffects);
+        logs::debug("Gameplay policy: showSpellEffects={} showShoutEffects={}", settings.showSpellEffects,
+            settings.showShoutEffects);
     }
 
     bool ShowsSpellEffects()
@@ -128,18 +123,11 @@ namespace GameplayPolicy
         }
     }
 
-    bool MayAffectWorld(Source a_source)
+    // HitCapture's targets are the party members' stand-ins while friendly fire is on.
+    // A weapon's enchantment or poison reaches the player through the member's hit.
+    bool MayAffectWorld(Source a_source, const RE::Actor* a_actor)
     {
-        switch (a_source)
-        {
-        case Source::kSpell:
-            return !Load(s_isolateSpellEffects);
-        case Source::kShout:
-            return !Load(s_isolateShoutEffects);
-        case Source::kAttack:
-        default:
-            return false;
-        }
+        return a_source != Source::kAttack && a_actor && HitCapture::IsTarget(*a_actor);
     }
 
     bool ShowsNativeFire(const RE::MagicItem* a_spell)

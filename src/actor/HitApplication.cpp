@@ -10,7 +10,10 @@
 #include <cmath>
 #include <deque>
 #include <map>
+#include <mutex>
+#include <tuple>
 #include <utility>
+#include <vector>
 
 namespace HitApplication
 {
@@ -54,8 +57,13 @@ namespace HitApplication
 
         // Game thread only.
         std::deque<BlockChange> s_blockChanges;
-        // Damage spells by effect type and whole seconds; never deleted.
-        std::map<std::pair<Multiplayer::HitEffectType, std::uint32_t>, RE::SpellItem*> s_spells;
+        // Damage spells by effect type, whole seconds, and silence; never deleted.
+        std::map<std::tuple<Multiplayer::HitEffectType, std::uint32_t, bool>, RE::SpellItem*> s_spells;
+        // Silent copies of kEffects by type; never deleted.
+        std::map<Multiplayer::HitEffectType, RE::EffectSetting*> s_silentEffects;
+        // The same spells for the isolation hooks on any thread.
+        std::mutex s_spellIDsLock;
+        std::vector<RE::FormID> s_spellIDs;
 
         bool IsLocalVictim(const RE::TESObjectREFR* a_target)
         {
@@ -88,9 +96,54 @@ namespace HitApplication
             return !s_blockChanges.front().blocking;
         }
 
-        RE::SpellItem* GetSpell(Multiplayer::HitEffectType a_type, std::uint32_t a_seconds)
+        // A spell hit's damage lands beside the member's native spell, which shows its own
+        // shader, art, and sounds, raises the hit event, and drains frost's stamina and shock's
+        // magicka: the copy changes health alone and shows and sounds nothing. EffectSetting::Copy
+        // (ID 11059) copies no keywords or sounds; the keywords stay for incoming perk
+        // conditions, such as Elemental Protection's.
+        RE::EffectSetting* GetSilentEffect(Multiplayer::HitEffectType a_type, RE::EffectSetting& a_source)
         {
-            const auto key = std::pair{ a_type, a_seconds };
+            if (const auto found = s_silentEffects.find(a_type); found != s_silentEffects.end())
+            {
+                return found->second;
+            }
+            auto* effect = DynamicForm::Create<RE::EffectSetting>();
+            s_silentEffects.emplace(a_type, effect);
+            if (!effect)
+            {
+                logs::error("Party hit silent damage effect could not be created: type={}",
+                    Multiplayer::GetHitEffectTypeName(a_type));
+                return nullptr;
+            }
+            effect->Copy(std::addressof(a_source));
+            if (const auto keywords = a_source.GetKeywords(); !keywords.empty())
+            {
+                effect->AddKeywords(std::vector<RE::BGSKeyword*>{ keywords.begin(), keywords.end() });
+            }
+            using EffectFlag = RE::EffectSetting::EffectSettingData::Flag;
+            auto& data = effect->data;
+            data.archetype = RE::EffectSetting::Archetype::kValueModifier;
+            data.primaryAV = RE::ActorValue::kHealth;
+            data.secondaryAV = RE::ActorValue::kNone;
+            data.secondAVWeight = 0.0F;
+            data.flags.set(EffectFlag::kNoHitEvent, EffectFlag::kNoHitEffect, EffectFlag::kPainless);
+            data.light = nullptr;
+            data.effectShader = nullptr;
+            data.enchantShader = nullptr;
+            data.castingArt = nullptr;
+            data.hitEffectArt = nullptr;
+            data.impactDataSet = nullptr;
+            data.enchantEffectArt = nullptr;
+            data.hitVisuals = nullptr;
+            data.enchantVisuals = nullptr;
+            data.imageSpaceMod = nullptr;
+            effect->effectSounds.clear();
+            return effect;
+        }
+
+        RE::SpellItem* GetSpell(Multiplayer::HitEffectType a_type, std::uint32_t a_seconds, bool a_silent)
+        {
+            const auto key = std::tuple{ a_type, a_seconds, a_silent };
             if (const auto found = s_spells.find(key); found != s_spells.end())
             {
                 return found->second;
@@ -98,11 +151,15 @@ namespace HitApplication
             auto* spellTemplate = FormLookup::ResolveForm<RE::SpellItem>(kTemplateSpell);
             auto* effect = RE::TESForm::LookupByID<RE::EffectSetting>(
                 kEffects[static_cast<std::size_t>(a_type) - static_cast<std::size_t>(Multiplayer::HitEffectType::kFire)]);
+            if (effect && a_silent)
+            {
+                effect = GetSilentEffect(a_type, *effect);
+            }
             auto* spell = spellTemplate && effect ? DynamicForm::Create<RE::SpellItem>() : nullptr;
             if (!spell)
             {
-                logs::error("Party hit damage spell could not be created: type={} template={} effect={}",
-                    Multiplayer::GetHitEffectTypeName(a_type), spellTemplate != nullptr, effect != nullptr);
+                logs::error("Party hit damage spell could not be created: type={} silent={} template={} effect={}",
+                    Multiplayer::GetHitEffectTypeName(a_type), a_silent, spellTemplate != nullptr, effect != nullptr);
                 s_spells.emplace(key, nullptr);
                 return nullptr;
             }
@@ -121,18 +178,30 @@ namespace HitApplication
             entry->cost = 0.0F;
             spell->data.spellType = RE::MagicSystem::SpellType::kSpell;
             spell->data.castingType = RE::MagicSystem::CastingType::kFireAndForget;
-            spell->data.delivery = RE::MagicSystem::Delivery::kSelf;
+            spell->data.delivery = RE::MagicSystem::Delivery::kTargetActor;
             spell->data.chargeTime = 0.0F;
             spell->avEffectSetting = nullptr;
+            // Actor::CheckResistance (ID 38737) returns 1 for a spell without hostile effects,
+            // and the template has none.
+            spell->hostileCount = 1;
             s_spells.emplace(key, spell);
+            {
+                const std::scoped_lock lock{ s_spellIDsLock };
+                s_spellIDs.push_back(spell->GetFormID());
+            }
             return spell;
         }
 
         // The magnitude override is per second over the spell's duration, as the effects'
-        // own magnitudes are.
-        void ApplyEffects(RE::PlayerCharacter& a_player, const Multiplayer::Hit& a_hit, float a_yardstick)
+        // own magnitudes are. The stand-in casts them, so ActiveEffect::AdjustForPerks (ID 34053)
+        // runs the player's incoming entry points but none of its own caster ones, which a
+        // self cast would add to the damage it takes. A spell hit's are silent: the member's
+        // native spell presents it.
+        void ApplyEffects(
+            RE::PlayerCharacter& a_player, RE::Actor& a_standIn, const Multiplayer::Hit& a_hit, float a_yardstick)
         {
-            auto* caster = a_player.GetMagicCaster(RE::MagicSystem::CastingSource::kInstant);
+            const bool silent = a_hit.kind == Multiplayer::HitKind::kSpell;
+            auto* caster = a_standIn.GetMagicCaster(RE::MagicSystem::CastingSource::kInstant);
             if (!caster)
             {
                 return;
@@ -141,13 +210,13 @@ namespace HitApplication
             {
                 const auto& effect = a_hit.effects[i];
                 const auto seconds = static_cast<std::uint32_t>(std::lround(effect.durationSeconds));
-                auto* spell = GetSpell(effect.type, seconds);
+                auto* spell = GetSpell(effect.type, seconds, silent);
                 if (!spell)
                 {
                     continue;
                 }
                 const auto total = effect.share * a_yardstick;
-                caster->CastSpellImmediate(spell, false, &a_player, 1.0F, false,
+                caster->CastSpellImmediate(spell, silent, &a_player, 1.0F, false,
                     total / static_cast<float>((std::max)(seconds, 1U)), nullptr);
             }
         }
@@ -318,17 +387,21 @@ namespace HitApplication
             return;
         }
         const auto yardstick = DamageScale::GetReferenceHealth(a_player.GetLevel());
+        const bool spell = a_hit.kind == Multiplayer::HitKind::kSpell;
         Context context{ .standIn = &a_standIn,
             .player = &a_player,
             .hit = &a_hit,
             .damage = a_hit.physical * yardstick,
-            .blocked = WasBlocking(a_player, a_hitTime) };
+            .blocked = !spell && WasBlocking(a_player, a_hitTime) };
 
         const auto healthBefore = a_player.AsActorValueOwner()->GetActorValue(RE::ActorValue::kHealth);
-        t_context = &context;
-        CallActorHit(&a_standIn, &a_player, nullptr, (a_hit.flags & Multiplayer::HitFlags::kLeftHand) != 0);
-        t_context = nullptr;
-        ApplyEffects(a_player, a_hit, yardstick);
+        if (!spell)
+        {
+            t_context = &context;
+            CallActorHit(&a_standIn, &a_player, nullptr, (a_hit.flags & Multiplayer::HitFlags::kLeftHand) != 0);
+            t_context = nullptr;
+        }
+        ApplyEffects(a_player, a_standIn, a_hit, yardstick);
 
         // A lethal hit leaves its kill queued; PlayerBleedout keeps the player essential for it.
         const auto healthAfter = a_player.AsActorValueOwner()->GetActorValue(RE::ActorValue::kHealth);
@@ -342,5 +415,15 @@ namespace HitApplication
     bool IsNetworkHit(const RE::Actor* a_aggressor, const RE::TESObjectREFR* a_target)
     {
         return t_context && a_aggressor == t_context->standIn && IsLocalVictim(a_target);
+    }
+
+    bool IsDamageSpell(const RE::MagicItem* a_item)
+    {
+        if (!a_item || !a_item->IsDynamicForm())
+        {
+            return false;
+        }
+        const std::scoped_lock lock{ s_spellIDsLock };
+        return std::ranges::contains(s_spellIDs, a_item->GetFormID());
     }
 }

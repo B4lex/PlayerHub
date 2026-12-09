@@ -50,7 +50,9 @@ typedef enum _playerhub_v1_HitKind {
     playerhub_v1_HitKind_HIT_KIND_UNSPECIFIED = 0,
     playerhub_v1_HitKind_HIT_KIND_MELEE = 1,
     playerhub_v1_HitKind_HIT_KIND_BASH = 2,
-    playerhub_v1_HitKind_HIT_KIND_ARROW = 3
+    playerhub_v1_HitKind_HIT_KIND_ARROW = 3,
+    /* A spell, staff, or shout: effects only. */
+    playerhub_v1_HitKind_HIT_KIND_SPELL = 4
 } playerhub_v1_HitKind;
 
 /* Bits of Hit.flags. */
@@ -603,8 +605,8 @@ extern "C" {
 #define _playerhub_v1_TradeCloseReason_ARRAYSIZE ((playerhub_v1_TradeCloseReason)(playerhub_v1_TradeCloseReason_TRADE_CLOSE_REASON_TRANSFORMED+1))
 
 #define _playerhub_v1_HitKind_MIN playerhub_v1_HitKind_HIT_KIND_UNSPECIFIED
-#define _playerhub_v1_HitKind_MAX playerhub_v1_HitKind_HIT_KIND_ARROW
-#define _playerhub_v1_HitKind_ARRAYSIZE ((playerhub_v1_HitKind)(playerhub_v1_HitKind_HIT_KIND_ARROW+1))
+#define _playerhub_v1_HitKind_MAX playerhub_v1_HitKind_HIT_KIND_SPELL
+#define _playerhub_v1_HitKind_ARRAYSIZE ((playerhub_v1_HitKind)(playerhub_v1_HitKind_HIT_KIND_SPELL+1))
 
 #define _playerhub_v1_HitFlag_MIN playerhub_v1_HitFlag_HIT_FLAG_NONE
 #define _playerhub_v1_HitFlag_MAX playerhub_v1_HitFlag_HIT_FLAG_SNEAK

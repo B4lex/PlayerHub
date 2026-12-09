@@ -29,7 +29,9 @@ namespace Multiplayer
     {
         kMelee = 1,
         kBash,
-        kArrow
+        kArrow,
+        // A spell, staff, or shout: effects only.
+        kSpell
     };
 
     [[nodiscard]] constexpr const char* GetHitKindName(HitKind a_kind) noexcept
@@ -42,6 +44,8 @@ namespace Multiplayer
                 return "bash";
             case HitKind::kArrow:
                 return "arrow";
+            case HitKind::kSpell:
+                return "spell";
         }
         return "unknown";
     }

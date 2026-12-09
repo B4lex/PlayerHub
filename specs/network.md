@@ -1008,7 +1008,7 @@ Server messages:
 | --- | --- |
 | `PartyInvite` | `invite_id`, `sender` and `recipient` as `PlayerIdentity`s; to both players |
 | `PartyInviteClose` | `invite_id`, 0 for a refused request; `reason`: `ACCEPTED`, `DECLINED`, `EXPIRED`, `BUSY`, `FULL`, `UNAVAILABLE`, `CANCELLED`, `DISCONNECTED`; to the sender and, while it was told, the invited player |
-| `PartyState` | `party_id`, 0 without a party; `leader`, a session; `members`, at most 5 `PartyMember{player, health, maximum_health}` in joining order with the leader first, `player.slot` 0 while disconnected; `change`: `NONE`, `JOINED`, `LEFT`, `KICKED`, `DISCONNECTED`, `RECONNECTED`, `TIMED_OUT`, `DISBANDED`; `subject`, the session the change is about; `friendly_fire`: `UNAVAILABLE` (0, also without a party) while `combat.party_damage` is false, otherwise `OFF`, which a new party starts with, or `ON`. To every connected member after each change, and to each new connection after its roster |
+| `PartyState` | `party_id`, 0 without a party; `leader`, a session; `members`, at most 5 `PartyMember{player, health, maximum_health}` in joining order with the leader first, `player.slot` 0 while disconnected; `change`: `NONE`, `JOINED`, `LEFT`, `KICKED`, `DISCONNECTED`, `RECONNECTED`, `TIMED_OUT`, `DISBANDED`; `subject`, the session the change is about; `friendly_fire`: `UNAVAILABLE` (0, also without a party) while `combat.party_damage` is false, otherwise `OFF` or `ON`, which a new party starts with. To every connected member after each change, and to each new connection after its roster |
 | `PartyVitals` | `session_id` of the member, its `health`, and its `maximum_health` |
 
 - Party and invitation IDs are `uint32` counters per server run, never 0.
@@ -1050,7 +1050,7 @@ target's session; from the server it is the attacker's, and `age_ms` is set.
 | --- | --- | --- |
 | `sequence` | `uint32` | non-zero; per connection, each above the last accepted (hub) |
 | `target` | oneof `session_id` (`uint64`); field 3 (`enemy_id`) reserved for enemy sync | `session_id` non-zero |
-| `kind` | `HitKind`: `MELEE`, `BASH`, `ARROW` | known, non-zero |
+| `kind` | `HitKind`: `MELEE`, `BASH`, `ARROW`, `SPELL` (spells, staves, and shouts) | known, non-zero; a `SPELL` hit has at least one effect and no `physical`, `flags`, `stagger`, `weapon`, or `weapon_type` |
 | `flags` | `HitFlag` bits: `POWER_ATTACK` 1, `LEFT_HAND` 2, `TIMED_BASH` 4, `CRITICAL` 8, `SNEAK` 16 | no other bit; the server clears `SNEAK` |
 | `basis` | `HitBasis`: `REFERENCE_HEALTH`, `TARGET_HEALTH`, `ATTACKER_BASE_HIT` | known, non-zero; the hub accepts `REFERENCE_HEALTH` only |
 | `physical` | `uint32`, the share × 10000 (`HitShareScale`) | at most `MaximumHitShare`, 10 bases |
@@ -1064,12 +1064,13 @@ through `Options.OnHitRejected` into [metrics](metrics.md#recording) and logged
 at most every 5 s (`rejected hits`): `stale_sequence`; `rate_limited`, per
 attacker, melee (swings and bashes) `melee_hits_per_second` (4) burst
 `melee_hit_burst` (6), arrows `arrow_hits_per_second` (2) burst
-`arrow_hit_burst` (3); `unsupported_basis`; `unknown_target`, a session with no
+`arrow_hit_burst` (3), spells `spell_hits_per_second` (6) burst
+`spell_hit_burst` (10); `unsupported_basis`; `unknown_target`, a session with no
 listed connection; `self`; `not_in_party`, unless both are in one party;
 `friendly_fire_off`; `not_placed`, unless both are in the world with a
 checkpoint; `other_space`; and `out_of_reach`, when the 3D distance between the
 two last checkpoints exceeds the kind's reach (`melee_reach` 400, `arrow_reach`
-10000) plus `reach_speed` (800 units/s) × (both one-way latencies + 0.25 s of
+10000, `spell_reach` 10000) plus `reach_speed` (800 units/s) × (both one-way latencies + 0.25 s of
 checkpoint age). A hit that fails validation counts as `invalid`. Only a client
 with a session hits; replays and bots are ignored.
 
@@ -1090,8 +1091,10 @@ rounds to 0. Received hits wait in a queue of 64 that drops the oldest.
 
 `[combat]` in the server's configuration: `party_damage` (true), `pvp_scale`
 (1), `pvp_exponent` (1), `pvp_pivot` (0.1), `pvp_hit_cap` (1, at most 10), all
-positive; `melee_reach`, `arrow_reach` positive, `reach_speed` at least 0; the
-rates positive and bursts at least 1.
+positive; `melee_reach`, `arrow_reach`, `spell_reach` positive, `reach_speed`
+at least 0; the rates positive and bursts at least 1. A concentration spell
+sends one hit per target every half second, so a spell rate counts targets as
+well as casts.
 
 ### Voice
 

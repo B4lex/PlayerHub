@@ -78,12 +78,16 @@ type Combat struct {
 	// Game units between the players' last checkpoints, plus reach_speed × their latency.
 	MeleeReach float64 `toml:"melee_reach"`
 	ArrowReach float64 `toml:"arrow_reach"`
+	SpellReach float64 `toml:"spell_reach"`
 	ReachSpeed float64 `toml:"reach_speed"`
 	// Melee covers swings and bashes.
 	MeleeHitsPerSecond float64 `toml:"melee_hits_per_second"`
 	MeleeHitBurst      float64 `toml:"melee_hit_burst"`
 	ArrowHitsPerSecond float64 `toml:"arrow_hits_per_second"`
 	ArrowHitBurst      float64 `toml:"arrow_hit_burst"`
+	// Spells cover staves and shouts; a concentration spell sends a hit every half second.
+	SpellHitsPerSecond float64 `toml:"spell_hits_per_second"`
+	SpellHitBurst      float64 `toml:"spell_hit_burst"`
 }
 
 type Chat struct {
@@ -161,8 +165,8 @@ func Default() Config {
 		Voice: Voice{Enabled: true, Listen: "0.0.0.0:14201", Radius: 3072, PacketsPerSecond: 60,
 			PacketBurst: 25},
 		Combat: Combat{PartyDamage: true, PvPScale: 1, PvPExponent: 1, PvPPivot: 0.1, PvPHitCap: 1,
-			MeleeReach: 400, ArrowReach: 10000, ReachSpeed: 800, MeleeHitsPerSecond: 4, MeleeHitBurst: 6,
-			ArrowHitsPerSecond: 2, ArrowHitBurst: 3},
+			MeleeReach: 400, ArrowReach: 10000, SpellReach: 10000, ReachSpeed: 800, MeleeHitsPerSecond: 4,
+			MeleeHitBurst: 6, ArrowHitsPerSecond: 2, ArrowHitBurst: 3, SpellHitsPerSecond: 6, SpellHitBurst: 10},
 	}
 }
 
@@ -228,10 +232,10 @@ func (c Config) Validate() error {
 		return errors.New("combat.pvp_scale, pvp_exponent, pvp_pivot, and pvp_hit_cap must be positive")
 	case c.Combat.PvPHitCap > 10:
 		return errors.New("combat.pvp_hit_cap must be at most 10, the largest share a hit carries")
-	case c.Combat.MeleeReach <= 0 || c.Combat.ArrowReach <= 0 || c.Combat.ReachSpeed < 0:
-		return errors.New("combat.melee_reach and arrow_reach must be positive and combat.reach_speed >= 0")
+	case c.Combat.MeleeReach <= 0 || c.Combat.ArrowReach <= 0 || c.Combat.SpellReach <= 0 || c.Combat.ReachSpeed < 0:
+		return errors.New("combat.melee_reach, arrow_reach, and spell_reach must be positive and combat.reach_speed >= 0")
 	case c.Combat.MeleeHitsPerSecond <= 0 || c.Combat.MeleeHitBurst < 1 || c.Combat.ArrowHitsPerSecond <= 0 ||
-		c.Combat.ArrowHitBurst < 1:
+		c.Combat.ArrowHitBurst < 1 || c.Combat.SpellHitsPerSecond <= 0 || c.Combat.SpellHitBurst < 1:
 		return errors.New("combat hit rates must be positive and their bursts at least 1")
 	case c.Sessions.LifetimeDays <= 0:
 		return errors.New("sessions.lifetime_days must be positive")

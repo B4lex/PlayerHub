@@ -14,11 +14,13 @@ var hitKinds = map[string]pb.HitKind{
 	"melee": pb.HitKind_HIT_KIND_MELEE,
 	"bash":  pb.HitKind_HIT_KIND_BASH,
 	"arrow": pb.HitKind_HIT_KIND_ARROW,
+	"spell": pb.HitKind_HIT_KIND_SPELL,
 }
 
-// hitCommand parses "hit [name] <share> [melee|bash|arrow] [power]", the share in reference healths.
+// hitCommand parses "hit [name] <share> [melee|bash|arrow|spell] [power]", the share in reference
+// healths. A spell's share is instant fire damage.
 func (b *bot) hitCommand(args []string) {
-	usage := func() { b.say("usage: hit [name] <share, e.g. 0.2> [melee|bash|arrow] [power]") }
+	usage := func() { b.say("usage: hit [name] <share, e.g. 0.2> [melee|bash|arrow|spell] [power]") }
 	var name string
 	if len(args) > 0 {
 		if _, err := strconv.ParseFloat(args[0], 64); err != nil {
@@ -45,6 +47,14 @@ func (b *bot) hitCommand(args []string) {
 			usage()
 			return
 		}
+	}
+	if hit.Kind == pb.HitKind_HIT_KIND_SPELL {
+		if hit.Flags != 0 || hit.Physical == 0 {
+			usage()
+			return
+		}
+		hit.Effects = []*pb.HitEffect{{Type: pb.HitEffectType_HIT_EFFECT_TYPE_FIRE, Amount: hit.Physical}}
+		hit.Physical = 0
 	}
 	var target uint64
 	if p := b.players[b.target.slot]; p != nil {
