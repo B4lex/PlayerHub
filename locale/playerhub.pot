@@ -434,22 +434,6 @@ msgctxt "GameplayGroupIsolation"
 msgid "Isolation"
 msgstr ""
 
-msgctxt "GameplayIsolateSpellEffects"
-msgid "Isolate spell effects"
-msgstr ""
-
-msgctxt "GameplayIsolateSpellEffectsComment"
-msgid "Keeps other players' spells out of your world."
-msgstr ""
-
-msgctxt "GameplayIsolateShoutEffects"
-msgid "Isolate shout effects"
-msgstr ""
-
-msgctxt "GameplayIsolateShoutEffectsComment"
-msgid "Keeps other players' shouts and powers out of your world."
-msgstr ""
-
 msgctxt "GameplayUnsyncedLocationsComment"
 msgid "Interiors where you see and hear no other players. They still see you there."
 msgstr ""

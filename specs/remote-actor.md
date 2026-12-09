@@ -230,7 +230,10 @@ then the newest checkpoint is replayed and a held idle re-entered
   `MagicTarget::AddTarget` on `Character`, refuses a hostile or detrimental
   effect, and any shout's (`kVoicePower`) effect unless the actor cast it on
   itself, since effects through projectiles or explosions do not always keep
-  their caster. Each update dispels an effect the hook missed by the same rule
+  their caster. An effect of the local player's spell, staff, or shout that it
+  refuses on a party member's stand-in is measured as a party hit first
+  ([Damage](damage.md#spells)). Each update dispels an effect the hook missed
+  by the same rule
   (`Dispelling magic effect that bypassed the remote actor firewall`). A dead
   registration lets these through and stops reasserting the policy
   ([Native interactions](native-interactions.md#death)).
@@ -241,12 +244,15 @@ Local actors never become hostile to a remote actor, target it, or start combat
 with it. Its replicated attacks hit nothing and the local player's attacks on
 it do not land, whatever the `[Gameplay]` settings, except a party hit: with
 friendly fire on, the local player's melee hit or arrow on a party member's
-stand-in runs the native actor hit, made harmless to the stand-in, and the
-member's hit on the local player runs it with the stand-in as aggressor
-([Damage](damage.md#capture)). Nothing local staggers or
+stand-in runs the native actor hit, made harmless to the stand-in, its spell
+damage on the stand-in is measured at the magic firewall, and the member's hit
+on the local player runs the actor hit with the stand-in as aggressor or, for a
+spell, only the stand-in's damage spells ([Damage](damage.md#capture)). Nothing local staggers or
 knocks it down ([Knockdowns](#knockdowns)). Its native spells show their
 projectiles but act on nothing
-([Combat presentation](combat-presentation.md#spell-world-isolation)).
+([Combat presentation](combat-presentation.md#spell-world-isolation)), except a
+party member's while friendly fire is on, which act on the local world, their
+health damage on the local player cut ([Damage](damage.md#native-spells)).
 
 In 1.7.104 the hostility decision (ID 37534) replaces a `kPlayerTeammate`
 target with the player, so with the flag every actor hostile to the player
@@ -275,7 +281,7 @@ local hit pipeline. Three more hooks drop hits:
 | --- | --- | --- | --- |
 | 38603 | Melee hit frame `(attacker, leftHand, flag)`: reach sweep, the swing's target (38628), the actor hit (38627) for each swept actor and the target, or the object hit (38620) | entry, `mov rax, rsp; mov [rax+10h], dl` | the attacker is remote; returns without sweeping |
 | 38628 | Swing hit target `(attacker)` (Precision's `CalculateCurrentHitTargetForWeaponSwing`) | entry, `mov rax, rsp; mov [rax+8], rcx` | the same; returns null |
-| 38627 | Actor hit `(aggressor, target, projectile, leftHand)`: damage, stagger, hit effects, `TESHitEvent` | at +9, `mov rax, rsp; mov [rax+8], rcx` | the target is remote, or the aggressor is and the hit has no projectile or `GameplayPolicy::MayAffectWorld` refuses its source ([Isolation settings](combat-presentation.md#isolation-settings)); never for `HitApplication::IsNetworkHit` or a hit `HitCapture::Begin` takes, which run the original ([Damage](damage.md)) |
+| 38627 | Actor hit `(aggressor, target, projectile, leftHand)`: damage, stagger, hit effects, `TESHitEvent` | at +9, `mov rax, rsp; mov [rax+8], rcx` | the target is remote, or the aggressor is and the hit has no projectile or `GameplayPolicy::MayAffectWorld` refuses its source ([Reach](combat-presentation.md#reach)); never for `HitApplication::IsNetworkHit` or a hit `HitCapture::Begin` takes, which run the original ([Damage](damage.md)) |
 
 The melee hook also covers the queued path (ID 36915 defers to task ID 36991,
 which calls 38603 again); bashes and power attacks reach the same hit frame.

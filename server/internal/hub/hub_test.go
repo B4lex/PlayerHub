@@ -349,7 +349,8 @@ func describe(m *pb.ServerMessage) string {
 }
 
 // describeParty lists members as slot:session, with the health unless full, the maximum
-// health once known, and "off" while disconnected, the leader first.
+// health once known, and "off" while disconnected, the leader first; friendly fire shows
+// only when it is not on.
 func describeParty(state *pb.PartyState) string {
 	change := strings.ToLower(strings.TrimPrefix(state.Change.String(), "PARTY_CHANGE_"))
 	if state.PartyId == 0 {
@@ -372,8 +373,8 @@ func describeParty(state *pb.PartyState) string {
 		s += fmt.Sprintf(" %s %d", change, state.Subject)
 	}
 	switch state.FriendlyFire {
-	case pb.FriendlyFire_FRIENDLY_FIRE_ON:
-		s += " ff"
+	case pb.FriendlyFire_FRIENDLY_FIRE_OFF:
+		s += " ff-off"
 	case pb.FriendlyFire_FRIENDLY_FIRE_UNAVAILABLE:
 		s += " ff-unavailable"
 	}

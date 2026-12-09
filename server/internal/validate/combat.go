@@ -16,7 +16,7 @@ const (
 	HitStaggerScale          = 1000
 	MaximumHitStagger        = 10 * HitStaggerScale
 	knownHitFlags            = uint32(pb.HitFlag_HIT_FLAG_SNEAK)<<1 - 1
-	MaximumHitKind           = pb.HitKind_HIT_KIND_ARROW
+	MaximumHitKind           = pb.HitKind_HIT_KIND_SPELL
 	MaximumHitBasis          = pb.HitBasis_HIT_BASIS_ATTACKER_BASE_HIT
 	MaximumHitEffectType     = pb.HitEffectType_HIT_EFFECT_TYPE_HEALTH
 	MaximumHitWeaponType     = MaximumWeaponType
@@ -42,6 +42,11 @@ func Hit(h *pb.Hit) error {
 		h.GetFlags()&^knownHitFlags != 0 || h.GetPhysical() > MaximumHitShare ||
 		h.GetStagger() > MaximumHitStagger || h.GetWeaponType() > MaximumHitWeaponType ||
 		!optionalFormRef(h.GetWeapon()) || len(h.GetEffects()) > MaximumHitEffects {
+		return ErrHit
+	}
+	// A spell's damage is its effects alone.
+	if h.GetKind() == pb.HitKind_HIT_KIND_SPELL && (h.GetPhysical() != 0 || h.GetFlags() != 0 ||
+		h.GetStagger() != 0 || h.GetWeapon() != nil || h.GetWeaponType() != 0 || len(h.GetEffects()) == 0) {
 		return ErrHit
 	}
 	for _, e := range h.GetEffects() {

@@ -7,7 +7,7 @@
 namespace GameplayPolicy
 {
     // What a remote actor's effect or hit comes from, which picks the [Gameplay]
-    // setting that governs it.
+    // setting that governs it and whether it may reach the local world.
     enum class Source : std::uint8_t
     {
         kSpell,
@@ -28,8 +28,9 @@ namespace GameplayPolicy
     // explosion, or hazard.
     [[nodiscard]] Source Classify(RE::TESObjectREFR& a_source);
 
-    // Whether a remote source may act on the local world, the player included.
-    [[nodiscard]] bool MayAffectWorld(Source a_source);
+    // Whether a remote actor's source may act on the local world, the player included:
+    // a party member's spell or shout while friendly fire is on.
+    [[nodiscard]] bool MayAffectWorld(Source a_source, const RE::Actor* a_actor);
     // Whether a native spell fire of a remote actor shows what the spell does.
     [[nodiscard]] bool ShowsNativeFire(const RE::MagicItem* a_spell);
 }

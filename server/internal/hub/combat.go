@@ -52,16 +52,18 @@ type CombatOptions struct {
 	PartyDamage bool
 	PvP         Curve
 	// Game units between the players' last checkpoints, plus ReachSpeed × their one-way latencies.
-	MeleeReach, ArrowReach, ReachSpeed float64
+	MeleeReach, ArrowReach, SpellReach, ReachSpeed float64
 	// Melee covers swings and bashes.
 	MeleeHitsPerSecond, MeleeHitBurst float64
 	ArrowHitsPerSecond, ArrowHitBurst float64
+	// Spells cover staves and shouts.
+	SpellHitsPerSecond, SpellHitBurst float64
 }
 
 func DefaultCombat() CombatOptions {
 	return CombatOptions{PartyDamage: true, PvP: Curve{Scale: 1, Exponent: 1, Pivot: 0.1, Cap: 1},
-		MeleeReach: 400, ArrowReach: 10000, ReachSpeed: 800, MeleeHitsPerSecond: 4, MeleeHitBurst: 6,
-		ArrowHitsPerSecond: 2, ArrowHitBurst: 3}
+		MeleeReach: 400, ArrowReach: 10000, SpellReach: 10000, ReachSpeed: 800, MeleeHitsPerSecond: 4,
+		MeleeHitBurst: 6, ArrowHitsPerSecond: 2, ArrowHitBurst: 3, SpellHitsPerSecond: 6, SpellHitBurst: 10}
 }
 
 func (h *Hub) friendlyFire(p *party) pb.FriendlyFire {
@@ -117,11 +119,15 @@ func (h *Hub) hit(m *member, hit *pb.Hit, received time.Time) error {
 	m.hitSequence = hit.GetSequence()
 	now := h.opts.Clock.Now()
 	c := &h.opts.Combat
-	allowed := m.meleeHits.Allow(now, c.MeleeHitsPerSecond, c.MeleeHitBurst)
-	reach := c.MeleeReach
-	if hit.GetKind() == pb.HitKind_HIT_KIND_ARROW {
-		allowed = m.arrowHits.Allow(now, c.ArrowHitsPerSecond, c.ArrowHitBurst)
-		reach = c.ArrowReach
+	var allowed bool
+	var reach float64
+	switch hit.GetKind() {
+	case pb.HitKind_HIT_KIND_ARROW:
+		allowed, reach = m.arrowHits.Allow(now, c.ArrowHitsPerSecond, c.ArrowHitBurst), c.ArrowReach
+	case pb.HitKind_HIT_KIND_SPELL:
+		allowed, reach = m.spellHits.Allow(now, c.SpellHitsPerSecond, c.SpellHitBurst), c.SpellReach
+	default:
+		allowed, reach = m.meleeHits.Allow(now, c.MeleeHitsPerSecond, c.MeleeHitBurst), c.MeleeReach
 	}
 	if reason := h.checkHit(m, hit, allowed, reach); reason != "" {
 		h.rejectHit(reason)

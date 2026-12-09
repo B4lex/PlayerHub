@@ -437,10 +437,6 @@ namespace Config
                 ID::kGameplayShowShoutEffectsComment);
 
             a_visitor.Comment(ID::kGameplayGroupIsolation);
-            a_visitor.Bool("IsolateSpellEffects", ID::kGameplayIsolateSpellEffects, a_settings.isolateSpellEffects,
-                ID::kGameplayIsolateSpellEffectsComment);
-            a_visitor.Bool("IsolateShoutEffects", ID::kGameplayIsolateShoutEffects, a_settings.isolateShoutEffects,
-                ID::kGameplayIsolateShoutEffectsComment);
 
             a_visitor.UnsyncedLocations(ID::kGameplayUnsyncedLocationsManage, ID::kGameplayUnsyncedLocationsComment);
         }

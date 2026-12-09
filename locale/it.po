@@ -460,22 +460,6 @@ msgctxt "GameplayGroupIsolation"
 msgid "Isolation"
 msgstr "Isolamento"
 
-msgctxt "GameplayIsolateSpellEffects"
-msgid "Isolate spell effects"
-msgstr "Isola effetti degli incantesimi"
-
-msgctxt "GameplayIsolateSpellEffectsComment"
-msgid "Keeps other players' spells out of your world."
-msgstr "Tiene gli incantesimi degli altri giocatori fuori dal tuo mondo."
-
-msgctxt "GameplayIsolateShoutEffects"
-msgid "Isolate shout effects"
-msgstr "Isola effetti degli urli"
-
-msgctxt "GameplayIsolateShoutEffectsComment"
-msgid "Keeps other players' shouts and powers out of your world."
-msgstr "Tiene gli urli e i poteri degli altri giocatori fuori dal tuo mondo."
-
 msgctxt "GameplayUnsyncedLocationsComment"
 msgid "Interiors where you see and hear no other players. They still see you there."
 msgstr "Interni in cui non vedi né senti gli altri giocatori. Loro continuano a vederti lì."

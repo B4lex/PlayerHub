@@ -22,7 +22,7 @@ type party struct {
 	leader uint64
 	// In joining order, the leader first.
 	seats []*partySeat
-	// Set by the leader; a new party starts without it.
+	// Set by the leader; a new party starts with it on.
 	friendlyFire bool
 }
 
@@ -184,7 +184,7 @@ func (h *Hub) answerParty(m *member, answer *pb.PartyAnswer) error {
 		if h.nextParty == 0 {
 			h.nextParty++
 		}
-		p = &party{id: h.nextParty, leader: sender.Session}
+		p = &party{id: h.nextParty, leader: sender.Session, friendlyFire: true}
 		h.parties[p.id] = p
 		h.addSeat(p, sender)
 		// The sender's other invitations now join the party they formed.
