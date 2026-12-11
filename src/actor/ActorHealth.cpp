@@ -49,7 +49,8 @@ namespace ActorHealth
             return kFullPerMille;
         }
         const auto fraction = std::clamp(values->GetActorValue(RE::ActorValue::kHealth) / maximum, 0.0F, 1.0F);
-        return static_cast<std::uint16_t>(std::lround(fraction * kFullPerMille));
+        const auto perMille = static_cast<std::uint16_t>(std::lround(fraction * kFullPerMille));
+        return fraction > 0.0F ? (std::max)(perMille, std::uint16_t{ 1 }) : perMille;
     }
 
     void MarkStale(RE::Actor& a_actor, RE::ActorValue a_value)

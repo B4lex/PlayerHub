@@ -4,6 +4,7 @@
 #include "actor/GameplayPolicy.h"
 #include "actor/HitApplication.h"
 #include "actor/HitCapture.h"
+#include "actor/SpellIsolation.h"
 #include "runtime/CodeDetour.h"
 #include "runtime/Profiling.h"
 
@@ -68,8 +69,8 @@ namespace CombatIsolation
 
         // A hit on a remote actor never lands, since its health is a replica, and
         // neither does a remote actor's weapon hit. Its spell's hit lands only where
-        // GameplayPolicy lets its source reach the local world.
-        bool IsIsolatedHit(const RE::Actor* a_aggressor, const RE::TESObjectREFR* a_target,
+        // GameplayPolicy lets its source reach the local world and the target.
+        bool IsIsolatedHit(const RE::Actor* a_aggressor, RE::TESObjectREFR* a_target,
             const RE::Projectile* a_projectile, std::string_view a_path)
         {
             PROFILE_HOOK(s_hitProfile);
@@ -80,7 +81,8 @@ namespace CombatIsolation
             }
             using GameplayPolicy::Source;
             const auto source = a_projectile ? GameplayPolicy::Classify(*a_projectile) : Source::kAttack;
-            if (!remoteTarget && GameplayPolicy::MayAffectWorld(source, a_aggressor))
+            if (!remoteTarget && GameplayPolicy::MayAffectWorld(source, a_aggressor)
+                && GameplayPolicy::MayReach(a_target))
             {
                 return false;
             }
@@ -305,6 +307,10 @@ namespace CombatIsolation
                         logs::debug("Suppressed knock of remote actor: actor={:08X} magnitude={:.2f} count={}",
                             a_actor->GetFormID(), a_magnitude, count);
                     }
+                    return;
+                }
+                if (a_actor && !SpellIsolation::MayKnock(*a_actor))
+                {
                     return;
                 }
                 PROFILE_HOOK_ORIGINAL(_original(a_process, a_actor, a_location, a_magnitude));

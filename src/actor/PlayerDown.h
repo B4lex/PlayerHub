@@ -4,9 +4,9 @@
 
 #include <RE/Skyrim.h>
 
-// The local player's protection from death while in a party: the reference
-// essential flag turns every kill into the engine's essential bleedout.
-namespace PlayerBleedout
+// The local player's protection from death while in a party: a kill becomes a held ragdoll and a
+// get-up instead.
+namespace PlayerDown
 {
     // The entry detour on the essential flag update; the 1.5.97 prologue is the longer one.
     inline constexpr std::size_t kTrampolineSize = CodeDetour::EntryDetourTrampolineSize(6);
@@ -20,6 +20,6 @@ namespace PlayerBleedout
     // kPreLoadGame and kNewGame: the loaded game starts unprotected.
     void ForgetProtection();
 
-    // Down in bleedout, or brought to 0 health with the kill still queued.
+    // Down in the party ragdoll, or brought to 0 health with the kill still to come.
     [[nodiscard]] bool IsDown(const RE::PlayerCharacter& a_player);
 }

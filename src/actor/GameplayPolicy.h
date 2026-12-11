@@ -31,6 +31,9 @@ namespace GameplayPolicy
     // Whether a remote actor's source may act on the local world, the player included:
     // a party member's spell or shout while friendly fire is on.
     [[nodiscard]] bool MayAffectWorld(Source a_source, const RE::Actor* a_actor);
+    // Whether a source that may act on the local world may act on this target: anything
+    // but a local actor that is not hostile to the player.
+    [[nodiscard]] bool MayReach(RE::TESObjectREFR* a_target);
     // Whether a native spell fire of a remote actor shows what the spell does.
     [[nodiscard]] bool ShowsNativeFire(const RE::MagicItem* a_spell);
 }

@@ -1,4 +1,5 @@
 #include "actor/GameplayPolicy.h"
+#include "actor/ActorRegistry.h"
 #include "actor/HitCapture.h"
 #include "config/PluginConfig.h"
 
@@ -128,6 +129,19 @@ namespace GameplayPolicy
     bool MayAffectWorld(Source a_source, const RE::Actor* a_actor)
     {
         return a_source != Source::kAttack && a_actor && HitCapture::IsTarget(*a_actor);
+    }
+
+    // Actor::IsHostileToActor (ID 37537) is also true for an actor whose combat group
+    // targets the player (ID 38571), such as a neutral one the player attacked.
+    bool MayReach(RE::TESObjectREFR* a_target)
+    {
+        auto* actor = a_target ? a_target->As<RE::Actor>() : nullptr;
+        if (!actor || actor->IsPlayerRef() || ActorRegistry::IsRegistered(actor))
+        {
+            return true;
+        }
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        return player && actor->IsHostileToActor(player);
     }
 
     bool ShowsNativeFire(const RE::MagicItem* a_spell)

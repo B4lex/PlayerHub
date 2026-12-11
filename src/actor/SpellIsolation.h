@@ -21,6 +21,9 @@ namespace SpellIsolation
     // projectile, explosion, or hazard, when a_matches accepts it; null otherwise.
     [[nodiscard]] RE::NiPointer<RE::Actor> FindSourceActor(
         const RE::TESObjectREFR* a_source, bool (*a_matches)(const RE::Actor&));
+    // Whether a knock on a local actor may land: false inside a remote explosion's
+    // targets pass for an actor GameplayPolicy::MayReach refuses.
+    [[nodiscard]] bool MayKnock(RE::Actor& a_actor);
     // FindSourceActor for a remote actor.
     [[nodiscard]] RE::NiPointer<RE::Actor> GetRemoteSourceActor(const RE::TESObjectREFR* a_source);
 }
