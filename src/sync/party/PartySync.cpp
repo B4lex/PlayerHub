@@ -1,6 +1,6 @@
 #include "sync/party/PartySync.h"
 #include "actor/ActorHealth.h"
-#include "actor/PlayerBleedout.h"
+#include "actor/PlayerDown.h"
 #include "runtime/FrameTime.h"
 #include "runtime/GameThread.h"
 #include "runtime/PluginTime.h"
@@ -704,7 +704,7 @@ namespace PartySync
         }
         if (auto* player = RE::PlayerCharacter::GetSingleton())
         {
-            PlayerBleedout::Update(*player, s_party.id != 0, 0.0F);
+            PlayerDown::Update(*player, s_party.id != 0, 0.0F);
         }
     }
 
@@ -736,7 +736,7 @@ namespace PartySync
         AdvanceTimers(seconds);
         if (a_player)
         {
-            PlayerBleedout::Update(*a_player, s_party.id != 0, seconds);
+            PlayerDown::Update(*a_player, s_party.id != 0, seconds);
             SyncVitals(*a_player, seconds);
         }
         if (std::exchange(s_viewDirty, false))

@@ -40,9 +40,10 @@ namespace UI
         constexpr ImVec4 kOfflineColor{ 0.60F, 0.60F, 0.60F, 1.0F };
         constexpr ImVec4 kOnlineColor{ 1.0F, 1.0F, 1.0F, 1.0F };
         constexpr float kOfflineMarkAlpha = 0.6F;
-        // U+E021 and U+E022 of the logo font.
+        // U+E021 to U+E023 of the logo font.
         constexpr const char* kLeaderGlyph = "\xEE\x80\xA1";
         constexpr const char* kOfflineGlyph = "\xEE\x80\xA2";
+        constexpr const char* kDownGlyph = "\xEE\x80\xA3";
 
         constexpr ImGuiWindowFlags kWindowFlags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoSavedSettings
             | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoNav
@@ -215,17 +216,19 @@ namespace UI
             {
                 const auto fontSize = ImGui::GetFontSize();
                 const bool online = a_member.IsOnline();
+                const bool down = online && !(a_member.health > 0.0F);
                 const auto& nameColor = online ? kOnlineColor : kOfflineColor;
                 const ImVec2 size{ std::round(kBarWidthFonts * fontSize),
                     (std::max)(2.0F, std::round(kBarHeightFonts * fontSize)) };
-                ImRect offlineIcon;
+                ImRect stateIcon;
                 ImRect label;
                 ImRect name;
                 float lineEnd = 0.0F;
                 TextShadow::Draw([&] {
-                    if (!online && DrawGlyph(kOfflineGlyph, ImGui::GetColorU32(kOfflineColor)))
+                    if ((!online || down)
+                        && DrawGlyph(online ? kDownGlyph : kOfflineGlyph, ImGui::GetColorU32(kOfflineColor)))
                     {
-                        offlineIcon = ImRect{ ImGui::GetItemRectMin(), ImGui::GetItemRectMax() };
+                        stateIcon = ImRect{ ImGui::GetItemRectMin(), ImGui::GetItemRectMax() };
                     }
                     if (a_member.leader)
                     {
@@ -248,9 +251,10 @@ namespace UI
                     ImGui::PopStyleColor();
                 });
                 const bool labelHovered = a_interactive && HandleLabelInput(a_member, label, name, nameColor);
-                if (a_interactive && IsHovered(offlineIcon))
+                if (a_interactive && IsHovered(stateIcon))
                 {
-                    ImGui::SetTooltip("%s", Text::GetCString(Text::ID::kPlayersOffline));
+                    ImGui::SetTooltip(
+                        "%s", Text::GetCString(online ? Text::ID::kPartyMemberDown : Text::ID::kPlayersOffline));
                 }
 
                 const auto min = ImGui::GetCursorScreenPos();

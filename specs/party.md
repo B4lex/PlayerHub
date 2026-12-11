@@ -25,7 +25,7 @@ the channel's controls are in [UI overlay](ui-overlay.md#party-panel).
 
 The party is scaffolding for later shared play. Outside
 [friendly fire](#friendly-fire), which lets members damage each other through
-[Damage](damage.md), [bleedout](damage.md#bleedout) in place of every death
+[Damage](damage.md), a [ragdoll down](damage.md#down) in place of every death
 while in a party, and [collision](#collision) between members, it changes
 nothing in a player's world.
 
@@ -149,8 +149,9 @@ Non-goals:
 
 - Health travels as per mille of the maximum, `0..1000` (`ActorHealth`):
   the permanent health value plus its temporary modifier
-  ([assumption 1](#engine-assumptions)); without a positive maximum the
-  player counts as full. The maximum travels with it in whole points, 0
+  ([assumption 1](#engine-assumptions)), rounded, but at least 1 while health
+  is above 0, so 0 means the member is [down](damage.md#down); without a
+  positive maximum the player counts as full. The maximum travels with it in whole points, 0
   without a positive maximum.
 - `PartySync::Sync` runs every pass, before the player check
   ([Sync pipeline](sync-pipeline.md#frame-sequence)), so invitations and

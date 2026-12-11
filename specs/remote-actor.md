@@ -251,8 +251,10 @@ spell, only the stand-in's damage spells ([Damage](damage.md#capture)). Nothing 
 knocks it down ([Knockdowns](#knockdowns)). Its native spells show their
 projectiles but act on nothing
 ([Combat presentation](combat-presentation.md#spell-world-isolation)), except a
-party member's while friendly fire is on, which act on the local world, their
-health damage on the local player cut ([Damage](damage.md#native-spells)).
+party member's while friendly fire is on, which act on the local player,
+objects, and local actors hostile to the player
+([Reach](combat-presentation.md#reach)), their health damage on the local
+player cut ([Damage](damage.md#native-spells)).
 
 In 1.7.104 the hostility decision (ID 37534) replaces a `kPlayerTeammate`
 target with the player, so with the flag every actor hostile to the player
@@ -281,7 +283,7 @@ local hit pipeline. Three more hooks drop hits:
 | --- | --- | --- | --- |
 | 38603 | Melee hit frame `(attacker, leftHand, flag)`: reach sweep, the swing's target (38628), the actor hit (38627) for each swept actor and the target, or the object hit (38620) | entry, `mov rax, rsp; mov [rax+10h], dl` | the attacker is remote; returns without sweeping |
 | 38628 | Swing hit target `(attacker)` (Precision's `CalculateCurrentHitTargetForWeaponSwing`) | entry, `mov rax, rsp; mov [rax+8], rcx` | the same; returns null |
-| 38627 | Actor hit `(aggressor, target, projectile, leftHand)`: damage, stagger, hit effects, `TESHitEvent` | at +9, `mov rax, rsp; mov [rax+8], rcx` | the target is remote, or the aggressor is and the hit has no projectile or `GameplayPolicy::MayAffectWorld` refuses its source ([Reach](combat-presentation.md#reach)); never for `HitApplication::IsNetworkHit` or a hit `HitCapture::Begin` takes, which run the original ([Damage](damage.md)) |
+| 38627 | Actor hit `(aggressor, target, projectile, leftHand)`: damage, stagger, hit effects, `TESHitEvent` | at +9, `mov rax, rsp; mov [rax+8], rcx` | the target is remote, or the aggressor is and the hit has no projectile, `GameplayPolicy::MayAffectWorld` refuses its source, or `GameplayPolicy::MayReach` refuses the target ([Reach](combat-presentation.md#reach)); never for `HitApplication::IsNetworkHit` or a hit `HitCapture::Begin` takes, which run the original ([Damage](damage.md)) |
 
 The melee hook also covers the queued path (ID 36915 defers to task ID 36991,
 which calls 38603 again); bashes and power attacks reach the same hit frame.
@@ -297,7 +299,9 @@ it.
 `AIProcess::KnockExplosion` (ID 39895, SE 38858), which staggers or ragdolls an
 actor away from a point, is hooked at its entry (`mov [rsp+18h], rbx`) and
 returns without acting for any registered remote actor, alive or dead, rider or
-mount (`Suppressed knock of remote actor`). Its callers include Papyrus
+mount (`Suppressed knock of remote actor`), and for a local actor a party
+member's explosion may not reach (`SpellIsolation::MayKnock`,
+[Reach](combat-presentation.md#reach)). Its callers include Papyrus
 `PushActorAway` (ID 56213), explosions (IDs 43849, 43853), hit processing
 (ID 38586), and the deferred task processor (ID 36991). Push mods such as Get
 Out of My Way pass the [magic firewall](#survival-and-ai-policy), and a local
@@ -691,11 +695,10 @@ is sent ([Interest and delivery](interest-and-delivery.md#skeleton-poses)).
   (`reaction=` and the life state): `kill-move` while `Actor::IsInKillMove`
   (the dead block limits it to the attacker), `knockdown` while the knock state
   is not `kNormal` or the actor is ragdolled (`IsInRagdollState`, also set by
-  paralysis), `stagger` while `ActorState::IsStaggered` or the graph's
+  paralysis and a [party member's down](damage.md#down)), `stagger` while `ActorState::IsStaggered` or the graph's
   `IsStaggering` holds (a script's `staggerStart` sets the latter), `bleedout`
   while the life state is `kEssentialDown` or `kBleedout`, as for a
-  [party member](damage.md#bleedout), since a remote actor shows no bleedout of
-  its own; essential-down is not dead, so the dead block leaves it. A reaction
+  quest-essential player, since a remote actor shows no bleedout of its own; essential-down is not dead, so the dead block leaves it. A reaction
   holds the window like a modded state, without the 1 s minimum, and its end
   closes it after the tail (`reaction-ended`); a modded window entering a
   reaction logs `Pose window entered reaction`.

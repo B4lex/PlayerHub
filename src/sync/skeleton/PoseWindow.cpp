@@ -126,7 +126,7 @@ namespace PoseWindow
             {
                 return "stagger";
             }
-            // A remote actor has no bleedout of its own; a party member's essential bleedout streams.
+            // A remote actor has no bleedout of its own; an essential bleedout, such as a quest's, streams.
             if (const auto lifeState = actorState ? actorState->GetLifeState() : RE::ACTOR_LIFE_STATE::kAlive;
                 lifeState == RE::ACTOR_LIFE_STATE::kEssentialDown || lifeState == RE::ACTOR_LIFE_STATE::kBleedout)
             {

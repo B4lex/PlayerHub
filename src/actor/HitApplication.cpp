@@ -1,6 +1,6 @@
 #include "actor/HitApplication.h"
 #include "actor/DamageScale.h"
-#include "actor/PlayerBleedout.h"
+#include "actor/PlayerDown.h"
 #include "forms/DynamicForm.h"
 #include "forms/FormLookup.h"
 #include "runtime/GameThread.h"
@@ -379,7 +379,7 @@ namespace HitApplication
             return;
         }
         auto* ui = RE::UI::GetSingleton();
-        const bool down = PlayerBleedout::IsDown(a_player);
+        const bool down = PlayerDown::IsDown(a_player);
         if (a_player.IsDead() || down || (ui && ui->GameIsPaused()))
         {
             logs::debug("Dropped party hit {}: dead={} down={} paused={}", a_hit.sequence, a_player.IsDead(), down,
@@ -403,7 +403,7 @@ namespace HitApplication
         }
         ApplyEffects(a_player, a_standIn, a_hit, yardstick);
 
-        // A lethal hit leaves its kill queued; PlayerBleedout keeps the player essential for it.
+        // A lethal hit leaves its kill queued; PlayerDown catches it and puts the player down.
         const auto healthAfter = a_player.AsActorValueOwner()->GetActorValue(RE::ActorValue::kHealth);
         logs::debug("Applied party hit {} from {}: kind={} share={:.4f} damage={:.2f} yardstick={:.1f} blocked={} "
                     "health={:.1f}->{:.1f} effects={} lethal={}",

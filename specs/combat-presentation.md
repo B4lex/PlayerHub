@@ -53,7 +53,7 @@ attack data records.
 | `actor/SelfEffects` | Which of a remote actor's own effects may stay on it (the self allowlist, `kActorScriptEffects`, `kIgnoredEffects`, effects a sync stage owns) and which are presented from the source's active effects (`IsPresented`) |
 | `sync/effects/EffectSync` | Source capture and publishing of the presented active effects; receiver hold, resolution, and reconciliation |
 | `actor/EffectPresentation` | The runtime spells that carry presented effects, and their application to and removal from a remote actor |
-| `actor/GameplayPolicy` | The `[Gameplay]` values for hooks on any thread, the source classification, and `MayAffectWorld` ([Reach](#reach)) |
+| `actor/GameplayPolicy` | The `[Gameplay]` values for hooks on any thread, the source classification, `MayAffectWorld`, and `MayReach` ([Reach](#reach)) |
 | `sync/voice/VoiceSync` | Source shout and power capture and publishing; receiver power queue and the shout stage |
 | `actor/VoicePresentation` | `ApplyShout`, `CastPower`, `Release`: the actor's native shout and power casts and their ownership of the voice graph events |
 | `actor/AnimationEvents.h` | Event names and `GetPowerAttackEventDirection` |
@@ -1189,13 +1189,16 @@ shaders, and sounds. Slow Time's, Aura Whisper's, and Subterfuge's
 ### Reach
 
 Goal: other players' spells and shouts leave the local world untouched,
-except a party member's while friendly fire is on, which act on it as a local
+except a party member's while friendly fire is on, which act on the local
+player, on objects, and on local actors hostile to the local player as a local
 caster's would, so party members fight together with their spells' full
 effects; each player decides whether remote spell and shout effects show.
 Non-goals: a setting for the reach, since a member's reach follows friendly
 fire and nothing else needs it (the former `IsolateSpellEffects` and
 `IsolateShoutEffects` were removed for that); a member's spells that reach the
-local player alone; remote weapon attacks that land, which
+local player alone; a member's spells on local actors that are not the local
+player's enemies, such as followers and townspeople, harmful or beneficial,
+so a member cannot hurt or provoke them; remote weapon attacks that land, which
 [combat isolation](remote-actor.md#combat-isolation) always drops; and impact
 effects shown for an isolated projectile.
 
@@ -1223,6 +1226,20 @@ so the hooks read them on any thread and a change applies from the next pass.
   source's as [Spell world isolation](#spell-world-isolation) finds it
   (`SpellIsolation::GetRemoteSourceActor`), a HitData's `aggressor`, or the
   rune launch's caster.
+- **Target.** `MayReach(target)` passes the local player, objects, and remote
+  actors, and a local actor only while `Actor::IsHostileToActor` (ID 37537)
+  holds for it against the local player. That also holds for an actor whose
+  combat group targets the player, so a neutral actor the player fights is
+  reached until the fight ends. It is read at each application, not cached.
+  `AddTarget` on anything but the caster, HitData processing, the actor hit
+  ([Combat isolation](remote-actor.md#combat-isolation)), and the impact
+  effects drop a world-reaching source's effect, hit, or impact on a target
+  it refuses. An explosion's targets pass applies its hits and enchantment
+  through those hooks; `ExplosionTargetsHook` marks the pass on its thread so
+  the `KnockExplosion` hook drops the knock of a refused actor
+  (`SpellIsolation::MayKnock`, path `ExplosionKnock`). The projectile spell
+  impact is not gated by target, so an area spell striking a non-enemy still
+  reaches enemies in its area.
 - **Hooks.** The `SpellIsolation` hooks (`AddTarget` on anything but the
   caster, the projectile spell impact, HitData processing, destructible
   damage, impact effects, impact impulse, cone hits, explosion targets and
@@ -1387,25 +1404,32 @@ Native hands ([Spells](#spells)):
 29. A ranged hit's HitData `sourceRef` is its projectile or explosion, an
     explosion from exploding ammunition keeps the `weaponSource`, and a spell
     explosion's `magicCaster` holds the spell once it applies it.
+30. `Actor::IsHostileToActor` against the local player is true for every
+    actor that would attack the player, including one the player's crime or
+    attack turned on it and one whose combat group (ID 38571) targets the
+    player, and false for followers and neutral actors, also when called from
+    a projectile, explosion, or magic thread. A remote explosion's knock of a
+    living target reaches `KnockExplosion` directly from its targets pass
+    (ID 43849 + 0x5A3) on the pass's thread.
 
 [Active effects](#active-effects) (SE behavior not checked):
 
-30. `Actor::AddSpell` (ID 38716, SE 37771) applies a permanent spell (an
+31. `Actor::AddSpell` (ID 38716, SE 37771) applies a permanent spell (an
     ability, disease, or addiction, ID 11290) through ID 34464, which runs the
     instant caster's `FindTargets` (ID 34410) without `CastSpellImmediate`, so
     an ability reaches `AddTarget` with the actor as caster and target.
-31. `ActorMagicCaster::CastSpellImmediate` (ID 34404) stores its magnitude
+32. `ActorMagicCaster::CastSpellImmediate` (ID 34404) stores its magnitude
     override at caster `+0x3C` while it runs `FindTargets` and then clears it.
-32. An effect in a runtime ability or self spell looks as when its own item
+33. An effect in a runtime ability or self spell looks as when its own item
     applies it: invisibility's refraction, a light, a shader for as long as
     the effect with `kFXPersist`, and its art. An ability's effect lasts until
     `RemoveSpell`, and dispelling a timed effect removes its shader and art.
-33. `MagicItem::Copy` gives the copy its own effect entries, as the
+34. `MagicItem::Copy` gives the copy its own effect entries, as the
     [spell stand-ins](#spell-look) also rely on.
 
 [Aim](#aim):
 
-34. The vanilla bow draw and aimed cast behaviors take their aim from a
+35. The vanilla bow draw and aimed cast behaviors take their aim from a
     `BSDirectAtModifier` in modes 2 and 3, the player's `data.angle.x`
     follows the camera's pitch in third person while the weapon is drawn, and
     a remote actor's native spell projectiles leave along its aim
@@ -1413,7 +1437,7 @@ Native hands ([Spells](#spells)):
 
 [Staves](#staves):
 
-35. Nothing replaces a selection on a remote actor's weapon hand but its
+36. Nothing replaces a selection on a remote actor's weapon hand but its
     equipment changes; reconciliation would select it again at its next
     check.
 
@@ -1450,7 +1474,8 @@ Native hands ([Spells](#spells)):
 8. Sheathing, jumping, or sitting ends a draw, cast, or block first. A late
    joiner sees an ongoing draw, cast, or block.
 9. Except for a party member's spells and shouts while friendly fire is on
-   ([Reach](#reach)), nothing is hit, staggered, damaged, pushed, or
+   on the local player, objects, and local actors hostile to the local player
+   or fighting them ([Reach](#reach)), nothing is hit, staggered, damaged, pushed, or
    destroyed, and no local actor, object, or the local player receives an
    effect, including from a
    native hand's projectiles, beams, sprays, cloaks, and hazards. A native
@@ -1539,12 +1564,17 @@ Native hands ([Spells](#spells)):
   or thrall cast here would be a local actor under the stand-in's command, not
   the peer's creature, so none is created, also for a party member whose spells
   reach the local world.
-- A local actor a party member's spells or shouts harm never turns hostile to
+- A local enemy a party member's spells or shouts harm never turns hostile to
   the stand-in: [combat isolation](remote-actor.md#combat-isolation) keeps its
   hostility hooks whatever the reach.
-- A party member's spells and shouts change the local world (local actors'
+- A party member's spells and shouts change the local world (local enemies'
   health and deaths, pushed clutter, runes, wall flames), which the member
-  does not see: worlds stay unsynchronized.
+  does not see: worlds stay unsynchronized. Whether an actor is an enemy is
+  each player's own world's answer, so a member may strike an actor that is
+  hostile to the member but untouched on a peer.
+- A member's explosion or projectile still pushes the dead body of a local
+  actor that is not the player's enemy, as it pushes clutter: the targets
+  pass's impulse on a dead actor is not gated.
 - A native hand's light is the spell's own, not its
   [fake light](appearance-and-equipment.md#fake-lights) version, so a spell
   whose hand light casts shadows takes a shadow-casting light slot.

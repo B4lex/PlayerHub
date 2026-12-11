@@ -58,7 +58,7 @@ src/ui/
   chat/WorldPlayerMenu        # a player's menu at the crosshair, opened by activating its character
   trade/TradePrompt           # a trade invitation waiting for an answer, answered by its keys
   party/PartyPrompt           # a party invitation waiting for an answer, answered by the same keys
-  party/PartyPanel            # the party's members, leader, offline state, and health on the left edge
+  party/PartyPanel            # the party's members, leader, offline and down state, and health on the left edge
   party/PartyManage           # the framed party panel's buttons
   party/PartyManager          # party manager: the leader's window over the open chat
   party/PartyPosition         # the party panel's corner, the drag that moves it, saving it
@@ -300,6 +300,7 @@ any size with the other glyphs and they stay sharp at every scale:
 | U+E010 to U+E020 | The move, resize, and text [cursors](#cursor) |
 | U+E021 | The leader's crown of the [party panel](#party-panel) |
 | U+E022 | The offline mark of the [party panel](#party-panel) |
+| U+E023 | The down mark of the [party panel](#party-panel) |
 | U+E030 | The submenu chevron of the [player menu](#player-menu) |
 
 - `assets/logo/generate.py`, run with `uv run --script`, builds the font with
@@ -1944,6 +1945,9 @@ the game thread. The [player menu](#party-items) and the
   after the logo font's crown, so a panel with no crown tells the local
   player that it leads. A disconnected member's line starts with the offline
   mark, before the crown; framed, a tooltip on it says the member is offline.
+  A connected member at 0 health, which in a party means
+  [down](damage.md#down), has the down mark there instead, with a tooltip
+  saying the member is down.
   A member's [role](#roles) mark stands before its name, as in the
   [player list](#player-list): the roster's role for a connected member whose entry has the same session, else the one its
   `PartyState` identity carries, looked up again only when the party's or
