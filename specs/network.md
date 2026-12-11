@@ -1051,13 +1051,15 @@ target's session; from the server it is the attacker's, and `age_ms` is set.
 | --- | --- | --- |
 | `sequence` | `uint32` | non-zero; per connection, each above the last accepted (hub) |
 | `target` | oneof `session_id` (`uint64`); field 3 (`enemy_id`) reserved for enemy sync | `session_id` non-zero |
-| `kind` | `HitKind`: `MELEE`, `BASH`, `ARROW`, `SPELL` (spells, staves, and shouts) | known, non-zero; a `SPELL` hit has at least one effect and no `physical`, `flags`, `stagger`, `weapon`, or `weapon_type` |
+| `kind` | `HitKind`: `MELEE`, `BASH`, `ARROW`, `SPELL` (spells, staves, and shouts) | known, non-zero; a `SPELL` hit has at least one effect and no `physical`, `flags`, `stagger`, `weapon`, `weapon_type`, or `items` |
 | `flags` | `HitFlag` bits: `POWER_ATTACK` 1, `LEFT_HAND` 2, `TIMED_BASH` 4, `CRITICAL` 8, `SNEAK` 16 | no other bit; the server clears `SNEAK` |
 | `basis` | `HitBasis`: `REFERENCE_HEALTH`, `TARGET_HEALTH`, `ATTACKER_BASE_HIT` | known, non-zero; the hub accepts `REFERENCE_HEALTH` only |
 | `physical` | `uint32`, the share × 10000 (`HitShareScale`) | at most `MaximumHitShare`, 10 bases |
 | `effects` | at most 4 (`MaximumHitEffects`, nanopb `max_count`) `HitEffect{type, amount, duration_ms}`; `type` `FIRE`, `FROST`, `SHOCK`, `POISON`, `HEALTH` | known type, `amount` 1..`MaximumHitShare` (the total over the duration, × 10000), `duration_ms` at most 60000 |
 | `stagger` | `uint32`, the engine's stagger magnitude × 1000 | at most 10000 |
 | `weapon`, `weapon_type` | `FormRef`, `uint32` | an optional valid form reference; `weapon_type` at most 9; the victim's impact only |
+| `items` | at most 2 (`MaximumHitItems`, nanopb `max_count`) `HitItem{poison, item, effects}`: the weapon's enchantment and poison that landed, which the victim casts natively ([Damage](damage.md#weapon-items)) | only on `MELEE` and `ARROW`; each either `item`, a valid form reference to the plugin's enchantment or poison, or 1..8 `effects` (`MaximumItemEffects`) of a player-made one, never both |
+| `items[].effects` | `ItemEffect{effect, magnitude, area, duration, cost}`, the item's own values | `effect` a valid form reference; `magnitude` and `cost` finite, 0..1e6; `area` and `duration` at most 1e6 (`MaximumItemEffectValue`) |
 | `age_ms` | `uint32` | 0 from a client |
 
 The hub's rules (`hub/combat.go`), in order, drop a hit with a reason counted
@@ -1075,7 +1077,8 @@ two last checkpoints exceeds the kind's reach (`melee_reach` 400, `arrow_reach`
 checkpoint age). A hit that fails validation counts as `invalid`. Only a client
 with a session hits; replays and bots are ignored.
 
-A hit that passes loses `SNEAK`, is scaled by the [curve](damage.md#curve),
+A hit that passes loses `SNEAK`, is scaled by the [curve](damage.md#curve)
+(its `items` are relayed unchanged),
 gets the attacker's session as `target`, and `age_ms` = the attacker's one-way
 latency plus the time between the session reading it and the hub handling it
 (`Hub.HandleReceived`). It goes to the target's global stream.
@@ -1086,9 +1089,10 @@ Latency: each WebSocket ping of the session's keepalive
 is 0.
 
 The client rejects a received `Hit` without a sequence or an attacker session,
-with an unknown kind, basis, flag, or effect type, or with a value over the
-limits above; `PublishHit` quantizes and clamps, and leaves out an effect that
-rounds to 0. Received hits wait in a queue of 64 that drops the oldest.
+with an unknown kind, basis, flag, or effect type, with items on a kind other
+than `MELEE` or `ARROW`, or with a value or item over the limits above
+(`Multiplayer::IsValidHitItem`); `PublishHit` quantizes and clamps, leaves out
+an effect that rounds to 0, and an item that fails the same check. Received hits wait in a queue of 64 that drops the oldest.
 
 `[combat]` in the server's configuration: `party_damage` (true), `pvp_scale`
 (1), `pvp_exponent` (1), `pvp_pivot` (0.1), `pvp_hit_cap` (1, at most 10), all

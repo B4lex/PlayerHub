@@ -1,5 +1,4 @@
 #include "sync/equipment/SpellStandIn.h"
-#include "actor/GameplayPolicy.h"
 #include "actor/SpellIsolation.h"
 #include "forms/DynamicForm.h"
 #include "forms/FormLookup.h"
@@ -330,8 +329,8 @@ namespace SpellStandIn
             }
             else
             {
-                if (auto* native = GetNativeCast(*form, a_staff); native && a_allowNative
-                    && SpellIsolation::IsolatesNativeCasts() && GameplayPolicy::ShowsSpellEffects())
+                if (auto* native = GetNativeCast(*form, a_staff);
+                    native && a_allowNative && SpellIsolation::IsolatesNativeCasts())
                 {
                     return { .spell = native, .source = "native" };
                 }
@@ -397,8 +396,8 @@ namespace SpellStandIn
         return ResolveCast(a_hand.form, a_hand, false, a_allowNative);
     }
 
-    Resolution ResolveStaff(const Multiplayer::EquipmentHand& a_hand)
+    Resolution ResolveStaff(const Multiplayer::EquipmentHand& a_hand, bool a_allowNative)
     {
-        return ResolveCast(a_hand.enchantment, a_hand, true, true);
+        return ResolveCast(a_hand.enchantment, a_hand, true, a_allowNative);
     }
 }

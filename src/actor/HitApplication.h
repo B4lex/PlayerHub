@@ -11,7 +11,8 @@
 // A party member's hit on the local player, applied through the native actor hit
 // with the member's stand-in as the aggressor, so armor, block, perks, stagger,
 // reactions, blood, and sounds are the engine's own. Its effects, and a spell hit's
-// only, are damage spells the stand-in casts on the player.
+// only, are damage spells the stand-in casts on the player; a melee hit's or arrow's
+// weapon enchantment and poison are cast natively beside them.
 namespace HitApplication
 {
     using Clock = std::chrono::steady_clock;
@@ -33,4 +34,7 @@ namespace HitApplication
     [[nodiscard]] bool IsNetworkHit(const RE::Actor* a_aggressor, const RE::TESObjectREFR* a_target);
     // Any thread: whether a_item is one of the damage spells Apply casts.
     [[nodiscard]] bool IsDamageSpell(const RE::MagicItem* a_item);
+    // The thread adding a cast's targets: whether a_item is the weapon enchantment or poison
+    // Apply is casting on the player.
+    [[nodiscard]] bool IsCastItem(const RE::MagicItem* a_item);
 }

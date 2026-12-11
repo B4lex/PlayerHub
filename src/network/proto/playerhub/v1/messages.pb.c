@@ -81,7 +81,13 @@ PB_BIND(playerhub_v1_PartySettings, playerhub_v1_PartySettings, AUTO)
 PB_BIND(playerhub_v1_HitEffect, playerhub_v1_HitEffect, AUTO)
 
 
-PB_BIND(playerhub_v1_Hit, playerhub_v1_Hit, 2)
+PB_BIND(playerhub_v1_ItemEffect, playerhub_v1_ItemEffect, 2)
+
+
+PB_BIND(playerhub_v1_HitItem, playerhub_v1_HitItem, 2)
+
+
+PB_BIND(playerhub_v1_Hit, playerhub_v1_Hit, 4)
 
 
 PB_BIND(playerhub_v1_ClientMessage, playerhub_v1_ClientMessage, 4)

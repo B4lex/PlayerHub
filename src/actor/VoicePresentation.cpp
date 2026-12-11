@@ -351,12 +351,12 @@ namespace VoicePresentation
 
     bool CastPower(RemoteActor& a_remote, RE::SpellItem& a_power)
     {
+        auto actorPtr = a_remote.handle.get();
         if (!GameThread::Require("CastPower") || !SpellIsolation::IsolatesNativeCasts()
-            || !GameplayPolicy::ShowsShoutEffects())
+            || !GameplayPolicy::ShowsShoutEffects(actorPtr.get()))
         {
             return false;
         }
-        auto actorPtr = a_remote.handle.get();
         auto* caster = actorPtr ? actorPtr->GetMagicCaster(RE::MagicSystem::CastingSource::kOther) : nullptr;
         if (!caster)
         {

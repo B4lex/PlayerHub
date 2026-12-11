@@ -248,11 +248,15 @@ server's `max_players_per_address` need it raised.
   `status`. A party state, with its friendly fire, and a party chat line every
   bot receives are printed once.
 - `ff on|off` sets the party's friendly fire as its leader. `hit [name] <share>
-  [melee|bash|arrow|spell] [power]` sends a [`Hit`](network.md#hits) to the
-  target or a named member, the share in reference healths (0.2 is a fifth),
-  with the `REFERENCE_HEALTH` basis and a sequence per connection; a `spell`
-  hit carries the share as one instant `FIRE` effect and takes no `power`. A hit the bot receives
-  is printed with its attacker, kind, shares, effects, flags, stagger, and age.
+  [melee|bash|arrow|spell] [power] [poison]` sends a [`Hit`](network.md#hits)
+  to the target or a named member, the share in reference healths (0.2 is a
+  fifth), with the `REFERENCE_HEALTH` basis and a sequence per connection; a
+  `spell` hit carries the share as one instant `FIRE` effect and takes no
+  `power`. `poison`, on a melee hit or arrow, adds a player-made poison item of
+  `AlchParalysis` (5 s) and `AlchDamageStaminaRavage` (50), which the victim
+  casts natively ([Weapon items](damage.md#weapon-items)). A hit the bot
+  receives is printed with its attacker, kind, shares, effects, flags, items,
+  stagger, and age.
   A bot is placed only while it follows a target in the world, so its hits pass
   the server's checks only then.
 - A bot reconnects 5 s after losing its connection, except after a close that

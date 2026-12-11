@@ -1,6 +1,7 @@
 #pragma once
 
 #include "protocol/FormReference.h"
+#include "protocol/ItemEffect.h"
 #include "protocol/Session.h"
 
 #include <algorithm>
@@ -12,6 +13,7 @@
 #include <iterator>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace Multiplayer
 {
@@ -24,6 +26,8 @@ namespace Multiplayer
     inline constexpr std::uint32_t kHitStaggerScale = 1000;
     inline constexpr float kMaximumHitStagger = 10.0F;
     inline constexpr std::uint8_t kMaximumHitWeaponType = 9;
+    // A weapon's enchantment and its poison.
+    inline constexpr std::size_t kMaximumHitItems = 2;
 
     enum class HitKind : std::uint8_t
     {
@@ -103,6 +107,21 @@ namespace Multiplayer
         float durationSeconds{ 0.0F };
     };
 
+    // A weapon's enchantment or poison that landed with a melee hit or arrow.
+    struct HitItem
+    {
+        bool poison{ false };
+        // A plugin's item, or the effects of one a player made; never both.
+        FormReference item;
+        std::vector<ItemEffect> effects;
+    };
+
+    [[nodiscard]] inline bool IsValidHitItem(const HitItem& a_item)
+    {
+        return a_item.item.IsEmpty() != a_item.effects.empty() && IsValidFormReference(a_item.item, true)
+            && AreValidItemEffects(a_item.effects);
+    }
+
     struct Hit
     {
         std::uint32_t sequence{ 0 };
@@ -119,6 +138,8 @@ namespace Multiplayer
         float stagger{ 0.0F };
         std::optional<FormReference> weapon;
         std::uint8_t weaponType{ 0 };
+        // A melee hit's or arrow's only.
+        std::vector<HitItem> items;
         // Received only: the attacker's one-way latency and the server's wait.
         float ageSeconds{ 0.0F };
     };
@@ -132,6 +153,26 @@ namespace Multiplayer
             const auto& effect = a_hit.effects[i];
             std::format_to(std::back_inserter(text), "{}{}:{:.4f}/{:.0f}s", text.empty() ? "" : ",",
                 GetHitEffectTypeName(effect.type), effect.share, effect.durationSeconds);
+        }
+        return text.empty() ? std::string{ "none" } : text;
+    }
+
+    // For logs: each item as poison or enchantment, with its form or effect count.
+    [[nodiscard]] inline std::string DescribeHitItems(const Hit& a_hit)
+    {
+        std::string text;
+        for (const auto& item : a_hit.items)
+        {
+            std::format_to(std::back_inserter(text), "{}{}:", text.empty() ? "" : ",",
+                item.poison ? "poison" : "enchantment");
+            if (item.item.IsEmpty())
+            {
+                std::format_to(std::back_inserter(text), "{} effects", item.effects.size());
+            }
+            else
+            {
+                std::format_to(std::back_inserter(text), "{}|{:06X}", item.item.plugin, item.item.localFormID);
+            }
         }
         return text.empty() ? std::string{ "none" } : text;
     }

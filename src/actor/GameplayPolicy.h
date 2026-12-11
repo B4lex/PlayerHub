@@ -18,8 +18,11 @@ namespace GameplayPolicy
     // Main loop only. The queries below are safe from any thread.
     void Update();
 
-    [[nodiscard]] bool ShowsSpellEffects();
-    [[nodiscard]] bool ShowsShoutEffects();
+    // Whether a remote player's spells, or shouts and powers, cast natively. A party member's
+    // always do; the [Gameplay] settings choose for everyone else.
+    [[nodiscard]] bool ShowsSpellEffects(bool a_partyMember);
+    [[nodiscard]] bool ShowsSpellEffects(const RE::Actor* a_actor);
+    [[nodiscard]] bool ShowsShoutEffects(const RE::Actor* a_actor);
 
     [[nodiscard]] Source Classify(const RE::MagicItem* a_item);
     [[nodiscard]] Source Classify(const RE::Projectile& a_projectile);
@@ -35,5 +38,5 @@ namespace GameplayPolicy
     // but a local actor that is not hostile to the player.
     [[nodiscard]] bool MayReach(RE::TESObjectREFR* a_target);
     // Whether a native spell fire of a remote actor shows what the spell does.
-    [[nodiscard]] bool ShowsNativeFire(const RE::MagicItem* a_spell);
+    [[nodiscard]] bool ShowsNativeFire(const RE::MagicItem* a_spell, const RE::Actor* a_actor);
 }

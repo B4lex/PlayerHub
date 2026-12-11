@@ -38,6 +38,20 @@ func describeHit(h *pb.Hit) string {
 	for _, e := range h.Effects {
 		s += fmt.Sprintf(" %s %d", strings.ToLower(strings.TrimPrefix(e.Type.String(), "HIT_EFFECT_TYPE_")), e.Amount)
 	}
+	for _, i := range h.Items {
+		kind := "enchantment"
+		if i.Poison {
+			kind = "poison"
+		}
+		if i.Item != nil {
+			s += fmt.Sprintf(" %s %s|%X", kind, i.Item.Plugin, i.Item.FormId)
+		} else {
+			s += " " + kind
+			for _, e := range i.Effects {
+				s += fmt.Sprintf(" %X %g/%d", e.Effect.FormId, e.Magnitude, e.Duration)
+			}
+		}
+	}
 	if h.AgeMs != 0 {
 		s += fmt.Sprintf(" age %d", h.AgeMs)
 	}
@@ -109,6 +123,18 @@ func TestHitReachesTheTargetFromTheAttacker(t *testing.T) {
 	expect(t, f.received(p[1]), "hit 1 from 1 melee 2500 flags 1 fire 300")
 	expect(t, f.received(p[0]))
 	expect(t, *rejected)
+}
+
+func TestHitCarriesItsWeaponItemsUnscaled(t *testing.T) {
+	options := DefaultCombat()
+	options.PvP = Curve{Scale: 2, Exponent: 1, Pivot: 0.1, Cap: 10}
+	f, p, _ := combatants(t, options)
+	hit := melee(1, 2, 1000)
+	hit.GetHit().Items = []*pb.HitItem{{Item: &pb.FormRef{Plugin: "Skyrim.esm", FormId: 0x1C4F1}},
+		{Poison: true, Effects: []*pb.ItemEffect{{Effect: &pb.FormRef{Plugin: "Skyrim.esm", FormId: 0x73F30},
+			Magnitude: 1, Duration: 10}}}}
+	f.send(p[0], hit)
+	expect(t, f.received(p[1]), "hit 1 from 1 melee 2000 enchantment Skyrim.esm|1C4F1 poison 73F30 1/10")
 }
 
 func TestHitAgeIsTheAttackersOneWayLatencyAndItsWait(t *testing.T) {

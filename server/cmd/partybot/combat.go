@@ -17,10 +17,11 @@ var hitKinds = map[string]pb.HitKind{
 	"spell": pb.HitKind_HIT_KIND_SPELL,
 }
 
-// hitCommand parses "hit [name] <share> [melee|bash|arrow|spell] [power]", the share in reference
-// healths. A spell's share is instant fire damage.
+// hitCommand parses "hit [name] <share> [melee|bash|arrow|spell] [power] [poison]", the share in
+// reference healths. A spell's share is instant fire damage. A poison is a player-made one that
+// paralyzes and damages stamina, which the victim casts natively.
 func (b *bot) hitCommand(args []string) {
-	usage := func() { b.say("usage: hit [name] <share, e.g. 0.2> [melee|bash|arrow|spell] [power]") }
+	usage := func() { b.say("usage: hit [name] <share, e.g. 0.2> [melee|bash|arrow|spell] [power] [poison]") }
 	var name string
 	if len(args) > 0 {
 		if _, err := strconv.ParseFloat(args[0], 64); err != nil {
@@ -43,10 +44,16 @@ func (b *bot) hitCommand(args []string) {
 			hit.Kind = kind
 		} else if arg == "power" {
 			hit.Flags |= uint32(pb.HitFlag_HIT_FLAG_POWER_ATTACK)
+		} else if arg == "poison" {
+			hit.Items = []*pb.HitItem{botPoison()}
 		} else {
 			usage()
 			return
 		}
+	}
+	if len(hit.Items) != 0 && hit.Kind != pb.HitKind_HIT_KIND_MELEE && hit.Kind != pb.HitKind_HIT_KIND_ARROW {
+		usage()
+		return
 	}
 	if hit.Kind == pb.HitKind_HIT_KIND_SPELL {
 		if hit.Flags != 0 || hit.Physical == 0 {
@@ -82,6 +89,13 @@ func (b *bot) hitCommand(args []string) {
 	b.say("hit %s for %.4f of a reference health", b.sessionName(target, &b.party), share)
 }
 
+// botPoison paralyzes for 5 seconds (AlchParalysis) and damages 50 stamina (AlchDamageStaminaRavage).
+func botPoison() *pb.HitItem {
+	return &pb.HitItem{Poison: true, Effects: []*pb.ItemEffect{
+		{Effect: &pb.FormRef{Plugin: "Skyrim.esm", FormId: 0x73F30}, Duration: 5},
+		{Effect: &pb.FormRef{Plugin: "Skyrim.esm", FormId: 0x73F23}, Magnitude: 50}}}
+}
+
 func (b *bot) setFriendlyFire(on bool) {
 	if b.party.id == 0 {
 		b.say("not in a party")
@@ -109,6 +123,17 @@ func (b *bot) receiveHit(h *pb.Hit) {
 	}
 	if len(flags) > 0 {
 		parts = append(parts, strings.Join(flags, " "))
+	}
+	for _, i := range h.GetItems() {
+		kind := "enchantment"
+		if i.GetPoison() {
+			kind = "poison"
+		}
+		if i.Item != nil {
+			parts = append(parts, fmt.Sprintf("%s %s|%06X", kind, i.Item.GetPlugin(), i.Item.GetFormId()))
+		} else {
+			parts = append(parts, fmt.Sprintf("%s of %d effects", kind, len(i.GetEffects())))
+		}
 	}
 	b.say("hit by %s: %s, stagger %.3f, age %d ms", b.sessionName(h.GetSessionId(), &b.party),
 		strings.Join(parts, ", "), float64(h.GetStagger())/validate.HitStaggerScale, h.GetAgeMs())
