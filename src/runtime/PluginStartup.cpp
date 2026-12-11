@@ -10,7 +10,7 @@
 #include "actor/CombatIsolation.h"
 #include "actor/JumpSound.h"
 #include "actor/PartySpellHealth.h"
-#include "actor/PlayerBleedout.h"
+#include "actor/PlayerDown.h"
 #include "actor/PrecisionIsolation.h"
 #include "actor/ReactionSuppression.h"
 #include "actor/RemoteCollision.h"
@@ -53,7 +53,7 @@ namespace PluginStartup
             HitCapture::InstallHooks();
             HitApplication::InstallHooks();
             PartySpellHealth::InstallHooks();
-            PlayerBleedout::InstallHooks();
+            PlayerDown::InstallHooks();
             SpellIsolation::InstallHooks();
             ReactionSuppression::InstallHooks();
             RemoteCollision::InstallHooks();
@@ -94,7 +94,7 @@ namespace PluginStartup
     std::size_t TrampolineSize()
     {
         return 14 + CombatIsolation::kTrampolineSize + HitCapture::kTrampolineSize + HitApplication::kTrampolineSize
-            + PartySpellHealth::kTrampolineSize + PlayerBleedout::kTrampolineSize + SpellIsolation::kTrampolineSize
+            + PartySpellHealth::kTrampolineSize + PlayerDown::kTrampolineSize + SpellIsolation::kTrampolineSize
             + ReactionSuppression::kTrampolineSize
             + RemoteCollision::kTrampolineSize + ScenePackageSuppression::kTrampolineSize
             + JumpSound::kTrampolineSize + ActorSkeleton::kTrampolineSize + ActorFace::kTrampolineSize
@@ -125,13 +125,13 @@ namespace PluginStartup
                     // SKSE passes the quest the new game starts.
                     VanillaIntro::OnNewGame(a_message->data);
                     PoseWindow::ReleaseHolds("new-game");
-                    PlayerBleedout::ForgetProtection();
+                    PlayerDown::ForgetProtection();
                     break;
                 case SKSE::MessagingInterface::kPreLoadGame:
                     PoseWindow::ReleaseHolds("game-load");
                     PresenceSync::OnGameLoadStarted();
                     VanillaIntro::OnGameLoadStarted();
-                    PlayerBleedout::ForgetProtection();
+                    PlayerDown::ForgetProtection();
                     break;
                 case SKSE::MessagingInterface::kPostLoadGame:
                     VanillaIntro::OnGameLoaded();

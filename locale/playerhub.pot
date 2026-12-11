@@ -1711,6 +1711,10 @@ msgctxt "PartyRemoveMember"
 msgid "Remove from party"
 msgstr ""
 
+msgctxt "PartyMemberDown"
+msgid "Downed"
+msgstr ""
+
 #. {} is the other player's name
 #, c++-format
 msgctxt "PartyPromptInvited"
