@@ -51,14 +51,19 @@ namespace GameplayPolicy
             settings.showShoutEffects);
     }
 
-    bool ShowsSpellEffects()
+    bool ShowsSpellEffects(bool a_partyMember)
     {
-        return Load(s_showSpellEffects);
+        return a_partyMember || Load(s_showSpellEffects);
     }
 
-    bool ShowsShoutEffects()
+    bool ShowsSpellEffects(const RE::Actor* a_actor)
     {
-        return Load(s_showShoutEffects);
+        return ShowsSpellEffects(ActorRegistry::IsPartyMember(a_actor));
+    }
+
+    bool ShowsShoutEffects(const RE::Actor* a_actor)
+    {
+        return ActorRegistry::IsPartyMember(a_actor) || Load(s_showShoutEffects);
     }
 
     Source Classify(const RE::MagicItem* a_item)
@@ -144,8 +149,8 @@ namespace GameplayPolicy
         return player && actor->IsHostileToActor(player);
     }
 
-    bool ShowsNativeFire(const RE::MagicItem* a_spell)
+    bool ShowsNativeFire(const RE::MagicItem* a_spell, const RE::Actor* a_actor)
     {
-        return Classify(a_spell) == Source::kShout ? ShowsShoutEffects() : ShowsSpellEffects();
+        return Classify(a_spell) == Source::kShout ? ShowsShoutEffects(a_actor) : ShowsSpellEffects(a_actor);
     }
 }

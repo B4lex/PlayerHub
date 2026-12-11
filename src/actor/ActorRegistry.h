@@ -57,6 +57,9 @@ namespace ActorRegistry
     [[nodiscard]] std::optional<FlightChannels> GetFlightChannels(const RE::Actor* a_actor);
     void SetNetworkPlaced(const RemoteActor& a_remote, bool a_networkPlaced);
     [[nodiscard]] bool IsNetworkPlaced(const RE::Actor* a_actor);
+    // Also stores it on the remote actor for its next registration.
+    void SetPartyMember(RemoteActor& a_remote, bool a_member);
+    [[nodiscard]] bool IsPartyMember(const RE::Actor* a_actor);
     void SetSolid(const RemoteActor& a_remote, bool a_solid);
     // A remote actor the local player and other characters pass through.
     [[nodiscard]] bool IsPassable(const RE::Actor* a_actor);

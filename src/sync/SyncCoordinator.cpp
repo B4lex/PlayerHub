@@ -1,5 +1,6 @@
 #include "sync/SyncCoordinator.h"
 #include "actor/ActorMovement.h"
+#include "actor/ActorRegistry.h"
 #include "actor/ActorRuntime.h"
 #include "actor/AttackDispatch.h"
 #include "actor/GameplayPolicy.h"
@@ -414,6 +415,7 @@ namespace SyncCoordinator
             const bool partyMember = PartySync::IsMember(a_playerID);
             if (lifecycle.actor)
             {
+                ActorRegistry::SetPartyMember(*lifecycle.actor, partyMember);
                 RemoteCollision::SetSolid(*lifecycle.actor, partyMember);
             }
             if (lifecycle.mount)

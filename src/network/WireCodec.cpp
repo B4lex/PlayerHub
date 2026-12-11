@@ -11,6 +11,7 @@
 #include <limits>
 #include <memory>
 #include <numeric>
+#include <span>
 #include <type_traits>
 
 namespace Network::Wire
@@ -86,6 +87,9 @@ namespace Network::Wire
         static_assert(Multiplayer::HitFlags::kSneak == playerhub_v1_HitFlag_HIT_FLAG_SNEAK);
         static_assert(Multiplayer::kMaximumHitEffects
             == sizeof(playerhub_v1_Hit::effects) / sizeof(playerhub_v1_HitEffect));
+        static_assert(Multiplayer::kMaximumHitItems == sizeof(playerhub_v1_Hit::items) / sizeof(playerhub_v1_HitItem));
+        static_assert(Multiplayer::kMaximumItemEffects
+            == sizeof(playerhub_v1_HitItem::effects) / sizeof(playerhub_v1_ItemEffect));
 
         // The generated ClientMessage union is large, so the envelope is written by hand.
         std::string EncodeClientMessage(pb_size_t a_tag, const pb_msgdesc_t* a_fields, const void* a_value)
@@ -147,6 +151,33 @@ namespace Network::Wire
             }
         }
 
+        template <std::size_t N>
+        bool WriteItemEffects(std::span<const Multiplayer::ItemEffect> a_effects, pb_size_t& a_count,
+            playerhub_v1_ItemEffect (&a_result)[N])
+        {
+            if (a_effects.size() > N)
+            {
+                return false;
+            }
+            a_count = static_cast<pb_size_t>(a_effects.size());
+            for (std::size_t i = 0; i < a_effects.size(); ++i)
+            {
+                const auto& effect = a_effects[i];
+                auto& result = a_result[i];
+                result = playerhub_v1_ItemEffect_init_zero;
+                result.has_effect = true;
+                result.magnitude = effect.magnitude;
+                result.area = effect.area;
+                result.duration = effect.duration;
+                result.cost = effect.cost;
+                if (!WriteFormReference(effect.effect, result.effect))
+                {
+                    return false;
+                }
+            }
+            return true;
+        }
+
         bool WriteHand(const Multiplayer::EquipmentHand& a_hand, playerhub_v1_Hand& a_result)
         {
             a_result.kind = WriteHandKind(a_hand.kind);
@@ -176,6 +207,25 @@ namespace Network::Wire
         {
             a_result = {};
             return !a_has || ReadFormReference(a_reference, a_result);
+        }
+
+        bool ReadItemEffects(
+            const playerhub_v1_ItemEffect* a_effects, pb_size_t a_count, std::vector<Multiplayer::ItemEffect>& a_result)
+        {
+            a_result.clear();
+            for (pb_size_t i = 0; i < a_count; ++i)
+            {
+                const auto& effect = a_effects[i];
+                auto& read = a_result.emplace_back(Multiplayer::ItemEffect{ .magnitude = effect.magnitude,
+                    .area = effect.area,
+                    .duration = effect.duration,
+                    .cost = effect.cost });
+                if (!effect.has_effect || !ReadFormReference(effect.effect, read.effect))
+                {
+                    return false;
+                }
+            }
+            return true;
         }
 
         bool ReadColor(const playerhub_v1_Color& a_color, Multiplayer::AppearanceColor& a_result)
@@ -820,7 +870,41 @@ namespace Network::Wire
                 }
                 result.weapon = std::move(weapon);
             }
+            if (a_hit.items_count != 0
+                && a_hit.kind != playerhub_v1_HitKind_HIT_KIND_MELEE && a_hit.kind != playerhub_v1_HitKind_HIT_KIND_ARROW)
+            {
+                return std::unexpected("hit items");
+            }
+            for (pb_size_t i = 0; i < a_hit.items_count; ++i)
+            {
+                const auto& item = a_hit.items[i];
+                auto& read = result.items.emplace_back(Multiplayer::HitItem{ .poison = item.poison });
+                if (!ReadOptionalFormReference(item.has_item, item.item, read.item))
+                {
+                    return std::unexpected("hit item");
+                }
+                if (!ReadItemEffects(item.effects, item.effects_count, read.effects))
+                {
+                    return std::unexpected("hit item effect");
+                }
+                if (!Multiplayer::IsValidHitItem(read))
+                {
+                    return std::unexpected("hit item");
+                }
+            }
             return result;
+        }
+
+        bool WriteHitItem(const Multiplayer::HitItem& a_item, playerhub_v1_HitItem& a_result)
+        {
+            if (!Multiplayer::IsValidHitItem(a_item))
+            {
+                return false;
+            }
+            a_result = playerhub_v1_HitItem_init_zero;
+            a_result.poison = a_item.poison;
+            return WriteOptionalFormReference(a_item.item, a_result.has_item, a_result.item)
+                && WriteItemEffects(a_item.effects, a_result.effects_count, a_result.effects);
         }
 
         std::optional<Multiplayer::ChatChannel> ReadChatChannel(playerhub_v1_ChatChannel a_channel)
@@ -1745,6 +1829,13 @@ namespace Network::Wire
             hit.has_weapon = WriteFormReference(*a_hit.weapon, hit.weapon);
         }
         hit.weapon_type = (std::min)(a_hit.weaponType, Multiplayer::kMaximumHitWeaponType);
+        for (const auto& item : a_hit.items)
+        {
+            if (hit.items_count < Multiplayer::kMaximumHitItems && WriteHitItem(item, hit.items[hit.items_count]))
+            {
+                ++hit.items_count;
+            }
+        }
         return EncodeClientMessage(playerhub_v1_ClientMessage_hit_tag, playerhub_v1_Hit_fields, &hit);
     }
 

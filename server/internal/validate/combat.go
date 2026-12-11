@@ -20,6 +20,11 @@ const (
 	MaximumHitBasis          = pb.HitBasis_HIT_BASIS_ATTACKER_BASE_HIT
 	MaximumHitEffectType     = pb.HitEffectType_HIT_EFFECT_TYPE_HEALTH
 	MaximumHitWeaponType     = MaximumWeaponType
+	// A weapon's enchantment and its poison.
+	MaximumHitItems = 2
+	// A player-made enchantment's or poison's effects, at its own values.
+	MaximumItemEffects     = 8
+	MaximumItemEffectValue = 1e6
 )
 
 var ErrHit = errors.New("invalid hit")
@@ -41,8 +46,19 @@ func Hit(h *pb.Hit) error {
 		h.GetBasis() <= pb.HitBasis_HIT_BASIS_UNSPECIFIED || h.GetBasis() > MaximumHitBasis ||
 		h.GetFlags()&^knownHitFlags != 0 || h.GetPhysical() > MaximumHitShare ||
 		h.GetStagger() > MaximumHitStagger || h.GetWeaponType() > MaximumHitWeaponType ||
-		!optionalFormRef(h.GetWeapon()) || len(h.GetEffects()) > MaximumHitEffects {
+		!optionalFormRef(h.GetWeapon()) || len(h.GetEffects()) > MaximumHitEffects ||
+		len(h.GetItems()) > MaximumHitItems {
 		return ErrHit
+	}
+	// Only a melee hit or an arrow carries its weapon's enchantment and poison.
+	if len(h.GetItems()) != 0 && h.GetKind() != pb.HitKind_HIT_KIND_MELEE &&
+		h.GetKind() != pb.HitKind_HIT_KIND_ARROW {
+		return ErrHit
+	}
+	for _, i := range h.GetItems() {
+		if !hitItem(i) {
+			return ErrHit
+		}
 	}
 	// A spell's damage is its effects alone.
 	if h.GetKind() == pb.HitKind_HIT_KIND_SPELL && (h.GetPhysical() != 0 || h.GetFlags() != 0 ||
@@ -56,4 +72,24 @@ func Hit(h *pb.Hit) error {
 		}
 	}
 	return nil
+}
+
+// hitItem checks a plugin's enchantment or poison, or the effects of one a player made.
+func hitItem(i *pb.HitItem) bool {
+	return (i.Item == nil) != (len(i.GetEffects()) == 0) && optionalFormRef(i.Item) && itemEffects(i.GetEffects())
+}
+
+// itemEffects checks the effects of a player-made enchantment or poison.
+func itemEffects(effects []*pb.ItemEffect) bool {
+	if len(effects) > MaximumItemEffects {
+		return false
+	}
+	for _, e := range effects {
+		if e.Effect == nil || !formRef(e.Effect) || !between(e.GetMagnitude(), 0, MaximumItemEffectValue) ||
+			!between(e.GetCost(), 0, MaximumItemEffectValue) || e.GetArea() > MaximumItemEffectValue ||
+			e.GetDuration() > MaximumItemEffectValue {
+			return false
+		}
+	}
+	return true
 }

@@ -279,7 +279,9 @@ buttons in the game's language.
 How other players' actions show, in the Effects group (`ShowSpellEffects`,
 `ShowShoutEffects`); the Isolation group (`ID::kGameplayGroupIsolation`) holds
 the unsynced locations button below. Each setting applies to what this client
-shows of remote actors. How far remote actions reach into the local world
+shows of remote players outside its party; a party member's spells and shouts
+always show ([Combat presentation](combat-presentation.md#spell-world-isolation)).
+How far remote actions reach into the local world
 follows party membership and friendly fire, not a setting: remote weapon
 attacks always hit nothing ([Remote actor](remote-actor.md#combat-isolation)),
 remote spells and shouts act on nothing except a party member's while friendly
@@ -347,7 +349,7 @@ revision before the snapshot never misses a change.
 | `ActorLifecycle` | main loop | reading `SpawnsPerSecond` once per pass in `RefillSpawnAllowance` |
 | `RemoteLights` | main loop | reading `LightsLimit` in the first pass after the revision changes |
 | `GameplayPolicy` | main loop | reading `[Gameplay]` first in `SyncCoordinator::OnFrame` after the revision changes, into atomics the spell hooks read on any thread |
-| `EquipmentSync` hands | main loop | resolving a remote actor's hands again when `ShowSpellEffects` differs from the value they were resolved with |
+| `EquipmentSync` hands | main loop | resolving a remote actor's hands again when whether its spells show (`ShowSpellEffects`, or its party membership) differs from the value they were resolved with |
 | `DefaultLook` | main loop | `Refresh`, first in `SyncCoordinator::OnFrame`, resolving every item again when `[DefaultLook]` differs |
 | `EquipmentSync` | main loop | the next capture selecting from the new outfit and publishing a new revision |
 | `AppearanceSync` | main loop | the next capture taking the new default race, which publishes a new revision for a modded race |

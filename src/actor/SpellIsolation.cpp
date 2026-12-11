@@ -125,9 +125,10 @@ namespace SpellIsolation
         // A presented effect on a remote actor comes from the source's active effects
         // alone, so a native cast, ability, or enchantment does not add a second copy
         // or outlast the source's.
-        bool IsPresentedElsewhere(const RE::EffectSetting& a_effect, const RE::MagicItem* a_item)
+        bool IsPresentedElsewhere(
+            const RE::Actor& a_caster, const RE::EffectSetting& a_effect, const RE::MagicItem* a_item)
         {
-            return GameplayPolicy::ShowsSpellEffects() && SelfEffects::IsPresented(a_effect)
+            return GameplayPolicy::ShowsSpellEffects(&a_caster) && SelfEffects::IsPresented(a_effect)
                 && !EffectPresentation::IsPresentationSpell(a_item);
         }
 
@@ -150,7 +151,8 @@ namespace SpellIsolation
             std::string_view a_path)
         {
             const auto sourceActor = GetRemoteSourceActor(a_data.caster);
-            if (!sourceActor || HitApplication::IsDamageSpell(a_data.magicItem))
+            if (!sourceActor || HitApplication::IsDamageSpell(a_data.magicItem)
+                || HitApplication::IsCastItem(a_data.magicItem))
             {
                 return true;
             }
@@ -158,7 +160,7 @@ namespace SpellIsolation
             const auto* baseEffect = a_data.effect ? a_data.effect->baseEffect : nullptr;
             const auto* casterActor = a_data.caster->As<RE::Actor>();
             const bool self = casterActor && casterActor->AsMagicTarget() == a_target;
-            if (self && baseEffect && IsPresentedElsewhere(*baseEffect, a_data.magicItem))
+            if (self && baseEffect && IsPresentedElsewhere(*casterActor, *baseEffect, a_data.magicItem))
             {
                 static std::atomic_uint32_t presentedCount{ 0 };
                 if (const auto count = ++presentedCount; ShouldLogOccurrence(count))
@@ -608,7 +610,7 @@ namespace SpellIsolation
                 PROFILE_HOOK(s_spellCastProfile);
                 auto* actor = a_caster->GetCasterAsActor();
                 if (ActorRegistry::IsRegistered(actor) && IsNativeRemoteSpell(a_caster->currentSpell)
-                    && GameplayPolicy::ShowsNativeFire(a_caster->currentSpell)
+                    && GameplayPolicy::ShowsNativeFire(a_caster->currentSpell, actor)
                     && !IsSuppressedShoutFire(actor, a_caster->currentSpell))
                 {
                     static std::atomic_uint32_t nativeCount{ 0 };

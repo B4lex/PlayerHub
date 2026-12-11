@@ -5,15 +5,17 @@
 The `[combat]` defaults are placeholders that await a measurement pass. Spell,
 staff, and shout damage ([Spells](#spells)), the stand-in casting the effect
 spells on the victim, and a party member's native spells and shouts on the
-victim with their health cut ([Native spells](#native-spells)), and the
-[down](#down) ragdoll have not run in game.
+victim with their health cut ([Native spells](#native-spells)), absorb
+effects, the [weapon items](#weapon-items) cast natively on the victim, and
+the [down](#down) ragdoll have not run in game.
 
 ## Scope
 
 Party members damage each other with melee (swings, power attacks, bashes,
 unarmed) and bows, physical damage plus the health damage of weapon
-enchantments and poisons, and with the health damage of spells, staves, and
-shouts, while the leader has friendly fire on. A member is
+enchantments and poisons, whose other effects act natively on the victim, and
+with the health damage of spells, staves, and shouts, while the leader has
+friendly fire on. A member is
 never killed while in a party, by a party hit or anything else: the death
 becomes a held ragdoll, and the member gets up. Reviving a
 downed member and party checkpoints are planned on top of it.
@@ -36,8 +38,8 @@ Goal: with friendly fire on, a party member's melee hit or arrow on another
 member lands in the victim's world with the victim's own armor, block,
 resistances, perks, stagger, reaction, blood, and sound, and a spell's, staff's,
 or shout's health damage with the victim's own resistances and perks, while
-the member's spell or shout itself acts natively on the victim with its health
-damage cut; the attacker sees and
+the member's spell or shout, and the enchantment and poison of its weapon, act
+natively on the victim with their health damage cut; the attacker sees and
 hears its own hit natively on the stand-in, and the victim's health on the
 stand-in for the vanilla enemy health meter and health bar mods, as for a
 companion; a lethal hit downs the victim
@@ -45,12 +47,15 @@ into a ragdoll instead of killing it.
 
 Non-goals:
 
-- Carrying a spell's other effects in the hit, such as paralysis, slow, fear,
-  or frost's stamina damage: they come from the member's native spell in the
-  victim's world ([Native spells](#native-spells)), at the stand-in's own
-  magnitudes, without the attacker's perks, the yardstick, or the curve. A hit
-  carries health damage by type only, decided in the attacker's world, so a
-  spell may burn the victim without health loss, or the reverse.
+- Carrying the other effects of a spell or weapon item in the hit, such as
+  paralysis, slow, fear, absorption, or stamina and magicka damage: they come
+  from the member's native spell in the victim's world
+  ([Native spells](#native-spells)), at the stand-in's own magnitudes, or from
+  the weapon's enchantment and poison the victim casts
+  ([Weapon items](#weapon-items)), at the items' own, without the attacker's
+  perks, the yardstick, or the curve. A hit carries health damage by type only,
+  decided in the attacker's world, so a spell may burn the victim without
+  health loss, or the reverse.
 - The victim's spell absorption or reflection against the synced damage: it
   stops only the native spell.
 - The spell's effect shader on the attacker's stand-in: the attacker sees its
@@ -71,8 +76,9 @@ Non-goals:
 | Module | Responsibility |
 | --- | --- |
 | `actor/DamageScale` | The yardstick: a reference enemy's health by level, read from vanilla records once after `kDataLoaded` |
-| `actor/HitCapture` | The attacker's party hit: the pass-through decision, the measure after `HitData::Populate`, the stand-in's neutralization, the recoil and XP detours, spell effects measured at the magic firewall with concentration contact time, the queue |
-| `actor/HitApplication` | The victim's side: block history, conversion, the native actor hit with the stand-in as aggressor and its detours, the damage spells the stand-in casts on the player, silent ones for spell hits |
+| `actor/HitCapture` | The attacker's party hit: the pass-through decision, the measure after `HitData::Populate`, the weapon's enchantment and poison as items, the stand-in's neutralization, the recoil and XP detours, spell effects measured at the magic firewall with concentration contact time, the queue |
+| `actor/HitApplication` | The victim's side: block history, conversion, the native actor hit with the stand-in as aggressor and its detours, the weapon items the stand-in casts natively, player-made ones rebuilt, the damage spells the stand-in casts on the player, silent where a native spell or item presents the hit |
+| `forms/RuntimeMagicItem` | A player-made enchantment's or poison's effects to send, and the runtime item rebuilt from them |
 | `actor/PartySpellHealth` | The health cut on the local player for a remote actor's native effects |
 | `actor/ActorHealth` | Holding an actor's maximum health and its health at a share of it, the stale mark and below-maximum flag a direct write needs, the enemy meter's target message |
 | `actor/PlayerDown` | The local player's protection while in a party and until it is back up: the dropped kill, the essential flag held through the engine's flag update, the paralysis knock-out and its hold, the downtime and get-up health |
@@ -200,8 +206,9 @@ SE 37673 + 0x185 to ID 37799) before letting it run, since that call, ahead of
 `HitData::Populate`, casts both on the target, spends the player's charge, and
 takes a poison dose, removing `ExtraPoison` at the last one. An arrow reads the
 `ArrowProjectile`'s enchantment and poison at the projectile populate call.
-Each effect whose archetype is a value modifier (plain, dual, or peak) on
-health, that is hostile or detrimental, and whose effect item and base effect
+Each effect whose archetype is a value modifier (plain, dual, or peak) or an
+absorb (such as Absorb Health enchantments and Vampiric Drain) on health, that
+is hostile or detrimental, and whose effect item and base effect
 conditions pass counts as magnitude × max(1, duration) and takes its type from
 its resistance: `FIRE`, `FROST`, `SHOCK`, `POISON`, otherwise `HEALTH`; a
 poison's effects all count as `POISON`, since the engine resists a poison as a
@@ -304,6 +311,8 @@ applies its effects:
 
   The engine then does armor, block, perks, stagger, the hit reaction, blood,
   sounds, and `TESHitEvent` as for any hit.
+- Weapon items: the hit's enchantment and poison, cast natively
+  ([Weapon items](#weapon-items)).
 - Effects: each as a runtime fire-and-forget target-actor spell copied from
   Candlelight (`00043324`) onto a vanilla contact damage effect, cast by the
   stand-in's instant caster on the player with a magnitude override per
@@ -320,7 +329,9 @@ applies its effects:
   (`AlchDamageHealth`, `PoisonResist`; the vanilla contact poison effects carry
   conditions such as `HasKeyword ActorTypeAnimal`, which the player fails),
   plain health `000EA075` (no resistance). A `SPELL` hit's are silent
-  ([Native spells](#native-spells)). Each spell takes its effect's name in
+  ([Native spells](#native-spells)), and so are a `POISON` effect beside a
+  poison item that was cast and the other types beside a cast enchantment
+  ([Weapon items](#weapon-items)). Each spell takes its effect's name in
   place of the template's. One spell per type, duration, and silence, created
   when first used and never deleted.
 - A log line, `Applied party hit`, gives the share, damage, yardstick, block,
@@ -367,11 +378,56 @@ the local player is cut, since the member's `SPELL` hit carries it:
   alone, no secondary value, `kNoHitEvent`, `kNoHitEffect`, and `kPainless`,
   no shaders, art, impact data, visuals, image space, light, or sounds, and the
   source's keywords, which `EffectSetting::Copy` (ID 11059) leaves out, for
-  incoming perk conditions; they are cast with `noHitEffectArt`. Melee and
-  arrow hits keep the vanilla effects: no native enchantment lands for them.
+  incoming perk conditions; they are cast with `noHitEffectArt`. A melee
+  hit's or arrow's are silent only beside the weapon item that presents them
+  ([Weapon items](#weapon-items)); otherwise they keep the vanilla effects.
 
-With `[Gameplay] ShowSpellEffects` or `ShowShoutEffects` off, the member's hands
-hold stand-ins and fire nothing here, so only the synced damage lands.
+A member's spells and shouts fire natively whatever `[Gameplay]
+ShowSpellEffects` and `ShowShoutEffects` say
+([Hidden effects](combat-presentation.md#spell-world-isolation)), so their
+effects land on the local player whenever friendly fire is on.
+
+### Weapon items
+
+A melee hit or arrow carries the weapon's enchantment and poison that landed
+with it, so their effects other than health damage, such as paralysis,
+stamina and magicka damage, absorption, slow, and modded effects, act on the
+victim natively, as the attacker's own effects do on an NPC.
+
+`HitCapture` reads them with the [effects](#effects): the melee hand's
+enchantment while it has charge and its poison while it has doses, or the
+arrow's enchantment and poison. A plugin's item travels by form reference; a
+player-made one, a dynamic form, by its effects
+(`RuntimeMagicItem::ReadEffects`: each base effect's reference, magnitude,
+area, duration, and cost, at most 8; an effect whose record cannot be
+referenced is left out, and an item without one is not sent).
+`Captured party hit` logs them as `items`.
+
+`HitApplication::Apply` casts each after the native actor hit and before the
+damage spells, as the weapon effects call (ID 38748, SE 37799) does: through
+the magic caster's cast without an animation (ID 34409, SE 33631) with the
+player as the target and the hit's weapon as the source, the enchantment
+from the stand-in's caster of the hand that struck (`LEFT_HAND`), the poison
+from its instant caster. For a contact item that call adds the target at once
+through `FindTargets` (ID 34410), without spell fire. The stand-in's
+`kCastingDisabled` is cleared for the call, as `VoicePresentation::CastPower`
+does, and restored. The item is resolved by reference, an enchantment as an
+`EnchantmentItem` and a poison as an `AlchemyItem` that is a poison; a
+player-made one is rebuilt by `RuntimeMagicItem::Get` from the effects the
+receiver has as a runtime `EnchantmentItem` (fire and forget, contact, kind
+enchantment) or poison `AlchemyItem`, with each effect's cost, its hostile
+effect count set for `Actor::CheckResistance`, named after its first effect,
+and kept by content, at most 256 in a session, never deleted. It is a runtime form rather than one of
+`BGSCreatedObjectManager`'s created objects, which a save keeps. An item that
+does not resolve is skipped. `Party hit item` logs each cast.
+
+While a cast runs, `HitApplication::IsCastItem` names its item, and
+`SpellIsolation`'s `AddTarget` hook lets it onto the player, as it does the
+damage spells; outside a hit, a member's weapon effects never reach the local
+world. `PartySpellHealth` cuts the items' health damage like a native
+spell's, since the hit's effects carry it, and the effects beside a cast item
+are silent: the item's own shader, sounds, and stamina or magicka drain
+present them.
 
 ### Down
 
@@ -582,6 +638,16 @@ the meter shows a member the local player hit out of the crosshair too.
 26. The engine runs a base effect's conditions with the same subject and
     target as the effect item's (ID 34062 runs the item's), and an effect
     whose conditions fail deals no damage while they fail.
+27. ID 34409 with a contact enchantment or poison and a target adds the
+    target's effects on the calling thread before it returns, through ID
+    34410 and without spell fire (ID 34407), whatever the stand-in's charge,
+    as the weapon effects call relies on; the weapon as its fourth argument
+    only names the source.
+28. A runtime `EnchantmentItem` or poison `AlchemyItem` built from effects
+    acts as a player-made one: resisted as a whole for a poison and per
+    effect for an enchantment.
+29. An absorb effect's health loss on the local player goes through ID 35086
+    like a value modifier's, so `PartySpellHealth` cuts it.
 
 ## Acceptance criteria
 
@@ -597,7 +663,11 @@ the meter shows a member the local player hit out of the crosshair too.
 4. A hit blocked by the victim within 0.15 s of its estimated time counts as
    blocked.
 5. Weapon enchantment and poison health damage reach the victim as resisted
-   damage of their type.
+   damage of their type, absorb effects included. Their other effects, such
+   as paralysis, stamina or magicka damage, and absorption, act natively on
+   the victim with its resistances, with the item's shader and sounds, also
+   for a player-made enchantment or poison, and add no health loss of their
+   own.
 6. While in a party, any lethal damage or kill, a party hit's or a local
    enemy's, a fall's, or a script's, ragdolls the player where it is instead
    of killing it, without entering the engine's bleedout; it is not killed
@@ -624,7 +694,8 @@ the meter shows a member the local player hit out of the crosshair too.
     member's stand-in, by projectile, beam, spray, cone, explosion, rune, or
     cloak, sends `SPELL` hits that the victim takes as resisted damage of each
     type, with the attacker's dual cast and spell perks and the victim's
-    incoming spell perks and none of its own caster perks. A concentration
+    incoming spell perks and none of its own caster perks, an absorb effect
+    such as Vampiric Drain included. A concentration
     spell held on the stand-in sends one hit per half second whose damage
     matches the time held; vanilla Sparks without the Disintegrate perk sends
     8 shock per second. The stand-in shows no effect shader and does not
@@ -651,11 +722,18 @@ the meter shows a member the local player hit out of the crosshair too.
   (`CastSpellImmediate` from a script), counts at the effect item's magnitude.
 - An explosive arrow's or bolt's explosion damage is a weapon enchantment and
   is not captured.
+- A player-made weapon item loses the effects whose records the victim does
+  not have; past 256 rebuilt items in a session, new ones are
+  not cast. A scripted effect of a weapon item runs its script in the victim's
+  world.
+- An absorb effect does not heal the attacker: its native heal lands on the
+  victim's stand-in of the attacker, whose health follows the member's.
 - Non-goal: an effect whose conditions require hostility, such as the Ebony
   Mail cloak's poison (`DA02PoisonDamageFFContact`, subject `IsHostileToActor`
-  the player), never damages a member, since a stand-in is never hostile to
-  the local player. Party damage stays limited to what targets a member
-  directly, so such area effects do not hurt teammates by accident.
+  the player) or a mod's spell that checks `IsHostileToActor` on its target,
+  never damages a member, since a stand-in is never hostile to the local
+  player. Party damage stays limited to what targets a member directly, so such
+  area effects do not hurt teammates by accident.
 - The native spell the victim sees comes from the member's projectile in the
   victim's world, which may strike where the hit in the attacker's world did
   not, or the reverse: a burn without health loss, or health loss without

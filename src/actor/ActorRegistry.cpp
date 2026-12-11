@@ -66,6 +66,7 @@ namespace ActorRegistry
             bool flightDriven{ false };
             FlightChannels flightChannels{};
             bool networkPlaced{ false };
+            bool partyMember{ false };
             bool solid{ false };
             float authoritativeSpeed{ 0.0F };
             float attackSpeedScale{ 1.0F };
@@ -257,6 +258,7 @@ namespace ActorRegistry
         registration.authoritativeWeaponDrawn = a_remote.animation.targetAnimationState.weaponDrawn;
         registration.furnitureAnimationOwned = a_remote.furniture.furnitureAnimationOwned;
         registration.networkPlaced = a_remote.collision.networkPlaced;
+        registration.partyMember = a_remote.partyMember;
         registration.solid = a_remote.collision.solid;
         registration.authoritativeSpeed = a_remote.animation.publishedGraphSpeed;
         registration.observeWeaponTransitionEndEvent = a_remote.animation.targetAnimationState.weaponDrawn;
@@ -508,6 +510,24 @@ namespace ActorRegistry
         const auto* registration = Find(a_actor);
         // A dead actor is left to Skyrim's death and ragdoll.
         return registration && registration->networkPlaced && !registration->dead;
+    }
+
+    void SetPartyMember(RemoteActor& a_remote, bool a_member)
+    {
+        a_remote.partyMember = a_member;
+        SetShared(a_remote, &Registration::partyMember, a_member);
+    }
+
+    bool IsPartyMember(const RE::Actor* a_actor)
+    {
+        if (!a_actor)
+        {
+            return false;
+        }
+
+        const auto lock = LockSharedUnlessMainThread();
+        const auto* registration = Find(a_actor);
+        return registration && registration->partyMember;
     }
 
     void SetSolid(const RemoteActor& a_remote, bool a_solid)

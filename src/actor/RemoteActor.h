@@ -26,6 +26,8 @@ struct RemoteActor
     float readyElapsed{ 0.0F };
     bool ready{ false };
     RemoteCollision::State collision;
+    // The peer is in the local player's party.
+    bool partyMember{ false };
     // A party member's own health and maximum; otherwise full health of the base record's maximum.
     ActorHealth::Target health;
     bool dead{ false };

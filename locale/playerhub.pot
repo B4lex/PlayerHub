@@ -416,8 +416,8 @@ msgstr ""
 
 msgctxt "GameplayShowSpellEffectsComment"
 msgid ""
-"Shows what other players' spells do: projectiles, beams, and effects on the\n"
-"caster."
+"Shows what the spells of players outside your party do: projectiles, beams,\n"
+"and effects on the caster. Your party members' spells always show."
 msgstr ""
 
 msgctxt "GameplayShowShoutEffects"
@@ -426,8 +426,9 @@ msgstr ""
 
 msgctxt "GameplayShowShoutEffectsComment"
 msgid ""
-"Shows the breath, wave, or projectile of other players' shouts, and what\n"
-"their shouts and powers do to them."
+"Shows the breath, wave, or projectile of shouts by players outside your party,\n"
+"and what their shouts and powers do to them. Your party members' shouts\n"
+"always show."
 msgstr ""
 
 msgctxt "GameplayGroupIsolation"

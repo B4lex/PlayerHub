@@ -225,6 +225,24 @@ message HitEffect {
   uint32 duration_ms = 3;
 }
 
+// One effect of a player-made enchantment or poison, at the item's own values.
+message ItemEffect {
+  FormRef effect = 1;
+  float magnitude = 2;
+  uint32 area = 3;
+  uint32 duration = 4;
+  float cost = 5;
+}
+
+// A weapon's enchantment or poison that landed with a melee hit or arrow, which the victim casts
+// natively from the attacker's actor. Its health damage travels in Hit.effects.
+message HitItem {
+  bool poison = 1;
+  // A plugin's item, or the effects of one a player made; never both.
+  FormRef item = 2;
+  repeated ItemEffect effects = 3;
+}
+
 // From a client: a hit it dealt. From the server: a hit the recipient took, with session_id the
 // attacker's and age_ms set.
 message Hit {
@@ -247,6 +265,7 @@ message Hit {
   FormRef weapon = 10;
   uint32 weapon_type = 11;
   uint32 age_ms = 12;
+  repeated HitItem items = 13;
 }
 
 message ClientMessage {
