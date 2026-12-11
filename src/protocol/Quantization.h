@@ -62,6 +62,7 @@ namespace Network
         std::uint32_t heading{ 0 };
         std::int32_t pitch{ 0 };
         std::int32_t lookPitch{ 0 };
+        std::uint64_t castTarget{ 0 };
         std::uint32_t speed{ 0 };
         std::uint32_t direction{ 0 };
         std::uint32_t flags{ 0 };
@@ -179,6 +180,9 @@ namespace Network
             .heading = static_cast<std::uint32_t>(std::lround(heading / kTwoPi * kHeadingSteps)) % kHeadingSteps,
             .pitch = Detail::QuantizePitch(a_transform.pitch),
             .lookPitch = Detail::QuantizePitch(a_transform.lookPitch),
+            .castTarget = (a_transform.handPresentation.castingLeft || a_transform.handPresentation.castingRight)
+                ? a_transform.handPresentation.castTarget
+                : 0,
             .speed = static_cast<std::uint32_t>(std::clamp(std::round(speed), 0.0F,
                 static_cast<float>(kMaximumQuantizedSpeed))),
             .direction = static_cast<std::uint32_t>(std::lround(direction * kDirectionSteps)) % kDirectionSteps,
@@ -200,6 +204,7 @@ namespace Network
             && ((a_checkpoint.flags & kCastReleasedLeft) == 0 || (a_checkpoint.flags & kCastingLeft) != 0)
             && ((a_checkpoint.flags & kCastReleasedRight) == 0 || (a_checkpoint.flags & kCastingRight) != 0)
             && ((a_checkpoint.flags & kDualCasting) == 0 || (a_checkpoint.flags & kCastingLeft) != 0)
+            && (a_checkpoint.castTarget == 0 || (a_checkpoint.flags & (kCastingLeft | kCastingRight)) != 0)
             && ((a_checkpoint.flags & (kShoutReleased | kShoutTwoWords | kShoutThreeWords)) == 0
                 || (a_checkpoint.flags & kShouting) != 0)
             && (a_checkpoint.flags & (kShoutTwoWords | kShoutThreeWords)) != (kShoutTwoWords | kShoutThreeWords)
@@ -237,7 +242,8 @@ namespace Network
                 .castReleasedLeft = (flags & kCastReleasedLeft) != 0,
                 .castReleasedRight = (flags & kCastReleasedRight) != 0,
                 .dualCasting = (flags & kDualCasting) != 0,
-                .blocking = (flags & kBlocking) != 0 },
+                .blocking = (flags & kBlocking) != 0,
+                .castTarget = a_checkpoint.castTarget },
             .voice = Multiplayer::VoicePresentation{ .shouting = (flags & kShouting) != 0,
                 .released = (flags & kShoutReleased) != 0,
                 .failed = (flags & kShoutFailed) != 0,

@@ -5,8 +5,9 @@
 Not run in game: dual casts ([Spells](#spells)),
 [active effects](#active-effects), powers and a remote actor's shouted words
 ([Shouts and powers](#shouts-and-powers)), the `[Gameplay]` settings'
-non-default values, and a party member's spells and shouts acting on the
-local world ([Reach](#reach)).
+non-default values, a party member's spells and shouts acting on the
+local world ([Reach](#reach)), and a Target Actor spell aimed at its cast
+target ([Spells](#spells)).
 
 ## Scope
 
@@ -472,6 +473,21 @@ spell satisfies, so the left cast plays `RitualSpellStart` or
   so the attack action takes the `CastDualMagic` branch. Any other left cast
   clears both, since a graph reset can drop a cast without the
   `FinishCastImpl` that clears them.
+- **Cast target.** While a hand casts a Target Actor spell, the source sends
+  the checkpoint's `cast_target`: the session of the party member whose
+  stand-in is the crosshair's target (`CrosshairPickData::target`, which
+  `FindTargets`, ID 34410, takes for the player through ID 34457), found by
+  `HitCapture::FindSession`, or none; the last one sampled since the previous
+  checkpoint is kept. Each pass `CombatSync::SyncHandPresentation` resolves
+  it to the local player or that member's stand-in
+  (`HitCapture::FindStandIn`) and keeps it with `ActorRegistry::SetCastTarget`.
+  The spell fire hook sets the caster's `desiredTarget` (+0x20) to it before a
+  native Target Actor spell fires, empty without one: `FindTargets` aims at
+  `desiredTarget`, and without one asks the actor's combat controller (ID
+  34457), which a remote actor lacks, so the spell would land on nobody. The
+  spell then launches its projectile at the target, and its impact applies
+  the spell where [Reach](#reach) allows, such as a member's Healing Hands on
+  the local player ([Damage](damage.md#heals)).
 - **Release.** A fire-and-forget caster waits in `kReady` after its ready
   action. Once the checkpoint reports the hand released, the receiver does
   what `MagicCaster::StartCast` (ID 34445) does for the player's release and
@@ -1031,7 +1047,7 @@ entry detour is ID 34407 (SE 33629).
 | Hook | Effect for a remote actor |
 | --- | --- |
 | `ArrowReleaseHandler::ExecuteHandler` (`arrowRelease`) | Returns handled without launching the arrow or spending ammo |
-| Spell fire (ID 34407, entry detour), from `MLh_SpellFire_Event`/`MRh_SpellFire_Event`, `Voice_SpellFire_Event`, and a casting caster's update | A native spell whose effects show (`GameplayPolicy::ShowsNativeFire`: always for a party member's, otherwise `ShowShoutEffects` for a shout's or power's spell and `ShowSpellEffects` for any other) runs the original: cost, application or launch, casting state 6 (`Remote actor native spell fire`, throttled). A stand-in, a native spell whose effects are hidden, or the voice spell of a shout under voice fire suppression ([Shouts and powers](#shout-and-power-receiver)) returns true without spending cost, applying or launching the spell, or entering casting state 6; a cast that is not concentration, running on a caster under cast or voice ownership ([Spells](#spells), [Shouts and powers](#shout-and-power-receiver)), is finished with `FinishCast`, as the skipped `FindTargets` (ID 34410) ends it. The voice caster's fire handler (ID 42818) then enters `kPostcast` as after a fired shout |
+| Spell fire (ID 34407, entry detour), from `MLh_SpellFire_Event`/`MRh_SpellFire_Event`, `Voice_SpellFire_Event`, and a casting caster's update | A native spell whose effects show (`GameplayPolicy::ShowsNativeFire`: always for a party member's, otherwise `ShowShoutEffects` for a shout's or power's spell and `ShowSpellEffects` for any other) runs the original: cost, application or launch, casting state 6 (`Remote actor native spell fire`, throttled), a Target Actor spell aimed at the source's [cast target](#spells). A stand-in, a native spell whose effects are hidden, or the voice spell of a shout under voice fire suppression ([Shouts and powers](#shout-and-power-receiver)) returns true without spending cost, applying or launching the spell, or entering casting state 6; a cast that is not concentration, running on a caster under cast or voice ownership ([Spells](#spells), [Shouts and powers](#shout-and-power-receiver)), is finished with `FinishCast`, as the skipped `FindTargets` (ID 34410) ends it. The voice caster's fire handler (ID 42818) then enters `kPostcast` as after a fired shout |
 | `ActorMagicCaster::CastSpellImmediate` (vfunc 1) | Does not cast, except on the caster whose native spell fire is running on that thread (a `thread_local`), in case the fire applies a self spell through it, an [active effect](#active-effects) spell, and a [party hit's damage spell](damage.md#application) |
 | `ActorMagicCaster::CheckCast` (vfunc 0xA) | Returns true with `kOK`, so magicka or the casting-disabled flag never interrupt |
 
@@ -1090,8 +1106,10 @@ caster. A rune's proximity detonation (ID 44217, and
 never launched, and any other remote projectile that detonates vanishes
 without an explosion or a spell.
 
-A party member's spells and shouts while friendly fire is on pass every hook
-above ([Reach](#reach)), so they act on local actors, the local player, and
+A party member's heal passes every hook above whatever friendly fire says,
+onto the local player and remote actors alone ([Reach](#reach)). A party
+member's spells and shouts while friendly fire is on pass every hook
+above, so they act on local actors, the local player, and
 objects as a local caster's would, runes, wall flames, and pushes included,
 except summons and reanimations, which the `AddTarget` hook drops for every
 source (`kSummonCreature`, `kReanimate`), and their scripted self effects
@@ -1174,13 +1192,15 @@ Goal: other players' spells and shouts leave the local world untouched,
 except a party member's while friendly fire is on, which act on the local
 player, on objects, and on local actors hostile to the local player as a local
 caster's would, so party members fight together with their spells' full
-effects; each player decides whether remote spell and shout effects show.
+effects, and a party member's heal, which acts on the local player whatever
+friendly fire says, since it governs harm alone; each player decides whether
+remote spell and shout effects show.
 Non-goals: a setting for the reach, since a member's reach follows friendly
 fire and nothing else needs it (the former `IsolateSpellEffects` and
 `IsolateShoutEffects` were removed for that); a member's spells that reach the
 local player alone; a member's spells on local actors that are not the local
 player's enemies, such as followers and townspeople, harmful or beneficial,
-so a member cannot hurt or provoke them; remote weapon attacks that land, which
+so a member cannot hurt or provoke them, and its heals on any local actor; remote weapon attacks that land, which
 [combat isolation](remote-actor.md#combat-isolation) always drops; and impact
 effects shown for an isolated projectile.
 
@@ -1190,7 +1210,10 @@ first in `SyncCoordinator::OnFrame` after the configuration revision changes,
 so the hooks read them on any thread and a change applies from the next pass.
 
 - **Source.** `GameplayPolicy::Classify` names what a remote effect or hit
-  comes from. A magic item is a shout for a voice power, power, or lesser
+  comes from. A magic item is a heal for a spell, staff, or scroll with a heal
+  effect (`IsHealEffect`: a plain or dual value modifier on health, neither
+  hostile nor detrimental) and no hostile or detrimental effect (`IsHeal`); a
+  shout for a voice power, power, or lesser
   power; an attack for an enchantment or a poison (a weapon's, ammunition's,
   or exploding ammunition's explosion's); a spell otherwise, including a
   staff's enchantment, a scroll, and an ability. An arrow or bolt projectile
@@ -1200,16 +1223,19 @@ so the hooks read them on any thread and a change applies from the next pass.
   destruction); a hazard and anything else is a spell. A HitData goes by its
   `sourceRef`, the projectile or explosion, and without one is an attack when
   it has a `weapon` or the melee or bash flag, else a spell.
-- **Reach.** `MayAffectWorld(source, actor)` is true for a spell or shout
-  whose remote actor is one of `HitCapture`'s targets, the party members'
-  stand-ins while friendly fire is on ([Damage](damage.md#capture)), and never
-  for an attack, so a weapon's enchantment or poison and an arrow reach the
+- **Reach.** `MayAffectWorld(source, actor)` is true for a heal whose remote
+  actor is a party member (`ActorRegistry::IsPartyMember`), for any other
+  spell or shout whose remote actor is one of `HitCapture`'s damage targets,
+  the party members' stand-ins while friendly fire is on
+  ([Damage](damage.md#capture)), and never for an attack, so a weapon's enchantment or poison and an arrow reach the
   local player only through the member's hit. The remote actor is the
   source's as [Spell world isolation](#spell-world-isolation) finds it
   (`SpellIsolation::GetRemoteSourceActor`), a HitData's `aggressor`, or the
   rune launch's caster.
-- **Target.** `MayReach(target)` passes the local player, objects, and remote
-  actors, and a local actor only while `Actor::IsHostileToActor` (ID 37537)
+- **Target.** `MayReach(source, target)` passes a heal on the local player and
+  remote actors alone, a stand-in for show only, since its health follows its
+  member's. Anything else it passes on the local player, objects, and remote
+  actors, and on a local actor only while `Actor::IsHostileToActor` (ID 37537)
   holds for it against the local player. That also holds for an actor whose
   combat group targets the player, so a neutral actor the player fights is
   reached until the fight ends. It is read at each application, not cached.
@@ -1217,8 +1243,9 @@ so the hooks read them on any thread and a change applies from the next pass.
   ([Combat isolation](remote-actor.md#combat-isolation)), and the impact
   effects drop a world-reaching source's effect, hit, or impact on a target
   it refuses. An explosion's targets pass applies its hits and enchantment
-  through those hooks; `ExplosionTargetsHook` marks the pass on its thread so
-  the `KnockExplosion` hook drops the knock of a refused actor
+  through those hooks; `ExplosionTargetsHook` keeps the explosion's source on
+  its thread for the pass, so the `KnockExplosion` hook drops the knock of a
+  refused actor
   (`SpellIsolation::MayKnock`, path `ExplosionKnock`). The projectile spell
   impact is not gated by target, so an area spell striking a non-enemy still
   reaches enemies in its area.
@@ -1427,6 +1454,14 @@ Native hands ([Spells](#spells)):
     equipment changes; reconciliation would select it again at its next
     check.
 
+[Spells](#spells), cast target:
+
+37. `FindTargets` (ID 34410) reads `MagicCaster::desiredTarget` for a Target
+    Actor spell when the spell fires, nothing clears it between the spell fire
+    hook and that read, and its projectile (`HealFakeProjectile` for the
+    vanilla heals) applies the spell through the projectile spell impact
+    (ID 34412) when it strikes the target.
+
 ## Acceptance criteria
 
 1. A remote actor converges to the source's drawn or sheathed stance without
@@ -1460,7 +1495,8 @@ Native hands ([Spells](#spells)):
    joiner sees an ongoing draw, cast, or block.
 9. Except for a party member's spells and shouts while friendly fire is on
    on the local player, objects, and local actors hostile to the local player
-   or fighting them ([Reach](#reach)), nothing is hit, staggered, damaged, pushed, or
+   or fighting them, and its heals on the local player whatever friendly fire
+   says ([Reach](#reach)), nothing is hit, staggered, damaged, pushed, or
    destroyed, and no local actor, object, or the local player receives an
    effect, including from a
    native hand's projectiles, beams, sprays, cloaks, and hazards. A native
@@ -1500,6 +1536,11 @@ Native hands ([Spells](#spells)):
     the source's ends, including invisibility that an attack breaks. A peer
     without the effect shows nothing for it, and `ShowSpellEffects` off shows
     none for a player outside the party.
+15. A party member's Healing Hands or Heal Other aimed at the local player's
+    stand-in lands on the local player with its native projectile and shader,
+    and one aimed at another member's stand-in shows on that member's actor,
+    whatever friendly fire says; aimed at anything else it lands on nobody in
+    the local world.
 
 ## Known limitations
 

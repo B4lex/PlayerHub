@@ -37,9 +37,8 @@ namespace UI
         constexpr float kRemoveGlyphFonts = 0.5F;
         constexpr ImVec4 kHealthColor{ 0.9F, 0.16F, 0.12F, 0.55F };
         constexpr ImVec4 kBarBackColor{ 0.0F, 0.0F, 0.0F, 0.55F };
-        constexpr ImVec4 kOfflineColor{ 0.60F, 0.60F, 0.60F, 1.0F };
-        constexpr ImVec4 kOnlineColor{ 1.0F, 1.0F, 1.0F, 1.0F };
-        constexpr float kOfflineMarkAlpha = 0.6F;
+        constexpr ImVec4 kStateColor{ 0.60F, 0.60F, 0.60F, 1.0F };
+        constexpr ImVec4 kNameColor{ 1.0F, 1.0F, 1.0F, 1.0F };
         // U+E021 to U+E023 of the logo font.
         constexpr const char* kLeaderGlyph = "\xEE\x80\xA1";
         constexpr const char* kOfflineGlyph = "\xEE\x80\xA2";
@@ -217,7 +216,6 @@ namespace UI
                 const auto fontSize = ImGui::GetFontSize();
                 const bool online = a_member.IsOnline();
                 const bool down = online && !(a_member.health > 0.0F);
-                const auto& nameColor = online ? kOnlineColor : kOfflineColor;
                 const ImVec2 size{ std::round(kBarWidthFonts * fontSize),
                     (std::max)(2.0F, std::round(kBarHeightFonts * fontSize)) };
                 ImRect stateIcon;
@@ -226,21 +224,21 @@ namespace UI
                 float lineEnd = 0.0F;
                 TextShadow::Draw([&] {
                     if ((!online || down)
-                        && DrawGlyph(online ? kDownGlyph : kOfflineGlyph, ImGui::GetColorU32(kOfflineColor)))
+                        && DrawGlyph(online ? kDownGlyph : kOfflineGlyph, ImGui::GetColorU32(kStateColor)))
                     {
                         stateIcon = ImRect{ ImGui::GetItemRectMin(), ImGui::GetItemRectMax() };
                     }
                     if (a_member.leader)
                     {
-                        DrawGlyph(kLeaderGlyph, ImGui::GetColorU32(online ? Theme::GetAccent() : kOfflineColor));
+                        DrawGlyph(kLeaderGlyph, ImGui::GetColorU32(Theme::GetAccent()));
                     }
                     ImGui::BeginGroup();
                     if (a_mark)
                     {
-                        RoleBadge::Mark(a_mark, online ? 1.0F : kOfflineMarkAlpha);
+                        RoleBadge::Mark(a_mark);
                         ImGui::SameLine(0.0F, RoleBadge::GetMarkGap(fontSize));
                     }
-                    ImGui::PushStyleColor(ImGuiCol_Text, nameColor);
+                    ImGui::PushStyleColor(ImGuiCol_Text, kNameColor);
                     ImGui::PushFont(Fonts::GetHeading(), 0.0F);
                     ImGui::TextUnformatted(a_member.player.name.c_str());
                     ImGui::PopFont();
@@ -250,7 +248,7 @@ namespace UI
                     lineEnd = label.Max.x;
                     ImGui::PopStyleColor();
                 });
-                const bool labelHovered = a_interactive && HandleLabelInput(a_member, label, name, nameColor);
+                const bool labelHovered = a_interactive && HandleLabelInput(a_member, label, name);
                 if (a_interactive && IsHovered(stateIcon))
                 {
                     ImGui::SetTooltip(
@@ -287,7 +285,7 @@ namespace UI
             // right click opens the member's player menu, offline too.
             // Whether the label is hovered.
             static bool HandleLabelInput(
-                const PartySync::Member& a_member, const ImRect& a_label, const ImRect& a_name, const ImVec4& a_color)
+                const PartySync::Member& a_member, const ImRect& a_label, const ImRect& a_name)
             {
                 if (!IsHovered(a_label))
                 {
@@ -296,7 +294,7 @@ namespace UI
                 if (a_member.IsOnline())
                 {
                     ImGui::GetWindowDrawList()->AddRectFilled(
-                        ImVec2{ a_name.Min.x, a_name.Max.y - 1.0F }, a_name.Max, ImGui::GetColorU32(a_color));
+                        ImVec2{ a_name.Min.x, a_name.Max.y - 1.0F }, a_name.Max, ImGui::GetColorU32(kNameColor));
                     ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
                     if (ImGui::IsMouseClicked(ImGuiMouseButton_Left))
                     {

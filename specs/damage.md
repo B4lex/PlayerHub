@@ -6,8 +6,8 @@ The `[combat]` defaults are placeholders that await a measurement pass. Spell,
 staff, and shout damage ([Spells](#spells)), the stand-in casting the effect
 spells on the victim, and a party member's native spells and shouts on the
 victim with their health cut ([Native spells](#native-spells)), absorb
-effects, the [weapon items](#weapon-items) cast natively on the victim, and
-the [down](#down) ragdoll have not run in game.
+effects, the [weapon items](#weapon-items) cast natively on the victim, the
+[down](#down) ragdoll, and [heals](#heals) have not run in game.
 
 ## Scope
 
@@ -15,7 +15,9 @@ Party members damage each other with melee (swings, power attacks, bashes,
 unarmed) and bows, physical damage plus the health damage of weapon
 enchantments and poisons, whose other effects act natively on the victim, and
 with the health damage of spells, staves, and shouts, while the leader has
-friendly fire on. A member is
+friendly fire on. A member's spell or staff that restores another member's
+health heals it as the healer's world measured it, whatever friendly fire
+says ([Heals](#heals)). A member is
 never killed while in a party, by a party hit or anything else: the death
 becomes a held ragdoll, and the member gets up. Reviving a
 downed member and party checkpoints are planned on top of it.
@@ -25,9 +27,9 @@ converted in the victim's ([Units](#units)), so two modlists with different
 health and damage scales still trade hits that mean the same. The server checks
 each hit, applies the balance curve, and relays it.
 
-This system owns the hit: its units and yardstick, the capture on the
-attacker's stand-in, the server's rules and curve, the application to the local
-player, the party down, and members' health on their stand-ins. The friendly
+This system owns the hit and the heal: their units and yardstick, the capture
+on the attacker's stand-in, the server's rules and curve, the application to
+the local player, the party down, and members' health on their stand-ins. The friendly
 fire setting belongs to [Party](party.md#friendly-fire); the messages and
 validation are in [Network](network.md#hits); the exception to the stand-in's
 hit isolation is in [Remote actor](remote-actor.md#combat-isolation); the
@@ -43,7 +45,10 @@ natively on the victim with their health damage cut; the attacker sees and
 hears its own hit natively on the stand-in, and the victim's health on the
 stand-in for the vanilla enemy health meter and health bar mods, as for a
 companion; a lethal hit downs the victim
-into a ragdoll instead of killing it.
+into a ragdoll instead of killing it. A member's Healing Hands or Heal Other on
+another member lands natively in the healed member's world and heals it by the
+amount the healer's world measured, with the healer's perks, whatever friendly
+fire says.
 
 Non-goals:
 
@@ -76,13 +81,13 @@ Non-goals:
 | Module | Responsibility |
 | --- | --- |
 | `actor/DamageScale` | The yardstick: a reference enemy's health by level, read from vanilla records once after `kDataLoaded` |
-| `actor/HitCapture` | The attacker's party hit: the pass-through decision, the measure after `HitData::Populate`, the weapon's enchantment and poison as items, the stand-in's neutralization, the recoil and XP detours, spell effects measured at the magic firewall with concentration contact time, the queue |
-| `actor/HitApplication` | The victim's side: block history, conversion, the native actor hit with the stand-in as aggressor and its detours, the weapon items the stand-in casts natively, player-made ones rebuilt, the damage spells the stand-in casts on the player, silent where a native spell or item presents the hit |
+| `actor/HitCapture` | The attacker's party hit: the pass-through decision, the measure after `HitData::Populate`, the weapon's enchantment and poison as items, the stand-in's neutralization, the recoil and XP detours, spell effects and heals measured at the magic firewall with concentration contact time, the queue; the members' stand-ins by session |
+| `actor/HitApplication` | The victim's side: block history, conversion, the native actor hit with the stand-in as aggressor and its detours, the weapon items the stand-in casts natively, player-made ones rebuilt, the damage and heal spells the stand-in casts on the player, silent where a native spell or item presents the hit |
 | `forms/RuntimeMagicItem` | A player-made enchantment's or poison's effects to send, and the runtime item rebuilt from them |
-| `actor/PartySpellHealth` | The health cut on the local player for a remote actor's native effects |
+| `actor/PartySpellHealth` | The health cut on the local player for a remote actor's native effects: their health loss and the health a heal effect restores |
 | `actor/ActorHealth` | Holding an actor's maximum health and its health at a share of it, the stale mark and below-maximum flag a direct write needs, the enemy meter's target message |
 | `actor/PlayerDown` | The local player's protection while in a party and until it is back up: the dropped kill, the essential flag held through the engine's flag update, the paralysis knock-out and its hold, the downtime and get-up health |
-| `sync/damage/DamageSync` | Each pass: the eligible stand-ins for `HitCapture` and `PrecisionIsolation`, the capture's clock, each member's health share on its stand-in, the meter after a sent hit, sending captured hits with sequences, applying received hits |
+| `sync/damage/DamageSync` | Each pass: the members' stand-ins for `HitCapture` and the damage targets for `PrecisionIsolation`, the capture's clock, each member's health share on its stand-in, the meter after a sent hit, sending captured hits with sequences, applying received hits |
 | `protocol/HitState.h` | Plain hit values and their quantization |
 | `server/internal/validate/combat.go` | The `Hit` fields ([Network](network.md#hits)) |
 | `server/internal/hub/combat.go` | Party settings, the hit rules, the curve, latency, rejection counts |
@@ -135,12 +140,14 @@ receiver never sees the curve.
 ## Capture
 
 `CombatIsolation`'s actor hit (ID 38627) asks `HitCapture::Begin` first: a hit
-whose aggressor is the local player and whose target is one of the stand-ins
-`DamageSync` listed, by a melee hit or an `ArrowProjectile`, runs the native
-actor hit inside a thread-local capture instead of being dropped. `DamageSync`
-lists the stand-ins of the connected members other than the local player, with
-each member's session and level, while the local player is in the world and
-friendly fire is `ON`; the list changes only when one of them does.
+whose aggressor is the local player and whose target is one of the damage
+targets `DamageSync` listed, by a melee hit or an `ArrowProjectile`, runs the
+native actor hit inside a thread-local capture instead of being dropped.
+`DamageSync` lists the stand-ins of the connected members other than the local
+player, with each member's session and level, while the local player is in the
+world and in a party, each a damage target (`Target::damage`,
+`HitCapture::IsTarget`) while friendly fire is `ON`; heals land on every listed
+stand-in. The list changes only when one of them does.
 
 The populate call detours (ID 38627 + 0x1C6 melee, ID 44001; + 0x1B7
 projectile, ID 44002) let `HitData::Populate` run, then:
@@ -160,8 +167,8 @@ projectile, ID 44002) let `HitData::Populate` run, then:
 
 The detour only reads, writes the `HitData`, and queues, since the projectile
 path may run off the main thread. `DamageSync` drains the queue each pass,
-drops hits for a member who left or while friendly fire went off, numbers the
-rest per connection, and sends them.
+drops hits for a member who left and, but for heals, while friendly fire went
+off, numbers the rest per connection, and sends them.
 
 The rest of the native hit gives the attacker its own feedback: impact sound and
 blood from the impact data set, decals, hit shaders, hit stop and camera shake,
@@ -235,7 +242,7 @@ hostile or detrimental effect on a stand-in; for each it refuses, it first calls
   ([Spell world isolation](combat-presentation.md#spell-world-isolation));
 - the effect counts as health damage by the rule in [Effects](#effects) and
   is not `kNoMagnitude`;
-- its target is one of the stand-ins `DamageSync` listed.
+- its target is one of the damage targets `DamageSync` listed.
 
 The measure is what the target's `ActiveEffect` would start with before the
 target's resistance and incoming perks, which the victim applies. The engine's
@@ -285,12 +292,12 @@ hit.
 ## Application
 
 `DamageSync` applies each received hit on the game thread, from the attacker's
-stand-in; a hit from someone who is not a member, while friendly fire is off,
-or without a spawned stand-in is dropped with a debug line.
-`HitApplication::Apply` drops it while the player is dead, the game is paused
-by a menu, or the player is [down](#down). Otherwise it converts it, and
-for any kind but `SPELL` decides block and runs the native hit; every kind then
-applies its effects:
+stand-in; a hit from someone who is not a member, one other than a heal while
+friendly fire is off, or one without a spawned stand-in is dropped with a debug
+line. `HitApplication::Apply` drops it while the player is dead, the game is
+paused by a menu, or the player is [down](#down). Otherwise it converts it, and
+for any kind but `SPELL` and `HEAL` decides block and runs the native hit;
+every kind then applies its effects:
 
 - Block: the player's block at the hit's estimated time — its receipt less the
   server's `age_ms` and half the client's measured round trip — from a history
@@ -322,7 +329,7 @@ applies its effects:
   hostile effects, and Candlelight has none. A cast by the player on itself
   would also run the player's own caster perks, such as Augmented Flames, on
   the damage it takes.
-  `SpellIsolation` lets these spells (`HitApplication::IsDamageSpell`) through
+  `SpellIsolation` lets these spells (`HitApplication::IsHitSpell`) through
   its `CastSpellImmediate` and `AddTarget` hooks. The effects: fire
   `0004605A`, frost `0004605B`, shock `0004605C` (the frost and shock effects
   also drain stamina and magicka as they do in vanilla), poison `0003EB42`
@@ -356,16 +363,18 @@ the local player is cut, since the member's `SPELL` hit carries it:
   `Actor::DoDamage`: plain, peak, accumulating, and absorb effects through the
   vtable slot, dual value modifier (ID 34324) and value-and-conditions (ID
   35067) overrides by direct calls, once per actor value. A call that lowers
-  the local player's health is skipped when the `ActiveEffect`'s `caster`
-  resolves to a remote actor through `SpellIsolation::GetRemoteSourceActor`;
-  `caster` is the handle of `AddTargetData::caster` (ID 34049), so the actor or
-  its projectile, explosion, or hazard. `HitApplication`'s damage spells, a
-  heal, another actor value such as frost's stamina, and other actors pass. Any
-  remote actor counts, so an effect that outlasts friendly fire or the party,
-  such as a burn, is still cut. A skipped call leaves
-  `ValueModifierEffect::value` unchanged, so a recovering effect restores
-  nothing when it ends. Logged as `Cut remote spell health damage on the
-  player` (throttled).
+  the local player's health, or raises it for a heal effect
+  (`GameplayPolicy::IsHealEffect`, [Heals](#heals)), is skipped when the
+  `ActiveEffect`'s `caster` resolves to a remote actor through
+  `SpellIsolation::GetRemoteSourceActor`; `caster` is the handle of
+  `AddTargetData::caster` (ID 34049), so the actor or its projectile,
+  explosion, or hazard. `HitApplication`'s spells (`IsHitSpell`), a health
+  gain from any other effect, such as a fortify, another actor value such as
+  frost's stamina, and other actors pass. Any remote actor counts, so an effect
+  that outlasts friendly fire or the party, such as a burn, is still cut. A
+  skipped call leaves `ValueModifierEffect::value` unchanged, so a recovering
+  effect restores nothing when it ends. Logged as `Cut remote spell health
+  change on the player` (throttled).
 - `SpellIsolation`'s hit processing hook clears `totalDamage`,
   `physicalDamage`, and `targetedLimbDamage` of a remote party member's
   `HitData` on the local player, such as an explosion's own damage, so hit
@@ -520,6 +529,48 @@ update, and the paralysis callback, were read on AE only.
 Peers see the ragdoll through a `knockdown` [pose window](remote-actor.md#source-window)
 reaction.
 
+## Heals
+
+A heal travels as a `HEAL` hit of `HEALTH` effects alone, in the units of
+damage ([Units](#units)): measured in the healer's world, so the healer's
+caster perks, such as Regeneration, count, which the healed world could not
+repeat, since a stand-in has no perks. Friendly fire governs harm alone, so
+heals pass between members whatever it says; outside a party nothing heals
+anyone.
+
+- **Capture.** The magic firewall lets beneficial effects onto a stand-in.
+  When the stand-in's `AddTarget` (ID 38786) accepts one, `SurvivalPolicy`
+  calls `HitCapture::CaptureHealEffect`, which takes a heal effect
+  (`GameplayPolicy::IsHealEffect`: a plain or dual value modifier on health,
+  neither hostile nor detrimental) of the item types and source in
+  [Spells](#spells) on any listed stand-in. It is measured as a spell's damage
+  is, conditions, power, the player's spell perks, and concentration contact
+  time included, and collects in the stand-in's open heal, kept apart from its
+  open spell hit and sent the same way (`Captured party spell hit` with kind
+  `heal`). The native heal lands on the stand-in, whose health follows the
+  member's ([Member health](#member-health)), and a sent heal does not point
+  the enemy meter at it.
+- **Server.** The hub checks a heal as a spell hit, sharing its rate and
+  reach, but neither requires friendly fire nor runs the [curve](#curve),
+  which balances damage ([Network](network.md#hits)).
+- **Application.** `HitApplication::Apply` drops a heal as any hit while the
+  player is dead, paused, or [down](#down), so a heal never shortens a down
+  or revives a player at 0 health. Otherwise the stand-in's instant caster
+  casts a heal spell on the player with the share × the player's reference
+  health, per second over the effect's whole seconds, through
+  `CastSpellImmediate` with `noHitEffectArt`. The spell is the damage spells'
+  runtime Candlelight copy onto a silent copy of `AlchRestoreHealth`
+  (`0003EB15`) with `kNoDuration`, `kHostile`, `kDetrimental`, and `kRecover`
+  cleared, and no hostile effect, so the player's resistances leave it alone;
+  one per whole seconds, created when first used and never deleted.
+- **Native spell.** The member's heal lands natively on the local player
+  ([Reach](combat-presentation.md#reach)), a Target Actor spell at the
+  member's [cast target](combat-presentation.md#spells), with its shader and
+  art. `PartySpellHealth` cuts the health it restores
+  ([Native spells](#native-spells)), so the player gains health only by the
+  heal hit. Its other effects, such as the stamina that Respite restores, stay
+  native.
+
 ## Member health
 
 A party member's stand-in holds the member's own health and maximum health, so
@@ -648,6 +699,11 @@ the meter shows a member the local player hit out of the crosshair too.
     effect for an enchantment.
 29. An absorb effect's health loss on the local player goes through ID 35086
     like a value modifier's, so `PartySpellHealth` cuts it.
+30. A heal effect's health gain on the local player goes through ID 35086, and
+    the runtime copy of `AlchRestoreHealth` without `kNoDuration` restores its
+    magnitude per second over the spell's duration, or at once without one.
+31. The local player's heal on a stand-in reaches `Character`'s `AddTarget`
+    on each fire, as a damage effect does (21).
 
 ## Acceptance criteria
 
@@ -674,10 +730,12 @@ the meter shows a member the local player hit out of the crosshair too.
    while down; peers see the ragdoll. It stays down for 10 s with an empty
    health bar, then gets up with a tenth of its maximum health. Outside a
    party the player dies as in vanilla.
-7. The server drops a hit between non-members, with friendly fire off, across
-   spaces, beyond reach, over the rate, with another basis, or with a stale
-   sequence, and counts each reason; it refuses a `SPELL` hit with physical
-   damage, flags, stagger, or a weapon, or without an effect.
+7. The server drops a hit between non-members, one other than a heal with
+   friendly fire off, across spaces, beyond reach, over the rate, with
+   another basis, or with a stale sequence, and counts each reason; it
+   refuses a `SPELL` or `HEAL` hit with physical damage, flags, stagger, or a
+   weapon, or without an effect, and a `HEAL` with an effect other than
+   `HEALTH`.
 8. A party that ends while the player is down leaves it down until it gets up;
    from then on it dies as in vanilla.
 9. A save made while protected and not down, loaded outside a party, leaves
@@ -706,7 +764,16 @@ the meter shows a member the local player hit out of the crosshair too.
     the player's health changes only by the member's `SPELL` hits, and a
     lethal one downs it. Local NPCs and clutter take the member's spells and
     shouts as a local caster's. With friendly fire off, nothing of a member's
-    spell or shout lands.
+    spell or shout lands but its heal (13).
+13. Whatever friendly fire says, a member's Healing Hands or Heal Other aimed
+    at the local player's stand-in lands on the local player with its native
+    shader and sounds, and the player's health rises by the amount the
+    healer's world measured, converted by the reference health and with the
+    healer's Regeneration perk; the native spell adds no health of its own. A
+    concentration heal held on a member sends one heal per half second whose
+    health matches the time held. A player who is down gains nothing until the
+    get-up, and a player outside the party never heals a member or is healed
+    by one.
 
 ## Known limitations
 
@@ -728,6 +795,14 @@ the meter shows a member the local player hit out of the crosshair too.
   world.
 - An absorb effect does not heal the attacker: its native heal lands on the
   victim's stand-in of the attacker, whose health follows the member's.
+- Non-goal: carrying Respite's stamina restore in a heal. The member's native
+  spell restores it in the healed world, where its `HasPerk` condition on the
+  player reads the healed player's perk, at the stand-in's magnitude; the
+  simplest choice, and a small amount.
+- With friendly fire off, a member's spell that heals and also harms, or a
+  power that heals, reaches the local player only through its heal hit,
+  without the native spell, since only a wholly beneficial spell reaches the
+  local world then ([Reach](combat-presentation.md#reach)).
 - Non-goal: an effect whose conditions require hostility, such as the Ebony
   Mail cloak's poison (`DA02PoisonDamageFFContact`, subject `IsHostileToActor`
   the player) or a mod's spell that checks `IsHostileToActor` on its target,

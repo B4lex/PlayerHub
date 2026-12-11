@@ -167,6 +167,7 @@ context.
 | `direction` | `uint32`, graph `Direction` × 256, wrapping | `0..255` |
 | `flags` | bits 0–2 movement state `0..6` (`idle`, `walking`, `running`, `sprinting`, `sneakingIdle`, `sneakingWalking`, `sneakingRunning`); bits 3–23 `grounded` (the carrier's controller is on the ground and the carrier is not ragdolled, [Locomotion](locomotion.md#ground-offset)), `weaponDrawn`, `jumping`, `blocking`, `bowDrawn`, `castingLeft`, `castingRight`, `swimming`, `mounted`, `dead`, `levitating`, `mistForm`, `bats`, `castReleasedLeft`, `castReleasedRight`, `dualCasting` ([Combat presentation](combat-presentation.md#spells)), `shouting`, `shoutReleased`, `shoutTwoWords`, `shoutThreeWords`, `shoutFailed` ([Combat presentation](combat-presentation.md#shouts-and-powers)); bit 24 `flyingMount` (the mount's race flies); bits 25–27 the flying mount's fly state `0..6` (`FlyState`: `none`, `takeOff`, `cruising`, `hovering`, `landing`, `perching`, `action`, Skyrim's `FLY_STATE`, [Native interactions](native-interactions.md#dragon-flight)); bits 28–29 its wing stroke while it cruises (`WingState`: `none`, `flapping`, `gliding`, `feathering`, [Native interactions](native-interactions.md#wing-strokes)) (`CheckpointFlag`, mirrored by `Network::CheckpointFlags` with `static_assert`s in `WireCodec.cpp`) | unknown bits rejected; `flyingMount` only with `mounted`, a nonzero fly state or wing stroke only with `flyingMount`, and the fly state at most `action` (`validate.mountFlags`, `IsValidQuantizedCheckpoint`); `levitating`, `mistForm`, and `bats` only in a `VAMPIRE_LORD` context (`validate.VampireLordFlags`, `incompatible animation checkpoint`); `castReleasedLeft` and `dualCasting` only with `castingLeft`, `castReleasedRight` only with `castingRight` (`validate.castFlags`, `IsValidQuantizedCheckpoint`); `shoutReleased` and the word flags only with `shouting`, at most one word flag, and `shoutFailed` only with `shoutReleased` (`validate.shoutFlags`, `IsValidQuantizedCheckpoint`) |
 | `time` | `uint32`, the sender's `steady_clock` in milliseconds when sampled, modulo 16384 | `0..16383` |
+| `cast_target` | `uint64`, field 15, written before `skeleton`: the session of the party member a casting hand's Target Actor spell targets, 0 for none ([Combat presentation](combat-presentation.md#spells)) | only with `castingLeft` or `castingRight` (`validate.castTarget`, `IsValidQuantizedCheckpoint`); an unknown session targets nothing |
 | `skeleton` | `bytes`, behind every field but `face`, since the server writes each recipient's pose change behind the encoded others ([Interest and delivery](interest-and-delivery.md#skeleton-poses)): the sender's skeleton pose ([below](#skeleton-pose-encoding)); empty when not sent | empty, or a layout below: whole (`validate.SkeletonPose`) or a [change](#pose-changes) that resolves against the stream's previous pose |
 | `face` | `bytes`, the last field, written per recipient like `skeleton`: the sender's [face weights](#face-weights); empty when not sent | empty, or only with `skeleton`: whole (`validate.FacePose`) or a change that resolves against the stream's previous face |
 
@@ -1050,7 +1051,7 @@ target's session; from the server it is the attacker's, and `age_ms` is set.
 | --- | --- | --- |
 | `sequence` | `uint32` | non-zero; per connection, each above the last accepted (hub) |
 | `target` | oneof `session_id` (`uint64`); field 3 (`enemy_id`) reserved for enemy sync | `session_id` non-zero |
-| `kind` | `HitKind`: `MELEE`, `BASH`, `ARROW`, `SPELL` (spells, staves, and shouts) | known, non-zero; a `SPELL` hit has at least one effect and no `physical`, `flags`, `stagger`, `weapon`, `weapon_type`, or `items` |
+| `kind` | `HitKind`: `MELEE`, `BASH`, `ARROW`, `SPELL` (spells, staves, and shouts), `HEAL` (health restored, [Damage](damage.md#heals)) | known, non-zero; a `SPELL` or `HEAL` hit has at least one effect and no `physical`, `flags`, `stagger`, `weapon`, `weapon_type`, or `items`; a `HEAL` hit's effects are `HEALTH` |
 | `flags` | `HitFlag` bits: `POWER_ATTACK` 1, `LEFT_HAND` 2, `TIMED_BASH` 4, `CRITICAL` 8, `SNEAK` 16 | no other bit; the server clears `SNEAK` |
 | `basis` | `HitBasis`: `REFERENCE_HEALTH`, `TARGET_HEALTH`, `ATTACKER_BASE_HIT` | known, non-zero; the hub accepts `REFERENCE_HEALTH` only |
 | `physical` | `uint32`, the share × 10000 (`HitShareScale`) | at most `MaximumHitShare`, 10 bases |
@@ -1067,17 +1068,17 @@ at most every 5 s (`rejected hits`): `stale_sequence`; `rate_limited`, per
 attacker, melee (swings and bashes) `melee_hits_per_second` (4) burst
 `melee_hit_burst` (6), arrows `arrow_hits_per_second` (2) burst
 `arrow_hit_burst` (3), spells `spell_hits_per_second` (6) burst
-`spell_hit_burst` (10); `unsupported_basis`; `unknown_target`, a session with no
-listed connection; `self`; `not_in_party`, unless both are in one party;
-`friendly_fire_off`; `not_placed`, unless both are in the world with a
+`spell_hit_burst` (10), heals included; `unsupported_basis`; `unknown_target`,
+a session with no listed connection; `self`; `not_in_party`, unless both are
+in one party; `friendly_fire_off`, except for a heal; `not_placed`, unless both are in the world with a
 checkpoint; `other_space`; and `out_of_reach`, when the 3D distance between the
 two last checkpoints exceeds the kind's reach (`melee_reach` 400, `arrow_reach`
-10000, `spell_reach` 10000) plus `reach_speed` (800 units/s) × (both one-way latencies + 0.25 s of
+10000, `spell_reach` 10000 for spells and heals) plus `reach_speed` (800 units/s) × (both one-way latencies + 0.25 s of
 checkpoint age). A hit that fails validation counts as `invalid`. Only a client
 with a session hits; replays and bots are ignored.
 
 A hit that passes loses `SNEAK`, is scaled by the [curve](damage.md#curve)
-(its `items` are relayed unchanged),
+unless it is a heal (its `items` are relayed unchanged),
 gets the attacker's session as `target`, and `age_ms` = the attacker's one-way
 latency plus the time between the session reading it and the hub handling it
 (`Hub.HandleReceived`). It goes to the target's global stream.
@@ -1088,8 +1089,8 @@ Latency: each WebSocket ping of the session's keepalive
 is 0.
 
 The client rejects a received `Hit` without a sequence or an attacker session,
-with an unknown kind, basis, flag, or effect type, with items on a kind other
-than `MELEE` or `ARROW`, or with a value or item over the limits above
+with an unknown kind, basis, flag, or effect type, a `HEAL` with an effect
+other than `HEALTH`, with items on a kind other than `MELEE` or `ARROW`, or with a value or item over the limits above
 (`Multiplayer::IsValidHitItem`); `PublishHit` quantizes and clamps, leaves out
 an effect that rounds to 0, and an item that fails the same check. Received hits wait in a queue of 64 that drops the oldest.
 

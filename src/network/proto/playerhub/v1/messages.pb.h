@@ -52,7 +52,10 @@ typedef enum _playerhub_v1_HitKind {
     playerhub_v1_HitKind_HIT_KIND_BASH = 2,
     playerhub_v1_HitKind_HIT_KIND_ARROW = 3,
     /* A spell, staff, or shout: effects only. */
-    playerhub_v1_HitKind_HIT_KIND_SPELL = 4
+    playerhub_v1_HitKind_HIT_KIND_SPELL = 4,
+    /* A spell's or staff's health restored: HEALTH effects only, between party members whatever
+ their friendly fire. */
+    playerhub_v1_HitKind_HIT_KIND_HEAL = 5
 } playerhub_v1_HitKind;
 
 /* Bits of Hit.flags. */
@@ -628,8 +631,8 @@ extern "C" {
 #define _playerhub_v1_TradeCloseReason_ARRAYSIZE ((playerhub_v1_TradeCloseReason)(playerhub_v1_TradeCloseReason_TRADE_CLOSE_REASON_TRANSFORMED+1))
 
 #define _playerhub_v1_HitKind_MIN playerhub_v1_HitKind_HIT_KIND_UNSPECIFIED
-#define _playerhub_v1_HitKind_MAX playerhub_v1_HitKind_HIT_KIND_SPELL
-#define _playerhub_v1_HitKind_ARRAYSIZE ((playerhub_v1_HitKind)(playerhub_v1_HitKind_HIT_KIND_SPELL+1))
+#define _playerhub_v1_HitKind_MAX playerhub_v1_HitKind_HIT_KIND_HEAL
+#define _playerhub_v1_HitKind_ARRAYSIZE ((playerhub_v1_HitKind)(playerhub_v1_HitKind_HIT_KIND_HEAL+1))
 
 #define _playerhub_v1_HitFlag_MIN playerhub_v1_HitFlag_HIT_FLAG_NONE
 #define _playerhub_v1_HitFlag_MAX playerhub_v1_HitFlag_HIT_FLAG_SNEAK
@@ -1778,7 +1781,7 @@ extern const pb_msgdesc_t playerhub_v1_ServerMessage_msg;
 #if defined(playerhub_v1_Appearance_size)
 #define PLAYERHUB_V1_PLAYERHUB_V1_MESSAGES_PB_H_MAX_SIZE playerhub_v1_PeerEnter_size
 #define playerhub_v1_PeerAppearance_size         (12 + playerhub_v1_Appearance_size)
-#define playerhub_v1_PeerEnter_size              (22461 + playerhub_v1_Appearance_size)
+#define playerhub_v1_PeerEnter_size              (22472 + playerhub_v1_Appearance_size)
 #endif
 
 #ifdef __cplusplus

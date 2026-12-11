@@ -199,7 +199,9 @@ leader turns friendly fire on or off for the party from the
 sends `PartySettings`, which the server takes from the leader only. A new party
 starts with it on. Every member gets the setting in `PartyState.friendly_fire`
 (`UNAVAILABLE`, `OFF`, `ON`), so an attacker sends nothing while it is off, but
-no notice is posted; a change is logged (`Party <id> friendly fire`).
+no notice is posted; a change is logged (`Party <id> friendly fire`). It
+governs harm alone: members heal each other whatever it says
+([Damage](damage.md#heals)).
 `PartySync::GetParty` gives the game thread the party with it for
 [Damage](damage.md#capture); `View::friendlyFire` gives it to the overlay.
 
@@ -248,10 +250,11 @@ server's `max_players_per_address` need it raised.
   `status`. A party state, with its friendly fire, and a party chat line every
   bot receives are printed once.
 - `ff on|off` sets the party's friendly fire as its leader. `hit [name] <share>
-  [melee|bash|arrow|spell] [power] [poison]` sends a [`Hit`](network.md#hits)
-  to the target or a named member, the share in reference healths (0.2 is a
-  fifth), with the `REFERENCE_HEALTH` basis and a sequence per connection; a
-  `spell` hit carries the share as one instant `FIRE` effect and takes no
+  [melee|bash|arrow|spell|heal] [power] [poison]` sends a
+  [`Hit`](network.md#hits) to the target or a named member, the share in
+  reference healths (0.2 is a fifth), with the `REFERENCE_HEALTH` basis and a
+  sequence per connection; a `spell` hit carries the share as one instant
+  `FIRE` effect and a `heal` as one instant `HEALTH` effect, and neither takes
   `power`. `poison`, on a melee hit or arrow, adds a player-made poison item of
   `AlchParalysis` (5 s) and `AlchDamageStaminaRavage` (50), which the victim
   casts natively ([Weapon items](damage.md#weapon-items)). A hit the bot
@@ -303,7 +306,8 @@ server's `max_players_per_address` need it raised.
     a member's panel shows only a leave button, which takes that member out.
 13. On a server that allows party damage, the leader's party manager has a
     friendly fire switch, on for a new party; turning it off stops members'
-    hits from landing ([Damage](damage.md#acceptance-criteria)). A member sees
+    hits from landing but not their heals
+    ([Damage](damage.md#acceptance-criteria)). A member sees
     no switch and no notice. On a server that forbids it, no switch shows.
 14. A member's actor and mount block the local player, stop the player's
     arrows, and are blocked by a walking NPC; a player outside the party,

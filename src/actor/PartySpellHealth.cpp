@@ -1,5 +1,6 @@
 #include "actor/PartySpellHealth.h"
 #include "actor/ActorConstants.h"
+#include "actor/GameplayPolicy.h"
 #include "actor/HitApplication.h"
 #include "actor/SpellIsolation.h"
 #include "runtime/Profiling.h"
@@ -33,6 +34,18 @@ namespace PartySpellHealth
             return caster && SpellIsolation::GetRemoteSourceActor(caster.get());
         }
 
+        // The member's party hit carries a remote effect's health loss, and its heal the health
+        // a heal effect restores. A gain from anything else, such as a fortify, stays native.
+        bool IsSyncedChange(const RE::ValueModifierEffect& a_effect, float a_value)
+        {
+            if (a_value < 0.0F)
+            {
+                return true;
+            }
+            const auto* base = a_value > 0.0F ? a_effect.GetBaseObject() : nullptr;
+            return base && GameplayPolicy::IsHealEffect(*base);
+        }
+
         // ValueModifierEffect::ModifyActorValue (vfunc 0x20, ID 35086, SE 34286) applies
         // every value modifier archetype's change: health loss through Actor::DoDamage,
         // anything else through the damage or temporary modifier. Its own vtable slot
@@ -48,8 +61,8 @@ namespace PartySpellHealth
                 RE::ValueModifierEffect* a_effect, RE::Actor* a_actor, float a_value, RE::ActorValue a_actorValue)
             {
                 const auto actorValue = a_actorValue == RE::ActorValue::kNone ? a_effect->actorValue : a_actorValue;
-                if (a_value < 0.0F && actorValue == RE::ActorValue::kHealth && a_actor->IsPlayerRef()
-                    && !HitApplication::IsDamageSpell(a_effect->spell))
+                if (a_value != 0.0F && actorValue == RE::ActorValue::kHealth && a_actor->IsPlayerRef()
+                    && !HitApplication::IsHitSpell(a_effect->spell) && IsSyncedChange(*a_effect, a_value))
                 {
                     PROFILE_HOOK(s_healthProfile);
                     if (IsRemoteEffect(*a_effect))
@@ -58,7 +71,7 @@ namespace PartySpellHealth
                         if (const auto count = ++cutCount; ActorConstants::ShouldLogOccurrence(count))
                         {
                             const auto* base = a_effect->GetBaseObject();
-                            logs::debug("Cut remote spell health damage on the player: spell={:08X} effect={:08X} "
+                            logs::debug("Cut remote spell health change on the player: spell={:08X} effect={:08X} "
                                         "value={:.2f} count={}",
                                 a_effect->spell ? a_effect->spell->GetFormID() : 0, base ? base->GetFormID() : 0,
                                 a_value, count);

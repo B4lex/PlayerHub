@@ -1933,7 +1933,9 @@ the game thread. The [player menu](#party-items) and the
   A member's [role](#roles) mark stands before its name, as in the
   [player list](#player-list): the roster's role for a connected member whose entry has the same session, else the one its
   `PartyState` identity carries, looked up again only when the party's or
-  the roster's revision changes, and faded with an offline name. Under each
+  the roster's revision changes. A disconnected member's name, crown, and
+  role mark look as a connected member's; only the offline mark sets the
+  row apart, as the down mark does. Under each
   name is a health bar that follows
   `PartyVitals` ([Party](party.md#health)), without health for a
   disconnected member.

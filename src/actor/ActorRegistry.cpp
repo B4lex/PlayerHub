@@ -72,6 +72,8 @@ namespace ActorRegistry
             float attackSpeedScale{ 1.0F };
             // Unset for an actor that takes no aim, such as a mount.
             std::optional<float> lookPitch;
+            // The actor its Target Actor spells target; empty for none.
+            RE::ObjectRefHandle castTarget;
             bool landingCompletionObservationAllowed{ false };
             bool observeJumpLandEndEvent{ false };
             bool observeWeaponTransitionEndEvent{ false };
@@ -642,6 +644,23 @@ namespace ActorRegistry
         const auto lock = LockSharedUnlessMainThread();
         const auto* registration = Find(a_actor);
         return registration ? registration->lookPitch : std::nullopt;
+    }
+
+    void SetCastTarget(const RemoteActor& a_remote, RE::ObjectRefHandle a_target)
+    {
+        SetShared(a_remote, &Registration::castTarget, a_target);
+    }
+
+    RE::ObjectRefHandle GetCastTarget(const RE::Actor* a_actor)
+    {
+        if (!a_actor)
+        {
+            return {};
+        }
+
+        const auto lock = LockSharedUnlessMainThread();
+        const auto* registration = Find(a_actor);
+        return registration ? registration->castTarget : RE::ObjectRefHandle{};
     }
 
     std::optional<GraphInput> FindGraphInput(const RE::IAnimationGraphManagerHolder* a_holder)
