@@ -438,7 +438,9 @@ its self effects on the caster, and its projectiles, beams, and sprays in
 flight. None of it acts on or marks the peer's world
 ([Spell world isolation](#spell-world-isolation)).
 
-While `[Gameplay] ShowSpellEffects` is on, a hand holding a fire-and-forget
+While the remote player's spells show (`[Gameplay] ShowSpellEffects`, or
+always for a party member: [Hidden effects](#spell-world-isolation)), a hand
+holding a fire-and-forget
 or concentration `SpellItem` that the receiver has holds the receiver's own
 version of that spell (a native hand),
 whose own data picks the clips and whose fire runs natively. Any other spell
@@ -554,7 +556,7 @@ native hand's. Non-goals: the staff's charge, which the source spends alone.
   that casts nothing carries neither. The cast and release fields come from
   the staff's caster as for a spell hand.
 - **Resolution.** `SpellStandIn::ResolveStaff` resolves the enchantment as
-  `Resolve` resolves a spell hand's spell: while `ShowSpellEffects` is on, the
+  `Resolve` resolves a spell hand's spell: while the player's spells show, the
   receiver's version of a fire-and-forget or concentration staff enchantment
   casts natively; otherwise the staff casts a stand-in with that
   enchantment's look and cast shape, the sent look, or Healing Hands' look.
@@ -600,12 +602,14 @@ fire applies.
   without a form. If the art or light exists but cannot be referenced, neither
   is sent, since a partial look would read as a spell without that part.
 - **Resolution** (`SpellStandIn::Resolve`), in order:
-  1. Outside a vampire lord's hands, while `[Gameplay] ShowSpellEffects` is
-     on, the spell resolves to a `SpellItem` of type spell, fire-and-forget or
-     concentration: the hand holds it, the receiver's version (`native`).
-     `EquipmentSync::EnsureResolved` resolves the hands again when the setting
+  1. Outside a vampire lord's hands, while the player's spells show
+     ([Hidden effects](#spell-world-isolation)), the spell resolves to a
+     `SpellItem` of type spell, fire-and-forget or concentration: the hand
+     holds it, the receiver's version (`native`).
+     `EquipmentSync::EnsureResolved` resolves the hands again when that
      differs from the value they were resolved with
-     (`RemoteState::resolvedNativeSpells`).
+     (`RemoteState::resolvedNativeSpells`), as when the setting changes or the
+     player joins or leaves the party.
   2. It resolves to another `SpellItem` or a `ScrollItem`: a stand-in with its
      art, light, sounds, and cast shape, as the receiver's version, so the
      receiver's visual mods apply. A scroll keeps a stand-in because
@@ -824,7 +828,8 @@ ends the ownership.
   `selectedPower` holds the shout from its start, and the dialogue hook
   passes the shout topics
   ([Remote actor](remote-actor.md#reaction-suppression)).
-- **Hidden effects.** While `[Gameplay] ShowShoutEffects` is off, the shout
+- **Hidden effects.** While the player's shouts are hidden
+  (`[Gameplay] ShowShoutEffects` off, outside the party), the shout
   starts, charges, speaks its words, and plays its release clip as above,
   and its fire is suppressed ([Isolation](#isolation)); `CastPower` casts no
   power.
@@ -1008,8 +1013,9 @@ actor; and spawned hazards, which are placed once when their effect starts.
   ninth makes the oldest take effect.
 - **Resolution.** Each effect resolves by its reference to the receiver's
   `EffectSetting`; one the receiver lacks or does not class as presented is
-  skipped and logged. While `[Gameplay] ShowSpellEffects` is off nothing
-  resolves, so every applied effect is removed.
+  skipped and logged. While the player's spells are hidden
+  ([Hidden effects](#spell-world-isolation)) nothing resolves, so every
+  applied effect is removed.
 - **Application.** `EffectPresentation` keeps one runtime spell per effect, a
   copy of Candlelight (`Skyrim.esm` `0x043324`, one effect without conditions)
   whose effect entry and name are replaced by the effect's. Its casting type follows the effect's, so
@@ -1029,7 +1035,7 @@ actor; and spawned hazards, which are placed once when their effect starts.
   `kMaximumReapplies` (3) times, one per check; a failed application counts
   as one. A new actor starts with
   nothing applied.
-- **One owner.** While `ShowSpellEffects` is on, the `AddTarget` hook drops a
+- **One owner.** While the player's spells show, the `AddTarget` hook drops a
   presented effect from any other source on a remote actor itself: a native
   spell's or power's fire, its race's abilities, and its worn enchantments,
   logging `Dropped remote actor effect that effect sync presents`. So an
@@ -1049,7 +1055,7 @@ entry detour is ID 34407 (SE 33629).
 | Hook | Effect for a remote actor |
 | --- | --- |
 | `ArrowReleaseHandler::ExecuteHandler` (`arrowRelease`) | Returns handled without launching the arrow or spending ammo |
-| Spell fire (ID 34407, entry detour), from `MLh_SpellFire_Event`/`MRh_SpellFire_Event`, `Voice_SpellFire_Event`, and a casting caster's update | A native spell whose effects show (`GameplayPolicy::ShowsNativeFire`: `ShowShoutEffects` for a shout's or power's spell, `ShowSpellEffects` for any other) runs the original: cost, application or launch, casting state 6 (`Remote actor native spell fire`, throttled). A stand-in, a native spell whose effects are hidden, or the voice spell of a shout under voice fire suppression ([Shouts and powers](#shout-and-power-receiver)) returns true without spending cost, applying or launching the spell, or entering casting state 6; a cast that is not concentration, running on a caster under cast or voice ownership ([Spells](#spells), [Shouts and powers](#shout-and-power-receiver)), is finished with `FinishCast`, as the skipped `FindTargets` (ID 34410) ends it. The voice caster's fire handler (ID 42818) then enters `kPostcast` as after a fired shout |
+| Spell fire (ID 34407, entry detour), from `MLh_SpellFire_Event`/`MRh_SpellFire_Event`, `Voice_SpellFire_Event`, and a casting caster's update | A native spell whose effects show (`GameplayPolicy::ShowsNativeFire`: always for a party member's, otherwise `ShowShoutEffects` for a shout's or power's spell and `ShowSpellEffects` for any other) runs the original: cost, application or launch, casting state 6 (`Remote actor native spell fire`, throttled). A stand-in, a native spell whose effects are hidden, or the voice spell of a shout under voice fire suppression ([Shouts and powers](#shout-and-power-receiver)) returns true without spending cost, applying or launching the spell, or entering casting state 6; a cast that is not concentration, running on a caster under cast or voice ownership ([Spells](#spells), [Shouts and powers](#shout-and-power-receiver)), is finished with `FinishCast`, as the skipped `FindTargets` (ID 34410) ends it. The voice caster's fire handler (ID 42818) then enters `kPostcast` as after a fired shout |
 | `ActorMagicCaster::CastSpellImmediate` (vfunc 1) | Does not cast, except on the caster whose native spell fire is running on that thread (a `thread_local`), in case the fire applies a self spell through it, an [active effect](#active-effects) spell, and a [party hit's damage spell](damage.md#application) |
 | `ActorMagicCaster::CheckCast` (vfunc 0xA) | Returns true with `kOK`, so magicka or the casting-disabled flag never interrupt |
 
@@ -1254,10 +1260,17 @@ so the hooks read them on any thread and a change applies from the next pass.
   outside `kActorScriptEffects`, such as Transmute, and a shout's or power's
   spawned hazard, such as Storm Call's weather. HitData processing always
   drops a remote aggressor's hit on a remote actor.
-- **Hidden effects.** `ShowSpellEffects` off makes every hand a stand-in
+- **Hidden effects.** The `[Gameplay]` show settings apply to remote players
+  outside the local player's party; a party member's spells and shouts always
+  show, whatever the settings and friendly fire, so in a party nothing is
+  hidden. `SyncCoordinator::SyncPeer` marks each peer's actor every pass
+  (`ActorRegistry::SetPartyMember`, also kept on `RemoteActor::partyMember`
+  for its next registration), and `GameplayPolicy::ShowsSpellEffects` and
+  `ShowsShoutEffects` take the actor or its membership. For anyone else,
+  `ShowSpellEffects` off makes every hand a stand-in
   ([Spell look](#spell-look)), the spell fire hook suppresses a native
   hand's fire until the hands are resolved again, and no
-  [active effect](#active-effects) is applied. `ShowShoutEffects` off
+  [active effect](#active-effects) is applied; `ShowShoutEffects` off
   suppresses a shout's fire and casts no power
   ([Shout and power receiver](#shout-and-power-receiver)).
 
@@ -1514,7 +1527,7 @@ Native hands ([Spells](#spells)):
     changes space, and after the actor respawns. An effect ends on peers when
     the source's ends, including invisibility that an attack breaks. A peer
     without the effect shows nothing for it, and `ShowSpellEffects` off shows
-    none.
+    none for a player outside the party.
 
 ## Known limitations
 

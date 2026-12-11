@@ -4,6 +4,7 @@
 #include "actor/DamageScale.h"
 #include "actor/SpellIsolation.h"
 #include "forms/FormLookup.h"
+#include "forms/RuntimeMagicItem.h"
 #include "runtime/Profiling.h"
 
 #include <algorithm>
@@ -33,7 +34,7 @@ namespace HitCapture
         struct Capture
         {
             Target target;
-            // Only effects and effectCount: the melee weapon's, read before the engine spends them.
+            // Only effects, effectCount, and items: the melee weapon's, read before the engine spends them.
             Multiplayer::Hit weaponEffects;
             bool measured{ false };
         };
@@ -74,12 +75,14 @@ namespace HitCapture
 
         PROFILE_HOOK_COUNTER(s_captureProfile, "party hit capture");
 
+        // Absorb effects, such as Vampiric Drain and Absorb Health enchantments, damage health like
+        // value modifiers; their native health loss on the victim is cut like any other.
         std::optional<Multiplayer::HitEffectType> ClassifyEffect(const RE::EffectSetting& a_effect)
         {
             using Archetype = RE::EffectSetting::Archetype;
             const auto archetype = a_effect.GetArchetype();
             if ((archetype != Archetype::kValueModifier && archetype != Archetype::kDualValueModifier
-                    && archetype != Archetype::kPeakValueModifier)
+                    && archetype != Archetype::kPeakValueModifier && archetype != Archetype::kAbsorb)
                 || a_effect.data.primaryAV != RE::ActorValue::kHealth
                 || (!a_effect.IsDetrimental() && !a_effect.IsHostile()))
             {
@@ -150,13 +153,45 @@ namespace HitCapture
             }
         }
 
+        // The item the victim casts natively: a plugin's by reference, a player-made one by its
+        // effects, which the victim rebuilds.
+        void AddItem(const RE::MagicItem* a_item, bool a_poison, Multiplayer::Hit& a_hit)
+        {
+            if (!a_item || a_hit.items.size() >= Multiplayer::kMaximumHitItems)
+            {
+                return;
+            }
+            Multiplayer::HitItem item{ .poison = a_poison };
+            if (!a_item->IsDynamicForm())
+            {
+                if (auto reference = FormLookup::MakeFormReference(a_item))
+                {
+                    item.item = std::move(*reference);
+                    a_hit.items.push_back(std::move(item));
+                }
+                return;
+            }
+            item.effects = RuntimeMagicItem::ReadEffects(*a_item);
+            if (!item.effects.empty())
+            {
+                a_hit.items.push_back(std::move(item));
+            }
+        }
+
+        void CaptureItem(const RE::MagicItem* a_item, bool a_poison, float a_yardstick, RE::TESObjectREFR* a_target,
+            RE::TESObjectREFR* a_caster, Multiplayer::Hit& a_hit)
+        {
+            AddEffects(a_item, a_poison, a_yardstick, a_target, a_caster, a_hit);
+            AddItem(a_item, a_poison, a_hit);
+        }
+
         void CaptureWeaponEffects(const RE::InventoryEntryData& a_weapon, float a_yardstick,
             RE::TESObjectREFR* a_target, RE::TESObjectREFR* a_caster, Multiplayer::Hit& a_hit)
         {
             const auto charge = a_weapon.GetEnchantmentCharge();
             if (!charge || *charge > 0.0)
             {
-                AddEffects(a_weapon.GetEnchantment(), false, a_yardstick, a_target, a_caster, a_hit);
+                CaptureItem(a_weapon.GetEnchantment(), false, a_yardstick, a_target, a_caster, a_hit);
             }
             if (a_weapon.extraLists)
             {
@@ -165,7 +200,7 @@ namespace HitCapture
                     const auto* poison = list ? list->GetByType<RE::ExtraPoison>() : nullptr;
                     if (poison && poison->count > 0)
                     {
-                        AddEffects(poison->poison, true, a_yardstick, a_target, a_caster, a_hit);
+                        CaptureItem(poison->poison, true, a_yardstick, a_target, a_caster, a_hit);
                         break;
                     }
                 }
@@ -237,13 +272,14 @@ namespace HitCapture
                 const auto& data = arrow->GetArrowRuntimeData();
                 const auto target = a_hitData.target.get();
                 const auto aggressor = a_hitData.aggressor.get();
-                AddEffects(data.enchantItem, false, yardstick, target.get(), aggressor.get(), hit);
-                AddEffects(data.poison, true, yardstick, target.get(), aggressor.get(), hit);
+                CaptureItem(data.enchantItem, false, yardstick, target.get(), aggressor.get(), hit);
+                CaptureItem(data.poison, true, yardstick, target.get(), aggressor.get(), hit);
             }
             else
             {
                 hit.effects = capture->weaponEffects.effects;
                 hit.effectCount = capture->weaponEffects.effectCount;
+                hit.items = std::move(capture->weaponEffects.items);
             }
             Neutralize(a_hitData);
             if (auto* target = a_hitData.target.get().get())
@@ -251,10 +287,10 @@ namespace HitCapture
                 ActorRegistry::MarkPartyHit(target);
             }
             logs::debug("Captured party hit: target={} kind={} share={:.4f} damage={:.2f} yardstick={:.1f} level={} "
-                        "flags={:#x} effects={} stagger={:.2f}",
+                        "flags={:#x} effects={} items={} stagger={:.2f}",
                 static_cast<unsigned long long>(hit.session), Multiplayer::GetHitKindName(hit.kind), hit.physical,
                 physical, yardstick, capture->target.level, hit.flags, Multiplayer::DescribeHitEffects(hit),
-                hit.stagger);
+                Multiplayer::DescribeHitItems(hit), hit.stagger);
             const std::scoped_lock lock{ s_lock };
             if (s_queue.size() < kMaximumQueuedHits)
             {

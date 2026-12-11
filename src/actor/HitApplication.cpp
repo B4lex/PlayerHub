@@ -3,6 +3,7 @@
 #include "actor/PlayerDown.h"
 #include "forms/DynamicForm.h"
 #include "forms/FormLookup.h"
+#include "forms/RuntimeMagicItem.h"
 #include "runtime/GameThread.h"
 
 #include <algorithm>
@@ -64,6 +65,9 @@ namespace HitApplication
         // The same spells for the isolation hooks on any thread.
         std::mutex s_spellIDsLock;
         std::vector<RE::FormID> s_spellIDs;
+
+        // The item Apply casts, for the isolation hooks while its targets are added on this thread.
+        thread_local const RE::MagicItem* t_castItem = nullptr;
 
         bool IsLocalVictim(const RE::TESObjectREFR* a_target)
         {
@@ -192,15 +196,95 @@ namespace HitApplication
             return spell;
         }
 
+        // A plugin's enchantment or poison, or a player-made one rebuilt from the effects this game
+        // has.
+        RE::MagicItem* ResolveItem(const Multiplayer::HitItem& a_item)
+        {
+            if (!a_item.item.IsEmpty())
+            {
+                auto* form = FormLookup::ResolveForm(a_item.item);
+                if (a_item.poison)
+                {
+                    auto* poison = form ? form->As<RE::AlchemyItem>() : nullptr;
+                    return poison && poison->IsPoison() ? poison : nullptr;
+                }
+                return form ? form->As<RE::EnchantmentItem>() : nullptr;
+            }
+            return RuntimeMagicItem::Get(
+                a_item.poison ? RuntimeMagicItem::Kind::kPoison : RuntimeMagicItem::Kind::kEnchantment, a_item.effects);
+        }
+
+        // The magic caster's cast without an animation (ID 34409, SE 33631), as the weapon effects
+        // call (ID 38748, SE 37799) applies a hit's weapon items: the enchantment through the
+        // hand's caster and the poison through the instant caster, with the weapon as the source.
+        // A contact item adds its target at once (FindTargets, ID 34410) without spell fire.
+        bool CastItem(RE::Actor& a_standIn, RE::PlayerCharacter& a_player, RE::MagicItem& a_item, bool a_poison,
+            bool a_leftHand, RE::TESBoundObject* a_weapon)
+        {
+            using Source = RE::MagicSystem::CastingSource;
+            auto* caster = a_standIn.GetMagicCaster(
+                a_poison ? Source::kInstant : (a_leftHand ? Source::kLeftHand : Source::kRightHand));
+            if (!caster)
+            {
+                return false;
+            }
+            using func_t = bool(RE::MagicCaster*, RE::MagicItem*, RE::TESObjectREFR*, RE::TESBoundObject*, bool);
+            static REL::Relocation<func_t> func{ RELOCATION_ID(33631, 34409) };
+            // As VoicePresentation::CastPower: a stand-in holds kCastingDisabled while it does
+            // not own its cast animation.
+            auto& flags = a_standIn.GetActorRuntimeData().boolFlags;
+            const bool castingDisabled = flags.all(RE::Actor::BOOL_FLAGS::kCastingDisabled);
+            flags.reset(RE::Actor::BOOL_FLAGS::kCastingDisabled);
+            t_castItem = std::addressof(a_item);
+            const bool cast = func(caster, std::addressof(a_item), std::addressof(a_player), a_weapon, false);
+            t_castItem = nullptr;
+            if (castingDisabled)
+            {
+                flags.set(RE::Actor::BOOL_FLAGS::kCastingDisabled);
+            }
+            return cast;
+        }
+
+        struct CastItems
+        {
+            bool enchantment{ false };
+            bool poison{ false };
+        };
+
+        // A melee hit's or arrow's enchantment and poison act natively on the player: their
+        // shaders, sounds, stamina and magicka damage, paralysis, and any other effect, with the
+        // player's resistances. PartySpellHealth cuts their health damage, which the hit's
+        // effects carry.
+        CastItems ApplyItems(RE::PlayerCharacter& a_player, RE::Actor& a_standIn, const Multiplayer::Hit& a_hit)
+        {
+            CastItems cast;
+            if (a_hit.items.empty())
+            {
+                return cast;
+            }
+            auto* weapon = a_hit.weapon ? FormLookup::ResolveForm<RE::TESObjectWEAP>(*a_hit.weapon) : nullptr;
+            const bool leftHand = (a_hit.flags & Multiplayer::HitFlags::kLeftHand) != 0;
+            for (const auto& entry : a_hit.items)
+            {
+                auto* item = ResolveItem(entry);
+                const bool landed = item && CastItem(a_standIn, a_player, *item, entry.poison, leftHand, weapon);
+                (entry.poison ? cast.poison : cast.enchantment) |= landed;
+                logs::debug("Party hit item: poison={} item={:08X} cast={}", entry.poison,
+                    item ? item->GetFormID() : 0, landed);
+            }
+            return cast;
+        }
+
         // The magnitude override is per second over the spell's duration, as the effects'
         // own magnitudes are. The stand-in casts them, so ActiveEffect::AdjustForPerks (ID 34053)
         // runs the player's incoming entry points but none of its own caster ones, which a
-        // self cast would add to the damage it takes. A spell hit's are silent: the member's
-        // native spell presents it.
-        void ApplyEffects(
-            RE::PlayerCharacter& a_player, RE::Actor& a_standIn, const Multiplayer::Hit& a_hit, float a_yardstick)
+        // self cast would add to the damage it takes. They are silent where the native spell or
+        // weapon item presents the hit: a spell hit's, a poison's beside its cast poison, and the
+        // enchantment types beside its cast enchantment.
+        void ApplyEffects(RE::PlayerCharacter& a_player, RE::Actor& a_standIn, const Multiplayer::Hit& a_hit,
+            float a_yardstick, CastItems a_cast)
         {
-            const bool silent = a_hit.kind == Multiplayer::HitKind::kSpell;
+            const bool spellHit = a_hit.kind == Multiplayer::HitKind::kSpell;
             auto* caster = a_standIn.GetMagicCaster(RE::MagicSystem::CastingSource::kInstant);
             if (!caster)
             {
@@ -210,6 +294,8 @@ namespace HitApplication
             {
                 const auto& effect = a_hit.effects[i];
                 const auto seconds = static_cast<std::uint32_t>(std::lround(effect.durationSeconds));
+                const bool silent = spellHit
+                    || (effect.type == Multiplayer::HitEffectType::kPoison ? a_cast.poison : a_cast.enchantment);
                 auto* spell = GetSpell(effect.type, seconds, silent);
                 if (!spell)
                 {
@@ -401,20 +487,26 @@ namespace HitApplication
             CallActorHit(&a_standIn, &a_player, nullptr, (a_hit.flags & Multiplayer::HitFlags::kLeftHand) != 0);
             t_context = nullptr;
         }
-        ApplyEffects(a_player, a_standIn, a_hit, yardstick);
+        const auto cast = ApplyItems(a_player, a_standIn, a_hit);
+        ApplyEffects(a_player, a_standIn, a_hit, yardstick, cast);
 
         // A lethal hit leaves its kill queued; PlayerDown catches it and puts the player down.
         const auto healthAfter = a_player.AsActorValueOwner()->GetActorValue(RE::ActorValue::kHealth);
         logs::debug("Applied party hit {} from {}: kind={} share={:.4f} damage={:.2f} yardstick={:.1f} blocked={} "
-                    "health={:.1f}->{:.1f} effects={} lethal={}",
+                    "health={:.1f}->{:.1f} effects={} items={} lethal={}",
             a_hit.sequence, static_cast<unsigned long long>(a_hit.session), Multiplayer::GetHitKindName(a_hit.kind),
             a_hit.physical, context.damage, yardstick, context.blocked, healthBefore, healthAfter,
-            Multiplayer::DescribeHitEffects(a_hit), healthAfter <= 0.0F);
+            Multiplayer::DescribeHitEffects(a_hit), Multiplayer::DescribeHitItems(a_hit), healthAfter <= 0.0F);
     }
 
     bool IsNetworkHit(const RE::Actor* a_aggressor, const RE::TESObjectREFR* a_target)
     {
         return t_context && a_aggressor == t_context->standIn && IsLocalVictim(a_target);
+    }
+
+    bool IsCastItem(const RE::MagicItem* a_item)
+    {
+        return a_item && a_item == t_castItem;
     }
 
     bool IsDamageSpell(const RE::MagicItem* a_item)

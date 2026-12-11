@@ -13,7 +13,10 @@ func validHit() *pb.Hit {
 		Weapon: &pb.FormRef{Plugin: "Skyrim.esm", FormId: 0x12EB7}, WeaponType: 1,
 		Effects: []*pb.HitEffect{{Type: pb.HitEffectType_HIT_EFFECT_TYPE_FIRE, Amount: 100, DurationMs: 0},
 			{Type: pb.HitEffectType_HIT_EFFECT_TYPE_POISON, Amount: MaximumHitShare,
-				DurationMs: MaximumHitEffectDuration}}}
+				DurationMs: MaximumHitEffectDuration}},
+		Items: []*pb.HitItem{{Item: &pb.FormRef{Plugin: "Skyrim.esm", FormId: 0x1C4F1}},
+			{Poison: true, Effects: []*pb.ItemEffect{{Effect: &pb.FormRef{Plugin: "Skyrim.esm", FormId: 0x73F30},
+				Magnitude: MaximumItemEffectValue, Area: 0, Duration: 10}}}}}
 }
 
 func TestHit(t *testing.T) {
@@ -51,12 +54,51 @@ func TestHit(t *testing.T) {
 		"effect empty":    effect(&pb.HitEffect{Type: pb.HitEffectType_HIT_EFFECT_TYPE_FROST}),
 		"effect amount":   effect(&pb.HitEffect{Type: pb.HitEffectType_HIT_EFFECT_TYPE_FROST, Amount: MaximumHitShare + 1}),
 		"effect duration": effect(&pb.HitEffect{Type: pb.HitEffectType_HIT_EFFECT_TYPE_FROST, Amount: 1, DurationMs: MaximumHitEffectDuration + 1}),
+		"items": func(h *pb.Hit) {
+			for len(h.Items) <= MaximumHitItems {
+				h.Items = append(h.Items, h.Items[0])
+			}
+		},
+		"items on a bash":      func(h *pb.Hit) { h.Kind = pb.HitKind_HIT_KIND_BASH },
+		"item empty":           item(&pb.HitItem{}),
+		"item and effects":     item(&pb.HitItem{Item: itemForm(), Effects: []*pb.ItemEffect{itemEffect()}}),
+		"item form":            item(&pb.HitItem{Item: &pb.FormRef{FormId: 1}}),
+		"item effects":         item(&pb.HitItem{Effects: make([]*pb.ItemEffect, MaximumItemEffects+1)}),
+		"item effect missing":  item(&pb.HitItem{Effects: []*pb.ItemEffect{{Magnitude: 1}}}),
+		"item effect negative": itemEffectChange(func(e *pb.ItemEffect) { e.Magnitude = -1 }),
+		"item effect large":    itemEffectChange(func(e *pb.ItemEffect) { e.Magnitude = MaximumItemEffectValue * 2 }),
+		"item effect area":     itemEffectChange(func(e *pb.ItemEffect) { e.Area = MaximumItemEffectValue + 1 }),
+		"item effect duration": itemEffectChange(func(e *pb.ItemEffect) { e.Duration = MaximumItemEffectValue + 1 }),
 	} {
 		hit := validHit()
 		change(hit)
 		if err := Hit(hit); err != ErrHit {
 			t.Errorf("%s: got %v", name, err)
 		}
+	}
+}
+
+func itemForm() *pb.FormRef { return &pb.FormRef{Plugin: "Skyrim.esm", FormId: 0x1C4F1} }
+
+func itemEffect() *pb.ItemEffect {
+	return &pb.ItemEffect{Effect: &pb.FormRef{Plugin: "Skyrim.esm", FormId: 0x73F30}, Magnitude: 1, Duration: 10}
+}
+
+func item(i *pb.HitItem) func(*pb.Hit) {
+	return func(h *pb.Hit) { h.Items = []*pb.HitItem{i} }
+}
+
+func itemEffectChange(change func(*pb.ItemEffect)) func(*pb.Hit) {
+	e := itemEffect()
+	change(e)
+	return item(&pb.HitItem{Effects: []*pb.ItemEffect{e}})
+}
+
+func TestArrowHitCarriesItems(t *testing.T) {
+	hit := validHit()
+	hit.Kind = pb.HitKind_HIT_KIND_ARROW
+	if err := Hit(hit); err != nil {
+		t.Fatalf("arrow hit with items rejected: %v", err)
 	}
 }
 
@@ -77,6 +119,7 @@ func TestSpellHitCarriesEffectsOnly(t *testing.T) {
 		"weapon":      func(h *pb.Hit) { h.Weapon = &pb.FormRef{Plugin: "Skyrim.esm", FormId: 0x12EB7} },
 		"weapon type": func(h *pb.Hit) { h.WeaponType = 1 },
 		"no effects":  func(h *pb.Hit) { h.Effects = nil },
+		"items":       item(&pb.HitItem{Item: itemForm()}),
 	} {
 		hit := validSpellHit()
 		change(hit)

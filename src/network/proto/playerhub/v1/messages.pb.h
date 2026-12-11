@@ -293,6 +293,27 @@ typedef struct _playerhub_v1_HitEffect {
     uint32_t duration_ms;
 } playerhub_v1_HitEffect;
 
+/* One effect of a player-made enchantment or poison, at the item's own values. */
+typedef struct _playerhub_v1_ItemEffect {
+    bool has_effect;
+    playerhub_v1_FormRef effect;
+    float magnitude;
+    uint32_t area;
+    uint32_t duration;
+    float cost;
+} playerhub_v1_ItemEffect;
+
+/* A weapon's enchantment or poison that landed with a melee hit or arrow, which the victim casts
+ natively from the attacker's actor. Its health damage travels in Hit.effects. */
+typedef struct _playerhub_v1_HitItem {
+    bool poison;
+    /* A plugin's item, or the effects of one a player made; never both. */
+    bool has_item;
+    playerhub_v1_FormRef item;
+    pb_size_t effects_count;
+    playerhub_v1_ItemEffect effects[8];
+} playerhub_v1_HitItem;
+
 /* From a client: a hit it dealt. From the server: a hit the recipient took, with session_id the
  attacker's and age_ms set. */
 typedef struct _playerhub_v1_Hit {
@@ -315,6 +336,8 @@ typedef struct _playerhub_v1_Hit {
     playerhub_v1_FormRef weapon;
     uint32_t weapon_type;
     uint32_t age_ms;
+    pb_size_t items_count;
+    playerhub_v1_HitItem items[2];
 } playerhub_v1_Hit;
 
 typedef struct _playerhub_v1_ClientMessage {
@@ -669,6 +692,8 @@ extern "C" {
 
 #define playerhub_v1_HitEffect_type_ENUMTYPE playerhub_v1_HitEffectType
 
+
+
 #define playerhub_v1_Hit_kind_ENUMTYPE playerhub_v1_HitKind
 #define playerhub_v1_Hit_basis_ENUMTYPE playerhub_v1_HitBasis
 
@@ -735,7 +760,9 @@ extern "C" {
 #define playerhub_v1_PartyVitals_init_default    {0, 0, 0}
 #define playerhub_v1_PartySettings_init_default  {0}
 #define playerhub_v1_HitEffect_init_default      {_playerhub_v1_HitEffectType_MIN, 0, 0}
-#define playerhub_v1_Hit_init_default            {0, 0, {0}, _playerhub_v1_HitKind_MIN, 0, _playerhub_v1_HitBasis_MIN, 0, 0, {playerhub_v1_HitEffect_init_default, playerhub_v1_HitEffect_init_default, playerhub_v1_HitEffect_init_default, playerhub_v1_HitEffect_init_default}, 0, false, playerhub_v1_FormRef_init_default, 0, 0}
+#define playerhub_v1_ItemEffect_init_default     {false, playerhub_v1_FormRef_init_default, 0, 0, 0, 0}
+#define playerhub_v1_HitItem_init_default        {0, false, playerhub_v1_FormRef_init_default, 0, {playerhub_v1_ItemEffect_init_default, playerhub_v1_ItemEffect_init_default, playerhub_v1_ItemEffect_init_default, playerhub_v1_ItemEffect_init_default, playerhub_v1_ItemEffect_init_default, playerhub_v1_ItemEffect_init_default, playerhub_v1_ItemEffect_init_default, playerhub_v1_ItemEffect_init_default}}
+#define playerhub_v1_Hit_init_default            {0, 0, {0}, _playerhub_v1_HitKind_MIN, 0, _playerhub_v1_HitBasis_MIN, 0, 0, {playerhub_v1_HitEffect_init_default, playerhub_v1_HitEffect_init_default, playerhub_v1_HitEffect_init_default, playerhub_v1_HitEffect_init_default}, 0, false, playerhub_v1_FormRef_init_default, 0, 0, 0, {playerhub_v1_HitItem_init_default, playerhub_v1_HitItem_init_default}}
 #define playerhub_v1_ClientMessage_init_default  {0, {playerhub_v1_Hello_init_default}}
 #define playerhub_v1_VoiceAccess_init_default    {"", 0, 0, {0, {0}}, 0}
 #define playerhub_v1_Welcome_init_default        {0, 0, "", {0, {0}}, false, playerhub_v1_VoiceAccess_init_default}
@@ -790,7 +817,9 @@ extern "C" {
 #define playerhub_v1_PartyVitals_init_zero       {0, 0, 0}
 #define playerhub_v1_PartySettings_init_zero     {0}
 #define playerhub_v1_HitEffect_init_zero         {_playerhub_v1_HitEffectType_MIN, 0, 0}
-#define playerhub_v1_Hit_init_zero               {0, 0, {0}, _playerhub_v1_HitKind_MIN, 0, _playerhub_v1_HitBasis_MIN, 0, 0, {playerhub_v1_HitEffect_init_zero, playerhub_v1_HitEffect_init_zero, playerhub_v1_HitEffect_init_zero, playerhub_v1_HitEffect_init_zero}, 0, false, playerhub_v1_FormRef_init_zero, 0, 0}
+#define playerhub_v1_ItemEffect_init_zero        {false, playerhub_v1_FormRef_init_zero, 0, 0, 0, 0}
+#define playerhub_v1_HitItem_init_zero           {0, false, playerhub_v1_FormRef_init_zero, 0, {playerhub_v1_ItemEffect_init_zero, playerhub_v1_ItemEffect_init_zero, playerhub_v1_ItemEffect_init_zero, playerhub_v1_ItemEffect_init_zero, playerhub_v1_ItemEffect_init_zero, playerhub_v1_ItemEffect_init_zero, playerhub_v1_ItemEffect_init_zero, playerhub_v1_ItemEffect_init_zero}}
+#define playerhub_v1_Hit_init_zero               {0, 0, {0}, _playerhub_v1_HitKind_MIN, 0, _playerhub_v1_HitBasis_MIN, 0, 0, {playerhub_v1_HitEffect_init_zero, playerhub_v1_HitEffect_init_zero, playerhub_v1_HitEffect_init_zero, playerhub_v1_HitEffect_init_zero}, 0, false, playerhub_v1_FormRef_init_zero, 0, 0, 0, {playerhub_v1_HitItem_init_zero, playerhub_v1_HitItem_init_zero}}
 #define playerhub_v1_ClientMessage_init_zero     {0, {playerhub_v1_Hello_init_zero}}
 #define playerhub_v1_VoiceAccess_init_zero       {"", 0, 0, {0, {0}}, 0}
 #define playerhub_v1_Welcome_init_zero           {0, 0, "", {0, {0}}, false, playerhub_v1_VoiceAccess_init_zero}
@@ -881,6 +910,14 @@ extern "C" {
 #define playerhub_v1_HitEffect_type_tag          1
 #define playerhub_v1_HitEffect_amount_tag        2
 #define playerhub_v1_HitEffect_duration_ms_tag   3
+#define playerhub_v1_ItemEffect_effect_tag       1
+#define playerhub_v1_ItemEffect_magnitude_tag    2
+#define playerhub_v1_ItemEffect_area_tag         3
+#define playerhub_v1_ItemEffect_duration_tag     4
+#define playerhub_v1_ItemEffect_cost_tag         5
+#define playerhub_v1_HitItem_poison_tag          1
+#define playerhub_v1_HitItem_item_tag            2
+#define playerhub_v1_HitItem_effects_tag         3
 #define playerhub_v1_Hit_sequence_tag            1
 #define playerhub_v1_Hit_session_id_tag          2
 #define playerhub_v1_Hit_kind_tag                4
@@ -892,6 +929,7 @@ extern "C" {
 #define playerhub_v1_Hit_weapon_tag              10
 #define playerhub_v1_Hit_weapon_type_tag         11
 #define playerhub_v1_Hit_age_ms_tag              12
+#define playerhub_v1_Hit_items_tag               13
 #define playerhub_v1_ClientMessage_hello_tag     1
 #define playerhub_v1_ClientMessage_enter_tag     2
 #define playerhub_v1_ClientMessage_exit_tag      3
@@ -1195,6 +1233,25 @@ X(a, STATIC,   SINGULAR, UINT32,   duration_ms,       3)
 #define playerhub_v1_HitEffect_CALLBACK NULL
 #define playerhub_v1_HitEffect_DEFAULT NULL
 
+#define playerhub_v1_ItemEffect_FIELDLIST(X, a) \
+X(a, STATIC,   OPTIONAL, MESSAGE,  effect,            1) \
+X(a, STATIC,   SINGULAR, FLOAT,    magnitude,         2) \
+X(a, STATIC,   SINGULAR, UINT32,   area,              3) \
+X(a, STATIC,   SINGULAR, UINT32,   duration,          4) \
+X(a, STATIC,   SINGULAR, FLOAT,    cost,              5)
+#define playerhub_v1_ItemEffect_CALLBACK NULL
+#define playerhub_v1_ItemEffect_DEFAULT NULL
+#define playerhub_v1_ItemEffect_effect_MSGTYPE playerhub_v1_FormRef
+
+#define playerhub_v1_HitItem_FIELDLIST(X, a) \
+X(a, STATIC,   SINGULAR, BOOL,     poison,            1) \
+X(a, STATIC,   OPTIONAL, MESSAGE,  item,              2) \
+X(a, STATIC,   REPEATED, MESSAGE,  effects,           3)
+#define playerhub_v1_HitItem_CALLBACK NULL
+#define playerhub_v1_HitItem_DEFAULT NULL
+#define playerhub_v1_HitItem_item_MSGTYPE playerhub_v1_FormRef
+#define playerhub_v1_HitItem_effects_MSGTYPE playerhub_v1_ItemEffect
+
 #define playerhub_v1_Hit_FIELDLIST(X, a) \
 X(a, STATIC,   SINGULAR, UINT32,   sequence,          1) \
 X(a, STATIC,   ONEOF,    UINT64,   (target,session_id,target.session_id),   2) \
@@ -1206,11 +1263,13 @@ X(a, STATIC,   REPEATED, MESSAGE,  effects,           8) \
 X(a, STATIC,   SINGULAR, UINT32,   stagger,           9) \
 X(a, STATIC,   OPTIONAL, MESSAGE,  weapon,           10) \
 X(a, STATIC,   SINGULAR, UINT32,   weapon_type,      11) \
-X(a, STATIC,   SINGULAR, UINT32,   age_ms,           12)
+X(a, STATIC,   SINGULAR, UINT32,   age_ms,           12) \
+X(a, STATIC,   REPEATED, MESSAGE,  items,            13)
 #define playerhub_v1_Hit_CALLBACK NULL
 #define playerhub_v1_Hit_DEFAULT NULL
 #define playerhub_v1_Hit_effects_MSGTYPE playerhub_v1_HitEffect
 #define playerhub_v1_Hit_weapon_MSGTYPE playerhub_v1_FormRef
+#define playerhub_v1_Hit_items_MSGTYPE playerhub_v1_HitItem
 
 #define playerhub_v1_ClientMessage_FIELDLIST(X, a) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (message,hello,message.hello),   1) \
@@ -1568,6 +1627,8 @@ extern const pb_msgdesc_t playerhub_v1_PartyKick_msg;
 extern const pb_msgdesc_t playerhub_v1_PartyVitals_msg;
 extern const pb_msgdesc_t playerhub_v1_PartySettings_msg;
 extern const pb_msgdesc_t playerhub_v1_HitEffect_msg;
+extern const pb_msgdesc_t playerhub_v1_ItemEffect_msg;
+extern const pb_msgdesc_t playerhub_v1_HitItem_msg;
 extern const pb_msgdesc_t playerhub_v1_Hit_msg;
 extern const pb_msgdesc_t playerhub_v1_ClientMessage_msg;
 extern const pb_msgdesc_t playerhub_v1_VoiceAccess_msg;
@@ -1625,6 +1686,8 @@ extern const pb_msgdesc_t playerhub_v1_ServerMessage_msg;
 #define playerhub_v1_PartyVitals_fields &playerhub_v1_PartyVitals_msg
 #define playerhub_v1_PartySettings_fields &playerhub_v1_PartySettings_msg
 #define playerhub_v1_HitEffect_fields &playerhub_v1_HitEffect_msg
+#define playerhub_v1_ItemEffect_fields &playerhub_v1_ItemEffect_msg
+#define playerhub_v1_HitItem_fields &playerhub_v1_HitItem_msg
 #define playerhub_v1_Hit_fields &playerhub_v1_Hit_msg
 #define playerhub_v1_ClientMessage_fields &playerhub_v1_ClientMessage_msg
 #define playerhub_v1_VoiceAccess_fields &playerhub_v1_VoiceAccess_msg
@@ -1672,9 +1735,11 @@ extern const pb_msgdesc_t playerhub_v1_ServerMessage_msg;
 #define playerhub_v1_Enter_size                  0
 #define playerhub_v1_Exit_size                   0
 #define playerhub_v1_HitEffect_size              14
-#define playerhub_v1_Hit_size                    387
+#define playerhub_v1_HitItem_size                2650
+#define playerhub_v1_Hit_size                    5693
 #define playerhub_v1_Inspect_size                6
 #define playerhub_v1_Inspection_size             828
+#define playerhub_v1_ItemEffect_size             294
 #define playerhub_v1_PartyAnswer_size            8
 #define playerhub_v1_PartyInviteClose_size       8
 #define playerhub_v1_PartyInvite_size            320

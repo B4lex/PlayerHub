@@ -26,6 +26,6 @@ namespace SpellStandIn
     // a_allowNative: the hand may hold the receiver's own version of the source's
     // spell, which casts natively, instead of a stand-in.
     [[nodiscard]] Resolution Resolve(const Multiplayer::EquipmentHand& a_hand, bool a_allowNative);
-    // What a staff hand casts, from its enchantment and look.
-    [[nodiscard]] Resolution ResolveStaff(const Multiplayer::EquipmentHand& a_hand);
+    // What a staff hand casts, from its enchantment and look; a_allowNative as for Resolve.
+    [[nodiscard]] Resolution ResolveStaff(const Multiplayer::EquipmentHand& a_hand, bool a_allowNative);
 }

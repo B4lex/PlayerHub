@@ -283,7 +283,7 @@ namespace EffectSync
 
     void SyncEffects(RemoteState& a_remote, Multiplayer::PeerSlot a_playerID, RemoteActor& a_remoteActor, float a_delta)
     {
-        Resolve(a_remote, a_playerID, GameplayPolicy::ShowsSpellEffects());
+        Resolve(a_remote, a_playerID, GameplayPolicy::ShowsSpellEffects(a_remoteActor.partyMember));
         a_remote.checkElapsed += FrameTime::Clamp(a_delta);
         const bool verify = a_remote.checkElapsed >= kCheckIntervalSeconds;
         if (!a_remote.dirty && !verify)
