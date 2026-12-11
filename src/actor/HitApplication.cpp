@@ -36,6 +36,8 @@ namespace HitApplication
             0x0003EB42, // AlchDamageHealth, PoisonResist
             0x000EA075, // UnspecifiedDamageFFAimed, no resistance
         };
+        // AlchRestoreHealth: a beneficial value modifier on health.
+        constexpr RE::FormID kHealEffect = 0x0003EB15;
 
         struct Context
         {
@@ -62,6 +64,10 @@ namespace HitApplication
         std::map<std::tuple<Multiplayer::HitEffectType, std::uint32_t, bool>, RE::SpellItem*> s_spells;
         // Silent copies of kEffects by type; never deleted.
         std::map<Multiplayer::HitEffectType, RE::EffectSetting*> s_silentEffects;
+        // Heal spells by whole seconds, and the silent copy of kHealEffect they share; never deleted.
+        std::map<std::uint32_t, RE::SpellItem*> s_healSpells;
+        RE::EffectSetting* s_silentHealEffect = nullptr;
+        bool s_silentHealEffectMade = false;
         // The same spells for the isolation hooks on any thread.
         std::mutex s_spellIDsLock;
         std::vector<RE::FormID> s_spellIDs;
@@ -105,18 +111,11 @@ namespace HitApplication
         // magicka: the copy changes health alone and shows and sounds nothing. EffectSetting::Copy
         // (ID 11059) copies no keywords or sounds; the keywords stay for incoming perk
         // conditions, such as Elemental Protection's.
-        RE::EffectSetting* GetSilentEffect(Multiplayer::HitEffectType a_type, RE::EffectSetting& a_source)
+        RE::EffectSetting* MakeSilentEffect(RE::EffectSetting& a_source)
         {
-            if (const auto found = s_silentEffects.find(a_type); found != s_silentEffects.end())
-            {
-                return found->second;
-            }
             auto* effect = DynamicForm::Create<RE::EffectSetting>();
-            s_silentEffects.emplace(a_type, effect);
             if (!effect)
             {
-                logs::error("Party hit silent damage effect could not be created: type={}",
-                    Multiplayer::GetHitEffectTypeName(a_type));
                 return nullptr;
             }
             effect->Copy(std::addressof(a_source));
@@ -145,37 +144,61 @@ namespace HitApplication
             return effect;
         }
 
-        RE::SpellItem* GetSpell(Multiplayer::HitEffectType a_type, std::uint32_t a_seconds, bool a_silent)
+        RE::EffectSetting* GetSilentEffect(Multiplayer::HitEffectType a_type, RE::EffectSetting& a_source)
         {
-            const auto key = std::tuple{ a_type, a_seconds, a_silent };
-            if (const auto found = s_spells.find(key); found != s_spells.end())
+            if (const auto found = s_silentEffects.find(a_type); found != s_silentEffects.end())
             {
                 return found->second;
             }
-            auto* spellTemplate = FormLookup::ResolveForm<RE::SpellItem>(kTemplateSpell);
-            auto* effect = RE::TESForm::LookupByID<RE::EffectSetting>(
-                kEffects[static_cast<std::size_t>(a_type) - static_cast<std::size_t>(Multiplayer::HitEffectType::kFire)]);
-            if (effect && a_silent)
+            auto* effect = MakeSilentEffect(a_source);
+            s_silentEffects.emplace(a_type, effect);
+            if (!effect)
             {
-                effect = GetSilentEffect(a_type, *effect);
+                logs::error("Party hit silent damage effect could not be created: type={}",
+                    Multiplayer::GetHitEffectTypeName(a_type));
             }
-            auto* spell = spellTemplate && effect ? DynamicForm::Create<RE::SpellItem>() : nullptr;
+            return effect;
+        }
+
+        // A heal lands beside the member's native spell, which presents it. kNoDuration would
+        // make the copy restore its magnitude at once instead of per second over the duration.
+        RE::EffectSetting* GetSilentHealEffect()
+        {
+            if (std::exchange(s_silentHealEffectMade, true))
+            {
+                return s_silentHealEffect;
+            }
+            auto* source = RE::TESForm::LookupByID<RE::EffectSetting>(kHealEffect);
+            s_silentHealEffect = source ? MakeSilentEffect(*source) : nullptr;
+            if (!s_silentHealEffect)
+            {
+                logs::error("Party heal effect could not be created: source={}", source != nullptr);
+                return nullptr;
+            }
+            using EffectFlag = RE::EffectSetting::EffectSettingData::Flag;
+            s_silentHealEffect->data.flags.reset(
+                EffectFlag::kHostile, EffectFlag::kDetrimental, EffectFlag::kRecover, EffectFlag::kNoDuration);
+            return s_silentHealEffect;
+        }
+
+        // A runtime fire-and-forget target-actor spell copied from Candlelight onto a_effect, whose
+        // magnitude the cast overrides.
+        RE::SpellItem* MakeSpell(RE::EffectSetting& a_effect, std::uint32_t a_seconds, bool a_hostile)
+        {
+            auto* spellTemplate = FormLookup::ResolveForm<RE::SpellItem>(kTemplateSpell);
+            auto* spell = spellTemplate ? DynamicForm::Create<RE::SpellItem>() : nullptr;
             if (!spell)
             {
-                logs::error("Party hit damage spell could not be created: type={} silent={} template={} effect={}",
-                    Multiplayer::GetHitEffectTypeName(a_type), a_silent, spellTemplate != nullptr, effect != nullptr);
-                s_spells.emplace(key, nullptr);
                 return nullptr;
             }
             spell->Copy(spellTemplate);
-            spell->fullName = effect->GetFullName();
+            spell->fullName = a_effect.GetFullName();
             auto* entry = spell->effects.empty() ? nullptr : spell->effects.front();
             if (!entry)
             {
-                s_spells.emplace(key, nullptr);
                 return nullptr;
             }
-            entry->baseEffect = effect;
+            entry->baseEffect = std::addressof(a_effect);
             entry->effectItem.magnitude = 0.0F;
             entry->effectItem.area = 0;
             entry->effectItem.duration = a_seconds;
@@ -187,12 +210,50 @@ namespace HitApplication
             spell->avEffectSetting = nullptr;
             // Actor::CheckResistance (ID 38737) returns 1 for a spell without hostile effects,
             // and the template has none.
-            spell->hostileCount = 1;
-            s_spells.emplace(key, spell);
+            spell->hostileCount = a_hostile ? 1 : 0;
             {
                 const std::scoped_lock lock{ s_spellIDsLock };
                 s_spellIDs.push_back(spell->GetFormID());
             }
+            return spell;
+        }
+
+        RE::SpellItem* GetSpell(Multiplayer::HitEffectType a_type, std::uint32_t a_seconds, bool a_silent)
+        {
+            const auto key = std::tuple{ a_type, a_seconds, a_silent };
+            if (const auto found = s_spells.find(key); found != s_spells.end())
+            {
+                return found->second;
+            }
+            auto* effect = RE::TESForm::LookupByID<RE::EffectSetting>(
+                kEffects[static_cast<std::size_t>(a_type) - static_cast<std::size_t>(Multiplayer::HitEffectType::kFire)]);
+            if (effect && a_silent)
+            {
+                effect = GetSilentEffect(a_type, *effect);
+            }
+            auto* spell = effect ? MakeSpell(*effect, a_seconds, true) : nullptr;
+            if (!spell)
+            {
+                logs::error("Party hit damage spell could not be created: type={} silent={} effect={}",
+                    Multiplayer::GetHitEffectTypeName(a_type), a_silent, effect != nullptr);
+            }
+            s_spells.emplace(key, spell);
+            return spell;
+        }
+
+        RE::SpellItem* GetHealSpell(std::uint32_t a_seconds)
+        {
+            if (const auto found = s_healSpells.find(a_seconds); found != s_healSpells.end())
+            {
+                return found->second;
+            }
+            auto* effect = GetSilentHealEffect();
+            auto* spell = effect ? MakeSpell(*effect, a_seconds, false) : nullptr;
+            if (!spell)
+            {
+                logs::error("Party heal spell could not be created: seconds={} effect={}", a_seconds, effect != nullptr);
+            }
+            s_healSpells.emplace(a_seconds, spell);
             return spell;
         }
 
@@ -285,6 +346,7 @@ namespace HitApplication
             float a_yardstick, CastItems a_cast)
         {
             const bool spellHit = a_hit.kind == Multiplayer::HitKind::kSpell;
+            const bool heal = a_hit.kind == Multiplayer::HitKind::kHeal;
             auto* caster = a_standIn.GetMagicCaster(RE::MagicSystem::CastingSource::kInstant);
             if (!caster)
             {
@@ -294,9 +356,9 @@ namespace HitApplication
             {
                 const auto& effect = a_hit.effects[i];
                 const auto seconds = static_cast<std::uint32_t>(std::lround(effect.durationSeconds));
-                const bool silent = spellHit
+                const bool silent = spellHit || heal
                     || (effect.type == Multiplayer::HitEffectType::kPoison ? a_cast.poison : a_cast.enchantment);
-                auto* spell = GetSpell(effect.type, seconds, silent);
+                auto* spell = heal ? GetHealSpell(seconds) : GetSpell(effect.type, seconds, silent);
                 if (!spell)
                 {
                     continue;
@@ -473,15 +535,15 @@ namespace HitApplication
             return;
         }
         const auto yardstick = DamageScale::GetReferenceHealth(a_player.GetLevel());
-        const bool spell = a_hit.kind == Multiplayer::HitKind::kSpell;
+        const bool effectsOnly = a_hit.kind == Multiplayer::HitKind::kSpell || a_hit.kind == Multiplayer::HitKind::kHeal;
         Context context{ .standIn = &a_standIn,
             .player = &a_player,
             .hit = &a_hit,
             .damage = a_hit.physical * yardstick,
-            .blocked = !spell && WasBlocking(a_player, a_hitTime) };
+            .blocked = !effectsOnly && WasBlocking(a_player, a_hitTime) };
 
         const auto healthBefore = a_player.AsActorValueOwner()->GetActorValue(RE::ActorValue::kHealth);
-        if (!spell)
+        if (!effectsOnly)
         {
             t_context = &context;
             CallActorHit(&a_standIn, &a_player, nullptr, (a_hit.flags & Multiplayer::HitFlags::kLeftHand) != 0);
@@ -509,7 +571,7 @@ namespace HitApplication
         return a_item && a_item == t_castItem;
     }
 
-    bool IsDamageSpell(const RE::MagicItem* a_item)
+    bool IsHitSpell(const RE::MagicItem* a_item)
     {
         if (!a_item || !a_item->IsDynamicForm())
         {

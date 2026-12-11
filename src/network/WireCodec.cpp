@@ -75,7 +75,7 @@ namespace Network::Wire
         static_assert(Multiplayer::kMaximumPartyMembers
             == sizeof(playerhub_v1_PartyState::members) / sizeof(playerhub_v1_PartyMember));
         static_assert(static_cast<int>(Multiplayer::FriendlyFire::kOn) == playerhub_v1_FriendlyFire_FRIENDLY_FIRE_ON);
-        static_assert(static_cast<int>(Multiplayer::HitKind::kSpell) == playerhub_v1_HitKind_HIT_KIND_SPELL);
+        static_assert(static_cast<int>(Multiplayer::HitKind::kHeal) == playerhub_v1_HitKind_HIT_KIND_HEAL);
         static_assert(static_cast<int>(Multiplayer::HitBasis::kAttackerBaseHit)
             == playerhub_v1_HitBasis_HIT_BASIS_ATTACKER_BASE_HIT);
         static_assert(static_cast<int>(Multiplayer::HitEffectType::kHealth)
@@ -274,6 +274,7 @@ namespace Network::Wire
                 .heading = a_checkpoint.heading,
                 .pitch = a_checkpoint.pitch,
                 .lookPitch = a_checkpoint.look_pitch,
+                .castTarget = a_checkpoint.cast_target,
                 .speed = a_checkpoint.speed,
                 .direction = a_checkpoint.direction,
                 .flags = a_checkpoint.flags,
@@ -828,7 +829,7 @@ namespace Network::Wire
             const auto maximumShare = Multiplayer::QuantizeHitShare(Multiplayer::kMaximumHitShare);
             if (a_hit.sequence == 0 || a_hit.which_target != playerhub_v1_Hit_session_id_tag
                 || a_hit.target.session_id == 0 || a_hit.kind < playerhub_v1_HitKind_HIT_KIND_MELEE
-                || a_hit.kind > playerhub_v1_HitKind_HIT_KIND_SPELL
+                || a_hit.kind > playerhub_v1_HitKind_HIT_KIND_HEAL
                 || a_hit.basis < playerhub_v1_HitBasis_HIT_BASIS_REFERENCE_HEALTH
                 || a_hit.basis > playerhub_v1_HitBasis_HIT_BASIS_ATTACKER_BASE_HIT
                 || (a_hit.flags & ~Multiplayer::HitFlags::kKnown) != 0 || a_hit.physical > maximumShare
@@ -853,7 +854,9 @@ namespace Network::Wire
                 if (effect.type < playerhub_v1_HitEffectType_HIT_EFFECT_TYPE_FIRE
                     || effect.type > playerhub_v1_HitEffectType_HIT_EFFECT_TYPE_HEALTH || effect.amount == 0
                     || effect.amount > maximumShare
-                    || effect.duration_ms > static_cast<std::uint32_t>(Multiplayer::kMaximumHitEffectSeconds * 1000.0F))
+                    || effect.duration_ms > static_cast<std::uint32_t>(Multiplayer::kMaximumHitEffectSeconds * 1000.0F)
+                    || (a_hit.kind == playerhub_v1_HitKind_HIT_KIND_HEAL
+                        && effect.type != playerhub_v1_HitEffectType_HIT_EFFECT_TYPE_HEALTH))
                 {
                     return std::unexpected("hit effect");
                 }
@@ -1437,7 +1440,8 @@ namespace Network::Wire
             .direction = a_checkpoint.direction,
             .flags = a_checkpoint.flags,
             .time = a_checkpoint.time,
-            .look_pitch = a_checkpoint.lookPitch };
+            .look_pitch = a_checkpoint.lookPitch,
+            .cast_target = a_checkpoint.castTarget };
         checkpoint.skeleton.size = a_checkpoint.skeleton.size;
         std::copy_n(a_checkpoint.skeleton.bytes.begin(), a_checkpoint.skeleton.size, checkpoint.skeleton.bytes);
         checkpoint.face.size = a_checkpoint.face.size;

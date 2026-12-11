@@ -189,6 +189,9 @@ enum HitKind {
   HIT_KIND_ARROW = 3;
   // A spell, staff, or shout: effects only.
   HIT_KIND_SPELL = 4;
+  // A spell's or staff's health restored: HEALTH effects only, between party members whatever
+  // their friendly fire.
+  HIT_KIND_HEAL = 5;
 }
 
 // Bits of Hit.flags.

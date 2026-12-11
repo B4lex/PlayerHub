@@ -247,14 +247,18 @@ friendly fire on, the local player's melee hit or arrow on a party member's
 stand-in runs the native actor hit, made harmless to the stand-in, its spell
 damage on the stand-in is measured at the magic firewall, and the member's hit
 on the local player runs the actor hit with the stand-in as aggressor or, for a
-spell, only the stand-in's damage spells ([Damage](damage.md#capture)). Nothing local staggers or
+spell, only the stand-in's damage spells ([Damage](damage.md#capture)); at any
+friendly fire, a member's heal is measured on the stand-in and cast on the
+local player as a heal spell ([Damage](damage.md#heals)). Nothing local staggers or
 knocks it down ([Knockdowns](#knockdowns)). Its native spells show their
 projectiles but act on nothing
 ([Combat presentation](combat-presentation.md#spell-world-isolation)), except a
 party member's while friendly fire is on, which act on the local player,
-objects, and local actors hostile to the player
-([Reach](combat-presentation.md#reach)), their health damage on the local
-player cut ([Damage](damage.md#native-spells)).
+objects, and local actors hostile to the player, and a party member's heal,
+which acts on the local player whatever friendly fire says
+([Reach](combat-presentation.md#reach)), their health change on the local
+player cut, since the member's hit or heal carries it
+([Damage](damage.md#native-spells)).
 
 In 1.7.104 the hostility decision (ID 37534) replaces a `kPlayerTeammate`
 target with the player, so with the flag every actor hostile to the player
@@ -328,7 +332,7 @@ vanilla hit frame, which the hooks drop:
   releases it; a disabled actor is never added to Precision's world, so it gets
   neither attack collisions nor bodies Precision's weapons can hit.
 - Party hit targets are the exception: while a member's stand-in is one of
-  [`HitCapture`'s targets](damage.md#capture), `DamageSync` passes it to
+  [`HitCapture`'s damage targets](damage.md#capture), `DamageSync` passes it to
   `SetHittable` and it stays in Precision's world. A Precision player's weapon
   never reaches the vanilla hit frame against an actor, so without this it
   could not hit a party member at all. Such a stand-in also gets attack

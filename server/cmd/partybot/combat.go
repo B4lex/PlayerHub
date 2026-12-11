@@ -15,13 +15,15 @@ var hitKinds = map[string]pb.HitKind{
 	"bash":  pb.HitKind_HIT_KIND_BASH,
 	"arrow": pb.HitKind_HIT_KIND_ARROW,
 	"spell": pb.HitKind_HIT_KIND_SPELL,
+	"heal":  pb.HitKind_HIT_KIND_HEAL,
 }
 
-// hitCommand parses "hit [name] <share> [melee|bash|arrow|spell] [power] [poison]", the share in
-// reference healths. A spell's share is instant fire damage. A poison is a player-made one that
-// paralyzes and damages stamina, which the victim casts natively.
+// hitCommand parses "hit [name] <share> [melee|bash|arrow|spell|heal] [power] [poison]", the share
+// in reference healths. A spell's share is instant fire damage and a heal's instant health
+// restored. A poison is a player-made one that paralyzes and damages stamina, which the victim
+// casts natively.
 func (b *bot) hitCommand(args []string) {
-	usage := func() { b.say("usage: hit [name] <share, e.g. 0.2> [melee|bash|arrow|spell] [power] [poison]") }
+	usage := func() { b.say("usage: hit [name] <share, e.g. 0.2> [melee|bash|arrow|spell|heal] [power] [poison]") }
 	var name string
 	if len(args) > 0 {
 		if _, err := strconv.ParseFloat(args[0], 64); err != nil {
@@ -55,12 +57,16 @@ func (b *bot) hitCommand(args []string) {
 		usage()
 		return
 	}
-	if hit.Kind == pb.HitKind_HIT_KIND_SPELL {
+	if hit.Kind == pb.HitKind_HIT_KIND_SPELL || hit.Kind == pb.HitKind_HIT_KIND_HEAL {
 		if hit.Flags != 0 || hit.Physical == 0 {
 			usage()
 			return
 		}
-		hit.Effects = []*pb.HitEffect{{Type: pb.HitEffectType_HIT_EFFECT_TYPE_FIRE, Amount: hit.Physical}}
+		effect := pb.HitEffectType_HIT_EFFECT_TYPE_FIRE
+		if hit.Kind == pb.HitKind_HIT_KIND_HEAL {
+			effect = pb.HitEffectType_HIT_EFFECT_TYPE_HEALTH
+		}
+		hit.Effects = []*pb.HitEffect{{Type: effect, Amount: hit.Physical}}
 		hit.Physical = 0
 	}
 	var target uint64
@@ -79,7 +85,7 @@ func (b *bot) hitCommand(args []string) {
 		b.say("no target to hit; name a party member")
 		return
 	}
-	if b.party.friendlyFire != pb.FriendlyFire_FRIENDLY_FIRE_ON {
+	if hit.Kind != pb.HitKind_HIT_KIND_HEAL && b.party.friendlyFire != pb.FriendlyFire_FRIENDLY_FIRE_ON {
 		b.say("friendly fire is %s; the server drops the hit", friendlyFireName(b.party.friendlyFire))
 	}
 	b.hitSequence++
