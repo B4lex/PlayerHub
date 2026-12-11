@@ -16,7 +16,7 @@ const (
 	HitStaggerScale          = 1000
 	MaximumHitStagger        = 10 * HitStaggerScale
 	knownHitFlags            = uint32(pb.HitFlag_HIT_FLAG_SNEAK)<<1 - 1
-	MaximumHitKind           = pb.HitKind_HIT_KIND_SPELL
+	MaximumHitKind           = pb.HitKind_HIT_KIND_HEAL
 	MaximumHitBasis          = pb.HitBasis_HIT_BASIS_ATTACKER_BASE_HIT
 	MaximumHitEffectType     = pb.HitEffectType_HIT_EFFECT_TYPE_HEALTH
 	MaximumHitWeaponType     = MaximumWeaponType
@@ -60,14 +60,19 @@ func Hit(h *pb.Hit) error {
 			return ErrHit
 		}
 	}
-	// A spell's damage is its effects alone.
-	if h.GetKind() == pb.HitKind_HIT_KIND_SPELL && (h.GetPhysical() != 0 || h.GetFlags() != 0 ||
-		h.GetStagger() != 0 || h.GetWeapon() != nil || h.GetWeaponType() != 0 || len(h.GetEffects()) == 0) {
+	// A spell's damage and a heal are their effects alone.
+	effectsOnly := h.GetKind() == pb.HitKind_HIT_KIND_SPELL || h.GetKind() == pb.HitKind_HIT_KIND_HEAL
+	if effectsOnly && (h.GetPhysical() != 0 || h.GetFlags() != 0 || h.GetStagger() != 0 || h.GetWeapon() != nil ||
+		h.GetWeaponType() != 0 || len(h.GetEffects()) == 0) {
 		return ErrHit
 	}
 	for _, e := range h.GetEffects() {
 		if e.GetType() <= pb.HitEffectType_HIT_EFFECT_TYPE_UNSPECIFIED || e.GetType() > MaximumHitEffectType ||
 			e.GetAmount() == 0 || e.GetAmount() > MaximumHitShare || e.GetDurationMs() > MaximumHitEffectDuration {
+			return ErrHit
+		}
+		// A heal restores health without a type of damage.
+		if h.GetKind() == pb.HitKind_HIT_KIND_HEAL && e.GetType() != pb.HitEffectType_HIT_EFFECT_TYPE_HEALTH {
 			return ErrHit
 		}
 	}

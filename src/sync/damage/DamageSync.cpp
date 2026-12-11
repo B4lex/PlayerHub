@@ -61,15 +61,16 @@ namespace DamageSync
             return peer->second.lifecycle.actor->handle.get().get();
         }
 
-        // The stand-ins of the connected members other than the local player, while friendly fire is on.
-        void UpdateTargets(Peers& a_peers, const Multiplayer::PartyState& a_party, bool a_enabled)
+        // The stand-ins of the connected members other than the local player, while it is in the
+        // world, which take hits while friendly fire is on and heals always.
+        void UpdateTargets(Peers& a_peers, const Multiplayer::PartyState& a_party, bool a_inParty, bool a_friendlyFire)
         {
             s_nextTargets.clear();
             s_nextTargetHandles.clear();
             const auto local = ChatRoster::GetLocalSession();
             for (const auto& member : a_party.members)
             {
-                if (!a_enabled || member.player.session == local || member.player.playerID == 0)
+                if (!a_inParty || member.player.session == local || member.player.playerID == 0)
                 {
                     continue;
                 }
@@ -80,23 +81,32 @@ namespace DamageSync
                 }
                 const auto& appearance = peer->second.appearance.latest;
                 const auto handle = peer->second.lifecycle.actor->handle;
-                s_nextTargetHandles.push_back(handle);
-                s_nextTargets.push_back(HitCapture::Target{
-                    .actorHandle = handle.native_handle(),
+                if (a_friendlyFire)
+                {
+                    s_nextTargetHandles.push_back(handle);
+                }
+                s_nextTargets.push_back(HitCapture::Target{ .actorHandle = handle.native_handle(),
                     .session = member.player.session,
-                    .level = appearance ? (std::max)(appearance->level, std::uint16_t{ 1 }) : std::uint16_t{ 1 } });
+                    .level = appearance ? (std::max)(appearance->level, std::uint16_t{ 1 }) : std::uint16_t{ 1 },
+                    .damage = a_friendlyFire });
             }
             const auto same = [](const HitCapture::Target& a_left, const HitCapture::Target& a_right) {
                 return a_left.actorHandle == a_right.actorHandle && a_left.session == a_right.session
-                    && a_left.level == a_right.level;
+                    && a_left.level == a_right.level && a_left.damage == a_right.damage;
             };
             if (!std::ranges::equal(s_nextTargets, s_targets, same))
             {
                 s_targets = s_nextTargets;
                 HitCapture::SetTargets(s_targets);
                 PrecisionIsolation::SetHittable(s_nextTargetHandles);
-                logs::debug("Party hit targets: {}", s_targets.size());
+                logs::debug("Party hit targets: {} friendlyFire={}", s_targets.size(), a_friendlyFire);
             }
+        }
+
+        // Friendly fire governs harm alone, so a heal passes whatever it says.
+        bool MayLand(const Multiplayer::Hit& a_hit, bool a_inParty, bool a_friendlyFire)
+        {
+            return a_hit.kind == Multiplayer::HitKind::kHeal ? a_inParty : a_friendlyFire;
         }
 
         void RememberMeterHit(Multiplayer::SessionID a_session)
@@ -173,18 +183,21 @@ namespace DamageSync
             s_heldPeers.swap(s_nextHeldPeers);
         }
 
-        void SendCaptured(const Multiplayer::PartyState& a_party, bool a_enabled)
+        void SendCaptured(const Multiplayer::PartyState& a_party, bool a_inParty, bool a_friendlyFire)
         {
             HitCapture::DrainHits(s_captured);
             for (auto& hit : s_captured)
             {
-                if (!a_enabled || !FindMember(a_party, hit.session))
+                if (!MayLand(hit, a_inParty, a_friendlyFire) || !FindMember(a_party, hit.session))
                 {
                     continue;
                 }
                 hit.sequence = ++s_sequence;
                 Network::PublishHit(hit);
-                RememberMeterHit(hit.session);
+                if (hit.kind != Multiplayer::HitKind::kHeal)
+                {
+                    RememberMeterHit(hit.session);
+                }
             }
             s_captured.clear();
         }
@@ -199,17 +212,19 @@ namespace DamageSync
         }
 
         void ApplyReceived(Peers& a_peers, RE::PlayerCharacter& a_player, const Multiplayer::PartyState& a_party,
-            bool a_enabled)
+            bool a_inParty, bool a_friendlyFire)
         {
             for (const auto& received : s_received)
             {
                 const auto& hit = received.hit;
                 const auto* member = FindMember(a_party, hit.session);
                 auto* standIn = member ? FindStandIn(a_peers, member->player.playerID) : nullptr;
-                if (!a_enabled || !standIn)
+                if (!MayLand(hit, a_inParty, a_friendlyFire) || !standIn)
                 {
-                    logs::debug("Dropped party hit {} from {}: enabled={} member={} standIn={}", hit.sequence,
-                        static_cast<unsigned long long>(hit.session), a_enabled, member != nullptr, standIn != nullptr);
+                    logs::debug("Dropped party hit {} from {}: kind={} inParty={} friendlyFire={} member={} standIn={}",
+                        hit.sequence, static_cast<unsigned long long>(hit.session),
+                        Multiplayer::GetHitKindName(hit.kind), a_inParty, a_friendlyFire, member != nullptr,
+                        standIn != nullptr);
                     continue;
                 }
                 HitApplication::Apply(a_player, *standIn, hit, EstimateHitTime(received));
@@ -241,12 +256,12 @@ namespace DamageSync
             return;
         }
         const auto& party = PartySync::GetParty();
-        const bool enabled = a_player && a_inWorld && party.id != 0
-            && party.friendlyFire == Multiplayer::FriendlyFire::kOn;
+        const bool inParty = a_player && a_inWorld && party.id != 0;
+        const bool friendlyFire = inParty && party.friendlyFire == Multiplayer::FriendlyFire::kOn;
         const auto seconds = FrameTime::Clamp(a_delta);
-        UpdateTargets(a_peers, party, enabled);
+        UpdateTargets(a_peers, party, inParty, friendlyFire);
         HitCapture::Advance(seconds);
-        SendCaptured(party, enabled);
+        SendCaptured(party, inParty, friendlyFire);
         HoldMemberHealth(a_peers, party, seconds);
         if (!a_player)
         {
@@ -254,6 +269,6 @@ namespace DamageSync
             return;
         }
         HitApplication::Update(*a_player);
-        ApplyReceived(a_peers, *a_player, party, enabled);
+        ApplyReceived(a_peers, *a_player, party, inParty, friendlyFire);
     }
 }

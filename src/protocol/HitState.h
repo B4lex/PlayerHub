@@ -35,7 +35,9 @@ namespace Multiplayer
         kBash,
         kArrow,
         // A spell, staff, or shout: effects only.
-        kSpell
+        kSpell,
+        // A spell's or staff's health restored: kHealth effects only.
+        kHeal
     };
 
     [[nodiscard]] constexpr const char* GetHitKindName(HitKind a_kind) noexcept
@@ -50,6 +52,8 @@ namespace Multiplayer
                 return "arrow";
             case HitKind::kSpell:
                 return "spell";
+            case HitKind::kHeal:
+                return "heal";
         }
         return "unknown";
     }

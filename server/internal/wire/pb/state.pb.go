@@ -815,6 +815,9 @@ type Checkpoint struct {
 	Flags     uint32 `protobuf:"varint,10,opt,name=flags,proto3" json:"flags,omitempty"`
 	Time      uint32 `protobuf:"varint,11,opt,name=time,proto3" json:"time,omitempty"`
 	LookPitch int32  `protobuf:"zigzag32,12,opt,name=look_pitch,json=lookPitch,proto3" json:"look_pitch,omitempty"`
+	// The session whose actor a casting hand's Target Actor spell targets; 0 for none. Only with
+	// CHECKPOINT_FLAG_CASTING_LEFT or CHECKPOINT_FLAG_CASTING_RIGHT.
+	CastTarget uint64 `protobuf:"varint,15,opt,name=cast_target,json=castTarget,proto3" json:"cast_target,omitempty"`
 	// Last: the server writes each recipient's pose change behind the other fields.
 	Skeleton []byte `protobuf:"bytes,13,opt,name=skeleton,proto3" json:"skeleton,omitempty"`
 	// The face weights of a posed checkpoint, written per recipient like skeleton.
@@ -933,6 +936,13 @@ func (x *Checkpoint) GetTime() uint32 {
 func (x *Checkpoint) GetLookPitch() int32 {
 	if x != nil {
 		return x.LookPitch
+	}
+	return 0
+}
+
+func (x *Checkpoint) GetCastTarget() uint64 {
+	if x != nil {
+		return x.CastTarget
 	}
 	return 0
 }
@@ -2342,7 +2352,7 @@ const file_playerhub_v1_state_proto_rawDesc = "" +
 	"\x18playerhub/v1/state.proto\x12\fplayerhub.v1\":\n" +
 	"\aFormRef\x12\x16\n" +
 	"\x06plugin\x18\x01 \x01(\tR\x06plugin\x12\x17\n" +
-	"\aform_id\x18\x02 \x01(\rR\x06formId\"\xc7\x02\n" +
+	"\aform_id\x18\x02 \x01(\rR\x06formId\"\xe8\x02\n" +
 	"\n" +
 	"Checkpoint\x12\x16\n" +
 	"\x06player\x18\x01 \x01(\rR\x06player\x12\x1a\n" +
@@ -2358,7 +2368,9 @@ const file_playerhub_v1_state_proto_rawDesc = "" +
 	" \x01(\rR\x05flags\x12\x12\n" +
 	"\x04time\x18\v \x01(\rR\x04time\x12\x1d\n" +
 	"\n" +
-	"look_pitch\x18\f \x01(\x11R\tlookPitch\x12\x1a\n" +
+	"look_pitch\x18\f \x01(\x11R\tlookPitch\x12\x1f\n" +
+	"\vcast_target\x18\x0f \x01(\x04R\n" +
+	"castTarget\x12\x1a\n" +
 	"\bskeleton\x18\r \x01(\fR\bskeleton\x12\x12\n" +
 	"\x04face\x18\x0e \x01(\fR\x04face\"\xd3\x02\n" +
 	"\aContext\x12:\n" +

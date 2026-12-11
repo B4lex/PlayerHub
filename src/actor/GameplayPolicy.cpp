@@ -66,11 +66,56 @@ namespace GameplayPolicy
         return ActorRegistry::IsPartyMember(a_actor) || Load(s_showShoutEffects);
     }
 
+    bool IsHealEffect(const RE::EffectSetting& a_effect)
+    {
+        using Archetype = RE::EffectSetting::Archetype;
+        const auto archetype = a_effect.GetArchetype();
+        return (archetype == Archetype::kValueModifier || archetype == Archetype::kDualValueModifier)
+            && a_effect.data.primaryAV == RE::ActorValue::kHealth && !a_effect.IsDetrimental() && !a_effect.IsHostile();
+    }
+
+    bool IsHeal(const RE::MagicItem* a_item)
+    {
+        using SpellType = RE::MagicSystem::SpellType;
+        if (!a_item)
+        {
+            return false;
+        }
+        switch (a_item->GetSpellType())
+        {
+        case SpellType::kSpell:
+        case SpellType::kStaffEnchantment:
+        case SpellType::kScroll:
+            break;
+        default:
+            return false;
+        }
+        bool heals = false;
+        for (const auto* effect : a_item->effects)
+        {
+            const auto* base = effect ? effect->baseEffect : nullptr;
+            if (!base)
+            {
+                continue;
+            }
+            if (base->IsDetrimental() || base->IsHostile())
+            {
+                return false;
+            }
+            heals = heals || IsHealEffect(*base);
+        }
+        return heals;
+    }
+
     Source Classify(const RE::MagicItem* a_item)
     {
         if (!a_item)
         {
             return Source::kSpell;
+        }
+        if (IsHeal(a_item))
+        {
+            return Source::kHeal;
         }
         using SpellType = RE::MagicSystem::SpellType;
         switch (a_item->GetSpellType())
@@ -129,18 +174,28 @@ namespace GameplayPolicy
         }
     }
 
-    // HitCapture's targets are the party members' stand-ins while friendly fire is on.
-    // A weapon's enchantment or poison reaches the player through the member's hit.
+    // HitCapture's damage targets are the party members' stand-ins while friendly fire is on.
+    // A weapon's enchantment or poison reaches the player through the member's hit. Friendly
+    // fire governs harm alone, so a member's heal acts whatever it says.
     bool MayAffectWorld(Source a_source, const RE::Actor* a_actor)
     {
-        return a_source != Source::kAttack && a_actor && HitCapture::IsTarget(*a_actor);
+        if (!a_actor || a_source == Source::kAttack)
+        {
+            return false;
+        }
+        return a_source == Source::kHeal ? ActorRegistry::IsPartyMember(a_actor) : HitCapture::IsTarget(*a_actor);
     }
 
     // Actor::IsHostileToActor (ID 37537) is also true for an actor whose combat group
-    // targets the player (ID 38571), such as a neutral one the player attacked.
-    bool MayReach(RE::TESObjectREFR* a_target)
+    // targets the player (ID 38571), such as a neutral one the player attacked. A heal
+    // lands on the players alone: on the local player, and on remote actors for show.
+    bool MayReach(Source a_source, RE::TESObjectREFR* a_target)
     {
         auto* actor = a_target ? a_target->As<RE::Actor>() : nullptr;
+        if (a_source == Source::kHeal)
+        {
+            return actor && (actor->IsPlayerRef() || ActorRegistry::IsRegistered(actor));
+        }
         if (!actor || actor->IsPlayerRef() || ActorRegistry::IsRegistered(actor))
         {
             return true;

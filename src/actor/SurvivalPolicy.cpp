@@ -201,7 +201,12 @@ namespace SurvivalPolicy
                 const auto [actorHandle, blockedEffectCount] = BlockMagicEffect(a_target, a_targetData);
                 if (blockedEffectCount == 0)
                 {
-                    return PROFILE_HOOK_ORIGINAL(_original(a_target, a_targetData));
+                    const bool added = PROFILE_HOOK_ORIGINAL(_original(a_target, a_targetData));
+                    if (added && a_target)
+                    {
+                        HitCapture::CaptureHealEffect(*a_target, a_targetData);
+                    }
+                    return added;
                 }
                 HitCapture::CaptureSpellEffect(*a_target, a_targetData);
 

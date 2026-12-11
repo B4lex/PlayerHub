@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <optional>
 #include <span>
 #include <string_view>
 
@@ -151,7 +152,7 @@ namespace SpellIsolation
             std::string_view a_path)
         {
             const auto sourceActor = GetRemoteSourceActor(a_data.caster);
-            if (!sourceActor || HitApplication::IsDamageSpell(a_data.magicItem)
+            if (!sourceActor || HitApplication::IsHitSpell(a_data.magicItem)
                 || HitApplication::IsCastItem(a_data.magicItem))
             {
                 return true;
@@ -172,8 +173,9 @@ namespace SpellIsolation
                 }
                 return false;
             }
+            const auto source = GameplayPolicy::Classify(a_data.magicItem);
             const bool mayAffectWorld = (!baseEffect || !IsCreatureEffect(*baseEffect))
-                && GameplayPolicy::MayAffectWorld(GameplayPolicy::Classify(a_data.magicItem), sourceActor.get());
+                && GameplayPolicy::MayAffectWorld(source, sourceActor.get());
             if (self)
             {
                 if (baseEffect
@@ -184,7 +186,7 @@ namespace SpellIsolation
                     return true;
                 }
             }
-            else if (mayAffectWorld && GameplayPolicy::MayReach(a_target->GetTargetStatsObject()))
+            else if (mayAffectWorld && GameplayPolicy::MayReach(source, a_target->GetTargetStatsObject()))
             {
                 return true;
             }
@@ -313,9 +315,10 @@ namespace SpellIsolation
                 if (ActorRegistry::IsRegistered(aggressor.get())
                     && !HitApplication::IsNetworkHit(aggressor.get(), a_target))
                 {
+                    const auto source = ClassifyHit(a_hitData);
                     if (ActorRegistry::IsRegistered(a_target)
-                        || !GameplayPolicy::MayAffectWorld(ClassifyHit(a_hitData), aggressor.get())
-                        || !GameplayPolicy::MayReach(a_target))
+                        || !GameplayPolicy::MayAffectWorld(source, aggressor.get())
+                        || !GameplayPolicy::MayReach(source, a_target))
                     {
                         static std::atomic_uint32_t suppressedCount{ 0 };
                         LogSuppressed(suppressedCount, "HitData", nullptr, a_target);
@@ -393,8 +396,8 @@ namespace SpellIsolation
             static inline REL::Relocation<decltype(Thunk)> _original;
         };
 
-        // Set while a remote explosion's targets pass runs on this thread.
-        thread_local bool t_remoteExplosionTargets{ false };
+        // The source of the remote explosion whose targets pass runs on this thread.
+        thread_local std::optional<Source> t_remoteExplosionSource;
 
         // The explosion's pass over the references it found (ID 43849, SE 42677):
         // for each, its actor cause, HitData damage and stagger, the enchantment,
@@ -419,9 +422,9 @@ namespace SpellIsolation
                     LogSuppressed(suppressedCount, "ExplosionTargets", a_explosion, nullptr);
                     return;
                 }
-                t_remoteExplosionTargets = true;
+                t_remoteExplosionSource = GameplayPolicy::Classify(*a_explosion);
                 PROFILE_HOOK_ORIGINAL(_original(a_explosion));
-                t_remoteExplosionTargets = false;
+                t_remoteExplosionSource.reset();
             }
 
             static inline REL::Relocation<decltype(Thunk)> _original;
@@ -494,7 +497,8 @@ namespace SpellIsolation
             {
                 PROFILE_HOOK(s_projectileProfile);
                 if (IsRemoteProjectile(a_projectile)
-                    && (!MayAffectWorld(*a_projectile) || !GameplayPolicy::MayReach(a_target)))
+                    && (!MayAffectWorld(*a_projectile)
+                        || !GameplayPolicy::MayReach(GameplayPolicy::Classify(*a_projectile), a_target)))
                 {
                     static std::atomic_uint32_t suppressedCount{ 0 };
                     LogSuppressed(suppressedCount, "ImpactEffects", a_projectile, a_target);
@@ -620,6 +624,13 @@ namespace SpellIsolation
                             actor->GetFormID(), a_caster->currentSpell->GetFormID(),
                             static_cast<std::uint32_t>(a_caster->state.get()), count);
                     }
+                    // FindTargets (ID 34410) aims a Target Actor spell at MagicCaster::desiredTarget,
+                    // and without one asks the actor's combat controller (ID 34457), which a remote
+                    // actor lacks, so its spell would apply to nobody.
+                    if (a_caster->currentSpell->GetDelivery() == RE::MagicSystem::Delivery::kTargetActor)
+                    {
+                        a_caster->desiredTarget = ActorRegistry::GetCastTarget(actor);
+                    }
                     const auto* outer = t_nativeSpellFireCaster;
                     t_nativeSpellFireCaster = a_caster;
                     const bool result = PROFILE_HOOK_ORIGINAL(_original(a_caster, a_target, a_flag));
@@ -653,7 +664,7 @@ namespace SpellIsolation
             {
                 PROFILE_HOOK(s_spellCastProfile);
                 if (a_caster != t_nativeSpellFireCaster && !EffectPresentation::IsPresentationSpell(a_spell)
-                    && !HitApplication::IsDamageSpell(a_spell)
+                    && !HitApplication::IsHitSpell(a_spell)
                     && IsRemoteActorCaster(a_caster->GetCasterAsActor(), "CastSpellImmediate"))
                 {
                     return;
@@ -829,7 +840,7 @@ namespace SpellIsolation
 
     bool MayKnock(RE::Actor& a_actor)
     {
-        if (!t_remoteExplosionTargets || GameplayPolicy::MayReach(&a_actor))
+        if (!t_remoteExplosionSource || GameplayPolicy::MayReach(*t_remoteExplosionSource, &a_actor))
         {
             return true;
         }

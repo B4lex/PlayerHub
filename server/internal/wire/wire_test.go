@@ -14,12 +14,12 @@ import (
 func TestConcatenatedEntriesDecodeAsPeerStates(t *testing.T) {
 	checkpoints := []*pb.Checkpoint{
 		{Sequence: 1, X: -5, Y: 70000, Z: 0, Heading: 4095, Pitch: -1609, Speed: 350, Direction: 128, Flags: 0x1F, Time: 16383,
-			LookPitch: 1609},
+			LookPitch: 1609, CastTarget: 1<<64 - 1},
 		{Sequence: 1 << 40},
 		{Sequence: 9, X: -2147483648, Y: 2147483647, Pitch: 1609, Speed: 100000, Direction: 255, Flags: 0xFFE, LookPitch: -1609,
 			Skeleton: randomPose(rand.New(rand.NewPCG(1, 2)), allSkeletonBones).Append(nil)},
 		{Sequence: 10, Skeleton: randomPose(rand.New(rand.NewPCG(1, 3)), allSkeletonBones).Append(nil),
-			Face: randomFace(rand.New(rand.NewPCG(1, 4))).Append(nil)},
+			Face: randomFace(rand.New(rand.NewPCG(1, 4))).Append(nil), CastTarget: 7},
 	}
 	var entries []byte
 	for i, c := range checkpoints {
@@ -95,14 +95,14 @@ func TestPosedEntryCarriesAChangeFromTheReference(t *testing.T) {
 
 func TestWithoutSkeletonKeepsEveryOtherField(t *testing.T) {
 	c := &pb.Checkpoint{Player: 1, Sequence: 2, X: 3, Y: 4, Z: 5, Heading: 6, Pitch: 7, Speed: 8, Direction: 9, Flags: 10,
-		Time: 11, LookPitch: 12, Skeleton: []byte{13}, Face: []byte{14}}
+		Time: 11, LookPitch: 12, Skeleton: []byte{13}, Face: []byte{14}, CastTarget: 15}
 	want := proto.Clone(c).(*pb.Checkpoint)
 	want.Skeleton, want.Face = nil, nil
 	if got := WithoutSkeleton(c); !proto.Equal(got, want) {
 		t.Fatalf("got %v, want %v", got, want)
 	}
 	// Every field is set above, so a new field must be added here and to WithoutSkeleton.
-	if fields := c.ProtoReflect().Descriptor().Fields().Len(); fields != 14 {
+	if fields := c.ProtoReflect().Descriptor().Fields().Len(); fields != 15 {
 		t.Fatalf("Checkpoint has %d fields", fields)
 	}
 }

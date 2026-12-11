@@ -56,7 +56,7 @@ type CombatOptions struct {
 	// Melee covers swings and bashes.
 	MeleeHitsPerSecond, MeleeHitBurst float64
 	ArrowHitsPerSecond, ArrowHitBurst float64
-	// Spells cover staves and shouts.
+	// Spells cover staves, shouts, and heals.
 	SpellHitsPerSecond, SpellHitBurst float64
 }
 
@@ -124,7 +124,7 @@ func (h *Hub) hit(m *member, hit *pb.Hit, received time.Time) error {
 	switch hit.GetKind() {
 	case pb.HitKind_HIT_KIND_ARROW:
 		allowed, reach = m.arrowHits.Allow(now, c.ArrowHitsPerSecond, c.ArrowHitBurst), c.ArrowReach
-	case pb.HitKind_HIT_KIND_SPELL:
+	case pb.HitKind_HIT_KIND_SPELL, pb.HitKind_HIT_KIND_HEAL:
 		allowed, reach = m.spellHits.Allow(now, c.SpellHitsPerSecond, c.SpellHitBurst), c.SpellReach
 	default:
 		allowed, reach = m.meleeHits.Allow(now, c.MeleeHitsPerSecond, c.MeleeHitBurst), c.MeleeReach
@@ -135,7 +135,10 @@ func (h *Hub) hit(m *member, hit *pb.Hit, received time.Time) error {
 	}
 	target := h.members[h.sessions[hit.GetSessionId()]]
 	hit.Flags &^= uint32(pb.HitFlag_HIT_FLAG_SNEAK)
-	scaleHit(hit, c.PvP)
+	// The curve balances damage between modlists and builds; a heal lands as measured.
+	if hit.GetKind() != pb.HitKind_HIT_KIND_HEAL {
+		scaleHit(hit, c.PvP)
+	}
 	hit.Target = &pb.Hit_SessionId{SessionId: m.Session}
 	age := m.oneWay() + max(0, now.Sub(received))
 	hit.AgeMs = uint32(min(age.Milliseconds(), math.MaxUint32))
@@ -160,7 +163,8 @@ func (h *Hub) checkHit(m *member, hit *pb.Hit, allowed bool, reach float64) stri
 		return HitSelf
 	case m.party == nil || target.party != m.party:
 		return HitNotInParty
-	case h.friendlyFire(m.party) != pb.FriendlyFire_FRIENDLY_FIRE_ON:
+	// Friendly fire governs harm alone, so a member heals another whatever it says.
+	case hit.GetKind() != pb.HitKind_HIT_KIND_HEAL && h.friendlyFire(m.party) != pb.FriendlyFire_FRIENDLY_FIRE_ON:
 		return HitFriendlyFireOff
 	case !m.Placed() || !target.Placed():
 		return HitNotPlaced

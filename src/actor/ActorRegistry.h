@@ -71,6 +71,9 @@ namespace ActorRegistry
     [[nodiscard]] std::optional<float> GetAuthoritativeSpeed(const RE::Actor* a_actor);
     void SetLookPitch(const RemoteActor& a_remote, float a_pitch);
     [[nodiscard]] std::optional<float> GetLookPitch(const RE::Actor* a_actor);
+    // The actor the source's Target Actor spell targets: the local player or another remote actor.
+    void SetCastTarget(const RemoteActor& a_remote, RE::ObjectRefHandle a_target);
+    [[nodiscard]] RE::ObjectRefHandle GetCastTarget(const RE::Actor* a_actor);
 
     struct GraphInput
     {

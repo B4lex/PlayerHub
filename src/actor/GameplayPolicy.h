@@ -11,6 +11,8 @@ namespace GameplayPolicy
     enum class Source : std::uint8_t
     {
         kSpell,
+        // A spell that restores health and does no harm (IsHeal).
+        kHeal,
         kShout,
         kAttack,
     };
@@ -24,6 +26,11 @@ namespace GameplayPolicy
     [[nodiscard]] bool ShowsSpellEffects(const RE::Actor* a_actor);
     [[nodiscard]] bool ShowsShoutEffects(const RE::Actor* a_actor);
 
+    // An effect that restores health: a beneficial value modifier on health.
+    [[nodiscard]] bool IsHealEffect(const RE::EffectSetting& a_effect);
+    // A spell, staff, or scroll with a heal effect and no hostile or detrimental one.
+    [[nodiscard]] bool IsHeal(const RE::MagicItem* a_item);
+
     [[nodiscard]] Source Classify(const RE::MagicItem* a_item);
     [[nodiscard]] Source Classify(const RE::Projectile& a_projectile);
     [[nodiscard]] Source Classify(RE::Explosion& a_explosion);
@@ -32,11 +39,12 @@ namespace GameplayPolicy
     [[nodiscard]] Source Classify(RE::TESObjectREFR& a_source);
 
     // Whether a remote actor's source may act on the local world, the player included:
-    // a party member's spell or shout while friendly fire is on.
+    // a party member's spell or shout while friendly fire is on, and its heal always.
     [[nodiscard]] bool MayAffectWorld(Source a_source, const RE::Actor* a_actor);
-    // Whether a source that may act on the local world may act on this target: anything
-    // but a local actor that is not hostile to the player.
-    [[nodiscard]] bool MayReach(RE::TESObjectREFR* a_target);
+    // Whether a source that may act on the local world may act on this target: a heal only
+    // the local player and remote actors, anything else all but a local actor that is not
+    // hostile to the player.
+    [[nodiscard]] bool MayReach(Source a_source, RE::TESObjectREFR* a_target);
     // Whether a native spell fire of a remote actor shows what the spell does.
     [[nodiscard]] bool ShowsNativeFire(const RE::MagicItem* a_spell, const RE::Actor* a_actor);
 }

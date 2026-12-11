@@ -250,6 +250,48 @@ func TestSpellHitsHaveTheirOwnRateAndReach(t *testing.T) {
 	expect(t, *rejected, HitRateLimited, HitOutOfReach)
 }
 
+func heal(sequence uint32, target uint64, amount uint32) *pb.ClientMessage {
+	hit := hitMessage(sequence, target, pb.HitKind_HIT_KIND_HEAL, 0)
+	hit.GetHit().Effects = []*pb.HitEffect{{Type: pb.HitEffectType_HIT_EFFECT_TYPE_HEALTH, Amount: amount}}
+	return hit
+}
+
+func TestHealLandsWithoutFriendlyFireOrCurve(t *testing.T) {
+	options := DefaultCombat()
+	options.PvP = Curve{Scale: 2, Exponent: 0.5, Pivot: 0.1, Cap: 0.5}
+	f, p, rejected := combatants(t, options)
+	f.send(p[0], partySettings(false))
+	f.drain(p...)
+	f.send(p[1], heal(1, 1, 8000))
+	f.send(p[1], spell(2, 1, 100))
+	expect(t, f.received(p[0]), "hit 1 from 2 heal 0 health 8000")
+	expect(t, *rejected, HitFriendlyFireOff)
+}
+
+func TestHealStaysWithinTheParty(t *testing.T) {
+	f, p, rejected := combatants(t, DefaultCombat())
+	outsider := f.connectAs("Aela")
+	f.placeAt(outsider, 1, 50)
+	f.drain(append(p, outsider)...)
+	f.send(outsider, heal(1, 1, 100))
+	f.send(p[0], heal(1, 3, 100))
+	expect(t, f.received(p[0]))
+	expect(t, f.received(outsider))
+	expect(t, *rejected, HitNotInParty, HitNotInParty)
+}
+
+func TestHealsShareTheSpellRate(t *testing.T) {
+	f, p, rejected := combatants(t, DefaultCombat())
+	for sequence := range uint32(10) {
+		f.send(p[0], spell(sequence+1, 2, 100))
+	}
+	f.send(p[0], heal(11, 2, 100))
+	if got := len(f.received(p[1])); got != 10 {
+		t.Fatalf("%d hits relayed, want 10 spells", got)
+	}
+	expect(t, *rejected, HitRateLimited)
+}
+
 func TestCurveScalesTheWholeHit(t *testing.T) {
 	options := DefaultCombat()
 	options.PvP = Curve{Scale: 2, Exponent: 0.5, Pivot: 0.1, Cap: 0.5}

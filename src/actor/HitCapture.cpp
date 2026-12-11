@@ -2,6 +2,7 @@
 #include "actor/ActorConstants.h"
 #include "actor/ActorRegistry.h"
 #include "actor/DamageScale.h"
+#include "actor/GameplayPolicy.h"
 #include "actor/SpellIsolation.h"
 #include "forms/FormLookup.h"
 #include "forms/RuntimeMagicItem.h"
@@ -49,8 +50,8 @@ namespace HitCapture
             double at{ 0.0 };
         };
 
-        // A stand-in's spell damage waiting to be sent: at once for a spell that hits once, after
-        // kSpellBatchSeconds for concentration.
+        // A stand-in's spell damage or heal waiting to be sent: at once for a spell that hits once,
+        // after kSpellBatchSeconds for concentration.
         struct OpenSpellHit
         {
             std::uint32_t actorHandle{ 0 };
@@ -386,19 +387,110 @@ namespace HitCapture
             return { .seconds = std::clamp(s_clock - std::exchange(found->at, s_clock), 0.0, kContactGapSeconds) };
         }
 
-        // Under s_lock.
-        OpenSpellHit& OpenSpellHitFor(const Target& a_target)
+        // Under s_lock: the stand-in's open spell hit or heal.
+        OpenSpellHit& OpenSpellHitFor(const Target& a_target, Multiplayer::HitKind a_kind)
         {
-            if (auto found = std::ranges::find(s_spellHits, a_target.actorHandle, &OpenSpellHit::actorHandle);
+            if (auto found = std::ranges::find_if(s_spellHits,
+                    [&](const OpenSpellHit& a_open) {
+                        return a_open.actorHandle == a_target.actorHandle && a_open.hit.kind == a_kind;
+                    });
                 found != s_spellHits.end())
             {
                 return *found;
             }
             return s_spellHits.emplace_back(OpenSpellHit{ .actorHandle = a_target.actorHandle,
                 .hit = Multiplayer::Hit{ .session = a_target.session,
-                    .kind = Multiplayer::HitKind::kSpell,
+                    .kind = a_kind,
                     .basis = Multiplayer::HitBasis::kReferenceHealth },
                 .openedAt = s_clock });
+        }
+
+        // Under s_lock: a stand-in a hit of a_kind may land on.
+        const Target* FindTarget(std::uint32_t a_actorHandle, Multiplayer::HitKind a_kind)
+        {
+            const auto found = std::ranges::find(s_targets, a_actorHandle, &Target::actorHandle);
+            if (found == s_targets.end() || (a_kind != Multiplayer::HitKind::kHeal && !found->damage))
+            {
+                return nullptr;
+            }
+            return std::addressof(*found);
+        }
+
+        // An effect of the local player's spell, staff, or shout on one of the stand-ins, measured
+        // into the stand-in's open hit of a_kind.
+        void CaptureEffect(RE::MagicTarget& a_target, const RE::MagicTarget::AddTargetData& a_data,
+            Multiplayer::HitKind a_kind, Multiplayer::HitEffectType a_type)
+        {
+            const auto* item = a_data.magicItem;
+            const auto* base = a_data.effect->baseEffect;
+            auto* targetRef = a_target.GetTargetStatsObject();
+            auto* standIn = targetRef ? targetRef->As<RE::Actor>() : nullptr;
+            auto* player = RE::PlayerCharacter::GetSingleton();
+            if (!standIn || !player)
+            {
+                return;
+            }
+            const auto handle = standIn->GetHandle().native_handle();
+            {
+                const std::scoped_lock lock{ s_lock };
+                if (!FindTarget(handle, a_kind))
+                {
+                    return;
+                }
+            }
+            PROFILE_HOOK(s_captureProfile);
+            if (!ConditionsPass(*a_data.effect, standIn, player))
+            {
+                static std::atomic_uint32_t skippedCount{ 0 };
+                if (const auto count = ++skippedCount; ActorConstants::ShouldLogOccurrence(count))
+                {
+                    logs::debug("Skipped party spell effect whose conditions fail: spell={:08X} effect={:08X} count={}",
+                        item->GetFormID(), base->GetFormID(), count);
+                }
+                return;
+            }
+            const auto strength = MeasureSpellEffect(a_data, *player, *standIn);
+            const bool concentration = item->GetCastingType() == RE::MagicSystem::CastingType::kConcentration;
+
+            const std::scoped_lock lock{ s_lock };
+            const auto* target = FindTarget(handle, a_kind);
+            if (!target || !(strength.magnitude > 0.0F))
+            {
+                return;
+            }
+            const auto yardstick = DamageScale::GetReferenceHealth(target->level);
+            auto& open = OpenSpellHitFor(*target, a_kind);
+            if (concentration)
+            {
+                const auto credit = CreditContact(handle, item, a_data.effect);
+                if (credit.started)
+                {
+                    logs::debug("Started party concentration contact: target={} kind={} spell={:08X} effect={:08X} "
+                                "magnitude={:.2f}",
+                        static_cast<unsigned long long>(target->session), Multiplayer::GetHitKindName(a_kind),
+                        item->GetFormID(), base->GetFormID(), strength.magnitude);
+                }
+                if (const auto seconds = static_cast<float>(credit.seconds); seconds > 0.0F)
+                {
+                    MergeEffect(open.hit, a_type, strength.magnitude * seconds / yardstick, 0.0F);
+                }
+            }
+            else
+            {
+                const auto seconds = (std::max)(strength.seconds, 0.0F);
+                MergeEffect(open.hit, a_type, strength.magnitude * (std::max)(1.0F, seconds) / yardstick, seconds);
+                open.due = true;
+            }
+        }
+
+        bool IsCapturedSpellEffect(const RE::MagicTarget::AddTargetData& a_data)
+        {
+            using EffectFlag = RE::EffectSetting::EffectSettingData::Flag;
+            const auto* item = a_data.magicItem;
+            const auto* base = a_data.effect ? a_data.effect->baseEffect : nullptr;
+            return item && base && IsCapturedSpellType(item->GetSpellType())
+                && base->data.flags.none(EffectFlag::kNoMagnitude)
+                && SpellIsolation::FindSourceActor(a_data.caster, IsPlayer);
         }
 
         // The melee weapon's enchantment and poison cast at the actor hit (ID 38627 + 0x194, SE
@@ -545,7 +637,7 @@ namespace HitCapture
             {
                 return false;
             }
-            // The server refuses a spell hit without an effect.
+            // The server refuses a spell hit or heal without an effect.
             const auto effects = std::span{ a_open.hit.effects.data(), a_open.hit.effectCount };
             if (std::ranges::none_of(effects, [](const Multiplayer::HitEffect& a_effect) {
                     return Multiplayer::QuantizeHitShare(a_effect.share) != 0;
@@ -553,8 +645,9 @@ namespace HitCapture
             {
                 return true;
             }
-            logs::debug("Captured party spell hit: target={} effects={}",
-                static_cast<unsigned long long>(a_open.hit.session), Multiplayer::DescribeHitEffects(a_open.hit));
+            logs::debug("Captured party spell hit: target={} kind={} effects={}",
+                static_cast<unsigned long long>(a_open.hit.session), Multiplayer::GetHitKindName(a_open.hit.kind),
+                Multiplayer::DescribeHitEffects(a_open.hit));
             a_hits.push_back(std::move(a_open.hit));
             return true;
         });
@@ -562,70 +655,23 @@ namespace HitCapture
 
     void CaptureSpellEffect(RE::MagicTarget& a_target, const RE::MagicTarget::AddTargetData& a_data)
     {
-        using EffectFlag = RE::EffectSetting::EffectSettingData::Flag;
-        const auto* item = a_data.magicItem;
-        const auto* base = a_data.effect ? a_data.effect->baseEffect : nullptr;
-        if (!item || !base || !IsCapturedSpellType(item->GetSpellType())
-            || base->data.flags.any(EffectFlag::kNoMagnitude)
-            || !SpellIsolation::FindSourceActor(a_data.caster, IsPlayer))
+        if (!IsCapturedSpellEffect(a_data))
         {
             return;
         }
-        const auto type = ClassifyEffect(*base);
-        auto* targetRef = a_target.GetTargetStatsObject();
-        auto* standIn = targetRef ? targetRef->As<RE::Actor>() : nullptr;
-        auto* player = RE::PlayerCharacter::GetSingleton();
-        if (!type || !standIn || !player)
+        if (const auto type = ClassifyEffect(*a_data.effect->baseEffect))
         {
-            return;
+            CaptureEffect(a_target, a_data, Multiplayer::HitKind::kSpell, *type);
         }
-        if (!IsTarget(*standIn))
-        {
-            return;
-        }
-        PROFILE_HOOK(s_captureProfile);
-        if (!ConditionsPass(*a_data.effect, standIn, player))
-        {
-            static std::atomic_uint32_t skippedCount{ 0 };
-            if (const auto count = ++skippedCount; ActorConstants::ShouldLogOccurrence(count))
-            {
-                logs::debug("Skipped party spell effect whose conditions fail: spell={:08X} effect={:08X} count={}",
-                    item->GetFormID(), base->GetFormID(), count);
-            }
-            return;
-        }
-        const auto handle = standIn->GetHandle().native_handle();
-        const auto strength = MeasureSpellEffect(a_data, *player, *standIn);
-        const bool concentration = item->GetCastingType() == RE::MagicSystem::CastingType::kConcentration;
+    }
 
-        const std::scoped_lock lock{ s_lock };
-        const auto target = std::ranges::find(s_targets, handle, &Target::actorHandle);
-        if (target == s_targets.end() || !(strength.magnitude > 0.0F))
+    void CaptureHealEffect(RE::MagicTarget& a_target, const RE::MagicTarget::AddTargetData& a_data)
+    {
+        // Every effect on every actor passes here, so the cheap test comes first.
+        const auto* base = a_data.effect ? a_data.effect->baseEffect : nullptr;
+        if (base && GameplayPolicy::IsHealEffect(*base) && IsCapturedSpellEffect(a_data))
         {
-            return;
-        }
-        const auto yardstick = DamageScale::GetReferenceHealth(target->level);
-        auto& open = OpenSpellHitFor(*target);
-        if (concentration)
-        {
-            const auto credit = CreditContact(handle, item, a_data.effect);
-            if (credit.started)
-            {
-                logs::debug("Started party concentration contact: target={} spell={:08X} effect={:08X} "
-                            "magnitude={:.2f}",
-                    static_cast<unsigned long long>(target->session), item->GetFormID(), base->GetFormID(),
-                    strength.magnitude);
-            }
-            if (const auto seconds = static_cast<float>(credit.seconds); seconds > 0.0F)
-            {
-                MergeEffect(open.hit, *type, strength.magnitude * seconds / yardstick, 0.0F);
-            }
-        }
-        else
-        {
-            const auto seconds = (std::max)(strength.seconds, 0.0F);
-            MergeEffect(open.hit, *type, strength.magnitude * (std::max)(1.0F, seconds) / yardstick, seconds);
-            open.due = true;
+            CaptureEffect(a_target, a_data, Multiplayer::HitKind::kHeal, Multiplayer::HitEffectType::kHealth);
         }
     }
 
@@ -664,7 +710,31 @@ namespace HitCapture
     {
         const auto handle = const_cast<RE::Actor&>(a_target).GetHandle().native_handle();
         const std::scoped_lock lock{ s_lock };
-        return std::ranges::contains(s_targets, handle, &Target::actorHandle);
+        return FindTarget(handle, Multiplayer::HitKind::kMelee) != nullptr;
+    }
+
+    Multiplayer::SessionID FindSession(const RE::Actor& a_standIn)
+    {
+        const auto handle = const_cast<RE::Actor&>(a_standIn).GetHandle().native_handle();
+        const std::scoped_lock lock{ s_lock };
+        const auto found = std::ranges::find(s_targets, handle, &Target::actorHandle);
+        return found != s_targets.end() ? found->session : 0;
+    }
+
+    RE::ObjectRefHandle FindStandIn(Multiplayer::SessionID a_session)
+    {
+        std::uint32_t handle = 0;
+        {
+            const std::scoped_lock lock{ s_lock };
+            const auto found = std::ranges::find(s_targets, a_session, &Target::session);
+            if (found == s_targets.end())
+            {
+                return {};
+            }
+            handle = found->actorHandle;
+        }
+        const auto standIn = RE::TESObjectREFR::LookupByHandle(handle);
+        return standIn ? standIn->GetHandle() : RE::ObjectRefHandle{};
     }
 
     bool Begin(const RE::Actor* a_aggressor, const RE::TESObjectREFR* a_target, const RE::Projectile* a_projectile)
@@ -677,8 +747,8 @@ namespace HitCapture
         const auto handle = const_cast<RE::TESObjectREFR*>(a_target)->GetHandle().native_handle();
         {
             const std::scoped_lock lock{ s_lock };
-            const auto found = std::ranges::find(s_targets, handle, &Target::actorHandle);
-            if (found == s_targets.end())
+            const auto* found = FindTarget(handle, Multiplayer::HitKind::kMelee);
+            if (!found)
             {
                 return false;
             }

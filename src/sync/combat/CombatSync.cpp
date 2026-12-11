@@ -3,11 +3,13 @@
 #include "actor/AnimationEvents.h"
 #include "actor/AttackDispatch.h"
 #include "actor/HandPresentation.h"
+#include "actor/HitCapture.h"
 #include "actor/RemoteActor.h"
 #include "actor/StaffSpell.h"
 #include "network/ServerClient.h"
 #include "runtime/FrameTime.h"
 #include "runtime/Profiling.h"
+#include "sync/chat/ChatRoster.h"
 
 #include <algorithm>
 #include <type_traits>
@@ -189,6 +191,8 @@ namespace CombatSync
         {
             bool casting{ false };
             bool released{ false };
+            // The spell's delivery is Target Actor.
+            bool targetsActor{ false };
         };
 
         HandCast GetHandCast(RE::PlayerCharacter& a_player, bool a_leftHand)
@@ -208,7 +212,25 @@ namespace CombatSync
                 return {};
             }
             const auto state = caster->state.get();
-            return { .casting = IsCastingState(state), .released = IsReleasedCastState(state) };
+            const auto* spell = caster->currentSpell;
+            return { .casting = IsCastingState(state),
+                .released = IsReleasedCastState(state),
+                .targetsActor = spell && spell->GetDelivery() == RE::MagicSystem::Delivery::kTargetActor };
+        }
+
+        // FindTargets (ID 34410) aims the player's Target Actor spell at the crosshair's target
+        // (ID 34457 reads CrosshairPickData::target). A party member's stand-in is sent as its
+        // member's session, which the receivers aim the native spell at.
+        Multiplayer::SessionID GetCastTarget(const HandCast& a_left, const HandCast& a_right)
+        {
+            if (!(a_left.casting && a_left.targetsActor) && !(a_right.casting && a_right.targetsActor))
+            {
+                return 0;
+            }
+            const auto* pick = RE::CrosshairPickData::GetSingleton();
+            const auto target = pick ? pick->GetActiveTarget().get() : nullptr;
+            const auto* actor = target ? target->As<RE::Actor>() : nullptr;
+            return actor ? HitCapture::FindSession(*actor) : 0;
         }
 
         // Actor::IsBlocking is false while a bash plays, even when the bash returns
@@ -259,12 +281,28 @@ namespace CombatSync
                 .dualCasting = leftCast.casting && a_player.IsDualCasting(),
                 // The block button zooms a bow (BowZoom sends blockStart) and bashes
                 // with a crossbow, so neither is presented as a block.
-                .blocking = IsBlocking(a_player, actorState->GetAttackState()) };
+                .blocking = IsBlocking(a_player, actorState->GetAttackState()),
+                .castTarget = GetCastTarget(leftCast, rightCast) };
         }
     }
 
     namespace
     {
+        // The local player, or another member's stand-in, which a heal reaches for show.
+        RE::ObjectRefHandle ResolveCastTarget(Multiplayer::SessionID a_session)
+        {
+            if (a_session == 0)
+            {
+                return {};
+            }
+            if (a_session == ChatRoster::GetLocalSession())
+            {
+                auto* player = RE::PlayerCharacter::GetSingleton();
+                return player ? player->GetHandle() : RE::ObjectRefHandle{};
+            }
+            return HitCapture::FindStandIn(a_session);
+        }
+
         void UpdateAttackCatchUp(
             const RemoteFrame& a_remote, RemoteState& a_state, RemoteActor& a_actor, bool a_playing)
         {
@@ -420,6 +458,10 @@ namespace CombatSync
         s_unpublishedHandPresentation.castReleasedRight |= current.castReleasedRight;
         s_unpublishedHandPresentation.dualCasting |= current.dualCasting;
         s_unpublishedHandPresentation.blocking |= current.blocking;
+        if (current.castTarget != 0)
+        {
+            s_unpublishedHandPresentation.castTarget = current.castTarget;
+        }
         if (current == previous)
         {
             return false;
@@ -427,9 +469,10 @@ namespace CombatSync
 
         logs::debug(
             "Animation sync observed local hand presentation: bowDrawn={} castingLeft={} castingRight={} "
-            "castReleasedLeft={} castReleasedRight={} dualCasting={} blocking={} attackState={}",
+            "castReleasedLeft={} castReleasedRight={} dualCasting={} blocking={} castTarget={} attackState={}",
             current.bowDrawn, current.castingLeft, current.castingRight, current.castReleasedLeft,
             current.castReleasedRight, current.dualCasting, current.blocking,
+            static_cast<unsigned long long>(current.castTarget),
             static_cast<std::underlying_type_t<RE::ATTACK_STATE_ENUM>>(a_local.player.AsActorState()
                     ? a_local.player.AsActorState()->GetAttackState()
                     : RE::ATTACK_STATE_ENUM::kNone));
@@ -651,6 +694,7 @@ namespace CombatSync
         PROFILE_FUNCTION();
         const auto& checkpoint = a_remote.checkpoint;
         const auto& target = checkpoint.handPresentation;
+        ActorRegistry::SetCastTarget(a_actor, ResolveCastTarget(target.castTarget));
         const bool stanceAllows = checkpoint.animationState.weaponDrawn && !checkpoint.animationState.jumping
             && checkpoint.furniture.IsEmpty();
         const bool mayStart = a_handsSettled && !AttackDispatch::IsPlaying(a_actor);
