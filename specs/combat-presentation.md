@@ -1135,7 +1135,12 @@ jumps elsewhere: PapyrusExtender does this for the impact effects at
 `kDataLoaded`. Common combat and engine plugins (powerofthree's, Precision,
 Valhalla Combat, MaxsuIFrame, TrueHUD, DodgeFramework, EngineFixes, Blade and
 Blunt) patch calls inside spell fire and HitData processing or call them, but
-none hooks their entries.
+none hooks their entries. Other plugins in larger load orders do: an entry
+another plugin already branches away from, and an impact effects call another
+plugin already detoured, are chained to that plugin's code
+([Detours](remote-actor.md#detours)). Each impact effects caller carries its
+call's argument setup bytes for this, the same on 1.5.97 and 1.7.104, and its
+own hook instance, so each site calls on to what it called before.
 
 Native casts depend on every detour above, but a detour can fail to install
 (a prologue or call site another plugin changed), and that is only logged.

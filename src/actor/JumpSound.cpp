@@ -19,7 +19,7 @@ namespace JumpSound
     {
         using ActorConstants::ShouldLogOccurrence;
         using CodeDetour::kCallDetourTrampolineSize;
-        using CodeDetour::WriteCallDetour;
+        using CodeDetour::WriteCalleeDetour;
 
         static_assert(2 * kCallDetourTrampolineSize == kTrampolineSize);
 
@@ -116,9 +116,6 @@ namespace JumpSound
         // handle pool, at the position in a_data.
         struct ImpactSoundsHook
         {
-            static constexpr std::ptrdiff_t kSEOffset = 0x29E;
-            static constexpr std::ptrdiff_t kAEOffset = 0x53D;
-
             static bool Thunk(
                 RE::BGSImpactManager* a_manager, RE::BGSImpactManager::ImpactSoundData& a_data, void* a_unused)
             {
@@ -161,9 +158,6 @@ namespace JumpSound
         // starts at full volume.
         struct PooledSoundPlayHook
         {
-            static constexpr std::ptrdiff_t kSEOffset = 0x17E;
-            static constexpr std::ptrdiff_t kAEOffset = 0x182;
-
             static bool Thunk(RE::BSSoundHandle* a_handle)
             {
                 PROFILE_HOOK(s_footstepProfile);
@@ -182,14 +176,16 @@ namespace JumpSound
     {
         // Without the volume hook a nearby jump would still play unattenuated, so only route
         // remote jumps once it is in place.
-        PooledSoundPlayHook::_original = WriteCallDetour(REL::ID(RELOCATION_ID(35313, 36208)),
-            REL::Relocate(PooledSoundPlayHook::kSEOffset, PooledSoundPlayHook::kAEOffset),
-            reinterpret_cast<std::uintptr_t>(&PooledSoundPlayHook::Thunk), "pooled impact sound play");
+        // Each caller makes one call to its callee on 1.5.97 and 1.7.104; 1.6.1170 lays the
+        // footstep sink out differently.
+        PooledSoundPlayHook::_original
+            = WriteCalleeDetour(REL::ID(RELOCATION_ID(35313, 36208)), REL::ID(RELOCATION_ID(66355, 67616)),
+                reinterpret_cast<std::uintptr_t>(&PooledSoundPlayHook::Thunk), "pooled impact sound play");
         if (PooledSoundPlayHook::_original.address() != 0)
         {
-            ImpactSoundsHook::_original = WriteCallDetour(REL::ID(RELOCATION_ID(35314, 36209)),
-                REL::Relocate(ImpactSoundsHook::kSEOffset, ImpactSoundsHook::kAEOffset),
-                reinterpret_cast<std::uintptr_t>(&ImpactSoundsHook::Thunk), "footstep impact sounds");
+            ImpactSoundsHook::_original
+                = WriteCalleeDetour(REL::ID(RELOCATION_ID(35314, 36209)), REL::ID(RELOCATION_ID(35317, 36212)),
+                    reinterpret_cast<std::uintptr_t>(&ImpactSoundsHook::Thunk), "footstep impact sounds");
         }
         if (ImpactSoundsHook::_original.address() != 0)
         {

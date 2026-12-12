@@ -22,20 +22,17 @@ namespace CodeDetour
     // The absolute jump write_call<5> allocates.
     inline constexpr std::size_t kCallDetourTrampolineSize = kAbsoluteJumpSize;
 
-    // A nonzero offset detours a function past a guard at its entry that only
-    // returns; the stack and argument registers there must still be as at entry.
+    // A nonzero offset detours a function past a guard at its entry that only returns.
+    // When another plugin's branch already sits there instead of a_prologue, the
+    // detour chains to it: the returned original is that branch's destination.
     [[nodiscard]] std::uintptr_t WriteEntryDetour(REL::ID a_id, std::span<const std::uint8_t> a_prologue,
         std::uintptr_t a_thunk, std::string_view a_name, std::ptrdiff_t a_offset = 0);
 
     [[nodiscard]] std::uintptr_t WriteCallDetour(
         REL::ID a_id, std::ptrdiff_t a_offset, std::uintptr_t a_thunk, std::string_view a_name);
 
-    // Detours a_caller's first call to a_callee, so the site need not be at the
-    // same offset on every runtime. The scan stays within the caller's code as
-    // its .pdata unwind entries bound it. A site another plugin already detoured
-    // is not found.
-    [[nodiscard]] std::uintptr_t WriteCalleeDetour(
-        REL::ID a_caller, REL::ID a_callee, std::uintptr_t a_thunk, std::string_view a_name);
+    [[nodiscard]] std::uintptr_t WriteCalleeDetour(REL::ID a_caller, REL::ID a_callee, std::uintptr_t a_thunk,
+        std::string_view a_name, std::span<const std::uint8_t> a_setup = {});
 
     // The 64-bit thunk address WriteIndirectCallDetour keeps in the trampoline.
     inline constexpr std::size_t kIndirectCallDetourTrampolineSize = 8;
