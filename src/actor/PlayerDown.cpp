@@ -1,5 +1,8 @@
 #include "actor/PlayerDown.h"
 #include "actor/ActorHealth.h"
+#include "actor/EffectPresentation.h"
+#include "actor/SelfEffects.h"
+#include "forms/FormLookup.h"
 #include "runtime/GameThread.h"
 
 #include <algorithm>
@@ -19,15 +22,23 @@ namespace PlayerDown
         constexpr float kDownSeconds = 10.0F;
         constexpr float kGetUpHealthShare = 0.10F;
         constexpr float kKnockRetrySeconds = 0.5F;
+        constexpr float kGetUpGraceSeconds = 3.0F;
+
+        // Philter of the Phantom's ghost shader and alpha script, purely a look. Effect sync sends
+        // it to peers as any presented effect on the player.
+        const Multiplayer::FormReference kGetUpLook{ .plugin = "Skyrim.esm", .localFormID = 0x103647 };
 
         // Written on the game thread; the flag update hook reads it on any actor update thread and
         // the kill hook on the thread that runs the kill task.
         std::atomic_bool s_protected{ false };
         std::atomic_bool s_killCaught{ false };
         bool s_down = false;
+        bool s_gettingUp = false;
         bool s_checkLoaded = false;
         float s_downSeconds = 0.0F;
         float s_knockWaitSeconds = 0.0F;
+        float s_standingSeconds = 0.0F;
+        float s_getUpHealth = 0.0F;
 
         RE::ACTOR_LIFE_STATE GetLifeState(const RE::PlayerCharacter& a_player)
         {
@@ -88,6 +99,19 @@ namespace PlayerDown
             static inline REL::Relocation<decltype(Thunk)> _original;
         };
 
+        // Both knocks put the player's camera into its bleedout state through ID 40151, which
+        // pushes the current state (ID 50874) as the one the knock finish (ID 39897) returns to.
+        // The AFK auto-vanity orbit would be that state, so the camera leaves it first.
+        void LeaveAutoVanityCamera()
+        {
+            auto* camera = RE::PlayerCamera::GetSingleton();
+            if (camera && camera->IsCurrentState(RE::CameraState::kAutoVanity, RE::CameraState::kAutoVanity))
+            {
+                camera->ForceThirdPerson();
+                logs::debug("Party down left the auto-vanity camera");
+            }
+        }
+
         // Both knocks need Actor::BOOL_BITS::kParalyzed set first to hold. The knock state machine
         // (ID 39896, SE 38859) only counts down a timer for kExplode and kOut while the bit is
         // set, and the knock finish (ID 39897, SE 38860) refuses it, so clearing the bit lets the
@@ -108,6 +132,7 @@ namespace PlayerDown
             {
                 return false;
             }
+            LeaveAutoVanityCamera();
             process->KnockExplosion(&a_player, a_player.GetPosition(), 0.0F);
             if (state->GetKnockState() != Knock::kNormal)
             {
@@ -127,6 +152,40 @@ namespace PlayerDown
             a_player.GetActorRuntimeData().healthModifiers.modifiers[RE::ACTOR_VALUE_MODIFIER::kDamage] =
                 -ActorHealth::ReadMaximum(a_player);
             ActorHealth::MarkStale(a_player, RE::ActorValue::kHealth);
+        }
+
+        void HoldHealthAtLeast(RE::PlayerCharacter& a_player, float a_health)
+        {
+            const auto health = GetValue(a_player, RE::ActorValue::kHealth);
+            if (health < a_health)
+            {
+                a_player.AsActorValueOwner()->RestoreActorValue(RE::ActorValue::kHealth, a_health - health);
+            }
+        }
+
+        RE::EffectSetting* GetGetUpLook()
+        {
+            auto* effect = FormLookup::ResolveForm<RE::EffectSetting>(kGetUpLook);
+            return effect && SelfEffects::IsPresented(*effect) ? effect : nullptr;
+        }
+
+        void ShowGetUpLook(RE::PlayerCharacter& a_player)
+        {
+            auto* effect = GetGetUpLook();
+            if (!effect || !EffectPresentation::Apply(a_player, *effect, 0.0F))
+            {
+                logs::warn("Party down get-up look could not be shown: effect={:08X}",
+                    effect ? effect->GetFormID() : 0U);
+            }
+        }
+
+        // Its spell lasts a day, so a save made during the get-up keeps it.
+        void HideGetUpLook(RE::PlayerCharacter& a_player)
+        {
+            if (auto* effect = GetGetUpLook(); effect && EffectPresentation::IsApplied(a_player, *effect))
+            {
+                EffectPresentation::Remove(a_player, *effect);
+            }
         }
 
         void Begin(RE::PlayerCharacter& a_player, const char* a_cause)
@@ -156,6 +215,10 @@ namespace PlayerDown
             const auto maximum = ActorHealth::ReadMaximum(a_player);
             const auto getUpHealth = std::clamp(maximum * kGetUpHealthShare, 1.0F, (std::max)(maximum, 1.0F));
             a_player.AsActorValueOwner()->RestoreActorValue(RE::ActorValue::kHealth, getUpHealth);
+            s_gettingUp = true;
+            s_standingSeconds = 0.0F;
+            s_getUpHealth = getUpHealth;
+            ShowGetUpLook(a_player);
             logs::debug("Party down ended: seconds={:.1f} health={:.1f} paralysis={:.1f}", s_downSeconds,
                 GetValue(a_player, RE::ActorValue::kHealth), paralysis);
         }
@@ -192,6 +255,32 @@ namespace PlayerDown
             }
         }
 
+        // Health stays at least at the get-up health until the knock state has been kNormal for
+        // kGetUpGraceSeconds, so enemies that kept attacking cannot down the player again during
+        // the get-up; a knock meanwhile starts the count again.
+        void HoldGettingUp(RE::PlayerCharacter& a_player, float a_seconds, bool a_killCaught)
+        {
+            if (a_killCaught)
+            {
+                logs::debug("Party down kill dropped while getting up: standingSeconds={:.1f}", s_standingSeconds);
+            }
+            HoldHealthAtLeast(a_player, s_getUpHealth);
+            const auto* state = a_player.AsActorState();
+            if (state && state->GetKnockState() != Knock::kNormal)
+            {
+                s_standingSeconds = 0.0F;
+                return;
+            }
+            s_standingSeconds += a_seconds;
+            if (s_standingSeconds >= kGetUpGraceSeconds)
+            {
+                s_gettingUp = false;
+                HideGetUpLook(a_player);
+                logs::debug("Party down get-up protection ended: health={:.1f}",
+                    GetValue(a_player, RE::ActorValue::kHealth));
+            }
+        }
+
         constexpr std::array<std::uint8_t, 5> kEssentialFlagUpdatePrologue{
             0x48, 0x89, 0x5C, 0x24, 0x10 // mov [rsp+10h], rbx
         };
@@ -222,7 +311,15 @@ namespace PlayerDown
         }
         const bool killCaught = s_killCaught.exchange(false, std::memory_order_relaxed);
         const bool checkLoaded = std::exchange(s_checkLoaded, false);
-        if (!s_down && GetLifeState(a_player) == RE::ACTOR_LIFE_STATE::kAlive)
+        if (checkLoaded)
+        {
+            HideGetUpLook(a_player);
+        }
+        if (s_gettingUp)
+        {
+            HoldGettingUp(a_player, a_seconds, killCaught);
+        }
+        else if (!s_down && GetLifeState(a_player) == RE::ACTOR_LIFE_STATE::kAlive)
         {
             // A save made while down holds health at 0 and may hold the paralyzed bit without a
             // paralysis effect: the down goes on from the load.
@@ -248,10 +345,11 @@ namespace PlayerDown
             Hold(a_player, a_seconds);
         }
 
-        // A party that ends while the player is down keeps the protection until the player is
-        // back up, and an essential-down keeps it so Actor::Update (ID 37347) does not kill an
+        // A party that ends while the player is down keeps the protection until the get-up ends,
+        // and an essential-down keeps it so Actor::Update (ID 37347) does not kill an
         // essential-down actor whose flag is off.
-        const bool protect = a_inParty || s_down || GetLifeState(a_player) == RE::ACTOR_LIFE_STATE::kEssentialDown;
+        const bool protect = a_inParty || s_down || s_gettingUp
+            || GetLifeState(a_player) == RE::ACTOR_LIFE_STATE::kEssentialDown;
         if (protect != s_protected.load(std::memory_order_relaxed))
         {
             s_protected.store(protect, std::memory_order_relaxed);
@@ -260,8 +358,9 @@ namespace PlayerDown
                 // Through the hook: on with the protection, else the engine's own value.
                 EssentialFlagUpdateHook::Thunk(&a_player);
             }
-            logs::debug("Party death protection {}: inParty={} down={} essential={}", protect ? "on" : "off",
-                a_inParty, s_down, a_player.GetActorRuntimeData().boolFlags.all(Flag::kEssential));
+            logs::debug("Party death protection {}: inParty={} down={} gettingUp={} essential={}",
+                protect ? "on" : "off", a_inParty, s_down, s_gettingUp,
+                a_player.GetActorRuntimeData().boolFlags.all(Flag::kEssential));
         }
     }
 
@@ -273,11 +372,12 @@ namespace PlayerDown
         }
         s_killCaught.store(false, std::memory_order_relaxed);
         s_down = false;
+        s_gettingUp = false;
         s_checkLoaded = true;
     }
 
     bool IsDown(const RE::PlayerCharacter& a_player)
     {
-        return s_down || IsAliveAtZero(a_player);
+        return s_down || s_gettingUp || IsAliveAtZero(a_player);
     }
 }
