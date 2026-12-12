@@ -103,6 +103,7 @@ namespace PluginStartup
 
     void Install()
     {
+        logs::info("Skyrim runtime {}", REL::Module::get().version());
         Config::Load();
         InstallRemoteActorHooks();
         MainLoopHook::Install();
