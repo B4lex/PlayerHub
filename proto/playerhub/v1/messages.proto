@@ -494,6 +494,10 @@ message PartyMember {
   uint32 health = 2;
   // The member's maximum health in whole points; 0 until the member sends it.
   uint32 maximum_health = 3;
+  // The level of the member's latest Appearance; 0 until it sends one.
+  uint32 level = 4;
+  // The race of the member's latest Appearance; unset until it sends one.
+  FormRef race = 5;
 }
 
 enum FriendlyFire {

@@ -137,6 +137,9 @@ namespace PartySync
             {
                 view.members.push_back(Member{ .player = member.player,
                     .health = static_cast<float>(member.health) / Multiplayer::kMaximumPartyHealth,
+                    .maximumHealth = member.maximumHealth,
+                    .level = member.level,
+                    .race = member.race,
                     .leader = member.player.session == s_party.leader,
                     .local = member.player.session == local });
             }
@@ -438,10 +441,10 @@ namespace PartySync
             {
                 return;
             }
-            member->maximumHealth = a_vitals.maximumHealth;
-            if (member->health != a_vitals.health)
+            if (member->health != a_vitals.health || member->maximumHealth != a_vitals.maximumHealth)
             {
                 member->health = a_vitals.health;
+                member->maximumHealth = a_vitals.maximumHealth;
                 s_viewDirty = true;
             }
         }

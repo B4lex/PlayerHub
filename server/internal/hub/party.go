@@ -5,6 +5,8 @@ import (
 	"slices"
 	"time"
 
+	"google.golang.org/protobuf/proto"
+
 	"playerhub/server/internal/validate"
 	"playerhub/server/internal/wire"
 	"playerhub/server/internal/wire/pb"
@@ -36,6 +38,9 @@ type partySeat struct {
 	health uint32
 	// Whole points; 0 until the member sends it.
 	maximumHealth uint32
+	// From the member's appearance; 0 and nil until it sends one.
+	level uint32
+	race  *pb.FormRef
 	// When a disconnected member's seat is given up; zero while connected.
 	offlineUntil time.Time
 }
@@ -202,7 +207,7 @@ func (h *Hub) answerParty(m *member, answer *pb.PartyAnswer) error {
 
 func (h *Hub) addSeat(p *party, m *member) {
 	p.seats = append(p.seats, &partySeat{session: m.Session, slot: m.Slot, name: m.Name(), role: m.Role,
-		health: validate.MaximumPartyHealth})
+		health: validate.MaximumPartyHealth, level: m.Appearance.GetLevel(), race: m.Appearance.GetRace()})
 	m.party = p
 	h.partySessions[m.Session] = p
 }
@@ -255,7 +260,7 @@ func (h *Hub) partyState(p *party, change pb.PartyChange, subject uint64) []byte
 	for _, s := range p.seats {
 		state.Members = append(state.Members, &pb.PartyMember{
 			Player: &pb.PlayerIdentity{Slot: s.slot, Name: s.name, SessionId: s.session, Role: s.role},
-			Health: s.health, MaximumHealth: s.maximumHealth})
+			Health: s.health, MaximumHealth: s.maximumHealth, Level: s.level, Race: s.race})
 	}
 	return wire.Marshal(&pb.ServerMessage{Message: &pb.ServerMessage_PartyState{PartyState: state}})
 }
@@ -373,6 +378,10 @@ func (h *Hub) rejoinParty(m *member) {
 	}
 	seat := p.seat(m.Session)
 	seat.slot, seat.name, seat.role = m.Slot, m.Name(), m.Role
+	// A new connection's appearance comes after its welcome; the seat keeps the last level and race until then.
+	if m.Appearance != nil {
+		seat.level, seat.race = m.Appearance.GetLevel(), m.Appearance.GetRace()
+	}
 	m.party = p
 	change := pb.PartyChange_PARTY_CHANGE_NONE
 	if !seat.offlineUntil.IsZero() {
@@ -387,6 +396,20 @@ func (h *Hub) rejoinParty(m *member) {
 func (h *Hub) refreshPartyRole(m *member) {
 	if p := m.party; p != nil {
 		p.seat(m.Session).role = m.Role
+		h.broadcastParty(p, pb.PartyChange_PARTY_CHANGE_NONE, m.Session)
+	}
+}
+
+// refreshPartyAppearance shows a member's new level or race to its party.
+func (h *Hub) refreshPartyAppearance(m *member) {
+	p := m.party
+	if p == nil {
+		return
+	}
+	seat := p.seat(m.Session)
+	level, race := m.Appearance.GetLevel(), m.Appearance.GetRace()
+	if seat.level != level || !proto.Equal(seat.race, race) {
+		seat.level, seat.race = level, race
 		h.broadcastParty(p, pb.PartyChange_PARTY_CHANGE_NONE, m.Session)
 	}
 }

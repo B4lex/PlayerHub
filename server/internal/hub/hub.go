@@ -809,6 +809,7 @@ func (h *Hub) setAppearance(m *member, a *pb.Appearance, message *pb.ClientMessa
 	h.record(m.Slot, message)
 	h.opts.OnChange()
 	h.relayAppearance(m)
+	h.refreshPartyAppearance(m)
 	return nil
 }
 

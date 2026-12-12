@@ -168,7 +168,7 @@ PB_BIND(playerhub_v1_PartyInvite, playerhub_v1_PartyInvite, 2)
 PB_BIND(playerhub_v1_PartyInviteClose, playerhub_v1_PartyInviteClose, AUTO)
 
 
-PB_BIND(playerhub_v1_PartyMember, playerhub_v1_PartyMember, AUTO)
+PB_BIND(playerhub_v1_PartyMember, playerhub_v1_PartyMember, 2)
 
 
 PB_BIND(playerhub_v1_PartyState, playerhub_v1_PartyState, 2)
