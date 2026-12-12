@@ -477,14 +477,19 @@ does not attenuate, so every remote jump would be heard at full volume anywhere.
 
 - The footstep sink (ID 36209) marks a registered actor's `JumpUp` or `JumpDown`
   for the dispatching thread; other footsteps pay one pooled-string comparison.
-- Its call to `PlayImpactDataSounds` (ID 36209 + 0x53D) scales the volume of a
+- Its call to `PlayImpactDataSounds` (ID 36212) scales the volume of a
   sound whose `BGSStandardSoundDef` output model lacks
   `kAttenuatesWithDistance` by the distance from `BSAudio::audioListener`,
   with `SOMMono01800`'s curve (vanilla NPC landings on soft ground): full to
   150 units, then 100, 50, 20, 5, and 0 % evenly to 1800 units; beyond, the
   sound is not played.
-- The pool's call to `BSSoundHandle::Play` (ID 36208 + 0x182) sets that volume
+- The pool's call to `BSSoundHandle::Play` (ID 36208) sets that volume
   just before play.
+
+Both calls are found by their target within the caller
+([Detours](remote-actor.md#detours)), as 1.6.1170 lays the footstep sink out
+differently from 1.7.104; each is its caller's only call to that function on
+1.5.97 and 1.7.104.
 
 The play hook is installed first and the others only if it succeeded, so a jump
 is never routed without its volume.

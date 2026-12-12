@@ -14,6 +14,7 @@
 #include <optional>
 #include <span>
 #include <string_view>
+#include <utility>
 
 namespace SpellIsolation
 {
@@ -59,11 +60,20 @@ namespace SpellIsolation
             RELOCATION_ID(33670, 34450),
             RELOCATION_ID(33671, 34451),
         };
+        struct ChainableCaller
+        {
+            REL::RelocationID id;
+            std::span<const std::uint8_t> setup;
+        };
+        constexpr std::array<std::uint8_t, 18> kProcessImpactsSetup{ 0xC6, 0x44, 0x24, 0x28, 0x00, 0x89, 0x4C, 0x24,
+            0x20, 0x4D, 0x8B, 0xC5, 0x48, 0x8B, 0xD3, 0x49, 0x8B, 0xCE };
+        constexpr std::array<std::uint8_t, 17> kBeamAndFlameHitsSetup{ 0x4C, 0x8B, 0x8C, 0x24, 0xC8, 0x00, 0x00, 0x00,
+            0x4C, 0x8B, 0xC5, 0x49, 0x8B, 0xD6, 0x48, 0x8B, 0xCF };
         // The cone's impact pass (ID 43806) also calls the impact effects, but a
         // remote cone records no impacts for it, since ConeHitsHook skips its HandleHits.
         constexpr std::array kImpactEffectsCallers{
-            RELOCATION_ID(42943, 44123),
-            RELOCATION_ID(43014, 44205),
+            ChainableCaller{ RELOCATION_ID(42943, 44123), kProcessImpactsSetup },
+            ChainableCaller{ RELOCATION_ID(43014, 44205), kBeamAndFlameHitsSetup },
         };
         constexpr std::array kProjectileUpdateCallers{ RELOCATION_ID(43025, 44216) };
 
@@ -490,18 +500,29 @@ namespace SpellIsolation
         // A projectile's impact effects (ID 44213, SE 43022): the impact data set's
         // art, particles, decal, and sound, the hit reference's actor cause, and the
         // hazard an impact places, such as a wall spell's flames.
+        bool SuppressesImpactEffects(RE::Projectile* a_projectile, RE::TESObjectREFR* a_target)
+        {
+            if (!IsRemoteProjectile(a_projectile)
+                || (MayAffectWorld(*a_projectile)
+                    && GameplayPolicy::MayReach(GameplayPolicy::Classify(*a_projectile), a_target)))
+            {
+                return false;
+            }
+            static std::atomic_uint32_t suppressedCount{ 0 };
+            LogSuppressed(suppressedCount, "ImpactEffects", a_projectile, a_target);
+            return true;
+        }
+
+        // One per caller: a site another plugin detoured first calls that plugin's code.
+        template <std::size_t Site>
         struct ImpactEffectsHook
         {
             static void Thunk(RE::Projectile* a_projectile, RE::TESObjectREFR* a_target, void* a_impact,
                 void* a_arg4, std::uint32_t a_arg5, bool a_arg6)
             {
                 PROFILE_HOOK(s_projectileProfile);
-                if (IsRemoteProjectile(a_projectile)
-                    && (!MayAffectWorld(*a_projectile)
-                        || !GameplayPolicy::MayReach(GameplayPolicy::Classify(*a_projectile), a_target)))
+                if (SuppressesImpactEffects(a_projectile, a_target))
                 {
-                    static std::atomic_uint32_t suppressedCount{ 0 };
-                    LogSuppressed(suppressedCount, "ImpactEffects", a_projectile, a_target);
                     return;
                 }
                 PROFILE_HOOK_ORIGINAL(_original(a_projectile, a_target, a_impact, a_arg4, a_arg5, a_arg6));
@@ -676,6 +697,24 @@ namespace SpellIsolation
             static inline REL::Relocation<decltype(Thunk)> _original;
         };
 
+        // True when the caller's call was detoured, or the runtime has no such caller.
+        template <class Hook>
+        bool DetourCaller(REL::RelocationID a_caller, REL::RelocationID a_callee, std::string_view a_name,
+            std::span<const std::uint8_t> a_setup = {})
+        {
+            if (a_caller.id() == 0)
+            {
+                return true;
+            }
+            const auto original = WriteCalleeDetour(REL::ID(a_caller), REL::ID(a_callee),
+                reinterpret_cast<std::uintptr_t>(&Hook::Thunk), a_name, a_setup);
+            if (original != 0)
+            {
+                Hook::_original = original;
+            }
+            return original != 0;
+        }
+
         // True when every caller's call was detoured. Any detoured site gives the
         // original, since all call the same function.
         template <class Hook>
@@ -685,20 +724,23 @@ namespace SpellIsolation
             bool complete = true;
             for (const auto& caller : a_callers)
             {
-                if (caller.id() == 0)
-                {
-                    continue;
-                }
-                if (const auto original = WriteCalleeDetour(REL::ID(caller), REL::ID(a_callee),
-                        reinterpret_cast<std::uintptr_t>(&Hook::Thunk), a_name))
-                {
-                    Hook::_original = original;
-                }
-                else
-                {
-                    complete = false;
-                }
+                complete = DetourCaller<Hook>(caller, a_callee, a_name) && complete;
             }
+            return complete;
+        }
+
+        // DetourCallers for sites that may chain to another plugin's detour, so
+        // each caller's site needs its own original.
+        template <template <std::size_t> class Hook, std::size_t N>
+        bool DetourChainableCallers(
+            const std::array<ChainableCaller, N>& a_callers, REL::RelocationID a_callee, std::string_view a_name)
+        {
+            bool complete = true;
+            [&]<std::size_t... Site>(std::index_sequence<Site...>) {
+                ((complete = DetourCaller<Hook<Site>>(a_callers[Site].id, a_callee, a_name, a_callers[Site].setup)
+                      && complete),
+                    ...);
+            }(std::make_index_sequence<N>{});
             return complete;
         }
 
@@ -756,7 +798,7 @@ namespace SpellIsolation
             kExplosionUpdateCallers, RELOCATION_ID(42678, 43850), "explosion forces");
         const bool spellLaunch = DetourCallers<SpellLaunchHook>(
             kSpellLaunchCallers, RELOCATION_ID(33672, 34452), "spell projectile launch");
-        const bool impactEffects = DetourCallers<ImpactEffectsHook>(
+        const bool impactEffects = DetourChainableCallers<ImpactEffectsHook>(
             kImpactEffectsCallers, RELOCATION_ID(43022, 44213), "projectile impact effects");
         const bool projectileExplosion = DetourCallers<ProjectileExplosionHook>(
             kProjectileUpdateCallers, RELOCATION_ID(42657, 43829), "projectile explosion");

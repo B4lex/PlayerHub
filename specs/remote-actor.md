@@ -350,18 +350,29 @@ vanilla hit frame, which the hooks drop:
 `CodeDetour` copies the first entry bytes, ending at an instruction boundary
 and position independent, into an SKSE trampoline gateway that jumps back, then
 writes a 5-byte branch to the thunk; an offset moves the detour past an entry
-guard that only returns. The bytes are compared first: if another plugin
-patched them, the hook is skipped with an error. A plugin that later hooks the
-same entry by copying its first bytes breaks, so a function with few callers is
+guard that only returns. The bytes are compared first. When another plugin's
+branch (`jmp rel32` or `jmp [rip+disp32]`) sits there instead, the detour
+replaces it and chains to its destination; any other difference skips the hook
+with an error that lists the bytes found. A plugin that later hooks the same
+entry by copying its first bytes breaks, so a function with few callers is
 detoured at its call sites instead
 ([Spell world isolation](combat-presentation.md#spell-world-isolation)); a
 call-site detour chains to whatever the call pointed to. `WriteCalleeDetour`
 finds the site as the caller's first call to the callee, scanning to the end of
 the caller's code as `RtlLookupFunctionEntry` reports it, including following
 `.pdata` chunks chained to it (`UNW_FLAG_CHAININFO`; ID 34451's launch call is
-in one). A site another plugin detoured first is not found and the hook is
-skipped with an error. Startup logs which hooks were installed; suppressions
-are logged with path, form IDs, and a count, throttled.
+in one). A site another plugin detoured first no longer calls the callee. A
+caller given its call's argument setup bytes then finds the site by them, when
+they are followed by a call exactly once in the caller and that call leads out
+of the game image, and the detour chains to the other plugin's code; the
+caller's hook then keeps its own original. Otherwise the hook is skipped with
+an error, followed by the calls in that caller that lead out of the game.
+
+Every chained or failed hook names where the other plugin's code is, as
+`module+offset` after following up to four trampoline jumps, so the log
+identifies the conflicting plugin. Startup logs the game runtime version and
+which hooks were installed; suppressions are logged with path, form IDs, and a
+count, throttled.
 
 ## Reaction suppression
 
