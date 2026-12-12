@@ -6,8 +6,8 @@ The `[combat]` defaults are placeholders that await a measurement pass. Spell,
 staff, and shout damage ([Spells](#spells)), the stand-in casting the effect
 spells on the victim, and a party member's native spells and shouts on the
 victim with their health cut ([Native spells](#native-spells)), absorb
-effects, the [weapon items](#weapon-items) cast natively on the victim, the
-[down](#down) ragdoll, and [heals](#heals) have not run in game.
+effects, the [weapon items](#weapon-items) cast natively on the victim, and
+[heals](#heals) have not run in game.
 
 ## Scope
 
@@ -86,7 +86,7 @@ Non-goals:
 | `forms/RuntimeMagicItem` | A player-made enchantment's or poison's effects to send, and the runtime item rebuilt from them |
 | `actor/PartySpellHealth` | The health cut on the local player for a remote actor's native effects: their health loss and the health a heal effect restores |
 | `actor/ActorHealth` | Holding an actor's maximum health and its health at a share of it, the stale mark and below-maximum flag a direct write needs, the enemy meter's target message |
-| `actor/PlayerDown` | The local player's protection while in a party and until it is back up: the dropped kill, the essential flag held through the engine's flag update, the paralysis knock-out and its hold, the downtime and get-up health |
+| `actor/PlayerDown` | The local player's protection while in a party and until it is back up: the dropped kill, the essential flag held through the engine's flag update, the paralysis knock-out and its hold, the downtime, the protected get-up, its health and ghost look |
 | `sync/damage/DamageSync` | Each pass: the members' stand-ins for `HitCapture` and the damage targets for `PrecisionIsolation`, the capture's clock, each member's health share on its stand-in, the meter after a sent hit, sending captured hits with sequences, applying received hits |
 | `protocol/HitState.h` | Plain hit values and their quantization |
 | `server/internal/validate/combat.go` | The `Hit` fields ([Network](network.md#hits)) |
@@ -447,7 +447,11 @@ party hit, and a script's or the console's kill. The player never leaves the
 alive life state. The engine's essential bleedout (life state 7) is not used:
 holding it past its 2 s timer and getting the player up with part of its
 health took direct writes against the engine's own get-up, and the state
-behaves poorly for the player.
+behaves poorly for the player. Playing its animation alone
+(`ActionBleedoutStart` and `ActionBleedoutStop` without the life state) was
+dropped as well: after a down with a weapon drawn, the get-up left the graph
+in its unarmed default state while the engine still held the weapon drawn, so
+peers saw it drawn and the player could not draw it again.
 
 Every kill of the player reaches `PlayerCharacter::KillImpl` (vfunc 0x10E, ID
 40733, SE 39646), the kill handler's (ID 37896, SE 36872) only caller for the
@@ -483,7 +487,12 @@ otherwise it only pushes the character controller and the knock state stays
 needs the bit, takes the player out of furniture, and sets `kOut`. The paralysis
 knock-out is not the first choice because it also runs two passes over the
 ragdoll's bodies (ID 78103 into IDs 78101 and 78102), and the player falls stiff
-in its pose, as a paralyzed actor does.
+in its pose, as a paralyzed actor does. Both knocks put the player's camera
+into its bleedout state (ID 40151 into ID 50823), which pushes the current
+camera state as the one the knock finish (ID 39897) returns to; before each
+knock `PlayerDown` switches the AFK auto-vanity camera to third person, so the
+orbit is not the state to return to (`Party down left the auto-vanity
+camera`).
 
 The knock state machine (ID 39896, SE 38859) only counts down a timer in
 `kExplode` and `kOut` while the bit is set, and the knock finish (ID 39897, SE
@@ -503,18 +512,32 @@ Hits while down queue kills that the hook drops. At the end `PlayerDown` clears
 the bit, unless a paralysis effect still holds the paralysis actor value, and
 restores health through `ModActorValue` to `kGetUpHealthShare` (10%) of
 maximum health, fortify effects included, at least 1; the knock state machine
-then plays the engine's get-up. Enemies are not told: they keep attacking the
-ragdoll without effect on its health and are still in combat at the get-up.
+then plays the engine's get-up. The get-up is protected: each pass raises
+health back to the get-up health through `ModActorValue` and kills are dropped
+without a new down, until the knock state has stayed `kNormal` for
+`kGetUpGraceSeconds` (3 s); a knock meanwhile starts the count again. For that
+time the player wears Philter of the Phantom's ghost look
+(`AbGhostPotionEffect`, `Skyrim.esm` `0x103647`, a ghost shader and an alpha
+script), applied through `EffectPresentation` as on a remote actor and removed
+when the protection ends, so peers see it through
+[active effects](combat-presentation.md#active-effects) as any presented
+effect on the player, with the receiver's spell-effect setting and playout
+delay. Its spell lasts a day, so the first pass after a load removes one a
+save kept. Enemies are not told: they keep attacking the ragdoll without
+effect on its health and are still in combat when the player stands.
 
 `PartySync::Sync` updates the protection and the down each pass, before
 `DamageSync` applies hits. The protection lasts while the player is in a party,
-down, or essential-down: a party that ends while the player is down, by
-leaving, a kick, the party ending, or a disconnect, keeps it until the get-up,
-and `Actor::Update` kills an essential-down actor whose flag is off. Party hits
-are dropped while the player is down or alive at 0 health. Log lines:
-`Party death protection on` and `off`, `Party down started` (with the cause:
-`kill`, `health`, or `load`), `Party down fell back to the paralysis knock-out`,
-`Party down knocked again`, and `Party down ended`.
+down, getting up, or essential-down: a party that ends while the player is
+down, by leaving, a kick, the party ending, or a disconnect, keeps it until
+the protected get-up ends, and `Actor::Update` kills an essential-down actor
+whose flag is off. Party hits and heals are dropped while the player is down,
+getting up, or alive at 0 health. Log lines: `Party death protection on` and
+`off`, `Party down started` (with the cause: `kill`, `health`, or `load`),
+`Party down fell back to the paralysis knock-out`, `Party down left the
+auto-vanity camera`, `Party down knocked again`, `Party down ended`, `Party
+down kill dropped while getting up`, `Party down get-up look could not be
+shown`, and `Party down get-up protection ended`.
 
 A save stores the essential bit, but the player's first update after a load
 rebuilds it, so the protection never outlives the session in a save. On
@@ -728,7 +751,9 @@ the meter shows a member the local player hit out of the crosshair too.
    enemy's, a fall's, or a script's, ragdolls the player where it is instead
    of killing it, without entering the engine's bleedout; it is not killed
    while down; peers see the ragdoll. It stays down for 10 s with an empty
-   health bar, then gets up with a tenth of its maximum health. Outside a
+   health bar, then gets up with a tenth of its maximum health and cannot be
+   brought below it or downed again until it has stood for 3 s, looking like
+   a ghost for that time, also to peers that show spell effects. Outside a
    party the player dies as in vanilla.
 7. The server drops a hit between non-members, one other than a heal with
    friendly fire off, across spaces, beyond reach, over the rate, with
@@ -821,9 +846,9 @@ the meter shows a member the local player hit out of the crosshair too.
 - The victim's impact uses its stand-in's current weapon; for an arrow it is the
   bow's impact, and no arrow is seen in flight.
 - Non-goal: enemies leaving a downed player alone. They keep attacking the
-  ragdoll, without effect on its health, and may down the player again soon
-  after the get-up. The engine's bleedout got this from counting as dead; no
-  engine flag makes combat AI ignore a living actor.
+  ragdoll, without effect on its health, and may down the player again once
+  the protected get-up ends. The engine's bleedout got this from counting as
+  dead; no engine flag makes combat AI ignore a living actor.
 - While the protection holds, a quest alias or base record change that would
   make the player non-essential has no effect until it ends.
 - A stand-in's health follows the member's party health, which changes in

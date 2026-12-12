@@ -20,6 +20,7 @@ namespace PlayerDown
     // kPreLoadGame and kNewGame: the loaded game starts unprotected.
     void ForgetProtection();
 
-    // Down in the party ragdoll, or brought to 0 health with the kill still to come.
+    // Down in the party ragdoll, getting up from it, or brought to 0 health with the kill still to
+    // come.
     [[nodiscard]] bool IsDown(const RE::PlayerCharacter& a_player);
 }
