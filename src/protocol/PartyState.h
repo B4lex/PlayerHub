@@ -1,6 +1,7 @@
 #pragma once
 
 #include "protocol/ChatMessage.h"
+#include "protocol/FormReference.h"
 #include "protocol/Session.h"
 
 #include <cstddef>
@@ -121,6 +122,10 @@ namespace Multiplayer
         std::uint16_t health{ kMaximumPartyHealth };
         // Whole points; 0 until the member sends it.
         std::uint32_t maximumHealth{ 0 };
+        // 0 until the member sends its appearance.
+        std::uint16_t level{ 0 };
+        // Empty until the member sends its appearance.
+        FormReference race;
     };
 
     struct PartyInvite

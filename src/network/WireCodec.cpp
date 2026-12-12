@@ -765,11 +765,14 @@ namespace Network::Wire
                                                      .role = identity.role },
                 .health = static_cast<std::uint16_t>(
                     (std::min)(a_member.health, static_cast<std::uint32_t>(Multiplayer::kMaximumPartyHealth))),
-                .maximumHealth = a_member.maximum_health };
+                .maximumHealth = a_member.maximum_health,
+                .level = static_cast<std::uint16_t>(a_member.level) };
             return a_member.has_player && identity.session_id != 0 && !a_result.player.name.empty()
+                && ReadOptionalFormReference(a_member.has_race, a_member.race, a_result.race)
                 && Multiplayer::IsValidAppearanceName(a_result.player.name)
                 && a_member.health <= Multiplayer::kMaximumPartyHealth
-                && a_member.maximum_health <= Multiplayer::kMaximumHealthPoints;
+                && a_member.maximum_health <= Multiplayer::kMaximumHealthPoints
+                && a_member.level <= (std::numeric_limits<std::uint16_t>::max)();
         }
 
         std::expected<ServerMessage, std::string> ReadPartyState(const playerhub_v1_PartyState& a_state)

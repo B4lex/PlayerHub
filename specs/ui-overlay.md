@@ -59,6 +59,7 @@ src/ui/
   trade/TradePrompt           # a trade invitation waiting for an answer, answered by its keys
   party/PartyPrompt           # a party invitation waiting for an answer, answered by the same keys
   party/PartyPanel            # the party's members, leader, offline and down state, and health on the left edge
+  party/RacePortrait          # a party member's race mark in a framed disc
   party/PartyManage           # the framed party panel's buttons
   party/PartyManager          # party manager: the leader's window over the open chat
   party/PartyPosition         # the party panel's corner, the drag that moves it, saving it
@@ -77,6 +78,7 @@ src/ui/
   preview/ItemPreview         # 3D item model, spinning and turned by dragging, and cached thumbnails
   render/GPU                  # frame target, runtime-compiled full-screen passes, image blend modes
   render/Backdrop             # the game's frame blurred and darkened behind a full-screen window
+  render/HealthTexture        # the health bar's fill, wisps, and grain bands, generated once on the CPU
 src/sync/chat/ChatSync        # send to a target and why it failed, the server's rejections, lines to display
 src/sync/chat/ChatRoster      # connected players by name, completion, mentions in a line, whisper partners, the list's copy, the server's roles and their marks
 src/sync/chat/ChatComposer    # send target, the mention at the caret, name list, notes, sent lines
@@ -301,6 +303,7 @@ any size with the other glyphs and they stay sharp at every scale:
 | U+E021 | The leader's crown of the [party panel](#party-panel) |
 | U+E022 | The offline mark of the [party panel](#party-panel) |
 | U+E023 | The down mark of the [party panel](#party-panel) |
+| U+E024 to U+E02E | The race marks of the [party panel](#party-panel), the last for an unknown race |
 | U+E030 | The submenu chevron of the [player menu](#player-menu) |
 
 - `assets/logo/generate.py`, run with `uv run --script`, builds the font with
@@ -1953,10 +1956,41 @@ the game thread. The [player menu](#party-items) and the
   `PartyState` identity carries, looked up again only when the party's or
   the roster's revision changes. A disconnected member's name, crown, and
   role mark look as a connected member's; only the offline mark sets the
-  row apart, as the down mark does. Under each
-  name is a health bar that follows
-  `PartyVitals` ([Party](party.md#health)), without health for a
-  disconnected member.
+  row apart, as the down mark does. After the name is the member's
+  [level](party.md#level-and-race) (`kPlayerMenuLevel`), as in the
+  [player menu](#player-menu)'s heading, none at level zero. Each row
+  starts with the member's race portrait (`RacePortrait`), the logo font's
+  mark for the member's [race](party.md#level-and-race) in the
+  [accent](#theme), dimmed for a disconnected member. Only the ten
+  playable races of `Skyrim.esm` have marks (`kRaceGlyphs`); any other
+  race, or none before the member's appearance, shows the unknown mark,
+  since a modded race has no known vanilla counterpart. The portrait spans
+  the name line and the health bar under it, which starts under the
+  portrait's edge; the health text centers on the part of the bar outside
+  it. The bar follows `PartyVitals` ([Party](party.md#health)), without
+  health for a disconnected member. Over a connected member's bar is its
+  health in points over its `maximum_health`, or in percent while that is
+  0, at least 1 while any health is left; points come from the per mille
+  share, so they can be off by the sending step. When health drops, the
+  lost part stays on the bar for `kTrailHoldSeconds`, restarted by each
+  further drop, and then drains toward the health, faster the more is left
+  (`kTrailDrainRate`, at least `kTrailDrainMinimum` per second); a rise
+  shows at once. The panel keeps this per session (`UpdateTrails`), only in
+  passes it draws, over clamped frame time.
+  The fill and the lost part are textured from `HealthTexture`'s bands,
+  one period stretched over the whole track, so the texture does not stretch
+  as health changes. The fill's band and a wisps band laid over it scroll
+  toward the bar's right end at their own speeds
+  (`kFillFlowPeriodsPerSecond`, `kWispFlowPeriodsPerSecond`) by
+  `ImGui::GetTime`, each member from a phase of its session
+  (`FindPhase`) so bars do not move in step; the lost part stays still.
+  Each band holds two periods of noise that repeats along x, so a scroll
+  offset that wraps shows the same texels and needs no repeating sampler,
+  which the DX11 backend does not set. `HealthTexture::Load` generates them from noise once, after the
+  backends start (`Overlay`), and registers them with
+  `ImGui::RegisterUserTexture` for the DX11 backend to upload with the
+  font atlas, so no texture file ships and no frame regenerates them; before
+  `Load` the bar draws no health.
 - Nothing is drawn outside a party, and the panel costs a revision compare
   per frame; in a party, the roster's too.
 - Without the open [chat](#chat), the panel has no background, takes no

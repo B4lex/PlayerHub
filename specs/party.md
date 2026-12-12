@@ -11,7 +11,7 @@ Players group into a party of up to five. Any member, or a player in no
 party, invites another connected player from the
 [player menu](ui-overlay.md#player-menu); the other accepts from a prompt.
 The player whose invitation formed the party leads it until it ends. Members
-see each other's names, the leader, who is disconnected, and each member's
+see each other's names, races, and levels, the leader, who is disconnected, and each member's
 health in the [party panel](ui-overlay.md#party-panel), and talk on the
 Party [chat](ui-overlay.md#chat) channel, whatever the distance between them.
 
@@ -42,8 +42,8 @@ Non-goals:
   `party.reconnect_seconds`.
 - A notice to members when the leader changes friendly fire.
 - Shared quests, experience, loot, or enemies; a party marker on the map or
-  the compass; nameplates marked by party; magicka, stamina, level, or place
-  in the panel.
+  the compass; nameplates marked by party; magicka, stamina, or place in the
+  panel.
 
 ## Components
 
@@ -56,6 +56,7 @@ Non-goals:
 | `actor/ActorHealth` | The local player's maximum health and its health per mille of it; a stand-in's health and maximum held ([Damage](damage.md#member-health)) |
 | `ui/party/PartyPrompt` | The invitation prompt ([UI overlay](ui-overlay.md#party-prompt)) |
 | `ui/party/PartyPanel` | The members and their health on screen ([UI overlay](ui-overlay.md#party-panel)) |
+| `ui/party/RacePortrait` | A member's race mark at the start of its panel row ([UI overlay](ui-overlay.md#party-panel)) |
 | `ui/party/PartyPosition` | The panel's place on screen and the drag that moves it ([UI overlay](ui-overlay.md#party-panel-position)) |
 | `ui/party/PartyManage` | The buttons in the panel framed for the open chat: manage, for the leader, and leave or disband ([UI overlay](ui-overlay.md#party-panel)) |
 | `ui/party/PartyManager` | The leader's party manager window that manage opens ([UI overlay](ui-overlay.md#party-manager)) |
@@ -165,9 +166,26 @@ Non-goals:
   maximum, 0 until the first, lists them in `PartyState`, and relays a change
   of either to the other connected members with the sender's session. It
   allows 5 per second, burst 10.
-- Besides the panel, a member's stand-in holds the member's health and
+- The [panel](ui-overlay.md#party-panel) shows each member's health with
+  its maximum. Besides the panel, a member's stand-in holds the member's health and
   maximum, so the vanilla enemy health meter and health bar mods show them
   ([Damage](damage.md#member-health)).
+
+## Level and race
+
+- The server keeps each seat's level and race from the member's latest
+  `Appearance`, 0 and unset before the first, and lists them in
+  `PartyState`. A connection taking its seat back keeps the last ones until
+  its appearance arrives, since that comes after the welcome. An appearance
+  whose level or race differs from the seat's sends the party a `NONE`
+  refresh (`refreshPartyAppearance`), as a role change does; both change
+  rarely, so no separate message carries them. The race is the one the
+  appearance carries: a vampire's playable race
+  ([Playable race](appearance-and-equipment.md#playable-race)).
+- The [panel](ui-overlay.md#party-panel) shows the level after each member's
+  name and the race as a portrait at the row's start, whatever the distance,
+  unlike the [player menu](ui-overlay.md#player-menu), which asks for the
+  level when it opens.
 
 ## Party chat
 
@@ -282,34 +300,37 @@ server's `max_players_per_address` need it raised.
    refused because the party is full.
 3. A member who loses health shows a shorter bar on every other member's
    panel within about half a second.
-4. A member leaving or removed disappears from every panel; the removed
+4. Each member's level stands after its name and its race's mark before it
+   on the panel at any distance, and a level-up shows on the other members'
+   panels.
+5. A member leaving or removed disappears from every panel; the removed
    member is told. When one member would be left, the party ends for it too.
-5. The leader leaving ends the party for everyone.
-6. A member whose game disconnects shows as offline to the others and is back
+6. The leader leaving ends the party for everyone.
+7. A member whose game disconnects shows as offline to the others and is back
    in the party, with its health, when it reconnects within a minute; after a
    minute it is gone, and a leader gone that long ends the party.
-7. An unanswered invitation expires after 30 s for both players; a declined
+8. An unanswered invitation expires after 30 s for both players; a declined
    one tells the inviter; a withdrawn one closes the prompt.
-8. A player who vanished the inviter never sees the invitation.
-9. A Party chat line reaches every connected member and no one else.
-10. With the chat open, a member's name in the panel has its role mark,
+9. A player who vanished the inviter never sees the invitation.
+10. A Party chat line reaches every connected member and no one else.
+11. With the chat open, a member's name in the panel has its role mark,
     whispers the member on a click, and opens its player menu on a right
     click, as in the chat's player list. The player menu has no party item
     for a member.
-11. With the chat open, the leader's panel shows a close icon on each
+12. With the chat open, the leader's panel shows a close icon on each
     member's row, an offline member's too, and a click on it removes that
     member; a member who does not lead sees no icon.
-12. With the chat open, the leader's panel shows a manage button and a
+13. With the chat open, the leader's panel shows a manage button and a
     disband button side by side; manage opens the party manager
     ([UI overlay](ui-overlay.md#party-manager)), and disbanding ends the
     party for everyone;
     a member's panel shows only a leave button, which takes that member out.
-13. On a server that allows party damage, the leader's party manager has a
+14. On a server that allows party damage, the leader's party manager has a
     friendly fire switch, on for a new party; turning it off stops members'
     hits from landing but not their heals
     ([Damage](damage.md#acceptance-criteria)). A member sees
     no switch and no notice. On a server that forbids it, no switch shows.
-14. A member's actor and mount block the local player, stop the player's
+15. A member's actor and mount block the local player, stop the player's
     arrows, and are blocked by a walking NPC; a player outside the party,
     and a member after leaving or being removed, is walked through.
 

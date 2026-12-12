@@ -2,6 +2,7 @@
 
 #include "network/ServerClient.h"
 #include "protocol/ChatMessage.h"
+#include "protocol/FormReference.h"
 #include "protocol/PartyState.h"
 
 #include <RE/Skyrim.h>
@@ -21,6 +22,12 @@ namespace PartySync
         Multiplayer::PlayerIdentity player;
         // 0..1 of the member's maximum health.
         float health{ 1.0F };
+        // Whole points; 0 until the member sends it.
+        std::uint32_t maximumHealth{ 0 };
+        // 0 until the member sends its appearance.
+        std::uint16_t level{ 0 };
+        // Empty until the member sends its appearance.
+        Multiplayer::FormReference race;
         bool leader{ false };
         bool local{ false };
 

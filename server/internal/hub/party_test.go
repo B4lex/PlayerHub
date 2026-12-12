@@ -382,6 +382,29 @@ func TestPartyChatReachesOnlyMembers(t *testing.T) {
 	expect(t, f.received(p[2]))
 }
 
+func leveled(revision uint64, name string, level uint32, race uint32) *pb.ClientMessage {
+	message := appearance(revision, name)
+	message.GetAppearance().Level = level
+	message.GetAppearance().Race = &pb.FormRef{Plugin: "Skyrim.esm", FormId: race}
+	return message
+}
+
+func TestPartyListsLevelsAndRacesAndRefreshesOnAChange(t *testing.T) {
+	f, p := players(t, 2)
+	f.send(p[0], leveled(1, "Lydia", 12, 0x13746))
+	f.join(1, p[0], p[1])
+	expect(t, f.received(p[0]), "party invite 1 1>2", "party close 1 ACCEPTED",
+		"party 1 leader 1 1:1^12~13746 2:2 joined 2")
+	f.drain(p...)
+	f.send(p[1], leveled(1, "Serana", 3, 0x13741))
+	expect(t, f.received(p[0]), "party 1 leader 1 1:1^12~13746 2:2^3~13741")
+	// An appearance at the same level and race sends no refresh.
+	f.send(p[1], leveled(2, "Serana", 3, 0x13741))
+	expect(t, f.received(p[0]))
+	f.send(p[1], leveled(3, "Serana", 3, 0x8883c))
+	expect(t, f.received(p[0]), "party 1 leader 1 1:1^12~13746 2:2^3~8883c")
+}
+
 func TestPartyShowsANewRole(t *testing.T) {
 	f, p := players(t, 2)
 	f.join(1, p[0], p[1])
