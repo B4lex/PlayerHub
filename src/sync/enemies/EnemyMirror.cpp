@@ -1,5 +1,6 @@
 #include "sync/enemies/EnemyMirror.h"
 #include "actor/ActorRegistry.h"
+#include "actor/EnemyHUD.h"
 #include "actor/EnemyRules.h"
 #include "actor/HeldActors.h"
 #include "forms/FormLookup.h"
@@ -69,6 +70,26 @@ namespace EnemyMirror
             {
                 EnemyCopy::Remove(enemy.copy);
             }
+            EnemyHUD::SetFighting({});
+        }
+
+        // The leader's world decides who fights: a stand-in counts as fighting the local player
+        // while its enemy is in combat there, with the leader or any member.
+        void PublishFighting()
+        {
+            static std::vector<RE::ActorHandle> fighting;
+            fighting.clear();
+            for (const auto& [id, enemy] : s_enemies)
+            {
+                const auto& actor = enemy.copy.actor;
+                const auto flags = enemy.copy.to.flags;
+                if (actor && actor->ready && !actor->dead && (flags & Multiplayer::EnemyFlags::kInCombat) != 0
+                    && (flags & Multiplayer::EnemyFlags::kDead) == 0)
+                {
+                    fighting.push_back(actor->handle);
+                }
+            }
+            EnemyHUD::SetFighting(fighting);
         }
 
         void SetScope(const Multiplayer::EnemyScope& a_scope, const char* a_reason)
@@ -412,6 +433,7 @@ namespace EnemyMirror
         {
             EnemyCopy::Sync(enemy.copy, enemy.info, a_delta);
         }
+        PublishFighting();
         LogSummary(a_delta);
     }
 

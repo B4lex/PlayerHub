@@ -274,9 +274,12 @@ leader, a shared enemy (`HitCapture::IsAttacker`) and a party member's stand-in
 enemy fights the stand-in and its hits are captured for the member; the
 leader's followers and other local actors stay isolated. On a member, an actor
 `HeldActors` holds is treated like a remote actor in those hooks, so nothing
-fights it and it fights nothing. A shared enemy's stand-in on a member is
-isolated like any remote actor; the member's hits on it are captured as on a
-party member's stand-in ([Damage](damage.md#shared-enemies)).
+fights it and it fights nothing. A shared enemy's stand-in on a member
+(`ActorRegistry::IsEnemy`) is isolated like any remote actor, except that the
+hostility decision and `IsHostileToActor` answer true between it and the local
+player, in either order, without asking the engine; `StartCombat` still
+refuses it. The member's hits on it are captured as on a party member's
+stand-in ([Damage](damage.md#shared-enemies)).
 
 In 1.7.104 the hostility decision (ID 37534) replaces a `kPlayerTeammate`
 target with the player, so with the flag every actor hostile to the player
@@ -291,8 +294,8 @@ answer:
 
 | ID | Function | Moved entry bytes | A remote actor on either side |
 | --- | --- | --- | --- |
-| 37534 | Hostility decision `(actor, target, aggression, mode)` | `mov [rsp+20h], r9b` | returns false |
-| 37537 | `Actor::IsHostileToActor` (faction-reaction path) | `mov [rsp+10h], rbx` | returns false |
+| 37534 | Hostility decision `(actor, target, aggression, mode)` | `mov [rsp+20h], r9b` | returns false; true for a shared enemy's stand-in and the local player |
+| 37537 | `Actor::IsHostileToActor` (faction-reaction path) | `mov [rsp+10h], rbx` | returns false; true for a shared enemy's stand-in and the local player |
 | 38561 | `Actor::StartCombat` (also reached from hits) | `mov r11, rsp; push rbp; push rsi` | returns false |
 
 The wrappers 37532 and 37533 tail-call 37534, which also holds the frenzy

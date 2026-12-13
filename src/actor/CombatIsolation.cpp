@@ -11,6 +11,7 @@
 
 #include <array>
 #include <atomic>
+#include <cstdint>
 #include <span>
 #include <string_view>
 
@@ -32,20 +33,46 @@ namespace CombatIsolation
             return a_enemy && a_standIn && HitCapture::IsAttacker(*a_enemy) && HitCapture::FindSession(*a_standIn) != 0;
         }
 
-        bool IsRemoteActorCombatQuery(const RE::Actor* a_actor, const RE::Actor* a_target, std::string_view a_path)
+        // On a party member, the leader's enemy is the member's enemy too.
+        bool IsSharedEnemyOfPlayer(const RE::Actor* a_standIn, const RE::Actor* a_other)
+        {
+            return a_other && a_other->IsPlayerRef() && ActorRegistry::IsEnemy(a_standIn);
+        }
+
+        enum class CombatQuery : std::uint8_t
+        {
+            kEngine,
+            kIsolated,
+            kHostile
+        };
+
+        CombatQuery ClassifyCombatQuery(const RE::Actor* a_actor, const RE::Actor* a_target, std::string_view a_path)
         {
             PROFILE_HOOK(s_hostilityProfile);
             // A held actor is out of play for a party member: nothing fights it, and it fights nothing.
             if (!ActorRegistry::IsRegistered(a_target) && !ActorRegistry::IsRegistered(a_actor)
                 && !HeldActors::IsHeld(a_actor) && !HeldActors::IsHeld(a_target))
             {
-                return false;
+                return CombatQuery::kEngine;
             }
             // A party leader's shared enemy and a party member's stand-in fight; the enemy's hits go to
             // the member through HitCapture.
             if (IsEnemyEngagement(a_actor, a_target) || IsEnemyEngagement(a_target, a_actor))
             {
-                return false;
+                return CombatQuery::kEngine;
+            }
+            if (IsSharedEnemyOfPlayer(a_actor, a_target) || IsSharedEnemyOfPlayer(a_target, a_actor))
+            {
+                static std::atomic_uint32_t hostileCount{ 0 };
+                const auto count = ++hostileCount;
+                if (ShouldLogOccurrence(count))
+                {
+                    logs::debug(
+                        "Shared enemy stand-in hostile to the player: path={} actor={:08X} target={:08X} "
+                        "count={}",
+                        a_path, a_actor ? a_actor->GetFormID() : 0, a_target ? a_target->GetFormID() : 0, count);
+                }
+                return CombatQuery::kHostile;
             }
 
             static std::atomic_uint32_t suppressedCount{ 0 };
@@ -57,7 +84,7 @@ namespace CombatIsolation
                     "count={}",
                     a_path, a_actor ? a_actor->GetFormID() : 0, a_target ? a_target->GetFormID() : 0, count);
             }
-            return true;
+            return CombatQuery::kIsolated;
         }
 
         void LogSuppressedHit(const RE::Actor* a_aggressor, const RE::TESObjectREFR* a_target, std::string_view a_path)
@@ -193,9 +220,14 @@ namespace CombatIsolation
         {
             static bool Thunk(RE::Actor* a_actor, RE::Actor* a_target, std::int32_t a_aggression, std::uint8_t a_mode)
             {
-                if (IsRemoteActorCombatQuery(a_actor, a_target, "Hostility"))
+                switch (ClassifyCombatQuery(a_actor, a_target, "Hostility"))
                 {
-                    return false;
+                    case CombatQuery::kHostile:
+                        return true;
+                    case CombatQuery::kIsolated:
+                        return false;
+                    case CombatQuery::kEngine:
+                        break;
                 }
                 return _original(a_actor, a_target, a_aggression, a_mode);
             }
@@ -209,9 +241,14 @@ namespace CombatIsolation
         {
             static bool Thunk(RE::Actor* a_actor, RE::Actor* a_target)
             {
-                if (IsRemoteActorCombatQuery(a_actor, a_target, "IsHostileToActor"))
+                switch (ClassifyCombatQuery(a_actor, a_target, "IsHostileToActor"))
                 {
-                    return false;
+                    case CombatQuery::kHostile:
+                        return true;
+                    case CombatQuery::kIsolated:
+                        return false;
+                    case CombatQuery::kEngine:
+                        break;
                 }
                 return _original(a_actor, a_target);
             }
@@ -220,12 +257,14 @@ namespace CombatIsolation
         };
 
         // Actor::StartCombat (ID 38561). Also reached without a hostility check, for
-        // example when a remote actor's replicated swing hits a local actor.
+        // example when a remote actor's replicated swing hits a local actor. A shared
+        // enemy's stand-in, hostile to the player, still never starts combat: its motion
+        // and attacks are the leader's.
         struct StartCombatHook
         {
             static bool Thunk(RE::Actor* a_actor, RE::Actor* a_target, RE::CombatGroup* a_combatGroup)
             {
-                if (IsRemoteActorCombatQuery(a_actor, a_target, "StartCombat"))
+                if (ClassifyCombatQuery(a_actor, a_target, "StartCombat") != CombatQuery::kEngine)
                 {
                     return false;
                 }

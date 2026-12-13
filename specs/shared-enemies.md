@@ -5,8 +5,7 @@
 Only vanilla bandits and wolves have been shared in game. The wisp fallback,
 the stand-ins' gait hysteresis, the skipped canned turns and `move*` events,
 the wait for a humanoid stand-in's queued equips, and the release of held
-actors whose cell detaches have not run in game. Engine assumptions 2 to 6 are
-unchecked.
+actors whose cell detaches have not run in game. Engine assumptions 2 to 7 and 9 are unchecked.
 
 ## Scope
 
@@ -63,6 +62,7 @@ Non-goals:
 | `sync/enemies/EnemyMirror` | Member: scope, roster, states and actions to stand-ins, the hold scan, releases around loads and saves, hit targets and attackers for `DamageSync` |
 | `sync/enemies/EnemyCopy` | Member: one stand-in: spawn, motion, health, death, graph event replay |
 | `actor/HeldActors` | Member: its own actors taken out of play and restored as they were |
+| `actor/EnemyHUD` | Member: the fighting stand-ins on the enemy meter and the compass |
 | `equipment/EquipmentSync` | `CaptureActorEquipment`, an enemy's items in a player's equipment shape |
 
 ## Sharing
@@ -202,6 +202,31 @@ Each roster enemy with a state gets an `EnemyCopy`:
   from 200 and walking again under 150; sneaking from `SNEAKING`. Placement goes
   through `ActorMovement` with the ground probe, after the peers in the pass
   so the stand-ins share its probe budget.
+- **Hostility:** a stand-in is hostile to the local player and the player
+  to it, whatever its base's factions say, so conditions, spells, and other
+  mods that ask `Actor::IsHostileToActor` treat it as an enemy
+  ([Combat isolation](remote-actor.md#combat-isolation)). It still never
+  starts combat: its motion and attacks are the leader's.
+- **Fighting:** a ready, living stand-in whose state has `IN_COMBAT` and
+  not `DEAD` counts as fighting the local player, whoever its enemy fights in
+  the leader's world. `EnemyMirror` hands the list to `EnemyHUD` every pass;
+  removing the stand-ins clears it. The vanilla HUD takes its enemies from
+  combat groups, which a stand-in never joins, so `EnemyHUD` adds the fighting
+  ones itself:
+  - Enemy meter: the meter's target message (ID 51672, SE 50777) and its
+    update (ID 51671, SE 50776) ask `Actor::IsCombatTarget` (ID 38571, SE
+    37618) of the target and the player; call detours answer true for a
+    fighting stand-in, so the meter shows it from the crosshair and keeps it
+    while it fights, as for a local enemy.
+  - Compass: after the engine fills
+    `PlayerCharacter::actorsToDisplayOnTheHUDArray` from the combat groups
+    that target the player (ID 41240, SE 40237, hooked at entry), the fighting
+    stand-ins are appended, and the compass shows them as enemy markers.
+
+  The player's own combat state is unchanged, so combat music does not
+  start. Waiting, sleeping, and fast travel are refused near a hostile actor
+  through the hostility decision, which a stand-in passes
+  ([assumption 9](#engine-assumptions)).
 - **Health:** the share from `health` is held on the stand-in
   (`ActorHealth::Target`), which the vanilla enemy meter shows.
 - **Death:** `DEAD` kills a ready stand-in (`ActorDeath::Kill`) and the body
@@ -297,6 +322,20 @@ All hits judge in the attacker's world and apply in the victim's, through
    longer than a scan, so `HeldActors::Refresh` can restore it.
 6. Raw replay of a humanoid enemy's attack, block, bow, and cast events plays
    them on a stand-in that has the same weapon drawn.
+7. A stand-in whose hostility to the player is true but whose `StartCombat`
+   is refused stays in its DoNothing package and plays only what the leader's
+   states and events drive.
+8. The enemy meter reads `Actor::IsCombatTarget` only in its target message
+   and update, and the compass enemy markers come only from
+   `actorsToDisplayOnTheHUDArray`, which ID 41240 refills on the player each
+   combat update (checked by disassembly on 1.7.104 and 1.5.97). Another
+   caller of `IsCombatTarget` may read the combat group after a true result,
+   so its entry is not hooked.
+9. The check for hostile actors near the player (ID 41402), which refuses
+   waiting, sleeping, and fast travel, counts an actor within
+   `fHostileActorInteriorDistance` or `fHostileActorExteriorDistance` that
+   the hostility decision (ID 37533 to 37534) finds hostile, so it counts a
+   stand-in.
 
 ## Acceptance criteria
 
@@ -316,13 +355,17 @@ All hits judge in the attacker's world and apply in the victim's, through
    the member ([Damage](damage.md#down)).
 6. The leader's followers never attack members' stand-ins; local actors that
    are not shared never fight any remote actor.
-7. While the leader's game is paused, stand-ins stand still and members' hits
+7. On a member, every stand-in is hostile to the local player and the player
+   to it, including one whose base is not hostile in the member's game; one
+   whose enemy is in combat in the leader's world shows on the enemy meter
+   under the crosshair and as an enemy marker on the compass.
+8. While the leader's game is paused, stand-ins stand still and members' hits
    do nothing.
-8. Leaving the party, the party ending, or a disconnect returns the member's
+9. Leaving the party, the party ending, or a disconnect returns the member's
    own actors exactly as they were; a save made in a party and loaded outside
    it has no held or spawned actor in a changed state.
-9. 64 shared enemies add no measurable frame time on the leader or a member
-   beyond the stand-ins' own rendering.
+10. 64 shared enemies add no measurable frame time on the leader or a member
+    beyond the stand-ins' own rendering.
 
 ## Known limitations
 
