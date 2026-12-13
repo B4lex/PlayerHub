@@ -2,10 +2,11 @@
 
 ## Status
 
-The leader's publishing, the member's held actors and stand-ins, graph event
-replay, and hits on and by shared enemies have not run in game, and the plugin
-side has not been built on Windows. The [party bot](#party-bot) as a scripted
-leader has run against a local server. Engine assumptions 2 to 7 are unchecked.
+Only vanilla bandits and wolves have been shared in game. The wisp fallback,
+the stand-ins' gait hysteresis, the skipped canned turns and `move*` events,
+the wait for a humanoid stand-in's queued equips, and the release of held
+actors whose cell detaches have not run in game. Engine assumptions 2 to 6 are
+unchecked.
 
 ## Scope
 
@@ -156,12 +157,17 @@ wherever it is, not only near the leader:
 - Scanned every 0.5 s over the high and middle-high process lists, and on the
   next pass after a `TESCombatEvent` that puts an actor in combat with the
   player.
-- A held actor's combat stops, its AI is disabled, activation blocked, its 3D
-  culled, its character body loses collision
-  (`RemoteCollision::SetCharacterBodyIsolated`), and Precision excludes it;
-  `CombatIsolation` treats it like a remote actor, so nothing fights it and it
-  fights nothing. Culling is reasserted each scan, since a reloaded 3D is
-  drawn again.
+- Only an actor in an attached cell is held. A held actor's combat stops, its
+  AI is disabled, activation blocked, its 3D culled, its character body loses
+  collision (`RemoteCollision::SetCharacterBodyIsolated`), and Precision
+  excludes it; `CombatIsolation` treats it like a remote actor, so nothing
+  fights it and it fights nothing. Each scan first runs
+  `HeldActors::Refresh`: it culls 3D again, since a reloaded 3D is drawn
+  again, releases an actor whose cell is no longer attached, as at a party's
+  end, and forgets one whose reference is gone. Skyrim keeps a detached
+  actor's frozen AI with its cell ([assumption 5](#engine-assumptions)), so
+  an actor the member walks away from would otherwise return frozen after the
+  party; a later scan holds it again once it is back in the process lists.
 - Released, with AI and activation restored as they were, when the player is
   no longer a member (leaving, the party ending, a disconnect, which clears
   the client's party), and before a loading screen: the `LoadingMenu` opening
@@ -183,11 +189,17 @@ Each roster enemy with a state gets an `EnemyCopy`:
   (`ActorSpawner::DetachScripts`), and the leader's scale is applied once.
   A base of a playable race wears the leader's equipment through
   `EquipmentSync` and draws its weapons; creatures and wisps use their own.
+  Its own inventory is removed once the equips it queued at spawn have run
+  ([Reconciliation](appearance-and-equipment.md#reconciliation)).
 - **Motion:** each state is played from where the stand-in is shown toward
   the new position over the time since the enemy's previous state, between
-  0.05 and 0.3 s, with the heading turned the short way. The speed between
-  the last two states picks the movement state: standing under 15 units/s,
-  walking under 200, running above, sneaking from `SNEAKING`. Placement goes
+  0.05 and 0.3 s, with the heading turned the short way. The speed is
+  measured from the oldest state of the last 0.2 s of the leader's sample
+  time to the newest (or from the previous state alone, up to 0.3 s old), and
+  counts while the newest state's motion plays. It picks the gait with
+  hysteresis, so a late state or an enemy shuffling in place does not flip
+  it: moving from 30 units/s, standing only after 0.2 s under 15, running
+  from 200 and walking again under 150; sneaking from `SNEAKING`. Placement goes
   through `ActorMovement` with the ground probe, after the peers in the pass
   so the stand-ins share its probe budget.
 - **Health:** the share from `health` is held on the stand-in
@@ -210,9 +222,12 @@ Each roster enemy with a state gets an `EnemyCopy`:
 stand-in has its source's vanilla graph, and the isolation already keeps its
 swings and spells harmless. Left out:
 
-- locomotion (`moveStart`, `moveStop`, `turn*`, `Cyclic*`, `SprintStart`,
+- locomotion (`move*`, `turn*`, `cannedTurn*`, `Cyclic*`, `SprintStart`,
   `SprintStop`, `sneakStart`, `sneakStop`, `IdleForceDefaultState`), which the
-  stand-in's own movement state sends;
+  stand-in's own movement state sends. A wolf's graph refuses replayed
+  `moveForward` and `moveBackward`, and a replayed canned turn holds it in
+  `CannedTurnState`, where it refuses the movement state's events too, while
+  the states already turn it;
 - `Ragdoll` and any event naming `Death`, which `DEAD` drives;
 - any event naming `KillMove` or `Paired`;
 - on a humanoid, draw and equip events
@@ -275,12 +290,12 @@ All hits judge in the attacker's world and apply in the victim's, through
    stand-in may differ from the leader's actor.
 4. A spawned base's own default outfit stays beside the leader's equipment on
    a humanoid stand-in.
-5. Enemy AI detects and targets a party member's stand-in once hostility
-   between them passes.
-6. A held actor's culled 3D and isolated body keep it out of sight and play
+5. A held actor's culled 3D and isolated body keep it out of sight and play
    between scans; the save keeps nothing of the hold when AI and activation
-   are restored for it.
-7. Raw replay of a humanoid enemy's attack, block, bow, and cast events plays
+   are restored for it. A detached cell keeps a held actor's disabled AI and
+   blocked activation, as an unloaded one does, and keeps the reference for
+   longer than a scan, so `HeldActors::Refresh` can restore it.
+6. Raw replay of a humanoid enemy's attack, block, bow, and cast events plays
    them on a stand-in that has the same weapon drawn.
 
 ## Acceptance criteria

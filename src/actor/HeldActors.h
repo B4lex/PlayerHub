@@ -12,8 +12,9 @@ namespace HeldActors
     // Game thread.
     void Hold(RE::Actor& a_actor, std::string_view a_reason);
     [[nodiscard]] bool IsHeldHandle(RE::ActorHandle a_handle);
-    // Hides 3D that Skyrim loaded again and isolates a new character controller.
-    void Reassert();
+    // Hides 3D that Skyrim loaded again and isolates a new character controller; releases an
+    // actor whose cell detached and forgets one whose reference is gone.
+    void Refresh();
     void ReleaseAll(std::string_view a_reason);
     [[nodiscard]] std::size_t Count();
 

@@ -1,4 +1,5 @@
 #include "sync/equipment/EquipmentSync.h"
+#include "actor/ActorConstants.h"
 #include "actor/AttackDispatch.h"
 #include "actor/GameplayPolicy.h"
 #include "actor/HandPresentation.h"
@@ -170,6 +171,18 @@ namespace EquipmentSync
                 }
             }
             return nullptr;
+        }
+
+        // The actor update (ID 41381, on a job thread) drains MiddleHighProcessData's queued equips
+        // (ID 39814) into ActorEquipManager::EquipObject (ID 38894) with each entry's inventory
+        // extra list. RemoveItem frees the extra lists of what it removes, so removing an item
+        // with a queued equip leaves the queue a dangling list (a crash in ID 11696 on 1.6.1170,
+        // with a spawned enemy's own bow queued from its default inventory).
+        bool HasQueuedEquips(const RE::Actor& a_actor)
+        {
+            const auto* process = a_actor.GetActorRuntimeData().currentProcess;
+            const auto* middleHigh = process ? process->middleHigh : nullptr;
+            return middleHigh && middleHigh->itemstoEquipUnequip;
         }
 
         bool IsNonPlayable(const RE::TESObjectARMO& a_armor)
@@ -1173,6 +1186,18 @@ namespace EquipmentSync
             }
         }
 
+        // Waits without spending an attempt: the queue drains in the actor's next updates.
+        if (HasQueuedEquips(*actor))
+        {
+            static std::uint32_t waits = 0;
+            if (const auto count = ++waits; ActorConstants::ShouldLogOccurrence(count))
+            {
+                logs::debug("Equipment sync waiting for queued equips: player={} actor={:08X} count={}", a_playerID,
+                    a_remoteActor.handle.native_handle(), count);
+            }
+            return;
+        }
+
         if (a_remote.attempts >= kMaximumReconcileAttempts)
         {
             a_remote.exhausted = true;
@@ -1385,6 +1410,10 @@ namespace EquipmentSync
             {
                 return;
             }
+        }
+        if (HasQueuedEquips(*actor))
+        {
+            return;
         }
         if (a_remote.attempts >= kMaximumReconcileAttempts)
         {

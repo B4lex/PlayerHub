@@ -19,6 +19,9 @@ namespace HeldActors
         struct Held
         {
             RE::ActorHandle handle;
+            // Only compared, to untrack an actor that is gone.
+            const RE::Actor* pointer{ nullptr };
+            RE::FormID formID{ 0 };
             bool aiEnabled{ false };
             bool activationBlocked{ false };
         };
@@ -61,15 +64,37 @@ namespace HeldActors
                 s_count.store(s_actors.size(), std::memory_order_relaxed);
             }
         }
+
+        void Unhold(RE::Actor& a_actor, const Held& a_held)
+        {
+            if (!s_restoredForSave)
+            {
+                Restore(a_actor, a_held);
+            }
+            if (auto* root = a_actor.Get3D())
+            {
+                root->SetAppCulled(false);
+            }
+            RemoteCollision::SetCharacterBodyIsolated(a_actor, false, kCollisionOwner);
+        }
+
+        bool IsInAttachedCell(const RE::Actor& a_actor)
+        {
+            const auto* cell = a_actor.GetParentCell();
+            return cell && cell->IsAttached();
+        }
     }
 
     void Hold(RE::Actor& a_actor, std::string_view a_reason)
     {
-        if (!GameThread::Require("HeldActors::Hold") || IsHeldHandle(a_actor.GetHandle()))
+        if (!GameThread::Require("HeldActors::Hold") || IsHeldHandle(a_actor.GetHandle())
+            || !IsInAttachedCell(a_actor))
         {
             return;
         }
         const Held held{ .handle = a_actor.GetHandle(),
+            .pointer = &a_actor,
+            .formID = a_actor.GetFormID(),
             .aiEnabled = a_actor.IsAIEnabled(),
             .activationBlocked = a_actor.IsActivationBlocked() };
         // Before the combat is stopped, so no hostility query picks the actor again.
@@ -96,19 +121,33 @@ namespace HeldActors
         return std::ranges::contains(s_held, a_handle, &Held::handle);
     }
 
-    void Reassert()
+    void Refresh()
     {
-        if (!GameThread::Require("HeldActors::Reassert"))
+        if (!GameThread::Require("HeldActors::Refresh"))
         {
             return;
         }
-        for (const auto& held : s_held)
-        {
-            if (const auto actor = held.handle.get())
+        // Skyrim is expected to keep a reference's frozen AI and blocked activation with the cell
+        // it detaches from (unconfirmed), so an actor is released as its cell detaches, before
+        // Skyrim may unload the reference with it; a scan holds it again once it is back in the
+        // process lists.
+        std::erase_if(s_held, [](const Held& a_held) {
+            const auto actor = a_held.handle.get();
+            if (actor && IsInAttachedCell(*actor))
             {
                 Hide(*actor);
+                return false;
             }
-        }
+            if (actor)
+            {
+                Unhold(*actor, a_held);
+            }
+            PrecisionIsolation::Release(a_held.handle);
+            Track(a_held.pointer, false);
+            logs::debug("Released held local actor: actor={:08X} reason={}", a_held.formID,
+                actor ? "cell detached" : "reference gone");
+            return true;
+        });
     }
 
     void ReleaseAll(std::string_view a_reason)
@@ -124,22 +163,14 @@ namespace HeldActors
             const auto actor = held.handle.get();
             if (!actor)
             {
+                logs::debug("Held local actor gone at release: actor={:08X}", held.formID);
                 continue;
             }
-            if (!s_restoredForSave)
-            {
-                Restore(*actor, held);
-            }
-            if (auto* root = actor->Get3D())
-            {
-                root->SetAppCulled(false);
-            }
-            RemoteCollision::SetCharacterBodyIsolated(*actor, false, kCollisionOwner);
+            Unhold(*actor, held);
             ++restored;
         }
         logs::debug("Released held local actors: held={} restored={} reason={}", s_held.size(), restored, a_reason);
         s_held.clear();
-        // An actor that was gone at release left its pointer behind.
         const std::unique_lock lock{ s_mutex };
         s_actors.clear();
         s_count.store(0, std::memory_order_relaxed);

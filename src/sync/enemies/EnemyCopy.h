@@ -6,6 +6,8 @@
 
 #include <RE/Skyrim.h>
 
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <deque>
 #include <optional>
@@ -24,6 +26,19 @@ namespace EnemyCopy
         std::uint32_t flags{ 0 };
     };
 
+    struct TrailPoint
+    {
+        RE::NiPoint3 position{};
+        std::uint32_t sampleTime{ 0 };
+    };
+
+    enum class Gait : std::uint8_t
+    {
+        kStanding,
+        kWalking,
+        kRunning
+    };
+
     struct State
     {
         std::optional<RemoteActor> actor;
@@ -36,8 +51,13 @@ namespace EnemyCopy
         Sample to;
         float elapsed{ 0.0F };
         float duration{ 0.0F };
-        // Units per second between the two latest samples.
+        // The latest samples' positions, oldest first, which the speed is measured over.
+        std::array<TrailPoint, 8> trail{};
+        std::size_t trailSize{ 0 };
+        // Horizontal units per second over the trail's recent samples.
         float speed{ 0.0F };
+        Gait gait{ Gait::kStanding };
+        float stillSeconds{ 0.0F };
         std::optional<std::uint32_t> sampleTime;
         bool sampleApplied{ false };
         float spawnWaitSeconds{ 0.0F };

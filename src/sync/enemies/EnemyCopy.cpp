@@ -31,10 +31,19 @@ namespace EnemyCopy
         // A sample is played over the time since the enemy's previous one, within these bounds.
         constexpr float kMinimumMotionSeconds = 0.05F;
         constexpr float kMaximumMotionSeconds = 0.3F;
-        // Below the first, an enemy stands; below the second, it walks. Vanilla NPCs walk at about
-        // 80-130 units per second and run at 300-400.
+        // The speed is measured over the samples of this window, so an enemy shuffling in place
+        // or a sample's rounding does not read as walking. The leader sends a moving or fighting
+        // enemy every 0.05 s and the rest every 0.2 s.
+        constexpr float kSpeedWindowSeconds = 0.2F;
+        // Vanilla NPCs walk at about 80-130 units per second and run at 300-400. Each pair of
+        // thresholds starts and stops a gait apart, so a speed near one does not flip it.
+        constexpr float kStartMovingSpeed = 30.0F;
         constexpr float kStandingSpeed = 15.0F;
-        constexpr float kWalkingSpeed = 200.0F;
+        constexpr float kStartRunningSpeed = 200.0F;
+        constexpr float kStopRunningSpeed = 150.0F;
+        // A stand-in stops only after this long below kStandingSpeed: a late sample, whose motion
+        // ends before it arrives, does not stop it.
+        constexpr float kStopHoldSeconds = 0.2F;
         // EncWisp, the floating light of Skyrim.esm, for a base this game does not have.
         const Multiplayer::FormReference kWispBase{ "Skyrim.esm", 0x0002C3C7 };
         // A graph may refuse an event while it finishes a transition the stand-in entered later
@@ -45,24 +54,27 @@ namespace EnemyCopy
 
         ReplayCounts s_counts;
 
-        // Events the stand-in's own state already sends: movement from its samples, death from
-        // DEAD, and, on a humanoid, draws and equips from WEAPON_DRAWN and its equipment. Kill
-        // moves are pairs a stand-in never plays.
+        // Events the stand-in's own state already sends: movement and turns from its samples,
+        // death from DEAD, and, on a humanoid, draws and equips from WEAPON_DRAWN and its
+        // equipment. Kill moves are pairs a stand-in never plays. A wolf's graph refuses replayed
+        // moveForward and moveBackward, and a replayed canned turn holds it in CannedTurnState,
+        // where it refuses the movement state's events too, while the samples already turn it.
         constexpr bool IsReplayed(std::string_view a_event, bool a_humanoid)
         {
             using ASCIICase::Contains;
             using ASCIICase::Equals;
             using ASCIICase::StartsWith;
-            for (const std::string_view locomotion : { "moveStart", "moveStop", "SprintStart", "SprintStop",
-                     "sneakStart", "sneakStop", "IdleForceDefaultState" })
+            for (const std::string_view locomotion :
+                { "SprintStart", "SprintStop", "sneakStart", "sneakStop", "IdleForceDefaultState" })
             {
                 if (Equals(a_event, locomotion))
                 {
                     return false;
                 }
             }
-            if (StartsWith(a_event, "turn") || StartsWith(a_event, "Cyclic") || Equals(a_event, "Ragdoll")
-                || Contains(a_event, "Death") || Contains(a_event, "KillMove") || Contains(a_event, "Paired"))
+            if (StartsWith(a_event, "move") || StartsWith(a_event, "turn") || StartsWith(a_event, "cannedTurn")
+                || StartsWith(a_event, "Cyclic") || Equals(a_event, "Ragdoll") || Contains(a_event, "Death")
+                || Contains(a_event, "KillMove") || Contains(a_event, "Paired"))
             {
                 return false;
             }
@@ -75,7 +87,11 @@ namespace EnemyCopy
         static_assert(!IsReplayed("weaponDraw", true));
         static_assert(!IsReplayed("MagicForceEquipLeft", true));
         static_assert(!IsReplayed("moveStart", false));
+        static_assert(!IsReplayed("moveForward", false));
+        static_assert(!IsReplayed("moveBackward", false));
         static_assert(!IsReplayed("TurnLeft", false));
+        static_assert(!IsReplayed("cannedTurnLeft180", false));
+        static_assert(!IsReplayed("cannedTurnRight90Flee", false));
         static_assert(!IsReplayed("DeathAnimation", false));
         static_assert(!IsReplayed("KillMoveTrollA", false));
 
@@ -137,6 +153,74 @@ namespace EnemyCopy
                 .heading = BlendHeading(from.heading, to.heading, fraction),
                 .health = to.health,
                 .flags = to.flags };
+        }
+
+        float SecondsBetween(std::uint32_t a_earlier, std::uint32_t a_later)
+        {
+            const auto milliseconds
+                = (a_later + Network::kSampleTimeModulus - a_earlier) % Network::kSampleTimeModulus;
+            return static_cast<float>(milliseconds) / 1000.0F;
+        }
+
+        void AddToTrail(State& a_state, const RE::NiPoint3& a_position, std::uint32_t a_sampleTime)
+        {
+            auto& trail = a_state.trail;
+            if (a_state.trailSize == trail.size())
+            {
+                std::shift_left(trail.begin(), trail.end(), 1);
+                --a_state.trailSize;
+            }
+            trail[a_state.trailSize++] = TrailPoint{ .position = a_position, .sampleTime = a_sampleTime };
+        }
+
+        // From the oldest sample within the window to the newest; the previous sample alone
+        // counts while it is no older than a motion plays, such as an idle enemy's.
+        float MeasureSpeed(const State& a_state)
+        {
+            if (a_state.trailSize < 2)
+            {
+                return 0.0F;
+            }
+            const auto& trail = a_state.trail;
+            const auto& newest = trail[a_state.trailSize - 1];
+            const TrailPoint* start = nullptr;
+            float seconds = 0.0F;
+            for (std::size_t i = a_state.trailSize - 1; i-- > 0;)
+            {
+                const float age = SecondsBetween(trail[i].sampleTime, newest.sampleTime);
+                if (age > (start ? kSpeedWindowSeconds : kMaximumMotionSeconds))
+                {
+                    break;
+                }
+                start = &trail[i];
+                seconds = age;
+            }
+            if (!start)
+            {
+                return 0.0F;
+            }
+            const auto travel = newest.position - start->position;
+            return std::hypot(travel.x, travel.y) / (std::max)(seconds, kMinimumMotionSeconds);
+        }
+
+        void UpdateGait(State& a_state, float a_delta)
+        {
+            // A sample's speed counts while its motion plays.
+            const float speed = a_state.elapsed < a_state.duration ? a_state.speed : 0.0F;
+            const bool moving = a_state.gait != Gait::kStanding;
+            if (speed >= (moving ? kStandingSpeed : kStartMovingSpeed))
+            {
+                a_state.stillSeconds = 0.0F;
+                const bool running
+                    = speed >= (a_state.gait == Gait::kRunning ? kStopRunningSpeed : kStartRunningSpeed);
+                a_state.gait = running ? Gait::kRunning : Gait::kWalking;
+                return;
+            }
+            a_state.stillSeconds += FrameTime::Clamp(a_delta);
+            if (a_state.stillSeconds >= kStopHoldSeconds)
+            {
+                a_state.gait = Gait::kStanding;
+            }
         }
 
         RE::TESNPC* ResolveBase(State& a_state, const Multiplayer::EnemyInfo& a_info)
@@ -207,8 +291,8 @@ namespace EnemyCopy
         Multiplayer::AnimationState GetAnimationState(const State& a_state, const Sample& a_shown)
         {
             using Multiplayer::MovementState;
-            const bool moving = a_state.speed >= kStandingSpeed && a_state.elapsed < a_state.duration;
-            const bool walking = a_state.speed < kWalkingSpeed;
+            const bool moving = a_state.gait != Gait::kStanding;
+            const bool walking = a_state.gait == Gait::kWalking;
             const bool sneaking = a_state.humanoid && (a_shown.flags & Multiplayer::EnemyFlags::kSneaking) != 0;
             auto movement = MovementState::kIdle;
             if (moving)
@@ -244,18 +328,16 @@ namespace EnemyCopy
         {
             a_state.from = sample;
             a_state.duration = 0.0F;
-            a_state.speed = 0.0F;
+            a_state.trailSize = 0;
         }
         else
         {
-            const auto sinceMilliseconds
-                = (a_sampleTime + Network::kSampleTimeModulus - *a_state.sampleTime) % Network::kSampleTimeModulus;
-            const float since = static_cast<float>(sinceMilliseconds) / 1000.0F;
+            const float since = SecondsBetween(*a_state.sampleTime, a_sampleTime);
             a_state.from = Shown(a_state);
             a_state.duration = std::clamp(since, kMinimumMotionSeconds, kMaximumMotionSeconds);
-            const auto travel = sample.position - a_state.to.position;
-            a_state.speed = std::hypot(travel.x, travel.y) / (std::max)(since, kMinimumMotionSeconds);
         }
+        AddToTrail(a_state, sample.position, a_sampleTime);
+        a_state.speed = MeasureSpeed(a_state);
         a_state.to = sample;
         a_state.elapsed = 0.0F;
         a_state.sampleTime = a_sampleTime;
@@ -300,6 +382,7 @@ namespace EnemyCopy
             }
         }
         a_state.elapsed += FrameTime::Clamp(a_delta);
+        UpdateGait(a_state, a_delta);
         const auto shown = Shown(a_state);
         auto& remote = *a_state.actor;
         const bool dead = (shown.flags & Multiplayer::EnemyFlags::kDead) != 0;

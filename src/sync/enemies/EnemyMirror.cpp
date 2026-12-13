@@ -266,6 +266,7 @@ namespace EnemyMirror
         {
             PROFILE_FUNCTION();
             const auto before = HeldActors::Count();
+            HeldActors::Refresh();
             if (auto* lists = RE::ProcessLists::GetSingleton())
             {
                 for (const auto* handles : { &lists->highActorHandles, &lists->middleHighActorHandles })
@@ -294,7 +295,6 @@ namespace EnemyMirror
                     HeldActors::Hold(*actor, "leader roster");
                 }
             }
-            HeldActors::Reassert();
             if (HeldActors::Count() != before)
             {
                 logs::debug("Held local actors changed: held={} previous={}", HeldActors::Count(), before);
