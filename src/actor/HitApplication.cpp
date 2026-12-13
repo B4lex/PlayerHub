@@ -1,5 +1,5 @@
 #include "actor/HitApplication.h"
-#include "actor/DamageScale.h"
+#include "actor/ActorHealth.h"
 #include "actor/PlayerDown.h"
 #include "forms/DynamicForm.h"
 #include "forms/FormLookup.h"
@@ -42,6 +42,8 @@ namespace HitApplication
         struct Context
         {
             RE::Actor* standIn{ nullptr };
+            RE::Actor* victim{ nullptr };
+            // Set when the victim is the local player, whose block the hit's time picks.
             RE::PlayerCharacter* player{ nullptr };
             const Multiplayer::Hit* hit{ nullptr };
             float damage{ 0.0F };
@@ -77,7 +79,7 @@ namespace HitApplication
 
         bool IsLocalVictim(const RE::TESObjectREFR* a_target)
         {
-            return t_context && a_target == t_context->player;
+            return t_context && a_target == t_context->victim;
         }
 
         // Whether the player blocked at any moment within the grace window around a_time.
@@ -279,8 +281,8 @@ namespace HitApplication
         // call (ID 38748, SE 37799) applies a hit's weapon items: the enchantment through the
         // hand's caster and the poison through the instant caster, with the weapon as the source.
         // A contact item adds its target at once (FindTargets, ID 34410) without spell fire.
-        bool CastItem(RE::Actor& a_standIn, RE::PlayerCharacter& a_player, RE::MagicItem& a_item, bool a_poison,
-            bool a_leftHand, RE::TESBoundObject* a_weapon)
+        bool CastItem(RE::Actor& a_standIn, RE::Actor& a_victim, RE::MagicItem& a_item, bool a_poison, bool a_leftHand,
+            RE::TESBoundObject* a_weapon)
         {
             using Source = RE::MagicSystem::CastingSource;
             auto* caster = a_standIn.GetMagicCaster(
@@ -297,7 +299,7 @@ namespace HitApplication
             const bool castingDisabled = flags.all(RE::Actor::BOOL_FLAGS::kCastingDisabled);
             flags.reset(RE::Actor::BOOL_FLAGS::kCastingDisabled);
             t_castItem = std::addressof(a_item);
-            const bool cast = func(caster, std::addressof(a_item), std::addressof(a_player), a_weapon, false);
+            const bool cast = func(caster, std::addressof(a_item), std::addressof(a_victim), a_weapon, false);
             t_castItem = nullptr;
             if (castingDisabled)
             {
@@ -312,11 +314,11 @@ namespace HitApplication
             bool poison{ false };
         };
 
-        // A melee hit's or arrow's enchantment and poison act natively on the player: their
+        // A melee hit's or arrow's enchantment and poison act natively on the victim: their
         // shaders, sounds, stamina and magicka damage, paralysis, and any other effect, with the
-        // player's resistances. PartySpellHealth cuts their health damage, which the hit's
+        // victim's resistances. PartySpellHealth cuts their health damage, which the hit's
         // effects carry.
-        CastItems ApplyItems(RE::PlayerCharacter& a_player, RE::Actor& a_standIn, const Multiplayer::Hit& a_hit)
+        CastItems ApplyItems(RE::Actor& a_victim, RE::Actor& a_standIn, const Multiplayer::Hit& a_hit)
         {
             CastItems cast;
             if (a_hit.items.empty())
@@ -328,7 +330,7 @@ namespace HitApplication
             for (const auto& entry : a_hit.items)
             {
                 auto* item = ResolveItem(entry);
-                const bool landed = item && CastItem(a_standIn, a_player, *item, entry.poison, leftHand, weapon);
+                const bool landed = item && CastItem(a_standIn, a_victim, *item, entry.poison, leftHand, weapon);
                 (entry.poison ? cast.poison : cast.enchantment) |= landed;
                 logs::debug("Party hit item: poison={} item={:08X} cast={}", entry.poison,
                     item ? item->GetFormID() : 0, landed);
@@ -342,8 +344,8 @@ namespace HitApplication
         // self cast would add to the damage it takes. They are silent where the native spell or
         // weapon item presents the hit: a spell hit's, a poison's beside its cast poison, and the
         // enchantment types beside its cast enchantment.
-        void ApplyEffects(RE::PlayerCharacter& a_player, RE::Actor& a_standIn, const Multiplayer::Hit& a_hit,
-            float a_yardstick, CastItems a_cast)
+        void ApplyEffects(RE::Actor& a_victim, RE::Actor& a_standIn, const Multiplayer::Hit& a_hit, float a_yardstick,
+            CastItems a_cast)
         {
             const bool spellHit = a_hit.kind == Multiplayer::HitKind::kSpell;
             const bool heal = a_hit.kind == Multiplayer::HitKind::kHeal;
@@ -364,7 +366,7 @@ namespace HitApplication
                     continue;
                 }
                 const auto total = effect.share * a_yardstick;
-                caster->CastSpellImmediate(spell, silent, &a_player, 1.0F, false,
+                caster->CastSpellImmediate(spell, silent, &a_victim, 1.0F, false,
                     total / static_cast<float>((std::max)(seconds, 1U)), nullptr);
             }
         }
@@ -382,7 +384,7 @@ namespace HitApplication
                     auto& context = *t_context;
                     auto damage = context.damage;
                     RE::BGSEntryPoint::HandleEntryPoint(RE::BGSEntryPoint::ENTRY_POINT::kModIncomingDamage,
-                        context.player, context.standIn, a_hitData->weapon, &damage);
+                        context.victim, context.standIn, a_hitData->weapon, &damage);
                     a_hitData->totalDamage = (std::max)(0.0F, damage);
                     a_hitData->stagger = context.hit->stagger;
                     a_hitData->criticalEffect = nullptr;
@@ -419,7 +421,7 @@ namespace HitApplication
         {
             static bool Thunk(RE::Actor* a_actor)
             {
-                if (IsLocalVictim(a_actor))
+                if (IsLocalVictim(a_actor) && t_context->player)
                 {
                     return t_context->blocked;
                 }
@@ -520,7 +522,7 @@ namespace HitApplication
     }
 
     void Apply(RE::PlayerCharacter& a_player, RE::Actor& a_standIn, const Multiplayer::Hit& a_hit,
-        Clock::time_point a_hitTime)
+        Clock::time_point a_hitTime, float a_yardstick)
     {
         if (!GameThread::Require("HitApplication::Apply"))
         {
@@ -534,9 +536,10 @@ namespace HitApplication
                 ui && ui->GameIsPaused());
             return;
         }
-        const auto yardstick = DamageScale::GetReferenceHealth(a_player.GetLevel());
+        const auto yardstick = a_yardstick;
         const bool effectsOnly = a_hit.kind == Multiplayer::HitKind::kSpell || a_hit.kind == Multiplayer::HitKind::kHeal;
         Context context{ .standIn = &a_standIn,
+            .victim = &a_player,
             .player = &a_player,
             .hit = &a_hit,
             .damage = a_hit.physical * yardstick,
@@ -559,6 +562,41 @@ namespace HitApplication
             a_hit.sequence, static_cast<unsigned long long>(a_hit.session), Multiplayer::GetHitKindName(a_hit.kind),
             a_hit.physical, context.damage, yardstick, context.blocked, healthBefore, healthAfter,
             Multiplayer::DescribeHitEffects(a_hit), Multiplayer::DescribeHitItems(a_hit), healthAfter <= 0.0F);
+    }
+
+    void ApplyToEnemy(RE::Actor& a_enemy, RE::Actor& a_standIn, const Multiplayer::Hit& a_hit)
+    {
+        if (!GameThread::Require("HitApplication::ApplyToEnemy"))
+        {
+            return;
+        }
+        if (a_enemy.IsDead() || a_hit.kind == Multiplayer::HitKind::kHeal)
+        {
+            logs::debug("Dropped enemy hit {}: dead={} kind={}", a_hit.sequence, a_enemy.IsDead(),
+                Multiplayer::GetHitKindName(a_hit.kind));
+            return;
+        }
+        const auto yardstick = ActorHealth::ReadMaximum(a_enemy);
+        const bool effectsOnly = a_hit.kind == Multiplayer::HitKind::kSpell;
+        Context context{
+            .standIn = &a_standIn, .victim = &a_enemy, .hit = &a_hit, .damage = a_hit.physical * yardstick
+        };
+        const auto healthBefore = a_enemy.AsActorValueOwner()->GetActorValue(RE::ActorValue::kHealth);
+        if (!effectsOnly)
+        {
+            t_context = &context;
+            CallActorHit(&a_standIn, &a_enemy, nullptr, (a_hit.flags & Multiplayer::HitFlags::kLeftHand) != 0);
+            t_context = nullptr;
+        }
+        const auto cast = ApplyItems(a_enemy, a_standIn, a_hit);
+        ApplyEffects(a_enemy, a_standIn, a_hit, yardstick, cast);
+        const auto healthAfter = a_enemy.AsActorValueOwner()->GetActorValue(RE::ActorValue::kHealth);
+        logs::debug(
+            "Applied member hit {} from {} on enemy {:08X}: kind={} share={:.4f} damage={:.2f} "
+            "maximum={:.1f} health={:.1f}->{:.1f} effects={} items={}",
+            a_hit.sequence, static_cast<unsigned long long>(a_hit.session), a_enemy.GetFormID(),
+            Multiplayer::GetHitKindName(a_hit.kind), a_hit.physical, context.damage, yardstick, healthBefore,
+            healthAfter, Multiplayer::DescribeHitEffects(a_hit), Multiplayer::DescribeHitItems(a_hit));
     }
 
     bool IsNetworkHit(const RE::Actor* a_aggressor, const RE::TESObjectREFR* a_target)

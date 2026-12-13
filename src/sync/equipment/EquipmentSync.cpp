@@ -240,6 +240,35 @@ namespace EquipmentSync
             }
         }
 
+        void CaptureWornAmmo(RE::Actor& a_actor, EquipmentData& a_equipment, std::uint32_t& a_skipped)
+        {
+            if (auto* ammo = GetWornAmmo(a_actor))
+            {
+                if (auto reference = FormLookup::MakeFormReference(ammo))
+                {
+                    a_equipment.ammo = std::move(*reference);
+                }
+                else
+                {
+                    ++a_skipped;
+                }
+            }
+        }
+
+        EquipmentData CaptureItems(RE::Actor& a_actor, std::uint32_t& a_skipped)
+        {
+            EquipmentData equipment;
+            CaptureWornArmor(a_actor, true, EquipmentData::kMaximumArmor, equipment.armor, a_skipped);
+            equipment.rightHand = CaptureHand(a_actor, false, a_skipped);
+            equipment.leftHand = CaptureHand(a_actor, true, a_skipped);
+            if (equipment.rightHand && Multiplayer::IsTwoHandedWeaponType(equipment.rightHand->weaponType))
+            {
+                equipment.leftHand.reset();
+            }
+            CaptureWornAmmo(a_actor, equipment, a_skipped);
+            return equipment;
+        }
+
         std::optional<EquipmentData> CaptureLocalEquipment(
             RE::PlayerCharacter& a_player, const std::optional<EquipmentData>& a_published, std::uint32_t& a_skipped)
         {
@@ -261,25 +290,7 @@ namespace EquipmentSync
                 return equipment;
             }
 
-            EquipmentData equipment;
-            CaptureWornArmor(a_player, true, EquipmentData::kMaximumArmor, equipment.armor, a_skipped);
-            equipment.rightHand = CaptureHand(a_player, false, a_skipped);
-            equipment.leftHand = CaptureHand(a_player, true, a_skipped);
-            if (equipment.rightHand && Multiplayer::IsTwoHandedWeaponType(equipment.rightHand->weaponType))
-            {
-                equipment.leftHand.reset();
-            }
-            if (auto* ammo = GetWornAmmo(a_player))
-            {
-                if (auto reference = FormLookup::MakeFormReference(ammo))
-                {
-                    equipment.ammo = std::move(*reference);
-                }
-                else
-                {
-                    ++a_skipped;
-                }
-            }
+            auto equipment = CaptureItems(a_player, a_skipped);
             // The voice slot holds a shout or a power; powers travel as actions when cast.
             if (auto* voice = a_player.GetActorRuntimeData().selectedPower; voice && voice->Is(RE::FormType::Shout))
             {
@@ -879,6 +890,11 @@ namespace EquipmentSync
         eventSources->AddEventSink<RE::TESEquipEvent>(EquipEventSink::GetSingleton());
         registered = true;
         logs::debug("Registered local equipment event sink");
+    }
+
+    Multiplayer::PlayerEquipment CaptureActorEquipment(RE::Actor& a_actor, std::uint32_t& a_skipped)
+    {
+        return CaptureItems(a_actor, a_skipped);
     }
 
     void SyncEquipment(const LocalFrame& a_local, float a_delta, bool a_flush)

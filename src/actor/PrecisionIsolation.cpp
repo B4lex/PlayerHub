@@ -80,7 +80,8 @@ namespace PrecisionIsolation
         }
 
         // A hittable stand-in's replayed swings also get Precision attack collisions;
-        // only the local player's party hit on it passes.
+        // only the local player's hit on a target and a shared enemy's on a party member's
+        // stand-in pass.
         PreHitCallbackReturn OnPreHit(const PrecisionHitData& a_hit)
         {
             const auto* target = a_hit.target ? a_hit.target->As<RE::Actor>() : nullptr;
@@ -90,9 +91,11 @@ namespace PrecisionIsolation
             {
                 return {};
             }
-            const bool partyHit
-                = !remoteAttacker && a_hit.attacker && a_hit.attacker->IsPlayerRef() && HitCapture::IsTarget(*target);
-            return PreHitCallbackReturn{ .ignoreHit = !partyHit };
+            const bool captured = !remoteAttacker && a_hit.attacker && target
+                && (a_hit.attacker->IsPlayerRef()
+                        ? HitCapture::IsTarget(*target)
+                        : HitCapture::IsAttacker(*a_hit.attacker) && HitCapture::FindSession(*target) != 0);
+            return PreHitCallbackReturn{ .ignoreHit = !captured };
         }
 
         void AddPreHitCallback()

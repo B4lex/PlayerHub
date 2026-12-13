@@ -359,7 +359,7 @@ its enter radius (8192 by default), so 15000 leaves room for a larger one. A fil
 | --- | --- | --- |
 | `Gateway` | The route to the official server: `Primary`, `Secondary`, or `Cloudflare` ([Gateways](#gateways)); applies on the next connection attempt and only while `CustomServer` is `false` | `Primary` |
 | `ViewRadius` | Game units within which other players are shown, `0..15000`, slider step `100`; sent in `Hello` and clamped by the server ([Interest and delivery](interest-and-delivery.md#subscriptions)); applies on the next connection | `0`, the server's range |
-| `SpawnsPerSecond` | Remote actor and mount spawns started per second at most, `0..100`; `0` is unlimited and shown by the schema's zero name ([Sync pipeline](sync-pipeline.md#actor-lifecycle)) | `20` |
+| `SpawnsPerSecond` | Remote actor, mount, and [shared enemy](shared-enemies.md#stand-ins) spawns started per second at most, `0..100`; `0` is unlimited and shown by the schema's zero name ([Sync pipeline](sync-pipeline.md#actor-lifecycle)) | `20` |
 | `LightsLimit` | Lights on remote actors that light the scene at most, nearest to the camera first, `0..8` (`AdvancedSettings::kMaximumRemoteLights`); `0` leaves every one dark and has no zero name; the effects stay ([Remote actor](remote-actor.md#light-budget)) | `0` |
 | `StatusPanel` | Shows the [status panel](ui-overlay.md#status-panel), a debugging readout | `false` |
 

@@ -93,6 +93,30 @@ PB_BIND(playerhub_v1_HitItem, playerhub_v1_HitItem, 2)
 PB_BIND(playerhub_v1_Hit, playerhub_v1_Hit, 4)
 
 
+PB_BIND(playerhub_v1_EnemyInfo, playerhub_v1_EnemyInfo, 4)
+
+
+PB_BIND(playerhub_v1_EnemyRemove, playerhub_v1_EnemyRemove, AUTO)
+
+
+PB_BIND(playerhub_v1_EnemyState, playerhub_v1_EnemyState, AUTO)
+
+
+PB_BIND(playerhub_v1_EnemyStates, playerhub_v1_EnemyStates, 2)
+
+
+PB_BIND(playerhub_v1_EnemyGraphEvents, playerhub_v1_EnemyGraphEvents, 2)
+
+
+PB_BIND(playerhub_v1_EnemyActions, playerhub_v1_EnemyActions, AUTO)
+
+
+PB_BIND(playerhub_v1_EnemyAudience, playerhub_v1_EnemyAudience, AUTO)
+
+
+PB_BIND(playerhub_v1_EnemyScope, playerhub_v1_EnemyScope, AUTO)
+
+
 PB_BIND(playerhub_v1_ClientMessage, playerhub_v1_ClientMessage, 4)
 
 
@@ -178,6 +202,8 @@ PB_BIND(playerhub_v1_PartyState, playerhub_v1_PartyState, 2)
 
 
 PB_BIND(playerhub_v1_ServerMessage, playerhub_v1_ServerMessage, 4)
+
+
 
 
 

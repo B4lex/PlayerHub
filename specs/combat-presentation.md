@@ -1252,11 +1252,12 @@ so the hooks read them on any thread and a change applies from the next pass.
   destruction); a hazard and anything else is a spell. A HitData goes by its
   `sourceRef`, the projectile or explosion, and without one is an attack when
   it has a `weapon` or the melee or bash flag, else a spell.
-- **Reach.** `MayAffectWorld(source, actor)` is true for a heal whose remote
-  actor is a party member (`ActorRegistry::IsPartyMember`), for any other
-  spell or shout whose remote actor is one of `HitCapture`'s damage targets,
+- **Reach.** `MayAffectWorld(source, actor)` is true only for a party
+  member's remote actor (`ActorRegistry::IsPartyMember`): for a heal, and for
+  any other spell or shout while it is one of `HitCapture`'s damage targets,
   the party members' stand-ins while friendly fire is on
-  ([Damage](damage.md#capture)), and never for an attack, so a weapon's enchantment or poison and an arrow reach the
+  ([Damage](damage.md#capture)); a [shared enemy's](shared-enemies.md#hits)
+  stand-in, also a damage target, never reaches. It is never true for an attack, so a weapon's enchantment or poison and an arrow reach the
   local player only through the member's hit. The remote actor is the
   source's as [Spell world isolation](#spell-world-isolation) finds it
   (`SpellIsolation::GetRemoteSourceActor`), a HitData's `aggressor`, or the
@@ -1265,7 +1266,9 @@ so the hooks read them on any thread and a change applies from the next pass.
   remote actors alone, a stand-in for show only, since its health follows its
   member's. Anything else it passes on the local player, objects, and remote
   actors, and on a local actor only while `Actor::IsHostileToActor` (ID 37537)
-  holds for it against the local player. That also holds for an actor whose
+  holds for it against the local player and it is not an enemy the local
+  player shares as a party leader (`HitCapture::IsAttacker`), which the
+  member's hit already damages ([Shared enemies](shared-enemies.md#hits)). That also holds for an actor whose
   combat group targets the player, so a neutral actor the player fights is
   reached until the fight ends. It is read at each application, not cached.
   `AddTarget` on anything but the caster, HitData processing, the actor hit

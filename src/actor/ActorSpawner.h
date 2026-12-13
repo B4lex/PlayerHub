@@ -13,6 +13,9 @@ namespace ActorSpawner
 
     void Remove(RemoteActor& a_remote);
 
+    // Unbinds the Papyrus scripts the base attached; false until the actor has a script handle.
+    [[nodiscard]] bool DetachScripts(const RemoteActor& a_remote);
+
     [[nodiscard]] bool IsSpawnLocationLoaded(const RE::NiPoint3& a_position);
 
     // Disable and SetDelete do not keep a reference out of a save.

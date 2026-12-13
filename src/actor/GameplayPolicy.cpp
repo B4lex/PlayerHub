@@ -183,7 +183,8 @@ namespace GameplayPolicy
         {
             return false;
         }
-        return a_source == Source::kHeal ? ActorRegistry::IsPartyMember(a_actor) : HitCapture::IsTarget(*a_actor);
+        // A shared enemy's stand-in is a target too, but its harm comes from the leader's hits.
+        return ActorRegistry::IsPartyMember(a_actor) && (a_source == Source::kHeal || HitCapture::IsTarget(*a_actor));
     }
 
     // Actor::IsHostileToActor (ID 37537) is also true for an actor whose combat group
@@ -200,8 +201,9 @@ namespace GameplayPolicy
         {
             return true;
         }
+        // A leader's shared enemy takes a member's harm from the member's own hit on its stand-in.
         auto* player = RE::PlayerCharacter::GetSingleton();
-        return player && actor->IsHostileToActor(player);
+        return player && !HitCapture::IsAttacker(*actor) && actor->IsHostileToActor(player);
     }
 
     bool ShowsNativeFire(const RE::MagicItem* a_spell, const RE::Actor* a_actor)

@@ -21,6 +21,12 @@ the engine side of
 its [voice](#voice). The local world neither fights, moves, nor is moved by a
 remote actor, and the actor's own AI does not react to the local world.
 
+A party leader's shared enemy is shown on a member as the same kind of actor,
+spawned from the enemy's base ([Shared enemy stand-ins](#shared-enemy-stand-ins)),
+and a member's own hostile actors and followers are held out of play by
+`HeldActors` ([Shared enemies](shared-enemies.md#hold)), which the combat
+isolation treats like remote actors.
+
 What the actor presents comes from [Locomotion](locomotion.md),
 [Combat presentation](combat-presentation.md),
 [Appearance and equipment](appearance-and-equipment.md), and
@@ -132,6 +138,8 @@ and exclusively to change anything else. Per actor it holds:
   magic hooks, which see every actor, find a remote actor without scanning;
 - ownership flags that open the firewall: furniture, cast, voice, mounted
   rider, dead;
+- `partyMember`, and `enemy` for a [shared enemy's stand-in](#shared-enemy-stand-ins),
+  each stored on the `RemoteActor` too so a new registration keeps it;
 - `networkPlaced`, the published graph Speed, mount gait speed, flight
   channels, attack speed scale;
 - the furniture each actor holds, for the local activation hook
@@ -260,6 +268,16 @@ which acts on the local player whatever friendly fire says
 player cut, since the member's hit or heal carries it
 ([Damage](damage.md#native-spells)).
 
+Two exceptions for [shared enemies](shared-enemies.md#hits): on a party
+leader, a shared enemy (`HitCapture::IsAttacker`) and a party member's stand-in
+(`HitCapture::FindSession`) pass the hostility and `StartCombat` hooks, so the
+enemy fights the stand-in and its hits are captured for the member; the
+leader's followers and other local actors stay isolated. On a member, an actor
+`HeldActors` holds is treated like a remote actor in those hooks, so nothing
+fights it and it fights nothing. A shared enemy's stand-in on a member is
+isolated like any remote actor; the member's hits on it are captured as on a
+party member's stand-in ([Damage](damage.md#shared-enemies)).
+
 In 1.7.104 the hostility decision (ID 37534) replaces a `kPlayerTeammate`
 target with the player, so with the flag every actor hostile to the player
 would be hostile to every remote actor, and its wrapper ID 37532 returns true
@@ -338,8 +356,11 @@ vanilla hit frame, which the hooks drop:
   could not hit a party member at all. Such a stand-in also gets attack
   collisions from its replayed swings; the pre-hit callback drops every
   Precision hit with a remote actor on either side, except the local player's
-  hit on a `HitCapture` target, before Precision's hit stop, impulse, and hit
-  events. If Precision refuses the callback, no stand-in is made hittable.
+  hit on a `HitCapture` target and a shared enemy's hit on a party member's
+  stand-in, before Precision's hit stop, impulse, and hit events. A shared
+  enemy's stand-in on a member is hittable as a target, and every party
+  member's stand-in on a leader sharing enemies. If Precision refuses the
+  callback, no stand-in is made hittable.
 - Precision clears its disabled actors when the player's `bhkWorld` changes and
   re-adds actors after `fWorldChangedWaitTime` (0.4 s), so
   `PrecisionIsolation::Update` reasserts every exclusion except the hittable
@@ -597,6 +618,24 @@ player walk through a seated rider's legs
 body any moving controller bumped is ignored for that update when either side
 is a passable remote actor. A solid actor's character body is left out of
 both; its skeleton bodies are still passed through for the player.
+
+## Shared enemy stand-ins
+
+`EnemyCopy` spawns a party leader's shared enemy through `ActorSpawner` from
+its resolved base, or `EncWisp` for a base the game lacks, and runs it through
+`ActorRuntime::Update` like a remote player's actor: readiness, the firewall,
+survival, collision placement, and `ActorMovement`. It differs in that:
+
+- the registry marks it `enemy` (`ActorRegistry::SetEnemy`), and its
+  `ActorHealth::Target` holds the leader's health share;
+- its base's Papyrus scripts are unbound once it is ready
+  (`ActorSpawner::DetachScripts`, `RemoveAllBoundObjects` on its handle, as the
+  engine does for a deleted reference), since a vanilla enemy base may carry
+  scripts a player's base does not;
+- its movement state comes from the speed between the leader's samples and its
+  graph from the leader's raw graph events, through
+  `AnimationFirewall::NotifyNetworkAnimationGraph`
+  ([Shared enemies](shared-enemies.md#replay)).
 
 ## Light budget
 

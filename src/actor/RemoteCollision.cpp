@@ -304,6 +304,27 @@ namespace RemoteCollision
         }
     }
 
+    // Skyrim gives every actor but the player a rigid-body controller (ID 37171), whose character
+    // body is also its world collision: a body the physics step simulates, which collides with and
+    // pushes local bodies and triggers.
+    void SetCharacterBodyIsolated(RE::Actor& a_actor, bool a_isolated, std::string_view a_owner)
+    {
+        auto* controller = a_actor.GetCharController();
+        auto* body = controller ? controller->GetRigidBody() : nullptr;
+        if (!body)
+        {
+            return;
+        }
+        auto& filter = body->collidable.broadPhaseHandle.collisionFilterInfo;
+        if (filter.QNoCollision() == a_isolated)
+        {
+            return;
+        }
+        filter.SetNoCollision(a_isolated);
+        logs::debug("Character body collision {}: actor={:08X} owner={}", a_isolated ? "disabled" : "restored",
+            a_actor.GetHandle().native_handle(), a_owner);
+    }
+
     void InstallHooks()
     {
         // Actor movement update call (ID 37350 + 0xFB on 1.7.104, ID 36359 + 0xF0 on

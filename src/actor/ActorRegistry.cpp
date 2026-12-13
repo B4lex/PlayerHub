@@ -68,6 +68,7 @@ namespace ActorRegistry
             FlightChannels flightChannels{};
             bool networkPlaced{ false };
             bool partyMember{ false };
+            bool enemy{ false };
             bool solid{ false };
             float authoritativeSpeed{ 0.0F };
             float attackSpeedScale{ 1.0F };
@@ -262,6 +263,7 @@ namespace ActorRegistry
         registration.furnitureAnimationOwned = a_remote.furniture.furnitureAnimationOwned;
         registration.networkPlaced = a_remote.collision.networkPlaced;
         registration.partyMember = a_remote.partyMember;
+        registration.enemy = a_remote.enemy;
         registration.solid = a_remote.collision.solid;
         registration.authoritativeSpeed = a_remote.animation.publishedGraphSpeed;
         registration.observeWeaponTransitionEndEvent = a_remote.animation.targetAnimationState.weaponDrawn;
@@ -531,6 +533,24 @@ namespace ActorRegistry
         const auto lock = LockSharedUnlessMainThread();
         const auto* registration = Find(a_actor);
         return registration && registration->partyMember;
+    }
+
+    void SetEnemy(RemoteActor& a_remote)
+    {
+        a_remote.enemy = true;
+        SetShared(a_remote, &Registration::enemy, true);
+    }
+
+    bool IsEnemy(const RE::Actor* a_actor)
+    {
+        if (!a_actor)
+        {
+            return false;
+        }
+
+        const auto lock = LockSharedUnlessMainThread();
+        const auto* registration = Find(a_actor);
+        return registration && registration->enemy;
     }
 
     void SetSolid(const RemoteActor& a_remote, bool a_solid)

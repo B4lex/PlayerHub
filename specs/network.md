@@ -139,14 +139,16 @@ retries. What a refusal means for the client is in [Connection](#connection).
 | `Inspect` | `{slot}`: ask for a player's level and place, answered with an `Inspection` ([Inspection](#inspection)) |
 | `TradeRequest`, `TradeAnswer`, `TradeOffer`, `TradeReport`, `TradePluginQuery`, `TradePluginReply`, `TradeAccept`, `TradeCancel` | A trade between two players ([Trade](#trade)) |
 | `PartyRequest`, `PartyAnswer`, `PartyLeave`, `PartyKick`, `PartyVitals`, `PartySettings`, `PartyEnvironment` | A party's invitations, membership, health, settings, and the leader's weather and time ([Party](#party)) |
-| `Hit` | A hit the sender dealt a party member ([Hits](#hits)) |
+| `Hit` | A hit the sender dealt a party member or its leader's shared enemy, or, from a leader, one of its enemies dealt a member ([Hits](#hits)) |
+| `EnemyInfo`, `EnemyRemove`, `EnemyStates`, `EnemyActions` | A party leader's shared enemies ([Shared enemies](#shared-enemies)) |
 
 A rejected message is dropped and logged on the server (at most one summary
 per connection every 5 s); only `ChatSend` gets a `ChatResult` (`Ping` gets
 its `Pong` from the connection), an accepted `Inspect` gets an `Inspection`,
 a refused `TradeRequest` a `TradeClose`, and a refused `PartyRequest` a
 `PartyInviteClose`. Graph
-event names cross the network only as [idle events](#actions).
+event names cross the network only as [idle events](#actions) and a leader's
+enemies' [graph events](#shared-enemies).
 
 ## Checkpoint and context
 
@@ -559,7 +561,8 @@ The lasting effects that show on the player's actor
 | `Inspection` | `slot`, `level`, `interior_cell`, `worldspace`, `location` of the player an `Inspect` named ([Inspection](#inspection)) |
 | `TradeInvite`, `TradeOpen`, `TradeOffer`, `TradeReport`, `TradePluginQuery`, `TradePluginReply`, `TradeAccept`, `TradeCommit`, `TradeClose` | A trade's progress ([Trade](#trade)) |
 | `PartyInvite`, `PartyInviteClose`, `PartyState`, `PartyVitals`, `PartyEnvironment` | A party's invitations, membership, members' health, settings, and the leader's weather and time ([Party](#party)) |
-| `Hit` | A hit a party member dealt the recipient ([Hits](#hits)) |
+| `Hit` | A hit a party member or a shared enemy dealt the recipient, or a member dealt the recipient's shared enemy ([Hits](#hits)) |
+| `EnemyAudience`, `EnemyScope`, `EnemyInfo`, `EnemyRemove`, `EnemyStates`, `EnemyActions` | Shared enemies ([Shared enemies](#shared-enemies)) |
 
 When each is sent and in what order is
 [Interest and delivery](interest-and-delivery.md#ordering).
@@ -1048,19 +1051,27 @@ Server messages:
 ### Hits
 
 The server's half of [Damage](damage.md): it checks a hit between party members,
-applies the PvP curve, ages it, and relays it to the target. A hit is not
-recorded or replayed.
+applies the PvP curve, ages it, and relays it to the target; and it relays a
+member's hit on its leader's shared enemy to the leader, and a shared enemy's
+hit on a member from the leader to the member
+([Shared enemies](shared-enemies.md#hits)). A hit is not recorded or
+replayed.
 
-`Hit` is one message both ways. From a client, `target.session_id` is the
-target's session; from the server it is the attacker's, and `age_ms` is set.
+`Hit` is one message both ways. Between players, from a client `session_id` is
+the target's session; from the server it is the attacker's. A member's hit on
+an enemy goes with `target_enemy_id` and `session_id` 0, and reaches the leader
+with the member's session. A leader's enemy's hit goes with
+`attacker_enemy_id` and the member's session, and reaches the member with the
+leader's. The server sets `age_ms`.
 
 | Field | Type | Validation (`validate.Hit`, `ErrHit`) |
 | --- | --- | --- |
 | `sequence` | `uint32` | non-zero; per connection, each above the last accepted (hub) |
-| `target` | oneof `session_id` (`uint64`); field 3 (`enemy_id`) reserved for enemy sync | `session_id` non-zero |
+| `session_id` | `uint64` | non-zero, except on a hit on an enemy, where it is 0 |
+| `target_enemy_id`, `attacker_enemy_id` | `uint32`, an enemy's `id` | at most one set; a hit on an enemy has basis `TARGET_HEALTH`, a hit by one `ATTACKER_BASE_HIT`; neither is a `HEAL` (`hitParties`) |
 | `kind` | `HitKind`: `MELEE`, `BASH`, `ARROW`, `SPELL` (spells, staves, and shouts), `HEAL` (health restored, [Damage](damage.md#heals)) | known, non-zero; a `SPELL` or `HEAL` hit has at least one effect and no `physical`, `flags`, `stagger`, `weapon`, `weapon_type`, or `items`; a `HEAL` hit's effects are `HEALTH` |
 | `flags` | `HitFlag` bits: `POWER_ATTACK` 1, `LEFT_HAND` 2, `TIMED_BASH` 4, `CRITICAL` 8, `SNEAK` 16 | no other bit; the server clears `SNEAK` |
-| `basis` | `HitBasis`: `REFERENCE_HEALTH`, `TARGET_HEALTH`, `ATTACKER_BASE_HIT` | known, non-zero; the hub accepts `REFERENCE_HEALTH` only |
+| `basis` | `HitBasis`: `REFERENCE_HEALTH` (between players), `TARGET_HEALTH` (the enemy's maximum health), `ATTACKER_BASE_HIT` (the enemy's base hit, [Shared enemies](shared-enemies.md#hits)) | known, non-zero; between players the hub accepts `REFERENCE_HEALTH` only |
 | `physical` | `uint32`, the share × 10000 (`HitShareScale`) | at most `MaximumHitShare`, 10 bases |
 | `effects` | at most 4 (`MaximumHitEffects`, nanopb `max_count`) `HitEffect{type, amount, duration_ms}`; `type` `FIRE`, `FROST`, `SHOCK`, `POISON`, `HEALTH` | known type, `amount` 1..`MaximumHitShare` (the total over the duration, × 10000), `duration_ms` at most 60000 |
 | `stagger` | `uint32`, the engine's stagger magnitude × 1000 | at most 10000 |
@@ -1086,16 +1097,35 @@ with a session hits; replays and bots are ignored.
 
 A hit that passes loses `SNEAK`, is scaled by the [curve](damage.md#curve)
 unless it is a heal (its `items` are relayed unchanged),
-gets the attacker's session as `target`, and `age_ms` = the attacker's one-way
+gets the attacker's session as `session_id`, and `age_ms` = the attacker's one-way
 latency plus the time between the session reading it and the hub handling it
 (`Hub.HandleReceived`). It goes to the target's global stream.
+
+Hits on and by shared enemies (`hub/enemies.go`) pass the same sequence
+check, are neither scaled by the curve nor stripped of `SNEAK`, and are aged
+the same way:
+
+- On an enemy, from a member: the member's rate for the kind, then
+  `not_in_scope` unless the member is in its leader's current scope,
+  `unknown_target` for an `id` the leader's roster does not hold,
+  `enemy_unplaced` for one without a state yet, `not_placed` for a member
+  without a checkpoint, and `out_of_reach` against the enemy's last state with
+  the kind's reach and both latencies. It goes to the leader with the
+  member's session.
+- By an enemy, from a leader: `rate_limited` over 16 per s, burst 32, for all
+  its enemies (`enemyHitsPerSecond`, `enemyHitBurst`); `not_in_scope` unless the
+  session is a member in the leader's current scope; `unknown_target` and
+  `enemy_unplaced` for the attacking enemy; `not_placed`; and `out_of_reach`
+  from the enemy's last state to the member's checkpoint. It goes to the
+  member with the leader's session.
 
 Latency: each WebSocket ping of the session's keepalive
 (`liveness.ping_interval_seconds`) hands its round trip to the hub
 (`Hub.SetLatency`); one-way is half of it, at most 1 s. Until the first ping it
 is 0.
 
-The client rejects a received `Hit` without a sequence or an attacker session,
+The client rejects a received `Hit` without a sequence or a sender session,
+with enemy fields that do not fit its basis as above,
 with an unknown kind, basis, flag, or effect type, a `HEAL` with an effect
 other than `HEALTH`, with items on a kind other than `MELEE` or `ARROW`, or with a value or item over the limits above
 (`Multiplayer::IsValidHitItem`); `PublishHit` quantizes and clamps, leaves out
@@ -1107,6 +1137,49 @@ positive; `melee_reach`, `arrow_reach`, `spell_reach` positive, `reach_speed`
 at least 0; the rates positive and bursts at least 1. A concentration spell
 sends one hit per target every half second, so a spell rate counts targets as
 well as casts.
+
+### Shared enemies
+
+The server's half of [Shared enemies](shared-enemies.md): from the party and
+the players' checkpoints it gives a leader an audience and its near members a
+scope ([Sharing](shared-enemies.md#sharing)), keeps the leader's roster for the
+epoch with each enemy's last position, and relays the leader's messages to the
+members in scope. Nothing is kept across an audience, recorded, or replayed.
+
+Client messages, from a party leader only; each carries the `epoch` of the
+audience it was sent for, and one whose epoch is not the sender's current
+audience, or from a player that does not lead a party, is dropped without an
+error (`leadsEnemies`):
+
+| Message | Fields | Validation and handling |
+| --- | --- | --- |
+| `EnemyInfo` | `epoch`, `id` (the reference's FormID in the leader's game), `reference` (unset for a reference created at run time), `base`, `race`, `female`, `level`, `scale`, `equipment` | `epoch` and `id` non-zero; `base` and `race` valid form references, `reference` optional; `level` at most `MaximumLevel`; `scale` finite in `0.01..10`; `equipment` valid as a player's ([Equipment](#equipment)) without `default_outfit`, beast hands or armor, or `shout` (`validate.EnemyInfo`). 20 per s, burst 128 with `EnemyRemove` (`enemyMessagesPerSecond`, `enemyMessageBurst`). A new `id` past 64 (`validate.MaximumEnemies`) is `too many shared enemies`. Kept as the enemy's info, replacing the last, and relayed to the members in scope |
+| `EnemyRemove` | `epoch`, `id` | both non-zero; an `id` the roster does not hold is ignored; otherwise removed and relayed |
+| `EnemyStates` | `epoch`, `sequence`, `time` (as `Checkpoint.time`), `paused`, `enemies`: at most 64 `EnemyState{id, x, y, z, heading, health, flags, target}` | `epoch` and `sequence` non-zero; `time` within the checkpoint's range; each `id` non-zero and once; `heading` within its steps; `health` per mille at most 1000 (`MaximumEnemyHealth`); `flags` only `EnemyFlag` bits `DEAD` 1, `WEAPON_DRAWN` 2, `IN_COMBAT` 4, `SNEAKING` 8; positions in a checkpoint's quarter units and `target` a session or 0, neither checked. 25 per s, burst 40 (`enemyBatchesPerSecond`, `enemyBatchBurst`). A batch naming an `id` the roster does not hold is dropped whole; otherwise each enemy's position is kept for hit reach and the batch relayed latest-wins |
+| `EnemyActions` | `epoch`, `states_sequence`, `enemies`: at most 64 `EnemyGraphEvents{id, events}` | `epoch` and `states_sequence` non-zero; at least one enemy, each `id` non-zero and once, with 1..16 `events` (`MaximumEnemyGraphEvents`), each printable ASCII of 1..96 bytes (`EnemyGraphEvent`: vanilla names have spaces and dots, up to 92). Its own 25 per s, burst 40. One naming an `id` the roster does not hold is dropped whole; otherwise relayed in order |
+
+Server messages:
+
+| Message | Fields |
+| --- | --- |
+| `EnemyAudience` | `epoch`, 0 when no member is near; to the leader when it changes |
+| `EnemyScope` | `leader`, a session, and `epoch`; both 0 when none; to a member when it changes, followed by every `EnemyInfo` of the epoch |
+| `EnemyInfo`, `EnemyRemove`, `EnemyActions` | As the leader sent them, on the member's global stream |
+| `EnemyStates` | As the leader sent it; a batch still queued for the member is replaced (`delivery.ReplaceEnemyStates`) |
+
+- The client rejects an `EnemyInfo` as the server would
+  (`Multiplayer::IsValidEnemyInfo`), with a level over 65535, or with invalid
+  equipment; an `EnemyStates` with a heading out of range, health over 1000,
+  unknown flags, or a repeated enemy; and an `EnemyActions` whose names fail
+  `IsValidEnemyGraphEvent`. nanopb holds 64 states and 16 events of 96 bytes
+  each per enemy; `EnemyActions.enemies` decodes one enemy at a time.
+- Received enemy messages wait for the game thread in one queue of 1024 that
+  merges consecutive states batches (a newer state of an enemy replaces the
+  older); graph event batches past 256 waiting are dropped. A full queue is
+  cleared and reported once (`enemyEventsLost`), which the member logs as an
+  incomplete roster.
+- `[enemies]` in the server's configuration: `enabled` (true) and
+  `share_distance` (12288, positive game units).
 
 ### Voice
 

@@ -268,16 +268,15 @@ message HitItem {
   repeated ItemEffect effects = 3;
 }
 
-// From a client: a hit it dealt. From the server: a hit the recipient took, with session_id the
-// attacker's and age_ms set.
+// From a client: a hit it dealt, on a player (session_id), on its party leader's enemy
+// (target_enemy_id), or, from a leader, by one of its enemies on a member (session_id and
+// attacker_enemy_id). From the server: a hit the recipient took or its enemy took, with session_id
+// the sender's and age_ms set.
 message Hit {
-  reserved 3;
-  reserved "enemy_id";
-
   uint32 sequence = 1;
-  oneof target {
-    uint64 session_id = 2;
-  }
+  uint64 session_id = 2;
+  // The leader's enemy a member hit; session_id is 0 from the client.
+  uint32 target_enemy_id = 3;
   HitKind kind = 4;
   // HitFlag bits.
   uint32 flags = 5;
@@ -291,6 +290,94 @@ message Hit {
   uint32 weapon_type = 11;
   uint32 age_ms = 12;
   repeated HitItem items = 13;
+  // The leader's enemy that dealt the hit to session_id.
+  uint32 attacker_enemy_id = 14;
+}
+
+// From the party leader: one of its enemies, when first shared and when its equipment changes.
+// Relayed to the members in its enemy scope, and sent to a member entering the scope.
+message EnemyInfo {
+  uint32 epoch = 1;
+  // The reference's FormID in the leader's game: an identifier only, unique for the epoch.
+  uint32 id = 2;
+  // The placed reference; unset for one created at run time.
+  FormRef reference = 3;
+  // The actor base, or a leveled actor's pick from its leveled list.
+  FormRef base = 4;
+  FormRef race = 5;
+  bool female = 6;
+  uint32 level = 7;
+  // The reference's scale.
+  float scale = 8;
+  Equipment equipment = 9;
+}
+
+// From the leader: the enemy is no longer shared. Relayed like EnemyInfo.
+message EnemyRemove {
+  uint32 epoch = 1;
+  uint32 id = 2;
+}
+
+// Bits of EnemyState.flags.
+enum EnemyFlag {
+  ENEMY_FLAG_NONE = 0;
+  ENEMY_FLAG_DEAD = 1;
+  ENEMY_FLAG_WEAPON_DRAWN = 2;
+  ENEMY_FLAG_IN_COMBAT = 4;
+  ENEMY_FLAG_SNEAKING = 8;
+}
+
+message EnemyState {
+  uint32 id = 1;
+  // Position in quarter units and heading, as a Checkpoint's.
+  sint32 x = 2;
+  sint32 y = 3;
+  sint32 z = 4;
+  uint32 heading = 5;
+  // Per mille of the enemy's maximum health.
+  uint32 health = 6;
+  // EnemyFlag bits.
+  uint32 flags = 7;
+  // The session of the player the enemy fights; 0 for none.
+  uint64 target = 8;
+}
+
+// From the leader: the states of the enemies due since the previous batch. Relayed latest-wins.
+message EnemyStates {
+  uint32 epoch = 1;
+  uint64 sequence = 2;
+  // The leader's sample time, as Checkpoint.time.
+  uint32 time = 3;
+  // The leader's game is paused in a menu.
+  bool paused = 4;
+  repeated EnemyState enemies = 5;
+}
+
+// The graph input events one enemy's graph accepted, in order.
+message EnemyGraphEvents {
+  uint32 id = 1;
+  repeated string events = 2;
+}
+
+// From the leader: graph events its enemies accepted after the EnemyStates batch states_sequence.
+// Relayed in order.
+message EnemyActions {
+  uint32 epoch = 1;
+  uint64 states_sequence = 2;
+  repeated EnemyGraphEvents enemies = 3;
+}
+
+// To the party leader: the epoch of its enemy sharing while a member is near it; 0 when none is.
+// Every new epoch asks for the whole roster again.
+message EnemyAudience {
+  uint32 epoch = 1;
+}
+
+// To a member: the leader whose enemies it receives and their epoch; leader 0 when none. The
+// leader's roster follows as EnemyInfo messages.
+message EnemyScope {
+  uint64 leader = 1;
+  uint32 epoch = 2;
 }
 
 message ClientMessage {
@@ -326,6 +413,10 @@ message ClientMessage {
     PartySettings party_settings = 28;
     Hit hit = 29;
     PartyEnvironment party_environment = 30;
+    EnemyInfo enemy_info = 31;
+    EnemyRemove enemy_remove = 32;
+    EnemyStates enemy_states = 33;
+    EnemyActions enemy_actions = 34;
   }
 }
 
@@ -588,5 +679,11 @@ message ServerMessage {
     PartyVitals party_vitals = 29;
     Hit hit = 30;
     PartyEnvironment party_environment = 31;
+    EnemyAudience enemy_audience = 32;
+    EnemyScope enemy_scope = 33;
+    EnemyInfo enemy_info = 34;
+    EnemyRemove enemy_remove = 35;
+    EnemyStates enemy_states = 36;
+    EnemyActions enemy_actions = 37;
   }
 }

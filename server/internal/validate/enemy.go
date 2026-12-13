@@ -1,0 +1,108 @@
+package validate
+
+import (
+	"errors"
+
+	"playerhub/server/internal/wire/pb"
+)
+
+const (
+	// The leader shares at most this many enemies at once.
+	MaximumEnemies = 64
+	// Graph events of one enemy in one EnemyActions message.
+	MaximumEnemyGraphEvents     = 16
+	MaximumEnemyGraphEventBytes = 96
+	MaximumEnemyHealth          = 1000
+	MinimumEnemyScale           = 0.01
+	MaximumEnemyScale           = 10
+	knownEnemyFlags             = uint32(pb.EnemyFlag_ENEMY_FLAG_SNEAKING)<<1 - 1
+)
+
+var ErrEnemy = errors.New("invalid enemy message")
+
+func enemy(m *pb.ClientMessage) (bool, error) {
+	switch body := m.Message.(type) {
+	case *pb.ClientMessage_EnemyInfo:
+		return true, checkEnemy(EnemyInfo(body.EnemyInfo))
+	case *pb.ClientMessage_EnemyRemove:
+		r := body.EnemyRemove
+		return true, checkEnemy(r.GetEpoch() != 0 && r.GetId() != 0)
+	case *pb.ClientMessage_EnemyStates:
+		return true, checkEnemy(EnemyStates(body.EnemyStates))
+	case *pb.ClientMessage_EnemyActions:
+		return true, checkEnemy(EnemyActions(body.EnemyActions))
+	}
+	return false, nil
+}
+
+// EnemyInfo checks an enemy's identity and look. Its equipment is a player's without the
+// player-only parts: a default outfit, a vampire lord's items, and a voice slot.
+func EnemyInfo(i *pb.EnemyInfo) bool {
+	e := i.GetEquipment()
+	return i.GetEpoch() != 0 && i.GetId() != 0 && optionalFormRef(i.Reference) && i.Base != nil &&
+		formRef(i.Base) && i.Race != nil && formRef(i.Race) && i.GetLevel() <= MaximumLevel &&
+		between(i.GetScale(), MinimumEnemyScale, MaximumEnemyScale) && e != nil && Equipment(e) == nil &&
+		e.DefaultOutfit == nil && e.BeastRightHand == nil && e.BeastLeftHand == nil &&
+		len(e.GetBeastArmor()) == 0 && e.Shout == nil
+}
+
+// EnemyStates checks a batch: each enemy at most once, with a checkpoint's position units.
+func EnemyStates(s *pb.EnemyStates) bool {
+	if s.GetEpoch() == 0 || s.GetSequence() == 0 || s.GetTime() > MaximumTime ||
+		len(s.GetEnemies()) > MaximumEnemies {
+		return false
+	}
+	seen := make(map[uint32]struct{}, len(s.GetEnemies()))
+	for _, e := range s.GetEnemies() {
+		if _, repeated := seen[e.GetId()]; repeated || e.GetId() == 0 || e.GetHeading() > MaximumHeading ||
+			e.GetHealth() > MaximumEnemyHealth || e.GetFlags()&^knownEnemyFlags != 0 {
+			return false
+		}
+		seen[e.GetId()] = struct{}{}
+	}
+	return true
+}
+
+// EnemyActions checks a batch of graph events: each enemy at most once, with at least one event.
+func EnemyActions(a *pb.EnemyActions) bool {
+	if a.GetEpoch() == 0 || a.GetStatesSequence() == 0 || len(a.GetEnemies()) == 0 ||
+		len(a.GetEnemies()) > MaximumEnemies {
+		return false
+	}
+	seen := make(map[uint32]struct{}, len(a.GetEnemies()))
+	for _, e := range a.GetEnemies() {
+		if _, repeated := seen[e.GetId()]; repeated || e.GetId() == 0 || len(e.GetEvents()) == 0 ||
+			len(e.GetEvents()) > MaximumEnemyGraphEvents {
+			return false
+		}
+		seen[e.GetId()] = struct{}{}
+		for _, event := range e.GetEvents() {
+			if !EnemyGraphEvent(event) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// EnemyGraphEvent reports whether a name may be relayed as a graph event: printable ASCII, at most
+// MaximumEnemyGraphEventBytes. Vanilla behaviors name events with spaces and dots, up to 92 bytes.
+// Receivers send it to a graph.
+func EnemyGraphEvent(name string) bool {
+	if name == "" || len(name) > MaximumEnemyGraphEventBytes {
+		return false
+	}
+	for i := 0; i < len(name); i++ {
+		if c := name[i]; c < 0x20 || c > 0x7E {
+			return false
+		}
+	}
+	return true
+}
+
+func checkEnemy(ok bool) error {
+	if !ok {
+		return ErrEnemy
+	}
+	return nil
+}

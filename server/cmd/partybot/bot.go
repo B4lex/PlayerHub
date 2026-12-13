@@ -122,11 +122,14 @@ type bot struct {
 
 	sky               sky
 	leaderEnvironment *pb.PartyEnvironment
+
+	enemies    botEnemies
+	enemyWatch enemyWatch
 }
 
 func newBot(s *shared, index int, name string, token []byte, m mode) *bot {
 	return &bot{s: s, index: index, name: name, token: token, mode: m, targetName: s.o.target,
-		autoAnswer: s.o.autoAnswer, health: 1000, draining: true}
+		autoAnswer: s.o.autoAnswer, health: 1000, draining: true, enemies: newBotEnemies()}
 }
 
 func (b *bot) say(format string, args ...any) {
@@ -155,6 +158,7 @@ func (b *bot) connect(ctx context.Context) error {
 	b.party, b.received, b.sent = partyMirror{}, nil, make(map[uint32]string)
 	b.vitalsDue, b.sentHealth = false, -1
 	b.hitSequence = 0
+	b.enemies.epoch, b.enemyWatch = 0, enemyWatch{}
 	b.placed, b.chasing = false, false
 	b.say("connected, slot %d", b.slot)
 	b.post(&pb.ClientMessage{Message: &pb.ClientMessage_Appearance{Appearance: &pb.Appearance{
@@ -276,7 +280,7 @@ func (b *bot) receive(e event) {
 			b.say("chat message %d rejected: %s", r.GetRequestId(), enumName(r.GetRejection().String(), "CHAT_REJECTION_"))
 		}
 	default:
-		if !b.handlePeer(e.message) {
+		if !b.handlePeer(e.message) && !b.handleEnemies(e.message) {
 			b.handleParty(e.message)
 		}
 	}
@@ -300,6 +304,7 @@ func (b *bot) tick(ctx context.Context, now time.Time, dt float64) {
 	if b.placed {
 		b.sendCheckpoint(now)
 	}
+	b.tickEnemies(now, dt)
 }
 
 func (b *bot) playerByName(name string) *pb.PlayerIdentity {

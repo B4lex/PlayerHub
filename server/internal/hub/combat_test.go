@@ -20,7 +20,7 @@ func partySettings(friendlyFire bool) *pb.ClientMessage {
 
 func hitMessage(sequence uint32, target uint64, kind pb.HitKind, physical uint32) *pb.ClientMessage {
 	return &pb.ClientMessage{Message: &pb.ClientMessage_Hit{Hit: &pb.Hit{Sequence: sequence,
-		Target: &pb.Hit_SessionId{SessionId: target}, Kind: kind, Basis: pb.HitBasis_HIT_BASIS_REFERENCE_HEALTH,
+		SessionId: target, Kind: kind, Basis: pb.HitBasis_HIT_BASIS_REFERENCE_HEALTH,
 		Physical: physical}}}
 }
 
@@ -52,6 +52,12 @@ func describeHit(h *pb.Hit) string {
 				s += fmt.Sprintf(" %X %g/%d", e.Effect.FormId, e.Magnitude, e.Duration)
 			}
 		}
+	}
+	if h.TargetEnemyId != 0 {
+		s += fmt.Sprintf(" on enemy %x", h.TargetEnemyId)
+	}
+	if h.AttackerEnemyId != 0 {
+		s += fmt.Sprintf(" by enemy %x", h.AttackerEnemyId)
 	}
 	if h.AgeMs != 0 {
 		s += fmt.Sprintf(" age %d", h.AgeMs)

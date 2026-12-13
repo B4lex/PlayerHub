@@ -18,12 +18,15 @@ var hitKinds = map[string]pb.HitKind{
 	"heal":  pb.HitKind_HIT_KIND_HEAL,
 }
 
-// hitCommand parses "hit [name] <share> [melee|bash|arrow|spell|heal] [power] [poison]", the share
-// in reference healths. A spell's share is instant fire damage and a heal's instant health
+// hitCommand parses "hit [name|enemy] <share> [melee|bash|arrow|spell|heal] [power] [poison]", the
+// share in reference healths, or with enemy in the health of the leader's nearest live enemy. A
+// spell's share is instant fire damage and a heal's instant health
 // restored. A poison is a player-made one that paralyzes and damages stamina, which the victim
 // casts natively.
 func (b *bot) hitCommand(args []string) {
-	usage := func() { b.say("usage: hit [name] <share, e.g. 0.2> [melee|bash|arrow|spell|heal] [power] [poison]") }
+	usage := func() {
+		b.say("usage: hit [name|enemy] <share, e.g. 0.2> [melee|bash|arrow|spell|heal] [power] [poison]")
+	}
 	var name string
 	if len(args) > 0 {
 		if _, err := strconv.ParseFloat(args[0], 64); err != nil {
@@ -69,6 +72,10 @@ func (b *bot) hitCommand(args []string) {
 		hit.Effects = []*pb.HitEffect{{Type: effect, Amount: hit.Physical}}
 		hit.Physical = 0
 	}
+	if name == "enemy" {
+		b.hitEnemy(hit, share)
+		return
+	}
 	var target uint64
 	if p := b.players[b.target.slot]; p != nil {
 		target = p.GetSessionId()
@@ -90,7 +97,7 @@ func (b *bot) hitCommand(args []string) {
 	}
 	b.hitSequence++
 	hit.Sequence = b.hitSequence
-	hit.Target = &pb.Hit_SessionId{SessionId: target}
+	hit.SessionId = target
 	b.post(&pb.ClientMessage{Message: &pb.ClientMessage_Hit{Hit: hit}})
 	b.say("hit %s for %.4f of a reference health", b.sessionName(target, &b.party), share)
 }
@@ -140,8 +147,12 @@ func (b *bot) receiveHit(h *pb.Hit) {
 			parts = append(parts, fmt.Sprintf("%s of %d effects", kind, len(i.GetEffects())))
 		}
 	}
-	b.say("hit by %s: %s, stagger %.3f, age %d ms", b.sessionName(h.GetSessionId(), &b.party),
-		strings.Join(parts, ", "), float64(h.GetStagger())/validate.HitStaggerScale, h.GetAgeMs())
+	attacker := b.sessionName(h.GetSessionId(), &b.party)
+	if id := h.GetAttackerEnemyId(); id != 0 {
+		attacker = fmt.Sprintf("%s's enemy %08X", attacker, id)
+	}
+	b.say("hit by %s: %s, stagger %.3f, age %d ms", attacker, strings.Join(parts, ", "),
+		float64(h.GetStagger())/validate.HitStaggerScale, h.GetAgeMs())
 }
 
 func friendlyFireName(f pb.FriendlyFire) string {

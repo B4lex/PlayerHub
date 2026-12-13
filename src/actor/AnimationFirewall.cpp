@@ -2,6 +2,7 @@
 #include "actor/ActorConstants.h"
 #include "actor/ActorRegistry.h"
 #include "actor/AnimationEvents.h"
+#include "actor/EnemyGraphCapture.h"
 #include "actor/RemoteActor.h"
 #include "runtime/Profiling.h"
 #include "text/ASCIICase.h"
@@ -184,7 +185,8 @@ namespace AnimationFirewall
                 bool isSwimStopEvent = false;
                 bool blockMountGaitEvent = false;
                 const auto* eventName = a_eventName.c_str();
-                if (const auto registration = ActorRegistry::FindGraphInput(a_holder))
+                const auto registration = ActorRegistry::FindGraphInput(a_holder);
+                if (registration)
                 {
                     firewallEnabled = registration->animationFirewallEnabled;
                     actorHandle = registration->actorHandle;
@@ -211,6 +213,10 @@ namespace AnimationFirewall
                     && (!firewallEnabled || allowClientManagedEvent || allowNativeGraphEvent || allowCastEvent))
                 {
                     const bool accepted = PROFILE_HOOK_ORIGINAL(_original(a_holder, a_eventName));
+                    if (!registration && accepted)
+                    {
+                        EnemyGraphCapture::Observe(a_holder, a_eventName);
+                    }
                     if (firewallEnabled && (isSwimStartEvent || isSwimStopEvent))
                     {
                         if (accepted)

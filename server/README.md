@@ -131,6 +131,10 @@ arrow_hit_burst = 3
 spell_hits_per_second = 6   # a concentration spell sends one every half second per target
 spell_hit_burst = 10
 
+[enemies]
+enabled = true              # false keeps every party leader's enemies to its own game
+share_distance = 12288      # game units, horizontal; members within it of their leader outdoors get its enemies
+
 [sessions]
 database = "sessions.db"    # SQLite file of player sessions; "" keeps them in memory
 lifetime_days = 30          # a session unused for this long is gone, with its display name

@@ -28,6 +28,8 @@ struct RemoteActor
     RemoteCollision::State collision;
     // The peer is in the local player's party.
     bool partyMember{ false };
+    // A stand-in for one of the party leader's enemies, not a peer's character.
+    bool enemy{ false };
     // A party member's own health and maximum; otherwise full health of the base record's maximum.
     ActorHealth::Target health;
     bool dead{ false };

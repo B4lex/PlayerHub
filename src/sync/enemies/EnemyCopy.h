@@ -1,0 +1,72 @@
+#pragma once
+
+#include "actor/RemoteActor.h"
+#include "protocol/EnemyState.h"
+#include "sync/equipment/EquipmentSync.h"
+
+#include <RE/Skyrim.h>
+
+#include <cstdint>
+#include <deque>
+#include <optional>
+#include <string>
+#include <vector>
+
+// One of the party leader's enemies shown in a member's world: a stand-in spawned from the
+// leader's resolved base, or a wisp when the member's game lacks it.
+namespace EnemyCopy
+{
+    struct Sample
+    {
+        RE::NiPoint3 position{};
+        float heading{ 0.0F };
+        std::uint16_t health{ Multiplayer::kMaximumEnemyHealth };
+        std::uint32_t flags{ 0 };
+    };
+
+    struct State
+    {
+        std::optional<RemoteActor> actor;
+        EquipmentSync::RemoteState equipment;
+        // Of the resolved base: a playable race wears the leader's equipment and draws weapons.
+        bool humanoid{ false };
+        bool wisp{ false };
+        // The motion from what was shown when the newest sample arrived to that sample.
+        Sample from;
+        Sample to;
+        float elapsed{ 0.0F };
+        float duration{ 0.0F };
+        // Units per second between the two latest samples.
+        float speed{ 0.0F };
+        std::optional<std::uint32_t> sampleTime;
+        bool sampleApplied{ false };
+        float spawnWaitSeconds{ 0.0F };
+        float retryRemaining{ 0.0F };
+        bool scaled{ false };
+        bool scriptsDetached{ false };
+        // The stand-in's own, read once it is ready: the member's hits are measured by it.
+        float maximumHealth{ 0.0F };
+        // The leader's graph events still to replay, oldest first; the head was refused for
+        // headRefusedSeconds.
+        std::deque<std::string> events;
+        float headRefusedSeconds{ 0.0F };
+    };
+
+    struct ReplayCounts
+    {
+        std::uint32_t replayed{ 0 };
+        std::uint32_t skipped{ 0 };
+        std::uint32_t dropped{ 0 };
+    };
+
+    // Game thread.
+    void AcceptInfo(State& a_state, const Multiplayer::EnemyInfo& a_info);
+    void AcceptState(State& a_state, const Multiplayer::EnemyState& a_enemy, std::uint32_t a_sampleTime);
+    void AcceptEvents(State& a_state, std::vector<std::string>&& a_events);
+    // Spawns the stand-in when due and drives it.
+    void Sync(State& a_state, const Multiplayer::EnemyInfo& a_info, float a_delta);
+    void Remove(State& a_state);
+    void SetExcludedFromSaves(const State& a_state, bool a_excluded);
+    // Since the last call, over every stand-in.
+    [[nodiscard]] ReplayCounts ConsumeReplayCounts();
+}

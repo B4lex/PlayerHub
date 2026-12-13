@@ -116,7 +116,8 @@ func (m *member) oneWay() time.Duration {
 	return min(m.roundTrip, 2*maximumHitLatency) / 2
 }
 
-// hit relays a hit between party members. received is when the session read it.
+// hit relays a hit between party members, or on or by a leader's shared enemy (enemies.go).
+// received is when the session read it.
 func (h *Hub) hit(m *member, hit *pb.Hit, received time.Time) error {
 	if !m.listed() {
 		return nil
@@ -127,16 +128,25 @@ func (h *Hub) hit(m *member, hit *pb.Hit, received time.Time) error {
 	}
 	m.hitSequence = hit.GetSequence()
 	now := h.opts.Clock.Now()
+	// The leader's enemies share one rate of their own.
+	if hit.GetAttackerEnemyId() != 0 {
+		h.enemyHit(m, hit, now, received)
+		return nil
+	}
 	c := &h.opts.Combat
 	var allowed bool
-	var reach float64
 	switch hit.GetKind() {
 	case pb.HitKind_HIT_KIND_ARROW:
-		allowed, reach = m.arrowHits.Allow(now, c.ArrowHitsPerSecond, c.ArrowHitBurst), c.ArrowReach
+		allowed = m.arrowHits.Allow(now, c.ArrowHitsPerSecond, c.ArrowHitBurst)
 	case pb.HitKind_HIT_KIND_SPELL, pb.HitKind_HIT_KIND_HEAL:
-		allowed, reach = m.spellHits.Allow(now, c.SpellHitsPerSecond, c.SpellHitBurst), c.SpellReach
+		allowed = m.spellHits.Allow(now, c.SpellHitsPerSecond, c.SpellHitBurst)
 	default:
-		allowed, reach = m.meleeHits.Allow(now, c.MeleeHitsPerSecond, c.MeleeHitBurst), c.MeleeReach
+		allowed = m.meleeHits.Allow(now, c.MeleeHitsPerSecond, c.MeleeHitBurst)
+	}
+	reach := h.hitReach(hit.GetKind())
+	if hit.GetTargetEnemyId() != 0 {
+		h.hitEnemy(m, hit, allowed, reach, now, received)
+		return nil
 	}
 	if reason := h.checkHit(m, hit, allowed, reach); reason != "" {
 		h.rejectHit(reason)
@@ -148,11 +158,19 @@ func (h *Hub) hit(m *member, hit *pb.Hit, received time.Time) error {
 	if hit.GetKind() != pb.HitKind_HIT_KIND_HEAL {
 		scaleHit(hit, c.PvP)
 	}
-	hit.Target = &pb.Hit_SessionId{SessionId: m.Session}
-	age := m.oneWay() + max(0, now.Sub(received))
-	hit.AgeMs = uint32(min(age.Milliseconds(), math.MaxUint32))
-	h.sendParty(target, &pb.ServerMessage{Message: &pb.ServerMessage_Hit{Hit: hit}})
+	hit.SessionId = m.Session
+	h.sendHit(target, m, hit, now, received)
 	return nil
+}
+
+func (h *Hub) hitReach(kind pb.HitKind) float64 {
+	switch kind {
+	case pb.HitKind_HIT_KIND_ARROW:
+		return h.opts.Combat.ArrowReach
+	case pb.HitKind_HIT_KIND_SPELL, pb.HitKind_HIT_KIND_HEAL:
+		return h.opts.Combat.SpellReach
+	}
+	return h.opts.Combat.MeleeReach
 }
 
 // checkHit returns why the hit may not land, or "" when it may.

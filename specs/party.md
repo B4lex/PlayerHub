@@ -28,9 +28,11 @@ the channel's controls are in [UI overlay](ui-overlay.md#party-panel).
 The party is scaffolding for later shared play. Outside
 [friendly fire](#friendly-fire), which lets members damage each other through
 [Damage](damage.md), a [ragdoll down](damage.md#down) in place of every death
-while in a party, [collision](#collision) between members, and
+while in a party, [collision](#collision) between members,
 [shared weather and time](#shared-weather-and-time), which sets a member's
-clock and sky to the leader's, it changes nothing in a player's world.
+clock and sky to the leader's, and [shared enemies](shared-enemies.md), which
+holds a member's own hostile actors and followers out of play and shows it the
+leader's enemies near the leader, it changes nothing in a player's world.
 
 Goal: a player can form a party with up to four other connected players, see
 who is in it, who leads it, and who is away, see each member's health, talk
@@ -44,7 +46,7 @@ Non-goals:
 - A party that survives a server restart, or a reconnect after
   `party.reconnect_seconds`.
 - A notice to members when the leader changes friendly fire.
-- Shared quests, experience, loot, or enemies; a party marker on the map or
+- Shared quests, experience, or loot; a party marker on the map or
   the compass; nameplates marked by party; magicka, stamina, or place in the
   panel.
 
@@ -382,6 +384,23 @@ server's `max_players_per_address` need it raised.
   worldspace) a `Skyrim.esm` weather by hex form ID and its class; `sky off`
   stops. A bot in another's party prints the leader's weather and time when its
   place or weather changes, and `status` shows both.
+- `enemies <n>` (0..64) makes a leading bot a scripted shared-enemy leader, to
+  test the member side alone. By turns its enemies are `EncBandit01Melee1HTankNordM`
+  in iron gear, `EncWolf`, and a base and race from `PartyBotEnemies.esp`,
+  which no player has, so members show a wisp. IDs are `0xFF…`, like references
+  created at run time, so no member hides a reference of its own. They patrol
+  rings around the bot, run at the target while it is a party member (`target`
+  another bot to fight it), and attack it. Each attack sends graph events the
+  vanilla graph accepts and a `Hit` of one `ATTACKER_BASE_HIT` with
+  `attacker_enemy_id`. The bot sends the roster at each audience epoch,
+  `EnemyStates` every tick (every 0.5 s while paused), and `EnemyActions` after
+  each batch. A member's hit takes its share of health; a stagger or power
+  attack staggers, and health 0 sets `DEAD`. A corpse is replaced by a new
+  enemy after 20 s. `enemies attack|hits|pause on|off` switch the attacks,
+  their hits, and the `paused` flag; while paused, enemies freeze and members'
+  hits are dropped. A member bot prints its enemy scope and, on a roster or
+  pause change, the leader's roster with its rates; `hit enemy <share> [kind]
+  [power]` hits the leader's nearest live enemy with `TARGET_HEALTH`.
 - A bot reconnects 5 s after losing its connection, except after a close that
   would refuse it again or take its session from a new holder (protocol
   mismatch, name taken or invalid, replaced, banned, kicked).

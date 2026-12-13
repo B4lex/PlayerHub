@@ -1,0 +1,186 @@
+package validate
+
+import (
+	"math"
+	"strings"
+	"testing"
+
+	"playerhub/server/internal/wire/pb"
+)
+
+func validEnemyInfo() *pb.EnemyInfo {
+	return &pb.EnemyInfo{Epoch: 1, Id: 0xFF000801, Base: &pb.FormRef{Plugin: "Skyrim.esm", FormId: 0x39CFC},
+		Race: &pb.FormRef{Plugin: "Skyrim.esm", FormId: 0x13746}, Female: true, Level: 12, Scale: 1.05,
+		Equipment: &pb.Equipment{Revision: 1, Armor: []*pb.Armor{{Form: &pb.FormRef{Plugin: "Skyrim.esm",
+			FormId: 0x12E49}, SlotMask: 4}}}}
+}
+
+func validEnemyStates() *pb.EnemyStates {
+	return &pb.EnemyStates{Epoch: 1, Sequence: 1, Time: MaximumTime, Paused: true, Enemies: []*pb.EnemyState{
+		{Id: 0x100, X: -4, Y: 8, Z: 12, Heading: MaximumHeading, Health: MaximumEnemyHealth,
+			Flags: uint32(pb.EnemyFlag_ENEMY_FLAG_DEAD | pb.EnemyFlag_ENEMY_FLAG_SNEAKING), Target: 3},
+		{Id: 0x200}}}
+}
+
+func validEnemyActions() *pb.EnemyActions {
+	return &pb.EnemyActions{Epoch: 1, StatesSequence: 1, Enemies: []*pb.EnemyGraphEvents{
+		{Id: 0x100, Events: []string{"attackStart", "SoundPlay.NPCHumanCombatShieldBash"}},
+		{Id: 0x200, Events: []string{"AggroWarning State_to_1HM Readied State"}}}}
+}
+
+func enemyMessage(m any) *pb.ClientMessage {
+	switch body := m.(type) {
+	case *pb.EnemyInfo:
+		return &pb.ClientMessage{Message: &pb.ClientMessage_EnemyInfo{EnemyInfo: body}}
+	case *pb.EnemyStates:
+		return &pb.ClientMessage{Message: &pb.ClientMessage_EnemyStates{EnemyStates: body}}
+	case *pb.EnemyActions:
+		return &pb.ClientMessage{Message: &pb.ClientMessage_EnemyActions{EnemyActions: body}}
+	case *pb.EnemyRemove:
+		return &pb.ClientMessage{Message: &pb.ClientMessage_EnemyRemove{EnemyRemove: body}}
+	}
+	return nil
+}
+
+func TestEnemyInfo(t *testing.T) {
+	if err := Message(enemyMessage(validEnemyInfo())); err != nil {
+		t.Fatalf("valid info rejected: %v", err)
+	}
+	reference := validEnemyInfo()
+	reference.Reference = &pb.FormRef{Plugin: "Skyrim.esm", FormId: 0x1A2B3}
+	if err := Message(enemyMessage(reference)); err != nil {
+		t.Fatalf("placed reference rejected: %v", err)
+	}
+	for name, change := range map[string]func(*pb.EnemyInfo){
+		"no epoch":       func(i *pb.EnemyInfo) { i.Epoch = 0 },
+		"no id":          func(i *pb.EnemyInfo) { i.Id = 0 },
+		"bad reference":  func(i *pb.EnemyInfo) { i.Reference = &pb.FormRef{FormId: 1} },
+		"no base":        func(i *pb.EnemyInfo) { i.Base = nil },
+		"bad base":       func(i *pb.EnemyInfo) { i.Base = &pb.FormRef{Plugin: "Skyrim.esm", FormId: 0x1000000} },
+		"no race":        func(i *pb.EnemyInfo) { i.Race = nil },
+		"level":          func(i *pb.EnemyInfo) { i.Level = MaximumLevel + 1 },
+		"zero scale":     func(i *pb.EnemyInfo) { i.Scale = 0 },
+		"large scale":    func(i *pb.EnemyInfo) { i.Scale = MaximumEnemyScale + 1 },
+		"NaN scale":      func(i *pb.EnemyInfo) { i.Scale = float32(math.NaN()) },
+		"no equipment":   func(i *pb.EnemyInfo) { i.Equipment = nil },
+		"bad equipment":  func(i *pb.EnemyInfo) { i.Equipment.Revision = 0 },
+		"default outfit": func(i *pb.EnemyInfo) { i.Equipment.DefaultOutfit = &pb.DefaultOutfit{} },
+		"beast hand":     func(i *pb.EnemyInfo) { i.Equipment.BeastRightHand = &pb.Hand{} },
+		"shout":          func(i *pb.EnemyInfo) { i.Equipment.Shout = &pb.FormRef{Plugin: "Skyrim.esm", FormId: 1} },
+	} {
+		i := validEnemyInfo()
+		change(i)
+		if err := Message(enemyMessage(i)); err != ErrEnemy {
+			t.Errorf("%s: got %v, want %v", name, err, ErrEnemy)
+		}
+	}
+}
+
+func TestEnemyRemove(t *testing.T) {
+	if err := Message(enemyMessage(&pb.EnemyRemove{Epoch: 1, Id: 2})); err != nil {
+		t.Fatalf("valid removal rejected: %v", err)
+	}
+	for _, r := range []*pb.EnemyRemove{{Id: 2}, {Epoch: 1}} {
+		if err := Message(enemyMessage(r)); err != ErrEnemy {
+			t.Errorf("%v: got %v, want %v", r, err, ErrEnemy)
+		}
+	}
+}
+
+func TestEnemyStates(t *testing.T) {
+	if err := Message(enemyMessage(validEnemyStates())); err != nil {
+		t.Fatalf("valid states rejected: %v", err)
+	}
+	if err := Message(enemyMessage(&pb.EnemyStates{Epoch: 1, Sequence: 1})); err != nil {
+		t.Fatalf("empty batch rejected: %v", err)
+	}
+	for name, change := range map[string]func(*pb.EnemyStates){
+		"no epoch":     func(s *pb.EnemyStates) { s.Epoch = 0 },
+		"no sequence":  func(s *pb.EnemyStates) { s.Sequence = 0 },
+		"time":         func(s *pb.EnemyStates) { s.Time = MaximumTime + 1 },
+		"no id":        func(s *pb.EnemyStates) { s.Enemies[1].Id = 0 },
+		"repeated id":  func(s *pb.EnemyStates) { s.Enemies[1].Id = s.Enemies[0].Id },
+		"heading":      func(s *pb.EnemyStates) { s.Enemies[0].Heading = MaximumHeading + 1 },
+		"health":       func(s *pb.EnemyStates) { s.Enemies[0].Health = MaximumEnemyHealth + 1 },
+		"unknown flag": func(s *pb.EnemyStates) { s.Enemies[0].Flags = 1 << 4 },
+		"too many": func(s *pb.EnemyStates) {
+			for id := range uint32(MaximumEnemies) {
+				s.Enemies = append(s.Enemies, &pb.EnemyState{Id: 0x1000 + id})
+			}
+		},
+	} {
+		s := validEnemyStates()
+		change(s)
+		if err := Message(enemyMessage(s)); err != ErrEnemy {
+			t.Errorf("%s: got %v, want %v", name, err, ErrEnemy)
+		}
+	}
+}
+
+func TestEnemyActions(t *testing.T) {
+	if err := Message(enemyMessage(validEnemyActions())); err != nil {
+		t.Fatalf("valid actions rejected: %v", err)
+	}
+	for name, change := range map[string]func(*pb.EnemyActions){
+		"no epoch":     func(a *pb.EnemyActions) { a.Epoch = 0 },
+		"no anchor":    func(a *pb.EnemyActions) { a.StatesSequence = 0 },
+		"no enemies":   func(a *pb.EnemyActions) { a.Enemies = nil },
+		"no id":        func(a *pb.EnemyActions) { a.Enemies[0].Id = 0 },
+		"repeated id":  func(a *pb.EnemyActions) { a.Enemies[1].Id = a.Enemies[0].Id },
+		"no events":    func(a *pb.EnemyActions) { a.Enemies[0].Events = nil },
+		"empty event":  func(a *pb.EnemyActions) { a.Enemies[0].Events[0] = "" },
+		"long event":   func(a *pb.EnemyActions) { a.Enemies[0].Events[0] = strings.Repeat("a", MaximumEnemyGraphEventBytes+1) },
+		"control byte": func(a *pb.EnemyActions) { a.Enemies[0].Events[0] = "attack\nStart" },
+		"non-ASCII":    func(a *pb.EnemyActions) { a.Enemies[0].Events[0] = "attaqueé" },
+		"too many events": func(a *pb.EnemyActions) {
+			for len(a.Enemies[0].Events) <= MaximumEnemyGraphEvents {
+				a.Enemies[0].Events = append(a.Enemies[0].Events, "moveStart")
+			}
+		},
+		"too many enemies": func(a *pb.EnemyActions) {
+			for id := range uint32(MaximumEnemies) {
+				a.Enemies = append(a.Enemies, &pb.EnemyGraphEvents{Id: 0x1000 + id, Events: []string{"moveStart"}})
+			}
+		},
+	} {
+		a := validEnemyActions()
+		change(a)
+		if err := Message(enemyMessage(a)); err != ErrEnemy {
+			t.Errorf("%s: got %v, want %v", name, err, ErrEnemy)
+		}
+	}
+}
+
+func TestEnemyHitParties(t *testing.T) {
+	onEnemy := func() *pb.Hit {
+		h := validHit()
+		h.SessionId, h.TargetEnemyId, h.Basis = 0, 0x100, pb.HitBasis_HIT_BASIS_TARGET_HEALTH
+		return h
+	}
+	byEnemy := func() *pb.Hit {
+		h := validHit()
+		h.AttackerEnemyId, h.Basis = 0x100, pb.HitBasis_HIT_BASIS_ATTACKER_BASE_HIT
+		return h
+	}
+	for name, h := range map[string]*pb.Hit{"on enemy": onEnemy(), "by enemy": byEnemy()} {
+		if err := Hit(h); err != nil {
+			t.Errorf("%s: valid hit rejected: %v", name, err)
+		}
+	}
+	for name, change := range map[string]func() *pb.Hit{
+		"on enemy with a session":   func() *pb.Hit { h := onEnemy(); h.SessionId = 7; return h },
+		"on enemy by an enemy":      func() *pb.Hit { h := onEnemy(); h.AttackerEnemyId = 0x200; return h },
+		"on enemy by reference":     func() *pb.Hit { h := onEnemy(); h.Basis = pb.HitBasis_HIT_BASIS_REFERENCE_HEALTH; return h },
+		"by enemy without a target": func() *pb.Hit { h := byEnemy(); h.SessionId = 0; return h },
+		"by enemy by target health": func() *pb.Hit { h := byEnemy(); h.Basis = pb.HitBasis_HIT_BASIS_TARGET_HEALTH; return h },
+		"heal on enemy": func() *pb.Hit {
+			h := validHeal()
+			h.SessionId, h.TargetEnemyId, h.Basis = 0, 0x100, pb.HitBasis_HIT_BASIS_TARGET_HEALTH
+			return h
+		},
+	} {
+		if err := Hit(change()); err != ErrHit {
+			t.Errorf("%s: got %v, want %v", name, err, ErrHit)
+		}
+	}
+}

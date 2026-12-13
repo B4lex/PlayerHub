@@ -60,6 +60,9 @@ namespace ActorRegistry
     // Also stores it on the remote actor for its next registration.
     void SetPartyMember(RemoteActor& a_remote, bool a_member);
     [[nodiscard]] bool IsPartyMember(const RE::Actor* a_actor);
+    // Also stores it on the remote actor for its next registration.
+    void SetEnemy(RemoteActor& a_remote);
+    [[nodiscard]] bool IsEnemy(const RE::Actor* a_actor);
     void SetSolid(const RemoteActor& a_remote, bool a_solid);
     // A remote actor the local player and other characters pass through.
     [[nodiscard]] bool IsPassable(const RE::Actor* a_actor);

@@ -125,15 +125,36 @@ namespace Network
             .idle = a_transform.idle };
     }
 
-    [[nodiscard]] inline QuantizedCheckpoint Quantize(const PlayerTransform& a_transform)
+    [[nodiscard]] inline std::uint32_t QuantizeHeading(float a_heading) noexcept
     {
-        using namespace CheckpointFlags;
         constexpr float kTwoPi = 6.28318530717958647692F;
-        float heading = std::isfinite(a_transform.heading) ? std::fmod(a_transform.heading, kTwoPi) : 0.0F;
+        float heading = std::isfinite(a_heading) ? std::fmod(a_heading, kTwoPi) : 0.0F;
         if (heading < 0.0F)
         {
             heading += kTwoPi;
         }
+        return static_cast<std::uint32_t>(std::lround(heading / kTwoPi * kHeadingSteps)) % kHeadingSteps;
+    }
+
+    [[nodiscard]] constexpr float DequantizeHeading(std::uint32_t a_heading) noexcept
+    {
+        constexpr float kTwoPi = 6.28318530717958647692F;
+        return static_cast<float>(a_heading) * kTwoPi / static_cast<float>(kHeadingSteps);
+    }
+
+    [[nodiscard]] inline std::int32_t QuantizePosition(float a_units) noexcept
+    {
+        return Detail::RoundToInt32(a_units * kPositionScale);
+    }
+
+    [[nodiscard]] constexpr float DequantizePosition(std::int32_t a_quarterUnits) noexcept
+    {
+        return static_cast<float>(a_quarterUnits) / kPositionScale;
+    }
+
+    [[nodiscard]] inline QuantizedCheckpoint Quantize(const PlayerTransform& a_transform)
+    {
+        using namespace CheckpointFlags;
         const float speed = std::isfinite(a_transform.speed) ? a_transform.speed : 0.0F;
         const float direction = Multiplayer::NormalizeMovementDirection(a_transform.direction);
 
@@ -174,10 +195,10 @@ namespace Network
         set(a_transform.grounded, kGrounded);
 
         return QuantizedCheckpoint{ .sequence = a_transform.sequence,
-            .x = Detail::RoundToInt32(a_transform.x * kPositionScale),
-            .y = Detail::RoundToInt32(a_transform.y * kPositionScale),
-            .z = Detail::RoundToInt32(a_transform.z * kPositionScale),
-            .heading = static_cast<std::uint32_t>(std::lround(heading / kTwoPi * kHeadingSteps)) % kHeadingSteps,
+            .x = QuantizePosition(a_transform.x),
+            .y = QuantizePosition(a_transform.y),
+            .z = QuantizePosition(a_transform.z),
+            .heading = QuantizeHeading(a_transform.heading),
             .pitch = Detail::QuantizePitch(a_transform.pitch),
             .lookPitch = Detail::QuantizePitch(a_transform.lookPitch),
             .castTarget = (a_transform.handPresentation.castingLeft || a_transform.handPresentation.castingRight)
@@ -222,12 +243,11 @@ namespace Network
         const QuantizedCheckpoint& a_checkpoint, const CheckpointContext& a_context)
     {
         using namespace CheckpointFlags;
-        constexpr float kTwoPi = 6.28318530717958647692F;
         const auto flags = a_checkpoint.flags;
-        return PlayerTransform{ .x = static_cast<float>(a_checkpoint.x) / kPositionScale,
-            .y = static_cast<float>(a_checkpoint.y) / kPositionScale,
-            .z = static_cast<float>(a_checkpoint.z) / kPositionScale,
-            .heading = static_cast<float>(a_checkpoint.heading) * kTwoPi / static_cast<float>(kHeadingSteps),
+        return PlayerTransform{ .x = DequantizePosition(a_checkpoint.x),
+            .y = DequantizePosition(a_checkpoint.y),
+            .z = DequantizePosition(a_checkpoint.z),
+            .heading = DequantizeHeading(a_checkpoint.heading),
             .pitch = static_cast<float>(a_checkpoint.pitch) / kPitchScale,
             .lookPitch = static_cast<float>(a_checkpoint.lookPitch) / kPitchScale,
             .speed = static_cast<float>(a_checkpoint.speed),

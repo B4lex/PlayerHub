@@ -28,6 +28,18 @@ Weather and time:
                               hit the target, or the named member, for a share of a reference
                               enemy's health (0.2 is a fifth; a spell's is fire damage);
                               received hits are printed
+  hit enemy <share> [melee|bash|arrow|spell] [power]
+                              as a member, hit the leader's nearest live enemy for a share of
+                              its health
+Enemies:
+  enemies <n>                 as the party's leader, share n scripted enemies (0..64) around the bot,
+                              by turns a Nord bandit, a wolf, and a wisp (a base from a plugin no one
+                              has); they patrol rings, run at the target and attack it, and take,
+                              print, stagger from, and die of members' hits; corpses come back new
+                              after 20 s
+  enemies attack|hits on|off  whether they attack the target, and whether their attacks send hits
+  enemies pause on|off        publish the game as paused: enemies freeze, members' hits are dropped
+  enemies                     what the bot shares, or as a member what it receives of the leader's
 Health:
   health <percent>            the health the party sees, 0..100 (stops drain)
   drain on|off                health falls to 10 % and refills, over and over
@@ -130,6 +142,8 @@ func (b *bot) command(name string, args []string) {
 		b.skyCommand(args)
 	case "hit":
 		b.hitCommand(args)
+	case "enemies":
+		b.enemiesCommand(args)
 	case "health":
 		percent, err := strconv.ParseFloat(argAt(args, 0), 64)
 		if err != nil || len(args) != 1 || percent < 0 || percent > 100 {
@@ -212,6 +226,9 @@ func (b *bot) status() {
 	}
 	if b.leaderEnvironment != nil {
 		b.say("leader's weather and time: %s", describeEnvironment(b.leaderEnvironment))
+	}
+	if len(b.enemies.list) != 0 || b.enemyWatch.epoch != 0 {
+		b.describeEnemies()
 	}
 	if b.received != nil {
 		b.say("holds an invitation from %s", b.received.GetSender().GetName())

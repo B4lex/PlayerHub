@@ -7,7 +7,7 @@ import (
 )
 
 func validHit() *pb.Hit {
-	return &pb.Hit{Sequence: 1, Target: &pb.Hit_SessionId{SessionId: 7}, Kind: pb.HitKind_HIT_KIND_MELEE,
+	return &pb.Hit{Sequence: 1, SessionId: 7, Kind: pb.HitKind_HIT_KIND_MELEE,
 		Flags: uint32(pb.HitFlag_HIT_FLAG_POWER_ATTACK | pb.HitFlag_HIT_FLAG_SNEAK),
 		Basis: pb.HitBasis_HIT_BASIS_REFERENCE_HEALTH, Physical: MaximumHitShare, Stagger: MaximumHitStagger,
 		Weapon: &pb.FormRef{Plugin: "Skyrim.esm", FormId: 0x12EB7}, WeaponType: 1,
@@ -32,8 +32,7 @@ func TestHit(t *testing.T) {
 	}
 	for name, change := range map[string]func(*pb.Hit){
 		"no sequence":     func(h *pb.Hit) { h.Sequence = 0 },
-		"no target":       func(h *pb.Hit) { h.Target = nil },
-		"zero target":     func(h *pb.Hit) { h.Target = &pb.Hit_SessionId{} },
+		"no target":       func(h *pb.Hit) { h.SessionId = 0 },
 		"age from client": func(h *pb.Hit) { h.AgeMs = 5 },
 		"no kind":         func(h *pb.Hit) { h.Kind = pb.HitKind_HIT_KIND_UNSPECIFIED },
 		"unknown kind":    func(h *pb.Hit) { h.Kind = MaximumHitKind + 1 },
@@ -103,7 +102,7 @@ func TestArrowHitCarriesItems(t *testing.T) {
 }
 
 func validSpellHit() *pb.Hit {
-	return &pb.Hit{Sequence: 1, Target: &pb.Hit_SessionId{SessionId: 7}, Kind: pb.HitKind_HIT_KIND_SPELL,
+	return &pb.Hit{Sequence: 1, SessionId: 7, Kind: pb.HitKind_HIT_KIND_SPELL,
 		Basis:   pb.HitBasis_HIT_BASIS_REFERENCE_HEALTH,
 		Effects: []*pb.HitEffect{{Type: pb.HitEffectType_HIT_EFFECT_TYPE_SHOCK, Amount: 250}}}
 }
@@ -130,7 +129,7 @@ func TestSpellHitCarriesEffectsOnly(t *testing.T) {
 }
 
 func validHeal() *pb.Hit {
-	return &pb.Hit{Sequence: 1, Target: &pb.Hit_SessionId{SessionId: 7}, Kind: pb.HitKind_HIT_KIND_HEAL,
+	return &pb.Hit{Sequence: 1, SessionId: 7, Kind: pb.HitKind_HIT_KIND_HEAL,
 		Basis:   pb.HitBasis_HIT_BASIS_REFERENCE_HEALTH,
 		Effects: []*pb.HitEffect{{Type: pb.HitEffectType_HIT_EFFECT_TYPE_HEALTH, Amount: 900}}}
 }

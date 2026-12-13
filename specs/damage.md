@@ -29,7 +29,10 @@ each hit, applies the balance curve, and relays it.
 
 This system owns the hit and the heal: their units and yardstick, the capture
 on the attacker's stand-in, the server's rules and curve, the application to
-the local player, the party down, and members' health on their stand-ins. The friendly
+the local player, the party down, and members' health on their stand-ins. It
+also carries hits on and by a party leader's shared enemies
+([Shared enemies](#shared-enemies)), whose routing and rules belong to
+[Shared enemies](shared-enemies.md#hits). The friendly
 fire setting belongs to [Party](party.md#friendly-fire); the messages and
 validation are in [Network](network.md#hits); the exception to the stand-in's
 hit isolation is in [Remote actor](remote-actor.md#combat-isolation); the
@@ -65,15 +68,14 @@ Non-goals:
   stops only the native spell.
 - The spell's effect shader on the attacker's stand-in: the attacker sees its
   own projectile's impact only.
-- Open PvP outside a party, and enemies owned by the party leader: the
-  `Hit` message, its units, and the server's checks are shaped for both
-  (`target.enemy_id` is reserved, `TARGET_HEALTH` and `ATTACKER_BASE_HIT`
-  bases exist), but only party hits on players are accepted now.
+- Open PvP outside a party: the `Hit` message, its units, and the server's
+  checks would carry it, but only party hits between players are accepted.
 - A sneak bonus between players: a remote player's stand-in never really
   detects anyone, so the bonus would apply to nearly every hit. The attacker
   removes it, and the server drops the flag.
 - Skill XP from party hits: they never kill, so two members could level weapon
-  skills on each other without end.
+  skills on each other without end. A hit on a shared enemy's stand-in keeps
+  it ([Shared enemies](#shared-enemies)).
 - A notice to members when the leader changes friendly fire.
 
 ## Components
@@ -91,7 +93,7 @@ Non-goals:
 | `protocol/HitState.h` | Plain hit values and their quantization |
 | `server/internal/validate/combat.go` | The `Hit` fields ([Network](network.md#hits)) |
 | `server/internal/hub/combat.go` | Party settings, the hit rules, the curve, latency, rejection counts |
-| `server/cmd/partybot` | `ff` and `hit` commands and printed received hits ([Party bot](party.md#party-bot)) |
+| `server/cmd/partybot` | `ff`, `hit`, and `hit enemy` commands, printed received hits, and a scripted leader's enemy hits ([Party bot](party.md#party-bot)) |
 
 ## Units
 
@@ -101,9 +103,9 @@ names the measure:
 
 | Basis | Attacker divides by | Receiver multiplies by |
 | --- | --- | --- |
-| `REFERENCE_HEALTH` (player → player, the only one accepted) | the reference health at the victim's `Appearance.level` | its own reference health at its own level, then its defense |
-| `TARGET_HEALTH` (player → enemy, later) | that enemy's max health | the enemy's max health in the owner's world |
-| `ATTACKER_BASE_HIT` (enemy → player, later) | the enemy's basic attack damage | that enemy's basic attack in the victim's world |
+| `REFERENCE_HEALTH` (player → player) | the reference health at the victim's `Appearance.level` | its own reference health at its own level, then its defense |
+| `TARGET_HEALTH` (member → leader's enemy) | the enemy stand-in's max health in the member's world | the enemy's max health in the leader's world |
+| `ATTACKER_BASE_HIT` (leader's enemy → member) | `DamageScale::GetBaseHit` at the enemy's `EnemyInfo.level`: a tenth of the reference health at that level | the same, then the member's defense |
 
 `O` is measured before the target's armor, resistances, and block, and without
 either side's difficulty multiplier. The attacker's perks, skill, power attack,
@@ -639,6 +641,40 @@ party hit's own damage never lands on the stand-in, so after sending a hit
 `DamageSync` waits up to `kMeterHitSeconds` (2 s) for that member's health to
 drop and then sends the message itself (`ActorHealth::TargetEnemyMeter`), and
 the meter shows a member the local player hit out of the crosshair too.
+
+## Shared enemies
+
+The same capture and application carry hits on and by a party leader's shared
+enemies ([Shared enemies](shared-enemies.md#hits)); friendly fire governs
+neither (`DamageSync`'s `MayLand`):
+
+- **Member's capture:** `EnemyMirror::AppendHitTargets` adds each ready,
+  living enemy stand-in to `HitCapture`'s targets with its `enemy` ID and the
+  maximum health read once it is ready, as a damage target and Precision
+  hittable. A melee hit, arrow, or spell effect on it is measured by that
+  maximum (`TARGET_HEALTH`) and sent with `target_enemy_id` and `session_id`
+  0, unless the leader's game is paused. The attacker skill hook keeps the
+  weapon XP of such a hit.
+- **Leader's capture:** `EnemyPublisher` names its shared enemies to
+  `HitCapture::SetAttackers` with their levels. `HitCapture::Begin` takes a
+  melee hit or arrow from one of them on any party member's stand-in, and the
+  magic firewall a spell effect from one (`FindCapturedCaster`), measured by
+  `DamageScale::GetBaseHit` at the enemy's level (`ATTACKER_BASE_HIT`), sent
+  with `attacker_enemy_id` and the member's session. While it shares, every
+  party member's stand-in is Precision hittable, and `OnPreHit` passes a shared
+  enemy's hit on it.
+- **Application on the member:** `HitApplication::Apply` with the enemy's
+  stand-in as aggressor and the base hit at its level as the yardstick, as a
+  member's hit otherwise.
+- **Application on the leader:** `HitApplication::ApplyToEnemy` runs the same
+  native actor hit on the enemy with the member's stand-in as aggressor,
+  measured by the enemy's maximum health (`ActorHealth::ReadMaximum`); the
+  enemy's own block decides, and its effects and weapon items are cast on it
+  as on the player. `PartySpellHealth` cuts a remote effect's health loss on a
+  shared enemy as on the player, since the hit's effects carry it.
+- A member's native spell never harms a shared enemy in the leader's world
+  (`GameplayPolicy::MayReach`), and an enemy stand-in's spells never affect the
+  member's world (`MayAffectWorld` needs a party member).
 
 ## Engine assumptions
 

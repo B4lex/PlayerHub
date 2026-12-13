@@ -18,6 +18,10 @@ namespace EquipmentSync
 
     void SyncEquipment(const LocalFrame& a_local, float a_delta, bool a_flush);
 
+    // Another actor's worn armor, hands, and ammo, as the local player's are captured; no default
+    // outfit, shout, or vampire lord items. The revision is left 0.
+    [[nodiscard]] Multiplayer::PlayerEquipment CaptureActorEquipment(RE::Actor& a_actor, std::uint32_t& a_skipped);
+
     struct ResolvedHand
     {
         RE::TESBoundObject* object{ nullptr };

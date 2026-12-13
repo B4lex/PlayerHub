@@ -53,6 +53,7 @@ type Options struct {
 	// Listeners beyond it are sent none of a speaker's voice.
 	VoiceRadius float64
 	Combat      CombatOptions
+	Enemies     EnemyOptions
 	// OnHitRejected runs on the hub loop for each hit dropped, with one of the Hit reasons.
 	OnHitRejected func(reason string)
 }
@@ -104,6 +105,16 @@ type member struct {
 	spellHits   limit.TokenBucket
 	// Measured by the session's WebSocket pings; zero until the first.
 	roundTrip time.Duration
+
+	// As a party leader: the epoch of its enemy audience, 0 while none, and its roster.
+	enemyEpoch         uint32
+	enemies            map[uint32]*sharedEnemy
+	enemyMessages      limit.TokenBucket
+	enemyStateBatches  limit.TokenBucket
+	enemyActionBatches limit.TokenBucket
+	enemyHits          limit.TokenBucket
+	// As a member: the leader's enemies it receives.
+	enemyScope enemyScope
 
 	// Set for a client whose server carries voice.
 	voice        *voice.Endpoint
@@ -174,6 +185,7 @@ type Hub struct {
 	partyInvites    map[uint32]*partyInvite
 	nextParty       uint32
 	nextPartyInvite uint32
+	nextEnemyEpoch  uint32
 	// Seats kept for disconnected members, so expiry skips the parties without one.
 	partyOffline int
 
@@ -343,6 +355,7 @@ func (h *Hub) connect(kind world.Kind, outbox *delivery.Outbox, identity Identit
 		heldEquipment:  make(map[uint32]uint64),
 		heldEffects:    make(map[uint32]uint64),
 		nearby:         make(map[uint32]uint64),
+		enemies:        make(map[uint32]*sharedEnemy),
 		voice:          identity.Voice,
 	}
 	m.view.Slot, m.view.Session = m.Slot, identity.Session
@@ -495,6 +508,14 @@ func (h *Hub) HandleReceived(slot uint32, message *pb.ClientMessage, received ti
 		return h.partyEnvironment(m, body.PartyEnvironment)
 	case *pb.ClientMessage_Hit:
 		return h.hit(m, body.Hit, received)
+	case *pb.ClientMessage_EnemyInfo:
+		return h.enemyInfo(m, body.EnemyInfo)
+	case *pb.ClientMessage_EnemyRemove:
+		return h.enemyRemove(m, body.EnemyRemove)
+	case *pb.ClientMessage_EnemyStates:
+		return h.enemyStates(m, body.EnemyStates)
+	case *pb.ClientMessage_EnemyActions:
+		return h.enemyActions(m, body.EnemyActions)
 	default:
 		return validate.ErrUnexpected
 	}
@@ -530,6 +551,7 @@ func (h *Hub) UpdateInterest() {
 	h.updateNearbyPlayers(now)
 	h.expireTrades(now)
 	h.expireParties(now)
+	h.updateAllEnemies()
 	// Distances change without subscription changes.
 	for _, r := range h.recipients {
 		h.updateVoiceTargets(r)
@@ -701,6 +723,7 @@ func (h *Hub) exit(m *member, message *pb.ClientMessage) {
 	h.record(m.Slot, message)
 	h.unplace(m, pb.LeaveReason_LEAVE_REASON_EXITED)
 	h.checkTradeRange(m)
+	h.partyEnemiesChanged(m)
 	h.opts.OnChange()
 }
 
@@ -731,6 +754,7 @@ func (h *Hub) setContext(m *member, c *pb.Context, message *pb.ClientMessage) er
 			h.unplace(m, pb.LeaveReason_LEAVE_REASON_OUT_OF_RANGE)
 		}
 		h.checkTradeRange(m)
+		h.partyEnemiesChanged(m)
 		return nil
 	}
 	if !m.Placed() || len(m.subscribers) == 0 {

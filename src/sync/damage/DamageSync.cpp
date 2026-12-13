@@ -1,5 +1,6 @@
 #include "sync/damage/DamageSync.h"
 #include "actor/ActorHealth.h"
+#include "actor/DamageScale.h"
 #include "actor/HitApplication.h"
 #include "actor/HitCapture.h"
 #include "actor/PrecisionIsolation.h"
@@ -9,6 +10,8 @@
 #include "runtime/PluginTime.h"
 #include "runtime/Profiling.h"
 #include "sync/chat/ChatRoster.h"
+#include "sync/enemies/EnemyMirror.h"
+#include "sync/enemies/EnemyPublisher.h"
 #include "sync/party/PartySync.h"
 
 #include <algorithm>
@@ -26,6 +29,7 @@ namespace DamageSync
         std::vector<HitCapture::Target> s_targets;
         std::vector<HitCapture::Target> s_nextTargets;
         std::vector<RE::ActorHandle> s_nextTargetHandles;
+        bool s_sharingHittable = false;
         // The peers whose stand-ins hold their party health.
         std::vector<Multiplayer::PeerSlot> s_heldPeers;
         std::vector<Multiplayer::PeerSlot> s_nextHeldPeers;
@@ -33,6 +37,9 @@ namespace DamageSync
         // How long a sent hit waits for the member's lower health, which returns through the
         // server, to point the enemy meter at its stand-in.
         constexpr float kMeterHitSeconds = 2.0F;
+        // A member's hit on a shared enemy older than this is dropped: it waited out the leader's
+        // pause or a stall, and the fight has moved on.
+        constexpr std::chrono::seconds kEnemyHitMaximumAge{ 1 };
 
         struct MeterHit
         {
@@ -62,11 +69,13 @@ namespace DamageSync
         }
 
         // The stand-ins of the connected members other than the local player, while it is in the
-        // world, which take hits while friendly fire is on and heals always.
+        // world, which take hits while friendly fire is on and heals always, and the leader's shared
+        // enemies' stand-ins. A leader sharing enemies lets them hit every member's stand-in.
         void UpdateTargets(Peers& a_peers, const Multiplayer::PartyState& a_party, bool a_inParty, bool a_friendlyFire)
         {
             s_nextTargets.clear();
             s_nextTargetHandles.clear();
+            const bool sharing = a_inParty && EnemyPublisher::IsSharing();
             const auto local = ChatRoster::GetLocalSession();
             for (const auto& member : a_party.members)
             {
@@ -81,7 +90,7 @@ namespace DamageSync
                 }
                 const auto& appearance = peer->second.appearance.latest;
                 const auto handle = peer->second.lifecycle.actor->handle;
-                if (a_friendlyFire)
+                if (a_friendlyFire || sharing)
                 {
                     s_nextTargetHandles.push_back(handle);
                 }
@@ -90,22 +99,34 @@ namespace DamageSync
                     .level = appearance ? (std::max)(appearance->level, std::uint16_t{ 1 }) : std::uint16_t{ 1 },
                     .damage = a_friendlyFire });
             }
+            if (a_inParty)
+            {
+                EnemyMirror::AppendHitTargets(s_nextTargets, s_nextTargetHandles);
+            }
             const auto same = [](const HitCapture::Target& a_left, const HitCapture::Target& a_right) {
                 return a_left.actorHandle == a_right.actorHandle && a_left.session == a_right.session
-                    && a_left.level == a_right.level && a_left.damage == a_right.damage;
+                    && a_left.level == a_right.level && a_left.damage == a_right.damage
+                    && a_left.enemy == a_right.enemy && a_left.maximumHealth == a_right.maximumHealth;
             };
-            if (!std::ranges::equal(s_nextTargets, s_targets, same))
+            if (!std::ranges::equal(s_nextTargets, s_targets, same) || sharing != s_sharingHittable)
             {
                 s_targets = s_nextTargets;
+                s_sharingHittable = sharing;
                 HitCapture::SetTargets(s_targets);
                 PrecisionIsolation::SetHittable(s_nextTargetHandles);
-                logs::debug("Party hit targets: {} friendlyFire={}", s_targets.size(), a_friendlyFire);
+                logs::debug("Party hit targets: {} friendlyFire={} sharingEnemies={}", s_targets.size(),
+                    a_friendlyFire, sharing);
             }
         }
 
-        // Friendly fire governs harm alone, so a heal passes whatever it says.
+        // Friendly fire governs harm between members alone, so a heal passes whatever it says, and
+        // so does a hit on or by a shared enemy.
         bool MayLand(const Multiplayer::Hit& a_hit, bool a_inParty, bool a_friendlyFire)
         {
+            if (a_hit.targetEnemy != 0 || a_hit.attackerEnemy != 0)
+            {
+                return a_inParty;
+            }
             return a_hit.kind == Multiplayer::HitKind::kHeal ? a_inParty : a_friendlyFire;
         }
 
@@ -188,13 +209,19 @@ namespace DamageSync
             HitCapture::DrainHits(s_captured);
             for (auto& hit : s_captured)
             {
-                if (!MayLand(hit, a_inParty, a_friendlyFire) || !FindMember(a_party, hit.session))
+                const bool enemyTarget = hit.targetEnemy != 0;
+                if (!MayLand(hit, a_inParty, a_friendlyFire) || (!enemyTarget && !FindMember(a_party, hit.session)))
                 {
+                    continue;
+                }
+                if (enemyTarget && EnemyMirror::IsPaused())
+                {
+                    logs::debug("Dropped hit on enemy {:08X}: the leader's game is paused", hit.targetEnemy);
                     continue;
                 }
                 hit.sequence = ++s_sequence;
                 Network::PublishHit(hit);
-                if (hit.kind != Multiplayer::HitKind::kHeal)
+                if (hit.kind != Multiplayer::HitKind::kHeal && !enemyTarget && hit.attackerEnemy == 0)
                 {
                     RememberMeterHit(hit.session);
                 }
@@ -211,12 +238,56 @@ namespace DamageSync
             return a_received.received - oneWay - age;
         }
 
+        // A shared enemy's hit on the local player, from the leader's world.
+        void ApplyEnemyHit(RE::PlayerCharacter& a_player, const Network::ReceivedHit& a_received, bool a_inParty)
+        {
+            const auto& hit = a_received.hit;
+            const auto attacker = a_inParty ? EnemyMirror::FindAttacker(hit.attackerEnemy) : std::nullopt;
+            if (!attacker)
+            {
+                logs::debug("Dropped enemy hit {}: attackerEnemy={:08X} inParty={} standIn=false", hit.sequence,
+                    hit.attackerEnemy, a_inParty);
+                return;
+            }
+            HitApplication::Apply(a_player, *attacker->standIn, hit, EstimateHitTime(a_received),
+                DamageScale::GetBaseHit(attacker->level));
+        }
+
+        // A member's hit on one of the local leader's shared enemies.
+        void ApplyHitOnEnemy(
+            Peers& a_peers, const Multiplayer::PartyState& a_party, const Network::ReceivedHit& a_received, bool a_inParty)
+        {
+            const auto& hit = a_received.hit;
+            const auto age = HitApplication::Clock::now() - EstimateHitTime(a_received);
+            const auto enemy = a_inParty ? EnemyPublisher::FindEnemy(hit.targetEnemy) : RE::NiPointer<RE::Actor>{};
+            const auto* member = FindMember(a_party, hit.session);
+            auto* standIn = member ? FindStandIn(a_peers, member->player.playerID) : nullptr;
+            if (!enemy || !standIn || age > kEnemyHitMaximumAge)
+            {
+                logs::debug("Dropped member hit {} on enemy {:08X} from {}: enemy={} standIn={} age={}ms",
+                    hit.sequence, hit.targetEnemy, static_cast<unsigned long long>(hit.session), enemy != nullptr,
+                    standIn != nullptr, std::chrono::duration_cast<std::chrono::milliseconds>(age).count());
+                return;
+            }
+            HitApplication::ApplyToEnemy(*enemy, *standIn, hit);
+        }
+
         void ApplyReceived(Peers& a_peers, RE::PlayerCharacter& a_player, const Multiplayer::PartyState& a_party,
             bool a_inParty, bool a_friendlyFire)
         {
             for (const auto& received : s_received)
             {
                 const auto& hit = received.hit;
+                if (hit.attackerEnemy != 0)
+                {
+                    ApplyEnemyHit(a_player, received, a_inParty);
+                    continue;
+                }
+                if (hit.targetEnemy != 0)
+                {
+                    ApplyHitOnEnemy(a_peers, a_party, received, a_inParty);
+                    continue;
+                }
                 const auto* member = FindMember(a_party, hit.session);
                 auto* standIn = member ? FindStandIn(a_peers, member->player.playerID) : nullptr;
                 if (!MayLand(hit, a_inParty, a_friendlyFire) || !standIn)
@@ -227,7 +298,8 @@ namespace DamageSync
                         standIn != nullptr);
                     continue;
                 }
-                HitApplication::Apply(a_player, *standIn, hit, EstimateHitTime(received));
+                HitApplication::Apply(a_player, *standIn, hit, EstimateHitTime(received),
+                    DamageScale::GetReferenceHealth(a_player.GetLevel()));
             }
             s_received.clear();
         }

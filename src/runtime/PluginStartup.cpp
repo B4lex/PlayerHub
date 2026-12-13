@@ -29,6 +29,8 @@
 #include "runtime/RemoteActorActivation.h"
 #include "runtime/VanillaIntro.h"
 #include "sync/SyncCoordinator.h"
+#include "sync/enemies/EnemyMirror.h"
+#include "sync/enemies/EnemyPublisher.h"
 #include "sync/environment/SkyControl.h"
 #include "sync/equipment/EquipmentSync.h"
 #include "sync/look/DefaultLook.h"
@@ -82,6 +84,8 @@ namespace PluginStartup
             Forms::ResolveBeastForms();
             DefaultLook::Initialize();
             EquipmentSync::RegisterEventSinks();
+            EnemyPublisher::RegisterEventSinks();
+            EnemyMirror::RegisterEventSinks();
             PresenceSync::RegisterEventSinks();
             RemoteActorActivation::RegisterEventSink();
             TradeSync::RegisterEventSinks();

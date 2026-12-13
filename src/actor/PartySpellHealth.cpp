@@ -2,6 +2,7 @@
 #include "actor/ActorConstants.h"
 #include "actor/GameplayPolicy.h"
 #include "actor/HitApplication.h"
+#include "actor/HitCapture.h"
 #include "actor/SpellIsolation.h"
 #include "runtime/Profiling.h"
 
@@ -61,7 +62,9 @@ namespace PartySpellHealth
                 RE::ValueModifierEffect* a_effect, RE::Actor* a_actor, float a_value, RE::ActorValue a_actorValue)
             {
                 const auto actorValue = a_actorValue == RE::ActorValue::kNone ? a_effect->actorValue : a_actorValue;
-                if (a_value != 0.0F && actorValue == RE::ActorValue::kHealth && a_actor->IsPlayerRef()
+                // A member's hit on a party leader's shared enemy carries its effects' health loss too.
+                if (a_value != 0.0F && actorValue == RE::ActorValue::kHealth
+                    && (a_actor->IsPlayerRef() || HitCapture::IsAttacker(*a_actor))
                     && !HitApplication::IsHitSpell(a_effect->spell) && IsSyncedChange(*a_effect, a_value))
                 {
                     PROFILE_HOOK(s_healthProfile);
@@ -71,10 +74,11 @@ namespace PartySpellHealth
                         if (const auto count = ++cutCount; ActorConstants::ShouldLogOccurrence(count))
                         {
                             const auto* base = a_effect->GetBaseObject();
-                            logs::debug("Cut remote spell health change on the player: spell={:08X} effect={:08X} "
-                                        "value={:.2f} count={}",
-                                a_effect->spell ? a_effect->spell->GetFormID() : 0, base ? base->GetFormID() : 0,
-                                a_value, count);
+                            logs::debug(
+                                "Cut remote spell health change: actor={:08X} spell={:08X} effect={:08X} "
+                                "value={:.2f} count={}",
+                                a_actor->GetFormID(), a_effect->spell ? a_effect->spell->GetFormID() : 0,
+                                base ? base->GetFormID() : 0, a_value, count);
                         }
                         return;
                     }

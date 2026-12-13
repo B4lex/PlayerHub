@@ -130,6 +130,9 @@ func Message(m *pb.ClientMessage) error {
 	if handled, err := combat(m); handled {
 		return err
 	}
+	if handled, err := enemy(m); handled {
+		return err
+	}
 	switch body := m.Message.(type) {
 	case *pb.ClientMessage_Enter, *pb.ClientMessage_Exit, *pb.ClientMessage_Chat:
 		return nil

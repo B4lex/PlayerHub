@@ -156,6 +156,29 @@ namespace ActorSpawner
         SetReferenceExcludedFromSaves(*actor, true);
     }
 
+    bool DetachScripts(const RemoteActor& a_remote)
+    {
+        if (!GameThread::Require("DetachRemoteActorScripts"))
+        {
+            return false;
+        }
+        const auto actor = a_remote.handle.get();
+        auto* vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
+        auto* policy = vm ? vm->GetObjectHandlePolicy() : nullptr;
+        if (!actor || !policy)
+        {
+            return false;
+        }
+        const auto handle = policy->GetHandleForObject(static_cast<RE::VMTypeID>(RE::Actor::FORMTYPE), actor.get());
+        if (handle == policy->EmptyHandle())
+        {
+            return false;
+        }
+        // The engine unbinds a deleted reference the same way.
+        vm->RemoveAllBoundObjects(handle);
+        return true;
+    }
+
     bool IsSpawnLocationLoaded(const RE::NiPoint3& a_position)
     {
         auto* player = RE::PlayerCharacter::GetSingleton();

@@ -1,0 +1,171 @@
+#pragma once
+
+#include "protocol/EquipmentState.h"
+#include "protocol/FormReference.h"
+#include "protocol/Session.h"
+
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <string>
+#include <string_view>
+#include <variant>
+#include <vector>
+
+namespace Multiplayer
+{
+    // The leader's reference FormID: an identifier only, unique for an epoch.
+    using EnemyID = std::uint32_t;
+    // One audience of a leader's enemies, as the server numbers it; 0 for none.
+    using EnemyEpoch = std::uint32_t;
+
+    // The server's validate.MaximumEnemies and the nanopb max_count of EnemyStates.enemies.
+    inline constexpr std::size_t kMaximumEnemies = 64;
+    // Per enemy and EnemyActions message; the nanopb max_count and max_size of EnemyGraphEvents.events.
+    inline constexpr std::size_t kMaximumEnemyGraphEvents = 16;
+    inline constexpr std::size_t kMaximumEnemyGraphEventBytes = 96;
+    // Health travels in per mille of the maximum.
+    inline constexpr std::uint16_t kMaximumEnemyHealth = 1000;
+    inline constexpr float kMinimumEnemyScale = 0.01F;
+    inline constexpr float kMaximumEnemyScale = 10.0F;
+
+    namespace EnemyFlags
+    {
+        inline constexpr std::uint32_t kDead = 1U << 0;
+        inline constexpr std::uint32_t kWeaponDrawn = 1U << 1;
+        inline constexpr std::uint32_t kInCombat = 1U << 2;
+        inline constexpr std::uint32_t kSneaking = 1U << 3;
+        inline constexpr std::uint32_t kKnown = (1U << 4) - 1;
+    }
+
+    // One of the leader's enemies: its identity and look.
+    struct EnemyInfo
+    {
+        EnemyEpoch epoch{ 0 };
+        EnemyID id{ 0 };
+        // Empty for a reference created at run time.
+        FormReference reference;
+        // The actor base, or a leveled actor's pick from its leveled list.
+        FormReference base;
+        FormReference race;
+        bool female{ false };
+        std::uint16_t level{ 0 };
+        float scale{ 1.0F };
+        // Without a default outfit, a vampire lord's items, or a shout.
+        PlayerEquipment equipment;
+    };
+
+    struct EnemyRemove
+    {
+        EnemyEpoch epoch{ 0 };
+        EnemyID id{ 0 };
+    };
+
+    struct EnemyState
+    {
+        EnemyID id{ 0 };
+        // Game units and radians; quantized as a checkpoint's.
+        float x{ 0.0F };
+        float y{ 0.0F };
+        float z{ 0.0F };
+        float heading{ 0.0F };
+        // Per mille of the maximum.
+        std::uint16_t health{ kMaximumEnemyHealth };
+        std::uint32_t flags{ 0 };
+        // The player the enemy fights; 0 for none.
+        SessionID target{ 0 };
+    };
+
+    // The states of the enemies due since the previous batch.
+    struct EnemyStates
+    {
+        EnemyEpoch epoch{ 0 };
+        std::uint64_t sequence{ 0 };
+        // As a checkpoint's sample time.
+        std::uint32_t sampleTime{ 0 };
+        // The leader's game is paused in a menu.
+        bool paused{ false };
+        std::vector<EnemyState> enemies;
+    };
+
+    // The graph input events one enemy's graph accepted, in order.
+    struct EnemyGraphEvents
+    {
+        EnemyID id{ 0 };
+        std::vector<std::string> events;
+    };
+
+    // Graph events accepted after the states batch statesSequence.
+    struct EnemyActions
+    {
+        EnemyEpoch epoch{ 0 };
+        std::uint64_t statesSequence{ 0 };
+        std::vector<EnemyGraphEvents> enemies;
+    };
+
+    // To the leader: its audience's epoch, 0 when no member is near it.
+    struct EnemyAudience
+    {
+        EnemyEpoch epoch{ 0 };
+    };
+
+    // To a member: the leader whose enemies it receives and their epoch; leader 0 when none.
+    struct EnemyScope
+    {
+        SessionID leader{ 0 };
+        EnemyEpoch epoch{ 0 };
+    };
+
+    using EnemyEvent = std::variant<EnemyAudience, EnemyScope, EnemyInfo, EnemyRemove, EnemyStates, EnemyActions>;
+
+    // Printable ASCII, as vanilla behaviors name events with spaces and dots.
+    [[nodiscard]] constexpr bool IsValidEnemyGraphEvent(std::string_view a_event) noexcept
+    {
+        if (a_event.empty() || a_event.size() > kMaximumEnemyGraphEventBytes)
+        {
+            return false;
+        }
+        for (const char character : a_event)
+        {
+            if (character < 0x20 || character > 0x7E)
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    static_assert(IsValidEnemyGraphEvent("AggroWarning State_to_1HM Readied State"));
+    static_assert(!IsValidEnemyGraphEvent("attack\nStart"));
+
+    [[nodiscard]] inline bool IsValidEnemyInfo(const EnemyInfo& a_info)
+    {
+        const auto& equipment = a_info.equipment;
+        return a_info.epoch != 0 && a_info.id != 0 && IsValidFormReference(a_info.reference, true)
+            && IsValidFormReference(a_info.base, false) && IsValidFormReference(a_info.race, false)
+            && std::isfinite(a_info.scale) && a_info.scale >= kMinimumEnemyScale && a_info.scale <= kMaximumEnemyScale
+            && equipment.revision != 0 && equipment.defaultOutfit.armor.empty() && equipment.defaultOutfit.hands.empty()
+            && equipment.defaultOutfit.ammo.IsEmpty() && !equipment.beastRightHand && !equipment.beastLeftHand
+            && equipment.beastArmor.empty() && equipment.shout.IsEmpty();
+    }
+
+    // Each enemy at most once; the batch's own order is kept.
+    [[nodiscard]] inline bool HasUniqueEnemies(const std::vector<EnemyState>& a_states)
+    {
+        for (std::size_t i = 0; i < a_states.size(); ++i)
+        {
+            if (a_states[i].id == 0)
+            {
+                return false;
+            }
+            for (std::size_t j = 0; j < i; ++j)
+            {
+                if (a_states[j].id == a_states[i].id)
+                {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+}

@@ -73,7 +73,11 @@ func (b *bot) handleParty(m *pb.ServerMessage) {
 			member.MaximumHealth = body.PartyVitals.GetMaximumHealth()
 		}
 	case *pb.ServerMessage_Hit:
-		b.receiveHit(body.Hit)
+		if body.Hit.GetTargetEnemyId() != 0 {
+			b.enemyHitTaken(body.Hit)
+		} else {
+			b.receiveHit(body.Hit)
+		}
 	case *pb.ServerMessage_PartyEnvironment:
 		b.receiveEnvironment(body.PartyEnvironment)
 	}

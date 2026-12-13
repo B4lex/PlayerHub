@@ -4,6 +4,7 @@
 #include "protocol/AppearanceState.h"
 #include "protocol/ChatMessage.h"
 #include "protocol/EffectState.h"
+#include "protocol/EnemyState.h"
 #include "protocol/EquipmentState.h"
 #include "protocol/HitState.h"
 #include "protocol/PartyState.h"
@@ -66,6 +67,9 @@ namespace Network
         bool tradeEventsLost = false;
         std::vector<Multiplayer::PartyEvent> partyEvents;
         std::vector<ReceivedHit> hits;
+        std::vector<Multiplayer::EnemyEvent> enemyEvents;
+        // Enemy messages were dropped: the roster received so far is incomplete.
+        bool enemyEventsLost = false;
         std::vector<Multiplayer::PeerSlot> exitedPlayerIDs;
         std::vector<Multiplayer::PeerSlot> disconnectedPlayerIDs;
         std::uint64_t connectionGeneration = 0;
@@ -123,6 +127,10 @@ namespace Network
     void PublishPartySettings(bool a_friendlyFire, bool a_sharedWeatherTime);
     void PublishPartyEnvironment(const Multiplayer::PartyEnvironment& a_environment);
     void PublishHit(const Multiplayer::Hit& a_hit);
+    void PublishEnemyInfo(const Multiplayer::EnemyInfo& a_info);
+    void PublishEnemyRemove(const Multiplayer::EnemyRemove& a_remove);
+    void PublishEnemyStates(const Multiplayer::EnemyStates& a_states);
+    void PublishEnemyActions(const Multiplayer::EnemyActions& a_actions);
 
     [[nodiscard]] std::string GetServerKey();
 

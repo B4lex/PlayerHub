@@ -27,22 +27,6 @@ namespace ActorLifecycle
         float s_previousLongestSpawnWait{ 0.0F };
         float s_longestSpawnWait{ 0.0F };
 
-        bool TakeSpawnAllowance(float& a_waitSeconds, float a_delta)
-        {
-            if (s_spawnsPerSecond == 0)
-            {
-                return true;
-            }
-            if (s_spawnAllowance >= 1.0F && a_waitSeconds >= s_previousLongestSpawnWait)
-            {
-                s_spawnAllowance -= 1.0F;
-                return true;
-            }
-            a_waitSeconds += FrameTime::Clamp(a_delta);
-            s_longestSpawnWait = (std::max)(s_longestSpawnWait, a_waitSeconds);
-            return false;
-        }
-
         void RemoveMountActor(ActorLifecycleState& a_lifecycle)
         {
             if (!a_lifecycle.mount)
@@ -260,6 +244,22 @@ namespace ActorLifecycle
             ActorSpawner::Remove(*a_peer.lifecycle.actor);
         }
         RemoveMountActor(a_peer.lifecycle);
+    }
+
+    bool TakeSpawnAllowance(float& a_waitSeconds, float a_delta)
+    {
+        if (s_spawnsPerSecond == 0)
+        {
+            return true;
+        }
+        if (s_spawnAllowance >= 1.0F && a_waitSeconds >= s_previousLongestSpawnWait)
+        {
+            s_spawnAllowance -= 1.0F;
+            return true;
+        }
+        a_waitSeconds += FrameTime::Clamp(a_delta);
+        s_longestSpawnWait = (std::max)(s_longestSpawnWait, a_waitSeconds);
+        return false;
     }
 
     void RefillSpawnAllowance(float a_delta)

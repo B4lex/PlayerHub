@@ -2,6 +2,7 @@
 #include "actor/ActorConstants.h"
 #include "actor/ActorRegistry.h"
 #include "actor/GameplayPolicy.h"
+#include "actor/HeldActors.h"
 #include "actor/HitApplication.h"
 #include "actor/HitCapture.h"
 #include "actor/SpellIsolation.h"
@@ -26,10 +27,23 @@ namespace CombatIsolation
         PROFILE_HOOK_COUNTER(s_releaseProfile, "arrow release");
         PROFILE_HOOK_COUNTER(s_knockProfile, "knock explosion");
 
+        bool IsEnemyEngagement(const RE::Actor* a_enemy, const RE::Actor* a_standIn)
+        {
+            return a_enemy && a_standIn && HitCapture::IsAttacker(*a_enemy) && HitCapture::FindSession(*a_standIn) != 0;
+        }
+
         bool IsRemoteActorCombatQuery(const RE::Actor* a_actor, const RE::Actor* a_target, std::string_view a_path)
         {
             PROFILE_HOOK(s_hostilityProfile);
-            if (!ActorRegistry::IsRegistered(a_target) && !ActorRegistry::IsRegistered(a_actor))
+            // A held actor is out of play for a party member: nothing fights it, and it fights nothing.
+            if (!ActorRegistry::IsRegistered(a_target) && !ActorRegistry::IsRegistered(a_actor)
+                && !HeldActors::IsHeld(a_actor) && !HeldActors::IsHeld(a_target))
+            {
+                return false;
+            }
+            // A party leader's shared enemy and a party member's stand-in fight; the enemy's hits go to
+            // the member through HitCapture.
+            if (IsEnemyEngagement(a_actor, a_target) || IsEnemyEngagement(a_target, a_actor))
             {
                 return false;
             }
@@ -39,7 +53,8 @@ namespace CombatIsolation
             if (ShouldLogOccurrence(count))
             {
                 logs::debug(
-                    "Suppressed local hostility involving remote actor: path={} actor={:08X} target={:08X} count={}",
+                    "Suppressed local hostility involving remote or held actor: path={} actor={:08X} target={:08X} "
+                    "count={}",
                     a_path, a_actor ? a_actor->GetFormID() : 0, a_target ? a_target->GetFormID() : 0, count);
             }
             return true;

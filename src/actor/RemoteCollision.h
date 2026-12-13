@@ -31,4 +31,7 @@ namespace RemoteCollision
 
     // Skyrim may rewrite the bone bodies' filters around seating or rebuild the 3D.
     void IsolateCarriedSkeleton(RE::Actor& a_actor, RemoteActor& a_remote, float a_deltaTime);
+
+    // A local actor's character body without world collision, while the plugin holds it out of play.
+    void SetCharacterBodyIsolated(RE::Actor& a_actor, bool a_isolated, std::string_view a_owner);
 }

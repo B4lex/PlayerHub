@@ -24,6 +24,8 @@
 #include "sync/customanimation/GraphTrace.h"
 #include "sync/death/DeathSync.h"
 #include "sync/effects/EffectSync.h"
+#include "sync/enemies/EnemyMirror.h"
+#include "sync/enemies/EnemyPublisher.h"
 #include "sync/environment/EnvironmentSync.h"
 #include "sync/equipment/EquipmentSync.h"
 #include "sync/furniture/FurnitureSync.h"
@@ -224,6 +226,8 @@ namespace SyncCoordinator
             TradeSync::QueueNetworkChanges(changes);
             PartySync::QueueNetworkChanges(changes);
             DamageSync::QueueNetworkChanges(changes);
+            EnemyPublisher::QueueNetworkChanges(changes);
+            EnemyMirror::QueueNetworkChanges(changes);
         }
 
         void PlayCheckpoints(Peers& a_peers)
@@ -596,6 +600,7 @@ namespace SyncCoordinator
         // A pass that returns before the peers are synced leaves no plates behind.
         NameplateSync::Clear();
         RestoreSaveEligibility(s_peers);
+        EnemyMirror::RestoreAfterSave();
         GameplayPolicy::Update();
         DefaultLook::Refresh();
         ApplyNetworkChanges(s_peers);
@@ -607,6 +612,8 @@ namespace SyncCoordinator
         if (!a_player)
         {
             DamageSync::Sync(s_peers, nullptr, false, a_delta);
+            EnemyPublisher::Sync(nullptr, false, a_delta);
+            EnemyMirror::Sync(nullptr, false, a_delta);
             (void)UnsyncedCells::UpdateLocal(nullptr);
             VoiceChatSync::UpdateLocal(nullptr, false);
             return;
@@ -617,6 +624,7 @@ namespace SyncCoordinator
         const bool inWorld = PresenceSync::SyncPresence(LocalFrame{ .player = *a_player });
         VoiceChatSync::UpdateLocal(a_player, inWorld);
         DamageSync::Sync(s_peers, a_player, inWorld, a_delta);
+        EnemyPublisher::Sync(a_player, inWorld, a_delta);
         if (inWorld)
         {
             SyncLocalPlayer(*a_player, a_delta);
@@ -635,6 +643,7 @@ namespace SyncCoordinator
         const bool localCellUnsynced = UnsyncedCells::UpdateLocal(localCell);
         if (!localCell)
         {
+            EnemyMirror::Sync(a_player, false, a_delta);
             return;
         }
         PrecisionIsolation::Update(*localCell, a_delta);
@@ -652,6 +661,8 @@ namespace SyncCoordinator
         PROFILE_PLOT("Remote actors", std::ranges::count_if(s_peers, [](const auto& a_entry) {
             return a_entry.second.lifecycle.actor.has_value();
         }));
+        // After the peers, within the pass's ground probe budget.
+        EnemyMirror::Sync(a_player, inWorld, a_delta);
         // Before the plates, which show who speaks.
         VoiceChatSync::UpdatePeers(s_peers, *a_player, *localCell, localCellUnsynced, a_delta);
         NameplateSync::Update(s_peers, *a_player, a_delta);
@@ -659,6 +670,13 @@ namespace SyncCoordinator
         {
             RemoteLights::Update(camera->world.translate, !s_peers.empty());
         }
+    }
+
+    void OnPausedFrame()
+    {
+        PROFILE_FUNCTION();
+        EnemyPublisher::SyncPaused();
+        EnemyMirror::SyncPaused();
     }
 
     void QueueLocalFurnitureActivation(RE::FormID a_furnitureRefID, bool a_deferred)
@@ -691,6 +709,7 @@ namespace SyncCoordinator
         }
         // Every peer is restored, so an actor spawned after this is unaffected.
         s_actorsExcludedFromSaves = true;
+        EnemyMirror::OnGameSave();
         logs::debug("Excluded {} remote player actors from game save", excluded);
     }
 }

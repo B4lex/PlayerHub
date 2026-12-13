@@ -41,7 +41,7 @@ func combat(m *pb.ClientMessage) (bool, error) {
 
 // Hit checks a client's hit fields; whether it may land is the hub's rule.
 func Hit(h *pb.Hit) error {
-	if h.GetSequence() == 0 || h.GetSessionId() == 0 || h.GetAgeMs() != 0 ||
+	if h.GetSequence() == 0 || h.GetAgeMs() != 0 || !hitParties(h) ||
 		h.GetKind() <= pb.HitKind_HIT_KIND_UNSPECIFIED || h.GetKind() > MaximumHitKind ||
 		h.GetBasis() <= pb.HitBasis_HIT_BASIS_UNSPECIFIED || h.GetBasis() > MaximumHitBasis ||
 		h.GetFlags()&^knownHitFlags != 0 || h.GetPhysical() > MaximumHitShare ||
@@ -77,6 +77,21 @@ func Hit(h *pb.Hit) error {
 		}
 	}
 	return nil
+}
+
+// hitParties checks who a hit is between: a player hits a player, a member the leader's enemy, or
+// the leader's enemy a member. Shares against an enemy are measured by its health; an enemy's own,
+// by its basic attack. Neither heals.
+func hitParties(h *pb.Hit) bool {
+	switch {
+	case h.GetTargetEnemyId() != 0:
+		return h.GetSessionId() == 0 && h.GetAttackerEnemyId() == 0 &&
+			h.GetBasis() == pb.HitBasis_HIT_BASIS_TARGET_HEALTH && h.GetKind() != pb.HitKind_HIT_KIND_HEAL
+	case h.GetAttackerEnemyId() != 0:
+		return h.GetSessionId() != 0 && h.GetBasis() == pb.HitBasis_HIT_BASIS_ATTACKER_BASE_HIT &&
+			h.GetKind() != pb.HitKind_HIT_KIND_HEAL
+	}
+	return h.GetSessionId() != 0
 }
 
 // hitItem checks a plugin's enchantment or poison, or the effects of one a player made.

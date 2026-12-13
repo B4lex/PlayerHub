@@ -29,6 +29,7 @@ type Config struct {
 	Trade               Trade    `toml:"trade"`
 	Party               Party    `toml:"party"`
 	Combat              Combat   `toml:"combat"`
+	Enemies             Enemies  `toml:"enemies"`
 	Sessions            Sessions `toml:"sessions"`
 	Voice               Voice    `toml:"voice"`
 	Metrics             Metrics  `toml:"metrics"`
@@ -88,6 +89,13 @@ type Combat struct {
 	// Spells cover staves and shouts; a concentration spell sends a hit every half second.
 	SpellHitsPerSecond float64 `toml:"spell_hits_per_second"`
 	SpellHitBurst      float64 `toml:"spell_hit_burst"`
+}
+
+// Enemies is a party leader's enemies shared with the members near it (specs/shared-enemies.md).
+type Enemies struct {
+	Enabled bool `toml:"enabled"`
+	// Game units between a member and its leader in one worldspace; any distance in one interior.
+	ShareDistance float64 `toml:"share_distance"`
 }
 
 type Chat struct {
@@ -167,6 +175,7 @@ func Default() Config {
 		Combat: Combat{PartyDamage: true, PvPScale: 1, PvPExponent: 1, PvPPivot: 0.1, PvPHitCap: 1,
 			MeleeReach: 400, ArrowReach: 10000, SpellReach: 10000, ReachSpeed: 800, MeleeHitsPerSecond: 4,
 			MeleeHitBurst: 6, ArrowHitsPerSecond: 2, ArrowHitBurst: 3, SpellHitsPerSecond: 6, SpellHitBurst: 10},
+		Enemies: Enemies{Enabled: true, ShareDistance: 12288},
 	}
 }
 
@@ -237,6 +246,8 @@ func (c Config) Validate() error {
 	case c.Combat.MeleeHitsPerSecond <= 0 || c.Combat.MeleeHitBurst < 1 || c.Combat.ArrowHitsPerSecond <= 0 ||
 		c.Combat.ArrowHitBurst < 1 || c.Combat.SpellHitsPerSecond <= 0 || c.Combat.SpellHitBurst < 1:
 		return errors.New("combat hit rates must be positive and their bursts at least 1")
+	case c.Enemies.ShareDistance <= 0:
+		return errors.New("enemies.share_distance must be positive")
 	case c.Sessions.LifetimeDays <= 0:
 		return errors.New("sessions.lifetime_days must be positive")
 	case c.Metrics.RetentionDays < 1:
