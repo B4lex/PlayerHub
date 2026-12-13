@@ -1791,6 +1791,14 @@ msgctxt "PartyFriendlyFireHint"
 msgid "Party members can damage each other."
 msgstr "Los miembros del grupo pueden hacerse daño entre sí."
 
+msgctxt "PartySharedWeatherTime"
+msgid "Sync time and weather"
+msgstr "Sincronizar hora y clima"
+
+msgctxt "PartySharedWeatherTimeHint"
+msgid "Party members follow the leader's weather and time of day."
+msgstr "Los miembros del grupo siguen el clima y la hora del día del líder."
+
 msgctxt "PartyDisband"
 msgid "Disband"
 msgstr "Disolver"

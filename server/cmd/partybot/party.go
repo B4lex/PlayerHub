@@ -22,10 +22,11 @@ const (
 )
 
 type partyMirror struct {
-	id           uint32
-	leader       uint64
-	members      []*pb.PartyMember
-	friendlyFire pb.FriendlyFire
+	id                uint32
+	leader            uint64
+	members           []*pb.PartyMember
+	friendlyFire      pb.FriendlyFire
+	sharedWeatherTime bool
 }
 
 func (p *partyMirror) member(session uint64) *pb.PartyMember {
@@ -73,6 +74,8 @@ func (b *bot) handleParty(m *pb.ServerMessage) {
 		}
 	case *pb.ServerMessage_Hit:
 		b.receiveHit(body.Hit)
+	case *pb.ServerMessage_PartyEnvironment:
+		b.receiveEnvironment(body.PartyEnvironment)
 	}
 }
 
@@ -186,7 +189,10 @@ func (b *bot) receiveChat(m *pb.ChatMessage) {
 func (b *bot) receiveState(st *pb.PartyState) {
 	previous := b.party
 	b.party = partyMirror{id: st.GetPartyId(), leader: st.GetLeader(), members: st.GetMembers(),
-		friendlyFire: st.GetFriendlyFire()}
+		friendlyFire: st.GetFriendlyFire(), sharedWeatherTime: st.GetSharedWeatherTime()}
+	if st.GetPartyId() == 0 || !st.GetSharedWeatherTime() {
+		b.leaderEnvironment = nil
+	}
 	subject := b.sessionName(st.GetSubject(), &previous)
 	change := st.GetChange()
 	if st.GetPartyId() == 0 {
@@ -250,8 +256,9 @@ func (b *bot) describeParty(change pb.PartyChange, subject string) string {
 		}
 		members[i] = fmt.Sprintf("%s %d%%", entry, m.GetHealth()/10)
 	}
-	return fmt.Sprintf("party %d, %s: %s; friendly fire %s", b.party.id, describeChange(change, subject),
-		strings.Join(members, ", "), friendlyFireName(b.party.friendlyFire))
+	return fmt.Sprintf("party %d, %s: %s; friendly fire %s; shared weather and time %s", b.party.id,
+		describeChange(change, subject), strings.Join(members, ", "), friendlyFireName(b.party.friendlyFire),
+		onOff(b.party.sharedWeatherTime))
 }
 
 func (b *bot) setHealth(perMille float64) {

@@ -119,6 +119,9 @@ type bot struct {
 	chatID     uint32
 	// Per connection, as the server counts it.
 	hitSequence uint32
+
+	sky               sky
+	leaderEnvironment *pb.PartyEnvironment
 }
 
 func newBot(s *shared, index int, name string, token []byte, m mode) *bot {
@@ -292,6 +295,7 @@ func (b *bot) tick(ctx context.Context, now time.Time, dt float64) {
 	}
 	b.updateHealth(dt)
 	b.sendVitals(now)
+	b.advanceSky(now, dt)
 	b.move(dt)
 	if b.placed {
 		b.sendCheckpoint(now)

@@ -46,7 +46,8 @@ namespace PartySync
                 kWithdraw,
                 kLeave,
                 kKick,
-                kFriendlyFire
+                kFriendlyFire,
+                kSharedWeatherTime
             };
 
             Kind kind{ Kind::kInvite };
@@ -104,6 +105,16 @@ namespace PartySync
         float s_sinceVitals = kVitalsIntervalSeconds;
         std::uint32_t s_secondsLeft = 0;
         bool s_viewDirty = false;
+        std::optional<Multiplayer::PartyEnvironment> s_leaderEnvironment;
+
+        // The settings last sent and not yet answered by a state, so a second change before the
+        // answer keeps the first.
+        struct Settings
+        {
+            bool friendlyFire{ false };
+            bool sharedWeatherTime{ false };
+        };
+        std::optional<Settings> s_requestedSettings;
 
         std::string_view UnknownName()
         {
@@ -145,6 +156,7 @@ namespace PartySync
             }
             view.localLeader = s_party.id != 0 && s_party.leader == local;
             view.friendlyFire = s_party.id != 0 ? s_party.friendlyFire : Multiplayer::FriendlyFire::kUnavailable;
+            view.sharedWeatherTime = s_party.id != 0 && s_party.sharedWeatherTime;
             if (s_received && !s_received->answered)
             {
                 view.invitation
@@ -166,6 +178,8 @@ namespace PartySync
         {
             s_party = {};
             s_sentHealth.reset();
+            s_leaderEnvironment.reset();
+            s_requestedSettings.reset();
             s_viewDirty = true;
         }
 
@@ -395,6 +409,7 @@ namespace PartySync
             const auto local = ChatRoster::GetLocalSession();
             const auto previous = std::exchange(s_party, Multiplayer::PartyState{});
             const auto away = std::exchange(s_awayServer, std::string{});
+            s_requestedSettings.reset();
             logs::debug("Party state: id={} members={} change={} subject={}", a_state.id, a_state.members.size(),
                 Multiplayer::GetPartyChangeName(a_state.change), static_cast<unsigned long long>(a_state.subject));
             if (a_state.id == 0)
@@ -427,6 +442,10 @@ namespace PartySync
             {
                 logs::debug(
                     "Party {} friendly fire: {}", a_state.id, Multiplayer::GetFriendlyFireName(a_state.friendlyFire));
+            }
+            if (a_state.sharedWeatherTime != previous.sharedWeatherTime || previous.id != a_state.id)
+            {
+                logs::debug("Party {} shared weather and time: {}", a_state.id, a_state.sharedWeatherTime);
             }
             PostChange(previous, a_state, local);
             s_party = std::move(a_state);
@@ -469,6 +488,13 @@ namespace PartySync
                     else if constexpr (std::is_same_v<T, Multiplayer::PartyVitals>)
                     {
                         OnVitals(a_value);
+                    }
+                    else if constexpr (std::is_same_v<T, Multiplayer::PartyEnvironment>)
+                    {
+                        if (s_party.id != 0)
+                        {
+                            s_leaderEnvironment = std::move(a_value);
+                        }
                     }
                 },
                 std::move(a_event));
@@ -517,11 +543,22 @@ namespace PartySync
                     }
                     break;
                 case Command::Kind::kFriendlyFire:
-                    if (s_party.id != 0 && s_party.friendlyFire != Multiplayer::FriendlyFire::kUnavailable)
+                case Command::Kind::kSharedWeatherTime:
+                {
+                    const bool friendlyFire = a_command.kind == Command::Kind::kFriendlyFire;
+                    if (s_party.id == 0
+                        || (friendlyFire && s_party.friendlyFire == Multiplayer::FriendlyFire::kUnavailable))
                     {
-                        Network::PublishPartySettings(a_command.accept);
+                        break;
                     }
+                    auto settings = s_requestedSettings.value_or(
+                        Settings{ .friendlyFire = s_party.friendlyFire == Multiplayer::FriendlyFire::kOn,
+                            .sharedWeatherTime = s_party.sharedWeatherTime });
+                    (friendlyFire ? settings.friendlyFire : settings.sharedWeatherTime) = a_command.accept;
+                    Network::PublishPartySettings(settings.friendlyFire, settings.sharedWeatherTime);
+                    s_requestedSettings = settings;
                     break;
+                }
             }
         }
 
@@ -651,6 +688,11 @@ namespace PartySync
         PushCommand(Command{ .kind = Command::Kind::kFriendlyFire, .accept = a_on });
     }
 
+    void SetSharedWeatherTime(bool a_on)
+    {
+        PushCommand(Command{ .kind = Command::Kind::kSharedWeatherTime, .accept = a_on });
+    }
+
     const Multiplayer::PartyState& GetParty()
     {
         return s_party;
@@ -661,6 +703,11 @@ namespace PartySync
         return a_player != 0
             && std::ranges::contains(s_party.members, a_player,
                 [](const Multiplayer::PartyMember& a_member) { return a_member.player.playerID; });
+    }
+
+    std::optional<Multiplayer::PartyEnvironment> TakeLeaderEnvironment()
+    {
+        return std::exchange(s_leaderEnvironment, std::nullopt);
     }
 
     bool CopyView(std::uint64_t& a_revision, View& a_view)

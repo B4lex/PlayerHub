@@ -51,6 +51,7 @@ namespace PartySync
         // The players the local player's invitations wait for.
         std::vector<Multiplayer::PlayerIdentity> invited;
         Multiplayer::FriendlyFire friendlyFire{ Multiplayer::FriendlyFire::kUnavailable };
+        bool sharedWeatherTime{ false };
 
         [[nodiscard]] bool IsMember(Multiplayer::SessionID a_session) const;
         [[nodiscard]] bool IsInvited(Multiplayer::PeerSlot a_player) const;
@@ -65,6 +66,7 @@ namespace PartySync
     void Kick(const Multiplayer::PlayerIdentity& a_player);
     // Only the leader's reaches the party; the server ignores a member's.
     void SetFriendlyFire(bool a_on);
+    void SetSharedWeatherTime(bool a_on);
     [[nodiscard]] bool CopyView(std::uint64_t& a_revision, View& a_view);
     [[nodiscard]] bool IsInParty();
     // Any thread: whether another player's invitation waits for the local player's answer.
@@ -75,6 +77,8 @@ namespace PartySync
     // The party as the server last sent it; an ID of 0 outside one.
     [[nodiscard]] const Multiplayer::PartyState& GetParty();
     [[nodiscard]] bool IsMember(Multiplayer::PeerSlot a_player);
+    // The latest environment the leader sent since the last call.
+    [[nodiscard]] std::optional<Multiplayer::PartyEnvironment> TakeLeaderEnvironment();
     // kPostLoadGame: protects a member loaded in bleedout before the engine's first actor update.
     void OnGameLoaded();
     // Runs every pass, without a player too, as in the main menu.

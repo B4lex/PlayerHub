@@ -22,6 +22,9 @@ const (
 	partyVitalsBurst       = 10.0
 	partySettingsPerSecond = 1.0
 	partySettingsBurst     = 5.0
+	// The leader sends its environment every 5 s and on a change, at most once a second.
+	partyEnvironmentPerSecond = 2.0
+	partyEnvironmentBurst     = 5.0
 )
 
 type chatThrottle struct {

@@ -4,6 +4,7 @@
 #include "protocol/FormReference.h"
 #include "protocol/Session.h"
 
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <variant>
@@ -154,6 +155,7 @@ namespace Multiplayer
         PartyChange change{ PartyChange::kNone };
         SessionID subject{ 0 };
         FriendlyFire friendlyFire{ FriendlyFire::kUnavailable };
+        bool sharedWeatherTime{ false };
     };
 
     struct PartyVitals
@@ -163,5 +165,43 @@ namespace Multiplayer
         std::uint32_t maximumHealth{ 0 };
     };
 
-    using PartyEvent = std::variant<PartyInvite, PartyInviteClose, PartyState, PartyVitals>;
+    // A weather's classification, by its lowest flag.
+    enum class WeatherClass : std::uint8_t
+    {
+        kNone,
+        kPleasant,
+        kCloudy,
+        kRainy,
+        kSnow
+    };
+
+    inline constexpr float kHoursPerDay = 24.0F;
+
+    // The leader's time of day, and its weather while outdoors.
+    struct PartyEnvironment
+    {
+        // 0 to below kHoursPerDay.
+        float hour{ 0.0F };
+        // Empty while the leader is indoors, with the weather empty and kNone.
+        FormReference worldspace;
+        // Empty for a weather without a plugin.
+        FormReference weather;
+        WeatherClass weatherClass{ WeatherClass::kNone };
+    };
+
+    [[nodiscard]] inline bool IsValidPartyEnvironment(const PartyEnvironment& a_environment)
+    {
+        if (!std::isfinite(a_environment.hour) || a_environment.hour < 0.0F || a_environment.hour >= kHoursPerDay
+            || a_environment.weatherClass > WeatherClass::kSnow)
+        {
+            return false;
+        }
+        if (a_environment.worldspace.IsEmpty())
+        {
+            return a_environment.weather.IsEmpty() && a_environment.weatherClass == WeatherClass::kNone;
+        }
+        return IsValidFormReference(a_environment.worldspace, false) && IsValidFormReference(a_environment.weather, true);
+    }
+
+    using PartyEvent = std::variant<PartyInvite, PartyInviteClose, PartyState, PartyVitals, PartyEnvironment>;
 }

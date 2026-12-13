@@ -1750,6 +1750,14 @@ msgctxt "PartyFriendlyFireHint"
 msgid "Party members can damage each other."
 msgstr "隊伍成員可以互相造成傷害。"
 
+msgctxt "PartySharedWeatherTime"
+msgid "Sync time and weather"
+msgstr "同步時間與天氣"
+
+msgctxt "PartySharedWeatherTimeHint"
+msgid "Party members follow the leader's weather and time of day."
+msgstr "隊伍成員跟隨隊長的天氣與時間。"
+
 msgctxt "PartyDisband"
 msgid "Disband"
 msgstr "解散"

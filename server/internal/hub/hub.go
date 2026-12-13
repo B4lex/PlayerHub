@@ -90,11 +90,12 @@ type member struct {
 
 	party *party
 	// The invitation waiting for this player's answer; a hidden one is not set.
-	partyInvite   *partyInvite
-	partyInvites  []*partyInvite
-	partyRequests limit.TokenBucket
-	partyVitals   limit.TokenBucket
-	partySettings limit.TokenBucket
+	partyInvite      *partyInvite
+	partyInvites     []*partyInvite
+	partyRequests    limit.TokenBucket
+	partyVitals      limit.TokenBucket
+	partySettings    limit.TokenBucket
+	partyEnvironment limit.TokenBucket
 
 	// The last hit sequence accepted from this client.
 	hitSequence uint32
@@ -490,6 +491,8 @@ func (h *Hub) HandleReceived(slot uint32, message *pb.ClientMessage, received ti
 		return h.partyVitals(m, body.PartyVitals)
 	case *pb.ClientMessage_PartySettings:
 		return h.setPartySettings(m, body.PartySettings)
+	case *pb.ClientMessage_PartyEnvironment:
+		return h.partyEnvironment(m, body.PartyEnvironment)
 	case *pb.ClientMessage_Hit:
 		return h.hit(m, body.Hit, received)
 	default:

@@ -24,8 +24,9 @@ type party struct {
 	leader uint64
 	// In joining order, the leader first.
 	seats []*partySeat
-	// Set by the leader; a new party starts with it on.
-	friendlyFire bool
+	// Set by the leader; a new party starts with both on.
+	friendlyFire      bool
+	sharedWeatherTime bool
 }
 
 // A member's place in its party, kept by session while it is disconnected.
@@ -189,7 +190,7 @@ func (h *Hub) answerParty(m *member, answer *pb.PartyAnswer) error {
 		if h.nextParty == 0 {
 			h.nextParty++
 		}
-		p = &party{id: h.nextParty, leader: sender.Session, friendlyFire: true}
+		p = &party{id: h.nextParty, leader: sender.Session, friendlyFire: true, sharedWeatherTime: true}
 		h.parties[p.id] = p
 		h.addSeat(p, sender)
 		// The sender's other invitations now join the party they formed.
@@ -256,7 +257,8 @@ func (h *Hub) partyVitals(m *member, vitals *pb.PartyVitals) error {
 
 func (h *Hub) partyState(p *party, change pb.PartyChange, subject uint64) []byte {
 	state := &pb.PartyState{PartyId: p.id, Leader: p.leader, Change: change, Subject: subject,
-		Members: make([]*pb.PartyMember, 0, len(p.seats)), FriendlyFire: h.friendlyFire(p)}
+		Members: make([]*pb.PartyMember, 0, len(p.seats)), FriendlyFire: h.friendlyFire(p),
+		SharedWeatherTime: p.sharedWeatherTime}
 	for _, s := range p.seats {
 		state.Members = append(state.Members, &pb.PartyMember{
 			Player: &pb.PlayerIdentity{Slot: s.slot, Name: s.name, SessionId: s.session, Role: s.role},

@@ -108,6 +108,7 @@ ServePlayerDetails                        # the open player menu's level and pla
 PlayCheckpoints                           # each peer's due checkpoints play
 ActorLifecycle::RefillSpawnAllowance
 PartySync::Sync(player or null)           # party events, overlay commands, timers; health with a player (party.md)
+EnvironmentSync::Sync(player or null)     # the leader's weather and hour out, a member's clock and sky in (party.md#shared-weather-and-time)
 if no player: UnsyncedCells::UpdateLocal(nullptr), VoiceChatSync::UpdateLocal(nullptr, false), return
 YieldActivatedFurniture                   # queued local furniture activations
 OpenActivatedPlayerMenu                   # the latest activated remote actor's player menu

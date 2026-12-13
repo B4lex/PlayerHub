@@ -2,7 +2,10 @@
 
 #include <REX/W32/D3DCOMPILER.h>
 
+#include <array>
+#include <cstring>
 #include <string>
+#include <utility>
 
 namespace UI::GPU
 {
@@ -44,6 +47,26 @@ Vertex FullScreen(uint id : SV_VertexID)
         };
 
         SharedState shared;
+
+        // AddShaded's draw, copied into the draw list's callback data.
+        struct ShadedDraw
+        {
+            REX::W32::ID3D11PixelShader* shader{ nullptr };
+            std::uint32_t size{ 0 };
+            std::array<std::byte, kShadedConstantBytes> constants{};
+        };
+
+        struct ShadedState
+        {
+            bool failed{ false };
+            ComPtr<REX::W32::ID3D11Buffer> constants;
+            // What b0 held before a shaded draw: Dear ImGui's backend neither uses nor restores
+            // the pixel shader's constant buffers, and the engine tracks what it bound.
+            bool bound{ false };
+            ComPtr<REX::W32::ID3D11Buffer> saved;
+        };
+
+        ShadedState shaded;
 
         ComPtr<REX::W32::ID3DBlob> Compile(std::string_view a_source, const char* a_entryPoint, const char* a_target)
         {
@@ -176,6 +199,75 @@ Vertex FullScreen(uint id : SV_VertexID)
         {
             SetBlend(shared.premultiplied.Get());
         }
+
+        bool CreateShadedConstants(REX::W32::ID3D11Device& a_device)
+        {
+            if (shaded.constants.Get() || shaded.failed)
+            {
+                return shaded.constants.Get() != nullptr;
+            }
+            const REX::W32::D3D11_BUFFER_DESC description{ .byteWidth = kShadedConstantBytes,
+                .usage = REX::W32::D3D11_USAGE_DYNAMIC,
+                .bindFlags = REX::W32::D3D11_BIND_CONSTANT_BUFFER,
+                .cpuAccessFlags = REX::W32::D3D11_CPU_ACCESS_WRITE,
+                .miscFlags = 0,
+                .structureByteStride = 0 };
+            if (a_device.CreateBuffer(&description, nullptr, shaded.constants.GetAddressOf()) < 0)
+            {
+                logs::warn("UI overlay: the shaded draws' constant buffer could not be created; they are unavailable");
+                shaded.constants = nullptr;
+                shaded.failed = true;
+                return false;
+            }
+            return true;
+        }
+
+        // Run inside ImGui_ImplDX11_RenderDrawData, as SetBlend. The draw list's copy of the data
+        // need not be aligned for ShadedDraw.
+        void SetShaded(const ImDrawList*, const ImDrawCmd* a_command)
+        {
+            auto* renderer = RE::BSGraphics::Renderer::GetSingleton();
+            auto* context = renderer ? renderer->GetRuntimeData().context : nullptr;
+            if (!context || !a_command->UserCallbackData)
+            {
+                return;
+            }
+            ShadedDraw draw;
+            std::memcpy(&draw, a_command->UserCallbackData, sizeof(draw));
+            REX::W32::D3D11_MAPPED_SUBRESOURCE mapped{};
+            if (context->Map(shaded.constants.Get(), 0, REX::W32::D3D11_MAP_WRITE_DISCARD, 0, &mapped) < 0)
+            {
+                return;
+            }
+            std::memcpy(mapped.data, draw.constants.data(), draw.size);
+            context->Unmap(shaded.constants.Get(), 0);
+            shaded.saved = nullptr;
+            context->PSGetConstantBuffers(0, 1, shaded.saved.GetAddressOf());
+            shaded.bound = true;
+            context->PSSetConstantBuffers(0, 1, shaded.constants.GetAddressOf());
+            context->PSSetShader(draw.shader, nullptr, 0);
+        }
+
+        // Dear ImGui's reset after it puts its own pixel shader back.
+        void RestoreShaded(const ImDrawList*, const ImDrawCmd*)
+        {
+            if (!std::exchange(shaded.bound, false))
+            {
+                return;
+            }
+            auto* renderer = RE::BSGraphics::Renderer::GetSingleton();
+            if (auto* context = renderer ? renderer->GetRuntimeData().context : nullptr)
+            {
+                context->PSSetConstantBuffers(0, 1, shaded.saved.GetAddressOf());
+            }
+            shaded.saved = nullptr;
+        }
+    }
+
+    REX::W32::ID3D11Device* GetDevice()
+    {
+        auto* renderer = RE::BSGraphics::Renderer::GetSingleton();
+        return renderer ? renderer->GetRuntimeData().forwarder : nullptr;
     }
 
     REX::W32::ID3D11RenderTargetView* GetFrameTarget()
@@ -410,6 +502,26 @@ Vertex FullScreen(uint id : SV_VertexID)
         a_drawList.AddCallback(a_blend == Blend::kOpaque ? SetOpaqueBlend : SetPremultipliedBlend, nullptr);
         a_drawList.AddImage(ImTextureRef{ texture }, a_min, a_max, a_uvMin, a_uvMax);
         a_drawList.AddCallback(ImDrawCallback_ResetRenderState, nullptr);
+        return true;
+    }
+
+    bool AddShaded(ImDrawList& a_drawList, REX::W32::ID3D11PixelShader& a_shader,
+        std::span<const std::byte> a_constants, const ImVec2& a_min, const ImVec2& a_max, const ImVec2& a_uvMin,
+        const ImVec2& a_uvMax, ImU32 a_color)
+    {
+        auto* device = GetDevice();
+        if (a_constants.size() > kShadedConstantBytes || !device || !CreateShadedConstants(*device))
+        {
+            return false;
+        }
+        ShadedDraw draw{ .shader = &a_shader, .size = static_cast<std::uint32_t>(a_constants.size()) };
+        std::memcpy(draw.constants.data(), a_constants.data(), a_constants.size());
+        // Each callback ends its draw command, so the rectangle is a command of its own.
+        a_drawList.AddCallback(SetShaded, &draw, sizeof(draw));
+        a_drawList.PrimReserve(6, 4);
+        a_drawList.PrimRectUV(a_min, a_max, a_uvMin, a_uvMax, a_color);
+        a_drawList.AddCallback(ImDrawCallback_ResetRenderState, nullptr);
+        a_drawList.AddCallback(RestoreShaded, nullptr);
         return true;
     }
 }

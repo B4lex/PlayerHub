@@ -24,6 +24,7 @@
 #include "sync/customanimation/GraphTrace.h"
 #include "sync/death/DeathSync.h"
 #include "sync/effects/EffectSync.h"
+#include "sync/environment/EnvironmentSync.h"
 #include "sync/equipment/EquipmentSync.h"
 #include "sync/furniture/FurnitureSync.h"
 #include "sync/idle/IdleSync.h"
@@ -602,6 +603,7 @@ namespace SyncCoordinator
         PlayCheckpoints(s_peers);
         ActorLifecycle::RefillSpawnAllowance(a_delta);
         PartySync::Sync(a_player, a_delta);
+        EnvironmentSync::Sync(a_player, a_delta);
         if (!a_player)
         {
             DamageSync::Sync(s_peers, nullptr, false, a_delta);
