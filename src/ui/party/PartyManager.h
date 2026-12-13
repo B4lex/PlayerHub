@@ -1,6 +1,7 @@
 #pragma once
 
 #include "sync/party/PartySync.h"
+#include "text/Text.h"
 
 #include <imgui.h>
 
@@ -28,7 +29,10 @@ namespace UI
         void Draw();
 
     private:
+        // A label with a hint and a switch at the right edge.
+        [[nodiscard]] static bool DrawSwitch(Text::ID a_label, Text::ID a_hint, const char* a_id, bool& a_on);
         void DrawFriendlyFire();
+        void DrawSharedWeatherTime();
 
         bool open{ false };
         bool focusRequested{ false };
@@ -37,6 +41,7 @@ namespace UI
         std::uint64_t revision{ 0 };
         // Shown until the party's state answers it.
         std::optional<bool> requestedFriendlyFire;
+        std::optional<bool> requestedSharedWeatherTime;
 
         ImVec2 shownMin;
         ImVec2 shownMax;

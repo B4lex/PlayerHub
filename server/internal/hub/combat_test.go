@@ -12,9 +12,10 @@ import (
 	"playerhub/server/internal/wire/pb"
 )
 
+// partySettings keeps the shared weather and time on.
 func partySettings(friendlyFire bool) *pb.ClientMessage {
 	return &pb.ClientMessage{Message: &pb.ClientMessage_PartySettings{
-		PartySettings: &pb.PartySettings{FriendlyFire: friendlyFire}}}
+		PartySettings: &pb.PartySettings{FriendlyFire: friendlyFire, SharedWeatherTime: true}}}
 }
 
 func hitMessage(sequence uint32, target uint64, kind pb.HitKind, physical uint32) *pb.ClientMessage {

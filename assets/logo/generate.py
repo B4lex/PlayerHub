@@ -9,7 +9,7 @@ The overlay draws the logos and icons as glyphs of this font, so Dear ImGui
 rasterizes them at any size: U+E000 is the white letters and U+E001 the orange
 bar with the black scratches cut out of it, U+E002 the Discord symbol scaled to
 the same height, U+E00E the Ko-fi cup and U+E00F its heart, also at that height,
-the ICONS at U+E003, U+E004, U+E008 to U+E00D, U+E021 to U+E02E, and U+E030, each scaled so
+the ICONS at U+E003, U+E004, U+E008 to U+E00D, and U+E021 to U+E030, each scaled so
 its SVG height is the em, and the CURSORS from ../cursor/, one glyph per fill:
 U+E005 to U+E007 the normal cursor's dark outline, light band, and its ring's
 opaque centre, then the move, resize, and text cursors from U+E010. Run it with
@@ -60,6 +60,7 @@ ICONS = {
     0xE02C: "race-orc.svg",
     0xE02D: "race-redguard.svg",
     0xE02E: "race-unknown.svg",
+    0xE02F: "star.svg",
     0xE030: "submenu.svg",
 }
 CURSOR_DIRECTORY = HERE.parent / "cursor"

@@ -19,7 +19,6 @@
 #include "ui/preview/ItemPreview.h"
 #include "ui/render/Backdrop.h"
 #include "ui/render/GPU.h"
-#include "ui/render/HealthTexture.h"
 #include "ui/settings/SettingsWindow.h"
 #include "ui/party/PartyPanel.h"
 #include "ui/party/PartyPrompt.h"
@@ -124,7 +123,6 @@ namespace UI::Overlay
                 return false;
             }
 
-            HealthTexture::Load();
             initialized = true;
             logs::debug("UI overlay: initialized Dear ImGui {}", IMGUI_VERSION);
             return true;

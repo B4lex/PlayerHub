@@ -83,16 +83,25 @@ func (h *Hub) setPartySettings(m *member, settings *pb.PartySettings) error {
 		return ErrNotInParty
 	case p.leader != m.Session:
 		return ErrNotPartyLeader
-	case !h.opts.Combat.PartyDamage:
+	case !h.opts.Combat.PartyDamage && settings.GetFriendlyFire():
 		return ErrFriendlyFireUnavailable
 	case !m.partySettings.Allow(h.opts.Clock.Now(), partySettingsPerSecond, partySettingsBurst):
 		return ErrRateLimited
-	case p.friendlyFire == settings.GetFriendlyFire():
-		return nil
 	}
-	p.friendlyFire = settings.GetFriendlyFire()
-	h.opts.Logger.Info("party friendly fire", "party", p.id, "on", p.friendlyFire)
-	h.broadcastParty(p, pb.PartyChange_PARTY_CHANGE_NONE, m.Session)
+	changed := false
+	if h.opts.Combat.PartyDamage && p.friendlyFire != settings.GetFriendlyFire() {
+		p.friendlyFire = settings.GetFriendlyFire()
+		h.opts.Logger.Info("party friendly fire", "party", p.id, "on", p.friendlyFire)
+		changed = true
+	}
+	if p.sharedWeatherTime != settings.GetSharedWeatherTime() {
+		p.sharedWeatherTime = settings.GetSharedWeatherTime()
+		h.opts.Logger.Info("party shared weather and time", "party", p.id, "on", p.sharedWeatherTime)
+		changed = true
+	}
+	if changed {
+		h.broadcastParty(p, pb.PartyChange_PARTY_CHANGE_NONE, m.Session)
+	}
 	return nil
 }
 

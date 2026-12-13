@@ -2,8 +2,10 @@
 
 ## Status
 
-Not built on Windows and not run in game, server side aside. Engine
-assumption 1 is unchecked.
+Engine assumptions 1 and 2 are unchecked. The release of a weather saved
+while following the leader, after a load
+([shared weather and time](#shared-weather-and-time), acceptance criterion 18),
+has not run in game.
 
 ## Scope
 
@@ -26,8 +28,9 @@ the channel's controls are in [UI overlay](ui-overlay.md#party-panel).
 The party is scaffolding for later shared play. Outside
 [friendly fire](#friendly-fire), which lets members damage each other through
 [Damage](damage.md), a [ragdoll down](damage.md#down) in place of every death
-while in a party, and [collision](#collision) between members, it changes
-nothing in a player's world.
+while in a party, [collision](#collision) between members, and
+[shared weather and time](#shared-weather-and-time), which sets a member's
+clock and sky to the leader's, it changes nothing in a player's world.
 
 Goal: a player can form a party with up to four other connected players, see
 who is in it, who leads it, and who is away, see each member's health, talk
@@ -56,11 +59,14 @@ Non-goals:
 | `actor/ActorHealth` | The local player's maximum health and its health per mille of it; a stand-in's health and maximum held ([Damage](damage.md#member-health)) |
 | `ui/party/PartyPrompt` | The invitation prompt ([UI overlay](ui-overlay.md#party-prompt)) |
 | `ui/party/PartyPanel` | The members and their health on screen ([UI overlay](ui-overlay.md#party-panel)) |
-| `ui/party/RacePortrait` | A member's race mark at the start of its panel row ([UI overlay](ui-overlay.md#party-panel)) |
+| `ui/party/RacePortrait` | A member's race, offline, or down mark at the start of its panel row ([UI overlay](ui-overlay.md#party-panel)) |
 | `ui/party/PartyPosition` | The panel's place on screen and the drag that moves it ([UI overlay](ui-overlay.md#party-panel-position)) |
 | `ui/party/PartyManage` | The buttons in the panel framed for the open chat: manage, for the leader, and leave or disband ([UI overlay](ui-overlay.md#party-panel)) |
 | `ui/party/PartyManager` | The leader's party manager window that manage opens ([UI overlay](ui-overlay.md#party-manager)) |
-| `server/internal/hub/combat.go` | The leader's `PartySettings` and the friendly fire each `PartyState` carries ([Friendly fire](#friendly-fire)) |
+| `server/internal/hub/combat.go` | The leader's `PartySettings`: friendly fire and shared weather and time, which each `PartyState` carries ([Friendly fire](#friendly-fire)) |
+| `server/internal/hub/environment.go` | The leader's `PartyEnvironment` relayed to the other members ([Shared weather and time](#shared-weather-and-time)) |
+| `sync/environment/EnvironmentSync` | The leader's weather and hour sent, a member's clock and weather following them ([Shared weather and time](#shared-weather-and-time)) |
+| `sync/environment/SkyControl` | The engine side: the game hour read and moved, the sky's weather read, classified, and held as its override, and the held override kept in the SKSE co-save |
 | `server/cmd/partybot` | Scripted party members ([Party bot](#party-bot)) |
 
 ## Invitation
@@ -166,8 +172,8 @@ Non-goals:
   maximum, 0 until the first, lists them in `PartyState`, and relays a change
   of either to the other connected members with the sender's session. It
   allows 5 per second, burst 10.
-- The [panel](ui-overlay.md#party-panel) shows each member's health with
-  its maximum. Besides the panel, a member's stand-in holds the member's health and
+- The [panel](ui-overlay.md#party-panel) shows each member's health as a
+  bar. Besides the panel, a member's stand-in holds the member's health and
   maximum, so the vanilla enemy health meter and health bar mods show them
   ([Damage](damage.md#member-health)).
 
@@ -182,9 +188,9 @@ Non-goals:
   rarely, so no separate message carries them. The race is the one the
   appearance carries: a vampire's playable race
   ([Playable race](appearance-and-equipment.md#playable-race)).
-- The [panel](ui-overlay.md#party-panel) shows the level after each member's
-  name and the race as a portrait at the row's start, whatever the distance,
-  unlike the [player menu](ui-overlay.md#player-menu), which asks for the
+- The [panel](ui-overlay.md#party-panel) shows the level at the end of each
+  member's name line and the race as a portrait at the row's start, whatever
+  the distance, unlike the [player menu](ui-overlay.md#player-menu), which asks for the
   level when it opens.
 
 ## Party chat
@@ -222,6 +228,95 @@ governs harm alone: members heal each other whatever it says
 ([Damage](damage.md#heals)).
 `PartySync::GetParty` gives the game thread the party with it for
 [Damage](damage.md#capture); `View::friendlyFire` gives it to the overlay.
+
+## Shared weather and time
+
+Goal: party members play under the same sky and the same time of day, so a
+party travels at night together and sees the same storm. While the party
+shares them, every member follows the leader's game hour wherever it is, and
+the leader's weather while both stand outdoors in the same worldspace.
+
+Non-goals:
+
+- The date, the timescale, or a member's sleep or wait reaching the others:
+  only the leader's clock counts, and a member's clock never runs back past
+  midnight or more than two hours.
+- Weather between different worldspaces, or for a leader indoors: the member's
+  own weather runs then.
+- A notice when the leader changes the setting, as for friendly fire.
+
+### Setting
+
+The leader turns it on or off from the
+[party manager](ui-overlay.md#party-manager); a new party starts with it on.
+`PartySync::SetSharedWeatherTime` sends `PartySettings` with both settings,
+the requested one changed and the other as the last state had it (or as last
+requested before that state's answer), and the server takes it from the
+leader only. Every member gets it in `PartyState.shared_weather_time`
+([Network](network.md#party)); a change is logged at debug
+(`Party <id> shared weather and time`). Unlike friendly fire, no server option
+turns it off.
+
+### The leader
+
+`EnvironmentSync::Sync` runs right after `PartySync::Sync` every pass
+([Sync pipeline](sync-pipeline.md#frame-sequence)). While the local player
+leads a party that shares weather and time, has another connected member, is
+connected, and stands in a cell, it sends `PartyEnvironment`: the game hour
+(`GameHour`, wrapped into `0..24`), and while outdoors the worldspace, the
+sky's current weather (`Sky::currentWeather`, the weather it is moving to
+during a transition) as a form reference, unset for a dynamic weather, and the
+weather's class by its lowest flag (pleasant, cloudy, rainy, snow, or none).
+It sends every 5 s (`kHeartbeatSeconds`), and after at least 1 s
+(`kMinimumIntervalSeconds`) when the worldspace, being outdoors, or the
+weather changed, when the hour moved 0.25 h (`kJumpHours`) or more from the
+last message by a wait, sleep, or load, or when a member joined or came back.
+All intervals are of clamped frame time.
+
+### A member
+
+While the local player is in a party that shares weather and time and does
+not lead it, `EnvironmentSync` takes the latest `PartyEnvironment` of the pass
+(`PartySync::TakeLeaderEnvironment`) and resolves its worldspace and weather.
+
+- **Clock**, once per message: from the member's hour to the leader's, a gap
+  within 2 game minutes (`kDeadbandHours`) either way is left. A member ahead
+  by at most 2 h (`kBackwardLimitHours`) is set back, unless that would pass
+  midnight, which waits for a message after it; one further ahead, or behind,
+  moves forward to the leader's hour, the next day when needed, as a wait
+  would. Nothing changes while the member's sleep or wait menu is open. The
+  clock follows wherever the member is, indoors and in another worldspace too.
+  `SkyControl::MoveClock` writes `GameHour` alone: `Calendar::Update` (AE
+  36291) sets `GameDaysPassed` from its own day count and `GameHour` every
+  update and rolls the day, month, and year once `GameHour` passes 24.
+- **Weather**, every pass while the member stands in an exterior: when the
+  leader's message names the member's worldspace, the member holds the
+  leader's weather, or for one it does not have (a missing plugin or a
+  dynamic weather) the most likely weather of the same class in its own
+  current climate (`SkyControl::FindClimateWeather`, cached per climate). The
+  first held weather moves in with an accelerated transition, a later one with
+  the usual one. Without such a weather, outside that worldspace, or when the
+  leader is indoors, the member's own weather returns. Indoors the held
+  weather stays as it is until the member steps out.
+- A leader not heard from for 15 s (`kStaleSeconds`), the setting turned off,
+  leaving or the end of the party, and a lost connection let the member's own
+  weather return. The clock stays where it was.
+- `SkyControl::HoldWeather` holds the weather as the sky's override
+  (`Sky::SetWeather` with override set, which only stores the override for
+  the sky's update to move to), so the member's region weather does not
+  replace it. An override this plugin did not set, such as a quest
+  script's, wins: the member stops holding and waits until it is released.
+  `SkyControl::ReleaseWeather` releases the override only while it is the one
+  held.
+- The Sky's save writes the climate, the current, last, default, and override
+  weathers, and the region, so a save made while holding a weather would keep
+  the leader's weather forever. The SKSE co-save (`PHUB`, record
+  `WTHR` version 1) keeps the held weather's form ID; on `kPostLoadGame` a
+  loaded sky whose override is that weather counts as held again, and the
+  member's next pass keeps it while it still follows that weather or releases
+  it. `kNewGame` and `kPreLoadGame` forget the held weather.
+- Following and stopping are logged at info; clock moves, weather holds,
+  releases, and a stale leader at debug.
 
 ## Collision
 
@@ -280,6 +375,13 @@ server's `max_players_per_address` need it raised.
   stagger, and age.
   A bot is placed only while it follows a target in the world, so its hits pass
   the server's checks only then.
+- `share on|off` sets the party's [shared weather and time](#shared-weather-and-time)
+  as its leader. `sky <hour> [weather] [class]` makes a leading bot send
+  `PartyEnvironment` with that hour every 5 s while the party shares them, the
+  hour running at timescale 20, and while the bot is outdoors (in the target's
+  worldspace) a `Skyrim.esm` weather by hex form ID and its class; `sky off`
+  stops. A bot in another's party prints the leader's weather and time when its
+  place or weather changes, and `status` shows both.
 - A bot reconnects 5 s after losing its connection, except after a close that
   would refuse it again or take its session from a new holder (protocol
   mismatch, name taken or invalid, replaced, banned, kicked).
@@ -289,6 +391,10 @@ server's `max_players_per_address` need it raised.
 1. A player's maximum health is `GetPermanentActorValue(kHealth)` plus
    `GetActorValueModifier(kTemporary, kHealth)`, so fortify effects count.
    Not checked in the disassembly or in game.
+2. SKSE calls the serialization save callback on the main thread, and the load
+   callbacks before `kPostLoadGame`. A save off the main thread records
+   nothing, and its load gets its own weather back only when a script
+   releases the override.
 
 ## Acceptance criteria
 
@@ -300,8 +406,8 @@ server's `max_players_per_address` need it raised.
    refused because the party is full.
 3. A member who loses health shows a shorter bar on every other member's
    panel within about half a second.
-4. Each member's level stands after its name and its race's mark before it
-   on the panel at any distance, and a level-up shows on the other members'
+4. Each member's level stands at the end of its name line and its race's mark
+   before it on the panel at any distance, and a level-up shows on the other members'
    panels.
 5. A member leaving or removed disappears from every panel; the removed
    member is told. When one member would be left, the party ends for it too.
@@ -333,6 +439,16 @@ server's `max_players_per_address` need it raised.
 15. A member's actor and mount block the local player, stop the player's
     arrows, and are blocked by a walking NPC; a player outside the party,
     and a member after leaving or being removed, is walked through.
+16. The leader's party manager has a shared weather and time switch, on for a
+    new party. With it on, a member joining at another hour has the leader's
+    hour within a few seconds; the leader sleeping 8 hours moves every
+    member's clock 8 hours on; a member 30 minutes ahead is set back.
+17. With it on and both outdoors in the same worldspace, a member sees the
+    leader's weather and its changes; with the leader indoors, in another
+    worldspace, or the switch off, the member's own weather returns. A member
+    without the leader's weather mod gets a vanilla weather of the same kind.
+18. A member who saves while holding the leader's weather and loads that save
+    outside a party gets its own weather back.
 
 ## Known limitations
 
@@ -352,3 +468,12 @@ server's `max_players_per_address` need it raised.
 - The client's invitation seconds count from its arrival with the server's
   default `party.invite_seconds`; a server configured otherwise expires the
   invitation at its own time.
+- A member who sleeps or waits past 2 hours is moved on to the leader's hour
+  the next day, so its world gains up to a day: needs, timers, and respawns
+  count it.
+- A member's clock jump skips what a wait would simulate, such as health
+  regeneration over the hours.
+- A save loaded without PlayerHub keeps the leader's weather it was saved with
+  until a script releases the sky's override.
+- Members with different timescales drift between messages and are pulled back
+  in small steps every 5 s.

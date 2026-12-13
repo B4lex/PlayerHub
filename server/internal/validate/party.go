@@ -29,8 +29,24 @@ func party(m *pb.ClientMessage) (bool, error) {
 		v := body.PartyVitals
 		return true, checkParty(v.GetSessionId() == 0 && v.GetHealth() <= MaximumPartyHealth &&
 			v.GetMaximumHealth() <= MaximumHealthPoints)
+	case *pb.ClientMessage_PartyEnvironment:
+		return true, checkParty(PartyEnvironment(body.PartyEnvironment))
 	}
 	return false, nil
+}
+
+// PartyEnvironment checks the leader's hour, and its weather, which only an outdoor leader has.
+func PartyEnvironment(e *pb.PartyEnvironment) bool {
+	hour := e.GetHour()
+	if !finite(hour) || hour < 0 || hour >= 24 ||
+		e.GetWeatherClass() < pb.WeatherClass_WEATHER_CLASS_NONE ||
+		e.GetWeatherClass() > pb.WeatherClass_WEATHER_CLASS_SNOW {
+		return false
+	}
+	if e.GetWorldspace() == nil {
+		return e.GetWeather() == nil && e.GetWeatherClass() == pb.WeatherClass_WEATHER_CLASS_NONE
+	}
+	return formRef(e.GetWorldspace()) && optionalFormRef(e.GetWeather())
 }
 
 func checkParty(ok bool) error {

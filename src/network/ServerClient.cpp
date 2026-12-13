@@ -1234,11 +1234,19 @@ namespace Network
         }
     }
 
-    void PublishPartySettings(bool a_friendlyFire)
+    void PublishPartySettings(bool a_friendlyFire, bool a_sharedWeatherTime)
     {
         if (IsConnected())
         {
-            Send(Wire::EncodePartySettings(a_friendlyFire));
+            Send(Wire::EncodePartySettings(a_friendlyFire, a_sharedWeatherTime));
+        }
+    }
+
+    void PublishPartyEnvironment(const Multiplayer::PartyEnvironment& a_environment)
+    {
+        if (IsConnected())
+        {
+            Send(Wire::EncodePartyEnvironment(a_environment));
         }
     }
 

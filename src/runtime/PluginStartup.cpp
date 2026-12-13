@@ -29,6 +29,7 @@
 #include "runtime/RemoteActorActivation.h"
 #include "runtime/VanillaIntro.h"
 #include "sync/SyncCoordinator.h"
+#include "sync/environment/SkyControl.h"
 #include "sync/equipment/EquipmentSync.h"
 #include "sync/look/DefaultLook.h"
 #include "sync/party/PartySync.h"
@@ -112,6 +113,7 @@ namespace PluginStartup
         PlayerGraphEventHook::Install();
         GameReverbHook::Install();
         UI::Overlay::Install();
+        SkyControl::RegisterSerialization();
 
         SKSE::GetMessagingInterface()->RegisterListener([](SKSE::MessagingInterface::Message* a_message) {
             switch (a_message->type)
@@ -127,16 +129,19 @@ namespace PluginStartup
                     VanillaIntro::OnNewGame(a_message->data);
                     PoseWindow::ReleaseHolds("new-game");
                     PlayerDown::ForgetProtection();
+                    SkyControl::ForgetHeldWeather();
                     break;
                 case SKSE::MessagingInterface::kPreLoadGame:
                     PoseWindow::ReleaseHolds("game-load");
                     PresenceSync::OnGameLoadStarted();
                     VanillaIntro::OnGameLoadStarted();
                     PlayerDown::ForgetProtection();
+                    SkyControl::ForgetHeldWeather();
                     break;
                 case SKSE::MessagingInterface::kPostLoadGame:
                     VanillaIntro::OnGameLoaded();
                     PartySync::OnGameLoaded();
+                    SkyControl::OnGameLoaded();
                     break;
                 case SKSE::MessagingInterface::kSaveGame:
                     // Dispatched before the engine writes the save.

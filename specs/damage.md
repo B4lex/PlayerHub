@@ -507,7 +507,7 @@ sets the health damage modifier (`Actor::healthModifiers`) directly to minus
 the maximum and marks the cached health stale (ID 38483, SE 37534), as
 `ModActorValue` does, so health stays at 0 against regeneration, which runs
 while the player is alive, and against hits, and peers' party bars stay empty
-[under the down mark](ui-overlay.md#party-panel).
+[beside the down mark](ui-overlay.md#party-panel).
 Hits while down queue kills that the hook drops. At the end `PlayerDown` clears
 the bit, unless a paralysis effect still holds the paralysis actor value, and
 restores health through `ModActorValue` to `kGetUpHealthShare` (10%) of

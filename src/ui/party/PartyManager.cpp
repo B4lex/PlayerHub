@@ -46,11 +46,28 @@ namespace UI
         if (PartySync::CopyView(revision, view))
         {
             requestedFriendlyFire.reset();
+            requestedSharedWeatherTime.reset();
         }
         if (!view.localLeader)
         {
             Close();
         }
+    }
+
+    bool PartyManager::DrawSwitch(Text::ID a_label, Text::ID a_hint, const char* a_id, bool& a_on)
+    {
+        const auto& style = ImGui::GetStyle();
+        ImGui::Dummy(ImVec2{ 0.0F, style.ItemSpacing.y });
+        const auto right = ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x;
+        ImGui::AlignTextToFramePadding();
+        const auto* hint = Text::GetCString(a_hint);
+        ImGui::TextUnformatted(Text::GetCString(a_label));
+        ImGui::SetItemTooltip("%s", hint);
+        ImGui::SameLine();
+        ImGui::SetCursorPosX(right - Controls::GetToggleWidth());
+        const bool changed = Controls::Toggle(a_id, a_on);
+        ImGui::SetItemTooltip("%s", hint);
+        return changed;
     }
 
     void PartyManager::DrawFriendlyFire()
@@ -59,22 +76,23 @@ namespace UI
         {
             return;
         }
-        const auto& style = ImGui::GetStyle();
-        ImGui::Dummy(ImVec2{ 0.0F, style.ItemSpacing.y });
-        const auto right = ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x;
-        ImGui::AlignTextToFramePadding();
-        const auto* hint = Text::GetCString(Text::ID::kPartyFriendlyFireHint);
-        ImGui::TextUnformatted(Text::GetCString(Text::ID::kPartyFriendlyFire));
-        ImGui::SetItemTooltip("%s", hint);
-        ImGui::SameLine();
-        ImGui::SetCursorPosX(right - Controls::GetToggleWidth());
         bool on = requestedFriendlyFire.value_or(view.friendlyFire == Multiplayer::FriendlyFire::kOn);
-        if (Controls::Toggle("##PartyFriendlyFire", on))
+        if (DrawSwitch(Text::ID::kPartyFriendlyFire, Text::ID::kPartyFriendlyFireHint, "##PartyFriendlyFire", on))
         {
             requestedFriendlyFire = on;
             PartySync::SetFriendlyFire(on);
         }
-        ImGui::SetItemTooltip("%s", hint);
+    }
+
+    void PartyManager::DrawSharedWeatherTime()
+    {
+        bool on = requestedSharedWeatherTime.value_or(view.sharedWeatherTime);
+        if (DrawSwitch(Text::ID::kPartySharedWeatherTime, Text::ID::kPartySharedWeatherTimeHint,
+                "##PartySharedWeatherTime", on))
+        {
+            requestedSharedWeatherTime = on;
+            PartySync::SetSharedWeatherTime(on);
+        }
     }
 
     void PartyManager::Draw()
@@ -97,5 +115,6 @@ namespace UI
         }
         ImGui::SetCursorPosY((std::max)(titleBottom, ImGui::GetCursorPosY()));
         DrawFriendlyFire();
+        DrawSharedWeatherTime();
     }
 }

@@ -17,6 +17,13 @@ const help = `Party:
   say <text>                  write to the party chat
 Combat:
   ff on|off                   turn the party's friendly fire on or off; only the leader may
+Weather and time:
+  share on|off                turn the party's shared weather and time on or off; only the leader may
+  sky <hour> [weather] [class]
+                              as the leader, send this hour every 5 s, running at timescale 20,
+                              and while outdoors a Skyrim.esm weather (hex form ID) and its class
+                              (pleasant|cloudy|rainy|snow); the leader's received weather is printed
+  sky off                     stop sending
   hit [name] <share> [melee|bash|arrow|spell] [power]
                               hit the target, or the named member, for a share of a reference
                               enemy's health (0.2 is a fifth; a spell's is fire damage);
@@ -73,7 +80,8 @@ func (s *shared) botAt(arg string) *bot {
 }
 
 func (b *bot) command(name string, args []string) {
-	if b.conn == nil && name != "status" && name != "follow" && name != "target" && name != "health" && name != "drain" {
+	if b.conn == nil && name != "status" && name != "follow" && name != "target" && name != "health" && name != "drain" &&
+		name != "sky" {
 		b.say("not connected")
 		return
 	}
@@ -111,6 +119,15 @@ func (b *bot) command(name string, args []string) {
 			return
 		}
 		b.setFriendlyFire(on)
+	case "share":
+		on, ok := parseSwitch(args)
+		if !ok {
+			b.say("usage: share on|off")
+			return
+		}
+		b.setSharedWeatherTime(on)
+	case "sky":
+		b.skyCommand(args)
 	case "hit":
 		b.hitCommand(args)
 	case "health":
@@ -189,6 +206,12 @@ func (b *bot) status() {
 		b.say("no party")
 	} else {
 		b.say("%s", b.describeParty(0, ""))
+	}
+	if b.sky.set {
+		b.say("sends hour %.2f, weather %X %s", b.sky.hour, b.sky.weather, weatherClassName(b.sky.class))
+	}
+	if b.leaderEnvironment != nil {
+		b.say("leader's weather and time: %s", describeEnvironment(b.leaderEnvironment))
 	}
 	if b.received != nil {
 		b.say("holds an invitation from %s", b.received.GetSender().GetName())

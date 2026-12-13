@@ -791,7 +791,8 @@ namespace Network::Wire
                 .leader = a_state.leader,
                 .change = static_cast<Multiplayer::PartyChange>(a_state.change),
                 .subject = a_state.subject,
-                .friendlyFire = static_cast<Multiplayer::FriendlyFire>(a_state.friendly_fire) };
+                .friendlyFire = static_cast<Multiplayer::FriendlyFire>(a_state.friendly_fire),
+                .sharedWeatherTime = a_state.shared_weather_time };
             if (result.id == 0)
             {
                 if (a_state.members_count != 0 || a_state.leader != 0)
@@ -1796,11 +1797,29 @@ namespace Network::Wire
         return EncodeClientMessage(playerhub_v1_ClientMessage_party_vitals_tag, playerhub_v1_PartyVitals_fields, &vitals);
     }
 
-    std::string EncodePartySettings(bool a_friendlyFire)
+    std::string EncodePartySettings(bool a_friendlyFire, bool a_sharedWeatherTime)
     {
-        playerhub_v1_PartySettings settings{ a_friendlyFire };
+        playerhub_v1_PartySettings settings{ a_friendlyFire, a_sharedWeatherTime };
         return EncodeClientMessage(
             playerhub_v1_ClientMessage_party_settings_tag, playerhub_v1_PartySettings_fields, &settings);
+    }
+
+    std::string EncodePartyEnvironment(const Multiplayer::PartyEnvironment& a_environment)
+    {
+        if (!Multiplayer::IsValidPartyEnvironment(a_environment))
+        {
+            return {};
+        }
+        playerhub_v1_PartyEnvironment environment = playerhub_v1_PartyEnvironment_init_zero;
+        environment.hour = a_environment.hour;
+        environment.weather_class = static_cast<playerhub_v1_WeatherClass>(a_environment.weatherClass);
+        if (!WriteOptionalFormReference(a_environment.worldspace, environment.has_worldspace, environment.worldspace)
+            || !WriteOptionalFormReference(a_environment.weather, environment.has_weather, environment.weather))
+        {
+            return {};
+        }
+        return EncodeClientMessage(
+            playerhub_v1_ClientMessage_party_environment_tag, playerhub_v1_PartyEnvironment_fields, &environment);
     }
 
     std::string EncodeHit(const Multiplayer::Hit& a_hit)
@@ -2519,6 +2538,24 @@ namespace Network::Wire
                 return Multiplayer::PartyEvent{ Multiplayer::PartyVitals{ .session = vitals.session_id,
                     .health = static_cast<std::uint16_t>(vitals.health),
                     .maximumHealth = vitals.maximum_health } };
+            }
+            case playerhub_v1_ServerMessage_party_environment_tag:
+            {
+                const auto& environment = message.message.party_environment;
+                Multiplayer::PartyEnvironment result{ .hour = environment.hour };
+                if (environment.weather_class < playerhub_v1_WeatherClass_WEATHER_CLASS_NONE
+                    || environment.weather_class > playerhub_v1_WeatherClass_WEATHER_CLASS_SNOW
+                    || !ReadOptionalFormReference(environment.has_worldspace, environment.worldspace, result.worldspace)
+                    || !ReadOptionalFormReference(environment.has_weather, environment.weather, result.weather))
+                {
+                    return std::unexpected("party environment");
+                }
+                result.weatherClass = static_cast<Multiplayer::WeatherClass>(environment.weather_class);
+                if (!Multiplayer::IsValidPartyEnvironment(result))
+                {
+                    return std::unexpected("party environment");
+                }
+                return Multiplayer::PartyEvent{ std::move(result) };
             }
             case playerhub_v1_ServerMessage_hit_tag:
                 return ReadHit(message.message.hit);

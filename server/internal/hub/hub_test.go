@@ -333,6 +333,19 @@ func describe(m *pb.ServerMessage) string {
 			s += fmt.Sprintf("/%d", body.PartyVitals.MaximumHealth)
 		}
 		return s
+	case *pb.ServerMessage_PartyEnvironment:
+		e := body.PartyEnvironment
+		s := fmt.Sprintf("environment %g", e.Hour)
+		if e.Worldspace != nil {
+			s += fmt.Sprintf(" in %x", e.Worldspace.FormId)
+		}
+		if e.Weather != nil {
+			s += fmt.Sprintf(" weather %x", e.Weather.FormId)
+		}
+		if e.WeatherClass != pb.WeatherClass_WEATHER_CLASS_NONE {
+			s += " " + strings.ToLower(strings.TrimPrefix(e.WeatherClass.String(), "WEATHER_CLASS_"))
+		}
+		return s
 	case *pb.ServerMessage_Hit:
 		return describeHit(body.Hit)
 	case *pb.ServerMessage_Roster:
@@ -383,6 +396,9 @@ func describeParty(state *pb.PartyState) string {
 		s += " ff-off"
 	case pb.FriendlyFire_FRIENDLY_FIRE_UNAVAILABLE:
 		s += " ff-unavailable"
+	}
+	if !state.SharedWeatherTime {
+		s += " shared-off"
 	}
 	return s
 }

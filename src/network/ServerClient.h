@@ -120,7 +120,8 @@ namespace Network
     void PublishPartyLeave();
     void PublishPartyKick(Multiplayer::SessionID a_session);
     void PublishPartyVitals(std::uint16_t a_health, std::uint32_t a_maximumHealth);
-    void PublishPartySettings(bool a_friendlyFire);
+    void PublishPartySettings(bool a_friendlyFire, bool a_sharedWeatherTime);
+    void PublishPartyEnvironment(const Multiplayer::PartyEnvironment& a_environment);
     void PublishHit(const Multiplayer::Hit& a_hit);
 
     [[nodiscard]] std::string GetServerKey();

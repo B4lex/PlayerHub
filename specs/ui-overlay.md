@@ -59,7 +59,9 @@ src/ui/
   trade/TradePrompt           # a trade invitation waiting for an answer, answered by its keys
   party/PartyPrompt           # a party invitation waiting for an answer, answered by the same keys
   party/PartyPanel            # the party's members, leader, offline and down state, and health on the left edge
-  party/RacePortrait          # a party member's race mark in a framed disc
+  party/HealthBar             # a party member's health bar, drawn by its own pixel shader
+  party/RacePortrait          # a party member's race, offline, or down mark
+  party/PartyShadow           # the smoke shape behind the party panel's rows, drawn by its own pixel shader
   party/PartyManage           # the framed party panel's buttons
   party/PartyManager          # party manager: the leader's window over the open chat
   party/PartyPosition         # the party panel's corner, the drag that moves it, saving it
@@ -76,9 +78,8 @@ src/ui/
   widgets/TextShadow          # soft shadow under drawn text, from copies of its vertices
   widgets/PromptLine          # a centered line of measured text pieces, for the invitation prompts
   preview/ItemPreview         # 3D item model, spinning and turned by dragging, and cached thumbnails
-  render/GPU                  # frame target, runtime-compiled full-screen passes, image blend modes
+  render/GPU                  # frame target, runtime-compiled full-screen passes, image blend modes, shaded draws
   render/Backdrop             # the game's frame blurred and darkened behind a full-screen window
-  render/HealthTexture        # the health bar's fill, wisps, and grain bands, generated once on the CPU
 src/sync/chat/ChatSync        # send to a target and why it failed, the server's rejections, lines to display
 src/sync/chat/ChatRoster      # connected players by name, completion, mentions in a line, whisper partners, the list's copy, the server's roles and their marks
 src/sync/chat/ChatComposer    # send target, the mention at the caret, name list, notes, sent lines
@@ -176,8 +177,13 @@ at most once a frame however many callers ask for it.
 - `GPU` (`ui/render/GPU`) holds what the overlay's own GPU passes share: the
   frame target, its texture, and the scene (`GetFrame`), render targets,
   pixel shaders compiled at runtime by `D3DCompile` (`vs_4_0`, `ps_4_0`, from
-  the `d3dcompiler_47.dll` the plugin already links), and `AddImage` with an
-  opaque or premultiplied blend callback. `PassScope` draws full-screen
+  the `d3dcompiler_47.dll` the plugin already links), `AddImage` with an
+  opaque or premultiplied blend callback, and `AddShaded`, a rectangle in a
+  draw list drawn by a caller's pixel shader under Dear ImGui's vertex shader
+  and blending, with up to `kShadedConstantBytes` of constants in `b0`. Its
+  callbacks bind the shader and constants, let the backend reset its state,
+  and put back the `b0` buffer, which the backend neither uses nor restores.
+  `PassScope` draws full-screen
   triangles from `SV_VertexID` and on leaving restores every pipeline state it
   touched, since the engine tracks what it bound.
 - A multisampled back buffer, a shader that does not compile, or textures or
@@ -301,9 +307,10 @@ any size with the other glyphs and they stay sharp at every scale:
 | U+E00E, U+E00F | The Ko-fi cup and its heart, of the [community links](#community-links) |
 | U+E010 to U+E020 | The move, resize, and text [cursors](#cursor) |
 | U+E021 | The leader's crown of the [party panel](#party-panel) |
-| U+E022 | The offline mark of the [party panel](#party-panel) |
-| U+E023 | The down mark of the [party panel](#party-panel) |
+| U+E022 | The offline mark of the [party panel](#party-panel)'s portrait |
+| U+E023 | The down mark of the [party panel](#party-panel)'s portrait |
 | U+E024 to U+E02E | The race marks of the [party panel](#party-panel), the last for an unknown race |
+| U+E02F | The star before a member's level on the [party panel](#party-panel) |
 | U+E030 | The submenu chevron of the [player menu](#player-menu) |
 
 - `assets/logo/generate.py`, run with `uv run --script`, builds the font with
@@ -385,7 +392,9 @@ the player reads or acts in. Non-goal: an opacity per window.
   the trade prompt and the display name hint), [notices](#notices), and
   Dear ImGui's popups, lists, and tooltips, with the chat's name list and
   notes, which take the popup color. A popup or child over a window covers
-  more than either alone.
+  more than either alone. The [party panel](#party-panel)'s shadow
+  (`PartyShadow::Draw`) scales its alpha by it
+  (`Theme::GetBackgroundOpacity`) without the blur.
 - Not affected: the [status panel](#status-panel) and the closed chat's
   recent lines, which stay on screen over the game while the overlay is not
   in use and have only a text shadow; the trade cells' wells and thumbnail
@@ -415,7 +424,7 @@ overlay windows behind a surface.
   or tooltip over an overlay window shows the game blurred where the window
   is, not the window. Child windows that take the popup color, such as the
   chat's name list and notes, are not blurred, since the window they are in
-  is. The status panel is not blurred.
+  is.
 - While the full-screen backdrop is drawn in the same frame, the blur is
   tinted as it is (`Blur::tint`), so a surface over the trade window matches
   what is around it.
@@ -1592,8 +1601,8 @@ while the menu is open.
   inside it, which reports a whisper for each to handle.
 - It starts with the roster's name in the heading face and the accent,
   followed on its line by the level (`kPlayerMenuLevel`) in the smaller
-  secondary size (`kSecondaryTextScale`), none at level zero. Below come the
-  player's [role](#roles) badge when it has one and a line naming the
+  secondary size (`kSecondaryTextScale`) on the name's baseline, none at
+  level zero. Below come the player's [role](#roles) badge when it has one and a line naming the
   player's place after the [logo](#logo) font's location pin, or that the
   place is unknown when it does not resolve locally, or that the player is
   out of the world (`kPlayerMenuOutOfWorld`). The items follow: whisper,
@@ -1941,56 +1950,74 @@ the game thread. The [player menu](#party-items) and the
 - `PartyPanel` draws while the player is in a party, in a game
   (`GameSession::IsInGame`) with the world on screen (`IsGameViewShown`). It
   stands at its [position](#party-panel-position), in the [themed](#theme)
-  faces: names in `Fonts::GetHeading`, the rest in `Fonts::GetText`, over the
-  [status panel](#status-panel)'s text shadow.
+  faces: names in `Fonts::GetHeading`, the rest in `Fonts::GetText`, with no
+  text shadow.
 - One row per other member, leader first, in joining order; the local
   player is left out (`PartySync::Member::local`). The leader's name stands
   after the logo font's crown, so a panel with no crown tells the local
-  player that it leads. A disconnected member's line starts with the offline
-  mark, before the crown; framed, a tooltip on it says the member is offline.
-  A connected member at 0 health, which in a party means
-  [down](damage.md#down), has the down mark there instead, with a tooltip
-  saying the member is down.
+  player that it leads.
   A member's [role](#roles) mark stands before its name, as in the
   [player list](#player-list): the roster's role for a connected member whose entry has the same session, else the one its
   `PartyState` identity carries, looked up again only when the party's or
   the roster's revision changes. A disconnected member's name, crown, and
-  role mark look as a connected member's; only the offline mark sets the
-  row apart, as the down mark does. After the name is the member's
-  [level](party.md#level-and-race) (`kPlayerMenuLevel`), as in the
-  [player menu](#player-menu)'s heading, none at level zero. Each row
+  role mark look as a connected member's; only the portrait's offline mark
+  and the empty bar set the row apart. The member's [level](party.md#level-and-race) (none at level
+  zero) ends the name line as the logo font's star in the [accent](#theme)
+  followed by the number on the name's baseline, without the label the
+  [player menu](#player-menu)'s heading uses; without the logo font the
+  number stands alone. It is right-aligned to the health bar's end; a name line that would reach it pushes it right. It is not part of the name's
+  clickable label. Each row
   starts with the member's race portrait (`RacePortrait`), the logo font's
   mark for the member's [race](party.md#level-and-race) in the
-  [accent](#theme), dimmed for a disconnected member. Only the ten
+  [accent](#theme). A disconnected member shows the offline mark there
+  instead, and a connected member at 0 health, which in a party means
+  [down](damage.md#down), the down mark; both are dimmed rather than in the
+  accent, and framed, a tooltip on the portrait names the state. Only the ten
   playable races of `Skyrim.esm` have marks (`kRaceGlyphs`); any other
   race, or none before the member's appearance, shows the unknown mark,
   since a modded race has no known vanilla counterpart. The portrait spans
-  the name line and the health bar under it, which starts under the
-  portrait's edge; the health text centers on the part of the bar outside
-  it. The bar follows `PartyVitals` ([Party](party.md#health)), without
-  health for a disconnected member. Over a connected member's bar is its
-  health in points over its `maximum_health`, or in percent while that is
-  0, at least 1 while any health is left; points come from the per mille
-  share, so they can be off by the sending step. When health drops, the
-  lost part stays on the bar for `kTrailHoldSeconds`, restarted by each
+  the name line and the health bar under it, which both start after it.
+  Unframed, the panel has no background of its own; behind its rows
+  `PartyShadow::Draw` lays one dark shape that all rows share, at `kAlpha`
+  of the [background opacity](#background-opacity) where it is darkest: a
+  soft profile around the portraits' column (solid out to `kSolidShare` of
+  the portrait's radius, soft out to `kSoftShare`), and from the column a
+  band with the same profile across, behind the name lines and the bars,
+  fading out linearly to `kShadowBarShare` of the bar's length (in
+  `PartyPanel`). Across, a point's distance from the rows lies `kJoin` of the
+  way from the nearest portrait centre's to the column's, so the gaps between
+  rows fill with a slight waist; two rows' distances blend where they meet
+  (`kRowBlendShare`), since a sharp switch would show a seam along the gap.
+  Domain-warped value noise (`kWarpShare`, `kNoiseCellFonts`) moves where
+  each point samples the shape, so its outline billows like smoke with no
+  hard edge. A pixel shader evaluates the shape and the noise for each pixel
+  of one rectangle (`GPU::AddShaded`), so the CPU does no per-pixel or
+  per-row work and nothing is cached between passes; the noise lies in the
+  panel's own space, so it moves with the panel. The rows are taken as evenly
+  spaced, so the shader needs only the first row, their pitch, and the last.
+  The rows draw first into the upper of two draw list channels, so the
+  shadow, drawn into the lower one from their portraits' positions, lies
+  under them. While the shader is unavailable the panel has no shadow.
+  It ignores the panel window's clip, which ends near the rows. The bar follows
+  `PartyVitals` ([Party](party.md#health)), without health for a
+  disconnected member, and shows no numbers. `HealthBar::Draw` draws it as
+  one rectangle whose pixel shader (`GPU::AddShaded`) lays every layer for
+  each pixel: a soft shadow dropped below the track; in the track the dark
+  back, the lost part, the fill, grain over both, a line
+  on the fill's leading edge, shading along the top and bottom edges and
+  toward both ends, and highlight lines along the fill that fade out over
+  the ends. Each layer's ends cover a pixel by their exact share, so a
+  fill that ends between pixels is antialiased without a mesh. The grain is
+  hashed from the bar's own pixels, shifted per member by its session
+  (`FindSeed`), so nothing is generated or uploaded ahead and bars side by
+  side differ. Sizes follow the font size; the track's position and size
+  are whole pixels. While the shader is unavailable, plain rectangles draw
+  the back, the lost part, and the fill. When health drops,
+  the lost part stays on the bar for `kTrailHoldSeconds`, restarted by each
   further drop, and then drains toward the health, faster the more is left
   (`kTrailDrainRate`, at least `kTrailDrainMinimum` per second); a rise
   shows at once. The panel keeps this per session (`UpdateTrails`), only in
   passes it draws, over clamped frame time.
-  The fill and the lost part are textured from `HealthTexture`'s bands,
-  one period stretched over the whole track, so the texture does not stretch
-  as health changes. The fill's band and a wisps band laid over it scroll
-  toward the bar's right end at their own speeds
-  (`kFillFlowPeriodsPerSecond`, `kWispFlowPeriodsPerSecond`) by
-  `ImGui::GetTime`, each member from a phase of its session
-  (`FindPhase`) so bars do not move in step; the lost part stays still.
-  Each band holds two periods of noise that repeats along x, so a scroll
-  offset that wraps shows the same texels and needs no repeating sampler,
-  which the DX11 backend does not set. `HealthTexture::Load` generates them from noise once, after the
-  backends start (`Overlay`), and registers them with
-  `ImGui::RegisterUserTexture` for the DX11 backend to upload with the
-  font atlas, so no texture file ships and no frame regenerates them; before
-  `Load` the bar draws no health.
 - Nothing is drawn outside a party, and the panel costs a revision compare
   per frame; in a party, the roster's too.
 - Without the open [chat](#chat), the panel has no background, takes no
@@ -1998,9 +2025,9 @@ the game thread. The [player menu](#party-items) and the
   frame, so a trade covers it.
 - While the chat is open, not docked in a trade or showing the player manager
   alone, the panel is framed as the chat is ([Menu frame](#menu-frame)), over
-  the theme's window background, with buttons in one row under the rows
-  inside the frame, centered together on the rows' width as laid out in the
-  same pass. The rows keep their place on screen: the frame grows around
+  the theme's window background instead of the shadow, with buttons in one
+  row under the rows inside the frame, centered together on the rows' width
+  as laid out in the same pass. The rows keep their place on screen: the frame grows around
   them and down to the buttons. `ChatWindow`, registered before the panel,
   calls `FramePartyPanel` in each pass it draws open, and the panel draws framed
   only in a pass that asked. On the pass it gains the frame it lays out but is
@@ -2018,10 +2045,10 @@ the game thread. The [player menu](#party-items) and the
   without confirmation: the leader leaving is what ends the party
   ([Party](party.md#membership)).
 - Framed for the leader (`PartySync::View::localLeader`), each member's row
-  ends in a close icon (`Controls::IconButton` at the name line's height),
-  at the health bar's right end or after a name line that reaches past it,
-  with a tooltip saying what it does. A click removes the member at once
-  (`PartySync::Kick`), offline too. Members see no icon.
+  ends in a close icon (`Controls::IconButton` at the name line's height)
+  after the health bar's end, centered on the bar, so the name line keeps its
+  width for the level, with a tooltip saying what it does. A click removes the member at
+  once (`PartySync::Kick`), offline too. Members see no icon.
 - Framed, a member's mark and name act as a sender's name does in the
   chat's lines: under the cursor a connected member's name is underlined and
   a click whispers it, and a right click opens its
@@ -2065,16 +2092,21 @@ the game thread. The [player menu](#party-items) and the
 ### Party manager
 
 The leader's window for managing the party, over the open chat. It holds a
-title with a close button and, while the server allows party damage, the
-[friendly fire](party.md#friendly-fire) switch.
+title with a close button, the [friendly fire](party.md#friendly-fire) switch
+while the server allows party damage, and below it the
+[shared weather and time](party.md#shared-weather-and-time) switch.
 
-- The switch row (`DrawFriendlyFire`) has the label on the left, a
-  `Controls::Toggle` (`##PartyFriendlyFire`) at the right edge; hovering
-  either shows a hint saying what friendly fire does. It is hidden while
-  `View::friendlyFire` is `UNAVAILABLE`. A click calls
-  `PartySync::SetFriendlyFire` and shows the requested value until the next
-  copied view (`requestedFriendlyFire`), so it does not flick back while the
-  server answers.
+- Each switch row (`DrawSwitch`) has the label on the left and a
+  `Controls::Toggle` at the right edge; hovering either shows a hint saying
+  what the setting does. A click shows the requested value until the next
+  copied view, so it does not flick back while the server answers.
+- Friendly fire (`DrawFriendlyFire`, `##PartyFriendlyFire`) is hidden while
+  `View::friendlyFire` is `UNAVAILABLE`; a click calls
+  `PartySync::SetFriendlyFire` (`requestedFriendlyFire`).
+- Shared weather and time (`DrawSharedWeatherTime`,
+  `##PartySharedWeatherTime`) always shows and follows
+  `View::sharedWeatherTime`; a click calls `PartySync::SetSharedWeatherTime`
+  (`requestedSharedWeatherTime`).
 
 - `PartyManager` draws it and `ChatWindow` places and begins it as it does
   the [player manager](#player-manager) (`BeginManager`, `##PartyManager`):
