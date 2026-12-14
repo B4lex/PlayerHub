@@ -141,6 +141,7 @@ namespace PluginStartup
                 case SKSE::MessagingInterface::kPreLoadGame:
                     PoseWindow::ReleaseHolds("game-load");
                     PresenceSync::OnGameLoadStarted();
+                    EnemyMirror::OnGameLoadStarted();
                     VanillaIntro::OnGameLoadStarted();
                     PlayerDown::ForgetProtection();
                     SkyControl::ForgetHeldWeather();

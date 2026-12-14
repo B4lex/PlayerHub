@@ -454,6 +454,14 @@ namespace EnemyMirror
         }
     }
 
+    void OnGameLoadStarted()
+    {
+        if (GameThread::IsAuthoritative())
+        {
+            ReleaseForLoad("save load");
+        }
+    }
+
     void OnGameSave()
     {
         if (!GameThread::Require("EnemyMirror::OnGameSave"))

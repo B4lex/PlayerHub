@@ -89,7 +89,8 @@ different builds stay comparable.
    nothing advances in the main menu or while paused; otherwise
    `SyncCoordinator::OnPausedFrame`, where a party leader keeps its shared
    enemies' paused states going and a member releases its held actors when a
-   loading screen opens ([Shared enemies](shared-enemies.md#leader));
+   loading screen opens, unless `kPreLoadGame` already did
+   ([Shared enemies](shared-enemies.md#hold));
 5. calls `Network::UpdateConnectionMonitor` with that delta, or zero when the
    frame did not advance;
 6. calls `VoiceChatSync::Maintain`, also when the frame did not advance, so

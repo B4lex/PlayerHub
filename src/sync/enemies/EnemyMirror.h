@@ -38,6 +38,9 @@ namespace EnemyMirror
     // Game thread: the live stand-in of a_id, which applies its hits on the local player.
     [[nodiscard]] std::optional<Attacker> FindAttacker(Multiplayer::EnemyID a_id);
 
+    // kPreLoadGame, before Skyrim starts tearing the world down.
+    void OnGameLoadStarted();
+
     // Before the save writer runs, and on the first pass after it.
     void OnGameSave();
     void RestoreAfterSave();

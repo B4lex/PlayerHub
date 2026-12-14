@@ -186,9 +186,15 @@ wherever it is, not only near the leader:
   it again once it is back in the process lists.
 - Released, with AI and activation restored as they were, when the player is
   no longer a member (leaving, the party ending, a disconnect, which clears
-  the client's party), and before a loading screen: the `LoadingMenu` opening
-  (from a menu sink on the game thread, else the next paused pass) or a pass
-  out of the world. They are held again after it.
+  the client's party), and before a loading screen. A leader's disconnect
+  with its seat kept does not release them, so a short disconnect does not
+  bring the member's own enemies back for a moment. For a save load the
+  release is SKSE's `kPreLoadGame`, which comes before Skyrim starts
+  unloading the world; the `LoadingMenu` opens inside the load, so releasing
+  the actors there would change them while their cells are being torn down.
+  Other loading screens release them when the `LoadingMenu` opens (from a
+  menu sink on the game thread, else the next paused pass) or on a pass out
+  of the world. They are held again after the load.
 - Around a save, `OnGameSave` restores AI and activation for the save writer
   and the first pass after the save freezes them again.
 
@@ -273,9 +279,9 @@ Each roster enemy with a state gets an `EnemyCopy`:
 - **Pause:** the leader's paused states repeat the last positions, so the
   stand-ins stand still, and replay stops.
 - A new scope removes every stand-in; `EnemyRemove` removes one; leaving the
-  world or a loading screen removes them all and later states spawn them
-  again. Around a save, the stand-ins are excluded from it as remote players
-  are.
+  world, a save load, or a loading screen removes them all and later states
+  spawn them again. Around a save, the stand-ins are excluded from it as
+  remote players are.
 
 ### Replay
 
