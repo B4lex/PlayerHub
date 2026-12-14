@@ -378,8 +378,8 @@ the local player is cut, since the member's `SPELL` hit carries it:
   effect restores nothing when it ends. Logged as `Cut remote spell health
   change on the player` (throttled).
 - `SpellIsolation`'s hit processing hook clears `totalDamage`,
-  `physicalDamage`, and `targetedLimbDamage` of a remote party member's
-  `HitData` on the local player, such as an explosion's own damage, so hit
+  `physicalDamage`, and `targetedLimbDamage` of a remote actor's `HitData` on
+  the local player, such as an explosion's own damage, so hit
   processing skips `DoDamage` (ID 38586 + 0x464 tests them) as for any spell
   hit and keeps the stagger, the hit reaction, and `TESHitEvent` (`Cleared
   remote party member hit damage on the player`, throttled).
@@ -392,6 +392,9 @@ the local player is cut, since the member's `SPELL` hit carries it:
   incoming perk conditions; they are cast with `noHitEffectArt`. A melee
   hit's or arrow's are silent only beside the weapon item that presents them
   ([Weapon items](#weapon-items)); otherwise they keep the vanilla effects.
+
+A [shared enemy's](shared-enemies.md#hits) stand-in's shouts act on the local
+player in the same way, whatever friendly fire says, and on no other actor.
 
 A member's spells and shouts fire natively whatever `[Gameplay]
 ShowSpellEffects` and `ShowShoutEffects` say
@@ -674,7 +677,9 @@ neither (`DamageSync`'s `MayLand`):
   shared enemy as on the player, since the hit's effects carry it.
 - A member's native spell never harms a shared enemy in the leader's world
   (`GameplayPolicy::MayReach`), and an enemy stand-in's spells never affect the
-  member's world (`MayAffectWorld` needs a party member).
+  member's world. Its shouts act on the member natively, as a party member's
+  do ([Native spells](#native-spells)): their push, stagger, and other effects
+  land, and their health damage is cut, since the enemy's hit carries it.
 
 ## Engine assumptions
 

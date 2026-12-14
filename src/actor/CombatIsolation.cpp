@@ -158,7 +158,7 @@ namespace CombatIsolation
             using GameplayPolicy::Source;
             const auto source = a_projectile ? GameplayPolicy::Classify(*a_projectile) : Source::kAttack;
             if (!remoteTarget && GameplayPolicy::MayAffectWorld(source, a_aggressor)
-                && GameplayPolicy::MayReach(source, a_target))
+                && GameplayPolicy::MayReach(source, a_aggressor, a_target))
             {
                 return false;
             }

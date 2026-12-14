@@ -21,7 +21,8 @@ namespace GameplayPolicy
     void Update();
 
     // Whether a remote player's spells, or shouts and powers, cast natively. A party member's
-    // always do; the [Gameplay] settings choose for everyone else.
+    // always do, and so do a shared enemy's stand-in's shouts; the [Gameplay] settings choose
+    // for everyone else.
     [[nodiscard]] bool ShowsSpellEffects(bool a_partyMember);
     [[nodiscard]] bool ShowsSpellEffects(const RE::Actor* a_actor);
     [[nodiscard]] bool ShowsShoutEffects(const RE::Actor* a_actor);
@@ -39,12 +40,16 @@ namespace GameplayPolicy
     [[nodiscard]] Source Classify(RE::TESObjectREFR& a_source);
 
     // Whether a remote actor's source may act on the local world, the player included:
-    // a party member's spell or shout while friendly fire is on, and its heal always.
+    // a party member's spell or shout while friendly fire is on, and its heal always, and a
+    // shared enemy's stand-in's shout.
     [[nodiscard]] bool MayAffectWorld(Source a_source, const RE::Actor* a_actor);
     // Whether a source that may act on the local world may act on this target: a heal only
     // the local player and remote actors, anything else all but a local actor that is not
     // hostile to the player.
     [[nodiscard]] bool MayReach(Source a_source, RE::TESObjectREFR* a_target);
+    // As above for a known caster; a shared enemy's stand-in reaches no actor but the local
+    // player.
+    [[nodiscard]] bool MayReach(Source a_source, const RE::Actor* a_caster, RE::TESObjectREFR* a_target);
     // Whether a native spell fire of a remote actor shows what the spell does.
     [[nodiscard]] bool ShowsNativeFire(const RE::MagicItem* a_spell, const RE::Actor* a_actor);
 }

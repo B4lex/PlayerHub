@@ -170,12 +170,12 @@ namespace SpellIsolation
 
         // A presented effect on a remote actor comes from the source's active effects
         // alone, so a native cast, ability, or enchantment does not add a second copy
-        // or outlast the source's.
+        // or outlast the source's. A shared enemy's effects always show.
         bool IsPresentedElsewhere(
             const RE::Actor& a_caster, const RE::EffectSetting& a_effect, const RE::MagicItem* a_item)
         {
-            return GameplayPolicy::ShowsSpellEffects(&a_caster) && SelfEffects::IsPresented(a_effect)
-                && !EffectPresentation::IsPresentationSpell(a_item);
+            return SelfEffects::IsPresented(a_effect) && !EffectPresentation::IsPresentationSpell(a_item)
+                && (ActorRegistry::IsEnemy(&a_caster) || GameplayPolicy::ShowsSpellEffects(&a_caster));
         }
 
         // A summoned creature or reanimated thrall would be a local actor under the
@@ -231,7 +231,8 @@ namespace SpellIsolation
                     return true;
                 }
             }
-            else if (mayAffectWorld && GameplayPolicy::MayReach(source, a_target->GetTargetStatsObject()))
+            else if (mayAffectWorld
+                && GameplayPolicy::MayReach(source, sourceActor.get(), a_target->GetTargetStatsObject()))
             {
                 return true;
             }
@@ -325,8 +326,8 @@ namespace SpellIsolation
                 : Source::kSpell;
         }
 
-        // A party member's spell hit on the local player keeps its stagger and reaction;
-        // its health damage is the member's synced hit alone. With no damage, hit
+        // A party member's spell hit or a shared enemy's shout hit on the local player keeps
+        // its stagger and reaction; its health damage is the synced hit alone. With no damage, hit
         // processing skips Actor::DoDamage (ID 38586 + 0x464 tests totalDamage, then the
         // limb damage), as it does for an ordinary spell hit.
         void ClearPlayerHealthDamage(const RE::Actor& a_aggressor, RE::HitData& a_hitData)
@@ -369,7 +370,7 @@ namespace SpellIsolation
                     const auto source = ClassifyHit(a_hitData);
                     if (ActorRegistry::IsRegistered(a_target)
                         || !GameplayPolicy::MayAffectWorld(source, aggressor.get())
-                        || !GameplayPolicy::MayReach(source, a_target))
+                        || !GameplayPolicy::MayReach(source, aggressor.get(), a_target))
                     {
                         static std::atomic_uint32_t suppressedCount{ 0 };
                         LogSuppressed(suppressedCount, "HitData", nullptr, a_target);
@@ -447,8 +448,10 @@ namespace SpellIsolation
             static inline REL::Relocation<decltype(Thunk)> _original;
         };
 
-        // The source of the remote explosion whose targets pass runs on this thread.
+        // The source of the remote explosion whose targets pass runs on this thread, and its
+        // actor, which the explosion holds for the call.
         thread_local std::optional<Source> t_remoteExplosionSource;
+        thread_local const RE::Actor* t_remoteExplosionActor{ nullptr };
 
         // The explosion's pass over the references it found (ID 43849, SE 42677):
         // for each, its actor cause, HitData damage and stagger, the enchantment,
@@ -473,9 +476,12 @@ namespace SpellIsolation
                     LogSuppressed(suppressedCount, "ExplosionTargets", a_explosion, nullptr);
                     return;
                 }
+                const auto actor = GetRemoteSourceActor(a_explosion);
                 t_remoteExplosionSource = GameplayPolicy::Classify(*a_explosion);
+                t_remoteExplosionActor = actor.get();
                 PROFILE_HOOK_ORIGINAL(_original(a_explosion));
                 t_remoteExplosionSource.reset();
+                t_remoteExplosionActor = nullptr;
             }
 
             static inline REL::Relocation<decltype(Thunk)> _original;
@@ -545,7 +551,8 @@ namespace SpellIsolation
         {
             if (!IsRemoteProjectile(a_projectile)
                 || (MayAffectWorld(*a_projectile)
-                    && GameplayPolicy::MayReach(GameplayPolicy::Classify(*a_projectile), a_target)))
+                    && GameplayPolicy::MayReach(GameplayPolicy::Classify(*a_projectile),
+                        GetRemoteSourceActor(a_projectile).get(), a_target)))
             {
                 return false;
             }
@@ -923,7 +930,8 @@ namespace SpellIsolation
 
     bool MayKnock(RE::Actor& a_actor)
     {
-        if (!t_remoteExplosionSource || GameplayPolicy::MayReach(*t_remoteExplosionSource, &a_actor))
+        if (!t_remoteExplosionSource
+            || GameplayPolicy::MayReach(*t_remoteExplosionSource, t_remoteExplosionActor, &a_actor))
         {
             return true;
         }

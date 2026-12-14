@@ -1501,6 +1501,24 @@ namespace EquipmentSync
         return a_remote.resolved && a_remote.resolvedRevision == latestRevision ? a_remote.shout : nullptr;
     }
 
+    RE::TESShout* ResolveShoutOrStandIn(const Multiplayer::FormReference& a_reference)
+    {
+        if (a_reference.IsEmpty())
+        {
+            return nullptr;
+        }
+        const auto resolution = ResolveShout(a_reference);
+        if (resolution.form)
+        {
+            return resolution.form;
+        }
+        auto* standIn = GetStandInShout();
+        logs::debug("Equipment sync resolved a shout to its stand-in: shout={}|{:06X} reason={} standIn={:08X}",
+            a_reference.plugin, a_reference.localFormID, resolution.dropReason,
+            standIn ? standIn->GetFormID() : 0);
+        return standIn;
+    }
+
     bool AreHandsSettled(const RemoteState& a_remote)
     {
         const auto latestRevision = a_remote.latest ? a_remote.latest->revision : 0;

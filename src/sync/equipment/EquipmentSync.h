@@ -80,6 +80,9 @@ namespace EquipmentSync
     // The resolved shout of the latest equipment, or its stand-in; null for none or
     // while the latest revision is unresolved.
     [[nodiscard]] RE::TESShout* GetShout(const RemoteState& a_remote);
+    // A shout outside an equipment, such as a shared enemy's, or its stand-in; null when
+    // a_reference is empty.
+    [[nodiscard]] RE::TESShout* ResolveShoutOrStandIn(const Multiplayer::FormReference& a_reference);
 
     [[nodiscard]] bool IsReadyForWeaponDraw(const RemoteState& a_remote);
 }

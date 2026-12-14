@@ -310,6 +310,8 @@ message EnemyInfo {
   // The reference's scale.
   float scale = 8;
   Equipment equipment = 9;
+  // Its magic effects that show on it, as Effects.effects.
+  repeated ActiveEffect effects = 10;
 }
 
 // From the leader: the enemy is no longer shared. Relayed like EnemyInfo.
@@ -332,6 +334,14 @@ enum EnemyFlag {
   ENEMY_FLAG_CAST_RELEASED_RIGHT = 128;
   // Only with ENEMY_FLAG_CASTING_LEFT.
   ENEMY_FLAG_DUAL_CASTING = 256;
+  // As the Checkpoint's shout flags; the others only with ENEMY_FLAG_SHOUTING.
+  ENEMY_FLAG_SHOUTING = 512;
+  ENEMY_FLAG_SHOUT_RELEASED = 1024;
+  // The words a shout charges beyond its first; at most one is set.
+  ENEMY_FLAG_SHOUT_TWO_WORDS = 2048;
+  ENEMY_FLAG_SHOUT_THREE_WORDS = 4096;
+  // Only with ENEMY_FLAG_SHOUT_RELEASED.
+  ENEMY_FLAG_SHOUT_FAILED = 8192;
 }
 
 message EnemyState {
@@ -347,6 +357,8 @@ message EnemyState {
   uint32 flags = 7;
   // The session of the player the enemy fights; 0 for none.
   uint64 target = 8;
+  // The shout it shouts; set exactly with ENEMY_FLAG_SHOUTING.
+  FormRef shout = 9;
 }
 
 // From the leader: the states of the enemies due since the previous batch. Relayed latest-wins.

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "protocol/EffectState.h"
 #include "protocol/EquipmentState.h"
 #include "protocol/FormReference.h"
 #include "protocol/Session.h"
@@ -40,21 +41,50 @@ namespace Multiplayer
         inline constexpr std::uint32_t kCastReleasedLeft = 1U << 6;
         inline constexpr std::uint32_t kCastReleasedRight = 1U << 7;
         inline constexpr std::uint32_t kDualCasting = 1U << 8;
-        inline constexpr std::uint32_t kKnown = (1U << 9) - 1;
+        inline constexpr std::uint32_t kShouting = 1U << 9;
+        inline constexpr std::uint32_t kShoutReleased = 1U << 10;
+        inline constexpr std::uint32_t kShoutTwoWords = 1U << 11;
+        inline constexpr std::uint32_t kShoutThreeWords = 1U << 12;
+        inline constexpr std::uint32_t kShoutFailed = 1U << 13;
+        inline constexpr std::uint32_t kKnown = (1U << 14) - 1;
 
         [[nodiscard]] constexpr bool IsValid(std::uint32_t a_flags) noexcept
         {
-            const auto needs = [a_flags](std::uint32_t a_flag, std::uint32_t a_casting) {
-                return (a_flags & a_flag) == 0 || (a_flags & a_casting) != 0;
+            const auto needs = [a_flags](std::uint32_t a_flag, std::uint32_t a_needed) {
+                return (a_flags & a_flag) == 0 || (a_flags & a_needed) != 0;
             };
+            constexpr auto kWords = kShoutTwoWords | kShoutThreeWords;
             return (a_flags & ~kKnown) == 0 && needs(kCastReleasedLeft, kCastingLeft)
-                && needs(kCastReleasedRight, kCastingRight) && needs(kDualCasting, kCastingLeft);
+                && needs(kCastReleasedRight, kCastingRight) && needs(kDualCasting, kCastingLeft)
+                && needs(kShoutReleased, kShouting) && needs(kWords, kShouting) && needs(kShoutFailed, kShoutReleased)
+                && (a_flags & kWords) != kWords;
+        }
+
+        // The words of a shout, 1 to 3 while shouting, else 0.
+        [[nodiscard]] constexpr std::uint8_t GetShoutWords(std::uint32_t a_flags) noexcept
+        {
+            if ((a_flags & kShouting) == 0)
+            {
+                return 0;
+            }
+            return (a_flags & kShoutThreeWords) != 0 ? 3 : (a_flags & kShoutTwoWords) != 0 ? 2 : 1;
+        }
+
+        [[nodiscard]] constexpr std::uint32_t MakeShoutWords(std::uint8_t a_words) noexcept
+        {
+            return a_words >= 3 ? kShoutThreeWords : a_words == 2 ? kShoutTwoWords : 0;
         }
 
         static_assert(IsValid(kCastingLeft | kCastReleasedLeft | kDualCasting));
         static_assert(!IsValid(kCastReleasedRight | kCastingLeft));
         static_assert(!IsValid(kDualCasting));
-        static_assert(!IsValid(1U << 9));
+        static_assert(IsValid(kShouting | kShoutReleased | kShoutThreeWords | kShoutFailed));
+        static_assert(!IsValid(kShoutReleased));
+        static_assert(!IsValid(kShoutTwoWords));
+        static_assert(!IsValid(kShouting | kShoutFailed));
+        static_assert(!IsValid(kShouting | kShoutTwoWords | kShoutThreeWords));
+        static_assert(!IsValid(1U << 14));
+        static_assert(GetShoutWords(kShouting | MakeShoutWords(2)) == 2 && GetShoutWords(MakeShoutWords(3)) == 0);
     }
 
     // One of the leader's enemies: its identity and look.
@@ -72,6 +102,8 @@ namespace Multiplayer
         float scale{ 1.0F };
         // Without a default outfit, a vampire lord's items, or a shout.
         PlayerEquipment equipment;
+        // Its effects that show on it, as a player's.
+        std::vector<ActiveEffect> effects;
     };
 
     struct EnemyRemove
@@ -93,6 +125,8 @@ namespace Multiplayer
         std::uint32_t flags{ 0 };
         // The player the enemy fights; 0 for none.
         SessionID target{ 0 };
+        // The shout it shouts; set exactly with EnemyFlags::kShouting.
+        FormReference shout;
     };
 
     // The states of the enemies due since the previous batch.
@@ -165,7 +199,7 @@ namespace Multiplayer
             && std::isfinite(a_info.scale) && a_info.scale >= kMinimumEnemyScale && a_info.scale <= kMaximumEnemyScale
             && equipment.revision != 0 && equipment.defaultOutfit.armor.empty() && equipment.defaultOutfit.hands.empty()
             && equipment.defaultOutfit.ammo.IsEmpty() && !equipment.beastRightHand && !equipment.beastLeftHand
-            && equipment.beastArmor.empty() && equipment.shout.IsEmpty();
+            && equipment.beastArmor.empty() && equipment.shout.IsEmpty() && IsValidActiveEffects(a_info.effects);
     }
 
     // Each enemy at most once; the batch's own order is kept.

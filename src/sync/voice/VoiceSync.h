@@ -15,6 +15,9 @@ namespace VoiceSync
 {
     void RegisterEventSinks();
 
+    // The actor's shout as a checkpoint carries it; for the player or an NPC.
+    [[nodiscard]] Multiplayer::VoicePresentation ReadVoice(RE::Actor& a_actor);
+
     // Returns true when a shout starts, so equipment flushes its shout first.
     [[nodiscard]] bool CaptureLocalVoice(const LocalFrame& a_local, bool a_transformed);
     [[nodiscard]] Multiplayer::VoicePresentation SampleLocalVoice();

@@ -21,7 +21,10 @@ func validEnemyStates() *pb.EnemyStates {
 			Flags: uint32(pb.EnemyFlag_ENEMY_FLAG_DEAD | pb.EnemyFlag_ENEMY_FLAG_SNEAKING), Target: 3},
 		{Id: 0x200, Flags: uint32(pb.EnemyFlag_ENEMY_FLAG_CASTING_LEFT | pb.EnemyFlag_ENEMY_FLAG_CAST_RELEASED_LEFT |
 			pb.EnemyFlag_ENEMY_FLAG_DUAL_CASTING | pb.EnemyFlag_ENEMY_FLAG_CASTING_RIGHT |
-			pb.EnemyFlag_ENEMY_FLAG_CAST_RELEASED_RIGHT)}}}
+			pb.EnemyFlag_ENEMY_FLAG_CAST_RELEASED_RIGHT)},
+		{Id: 0x300, Flags: uint32(pb.EnemyFlag_ENEMY_FLAG_SHOUTING | pb.EnemyFlag_ENEMY_FLAG_SHOUT_RELEASED |
+			pb.EnemyFlag_ENEMY_FLAG_SHOUT_THREE_WORDS | pb.EnemyFlag_ENEMY_FLAG_SHOUT_FAILED),
+			Shout: &pb.FormRef{Plugin: "Skyrim.esm", FormId: 0x013E07}}}}
 }
 
 func validEnemyActions() *pb.EnemyActions {
@@ -53,22 +56,43 @@ func TestEnemyInfo(t *testing.T) {
 	if err := Message(enemyMessage(reference)); err != nil {
 		t.Fatalf("placed reference rejected: %v", err)
 	}
+	effects := validEnemyInfo()
+	effects.Effects = []*pb.ActiveEffect{{Effect: &pb.FormRef{Plugin: "Dragonborn.esm", FormId: 0x01DF9A},
+		Magnitude: 25}}
+	if err := Message(enemyMessage(effects)); err != nil {
+		t.Fatalf("effects rejected: %v", err)
+	}
 	for name, change := range map[string]func(*pb.EnemyInfo){
-		"no epoch":       func(i *pb.EnemyInfo) { i.Epoch = 0 },
-		"no id":          func(i *pb.EnemyInfo) { i.Id = 0 },
-		"bad reference":  func(i *pb.EnemyInfo) { i.Reference = &pb.FormRef{FormId: 1} },
-		"no base":        func(i *pb.EnemyInfo) { i.Base = nil },
-		"bad base":       func(i *pb.EnemyInfo) { i.Base = &pb.FormRef{Plugin: "Skyrim.esm", FormId: 0x1000000} },
-		"no race":        func(i *pb.EnemyInfo) { i.Race = nil },
-		"level":          func(i *pb.EnemyInfo) { i.Level = MaximumLevel + 1 },
-		"zero scale":     func(i *pb.EnemyInfo) { i.Scale = 0 },
-		"large scale":    func(i *pb.EnemyInfo) { i.Scale = MaximumEnemyScale + 1 },
-		"NaN scale":      func(i *pb.EnemyInfo) { i.Scale = float32(math.NaN()) },
-		"no equipment":   func(i *pb.EnemyInfo) { i.Equipment = nil },
-		"bad equipment":  func(i *pb.EnemyInfo) { i.Equipment.Revision = 0 },
-		"default outfit": func(i *pb.EnemyInfo) { i.Equipment.DefaultOutfit = &pb.DefaultOutfit{} },
-		"beast hand":     func(i *pb.EnemyInfo) { i.Equipment.BeastRightHand = &pb.Hand{} },
-		"shout":          func(i *pb.EnemyInfo) { i.Equipment.Shout = &pb.FormRef{Plugin: "Skyrim.esm", FormId: 1} },
+		"no epoch":            func(i *pb.EnemyInfo) { i.Epoch = 0 },
+		"no id":               func(i *pb.EnemyInfo) { i.Id = 0 },
+		"bad reference":       func(i *pb.EnemyInfo) { i.Reference = &pb.FormRef{FormId: 1} },
+		"no base":             func(i *pb.EnemyInfo) { i.Base = nil },
+		"bad base":            func(i *pb.EnemyInfo) { i.Base = &pb.FormRef{Plugin: "Skyrim.esm", FormId: 0x1000000} },
+		"no race":             func(i *pb.EnemyInfo) { i.Race = nil },
+		"level":               func(i *pb.EnemyInfo) { i.Level = MaximumLevel + 1 },
+		"zero scale":          func(i *pb.EnemyInfo) { i.Scale = 0 },
+		"large scale":         func(i *pb.EnemyInfo) { i.Scale = MaximumEnemyScale + 1 },
+		"NaN scale":           func(i *pb.EnemyInfo) { i.Scale = float32(math.NaN()) },
+		"no equipment":        func(i *pb.EnemyInfo) { i.Equipment = nil },
+		"bad equipment":       func(i *pb.EnemyInfo) { i.Equipment.Revision = 0 },
+		"default outfit":      func(i *pb.EnemyInfo) { i.Equipment.DefaultOutfit = &pb.DefaultOutfit{} },
+		"beast hand":          func(i *pb.EnemyInfo) { i.Equipment.BeastRightHand = &pb.Hand{} },
+		"shout":               func(i *pb.EnemyInfo) { i.Equipment.Shout = &pb.FormRef{Plugin: "Skyrim.esm", FormId: 1} },
+		"effect without form": func(i *pb.EnemyInfo) { i.Effects = []*pb.ActiveEffect{{Magnitude: 1}} },
+		"repeated effect": func(i *pb.EnemyInfo) {
+			effect := &pb.FormRef{Plugin: "Skyrim.esm", FormId: 0x3AE9F}
+			i.Effects = []*pb.ActiveEffect{{Effect: effect}, {Effect: effect}}
+		},
+		"effect magnitude": func(i *pb.EnemyInfo) {
+			i.Effects = []*pb.ActiveEffect{{Effect: &pb.FormRef{Plugin: "Skyrim.esm", FormId: 0x3AE9F},
+				Magnitude: float32(math.Inf(1))}}
+		},
+		"too many effects": func(i *pb.EnemyInfo) {
+			for id := range uint32(MaximumEffects + 1) {
+				i.Effects = append(i.Effects, &pb.ActiveEffect{Effect: &pb.FormRef{Plugin: "Skyrim.esm",
+					FormId: 0x800 + id}})
+			}
+		},
 	} {
 		i := validEnemyInfo()
 		change(i)
@@ -104,13 +128,30 @@ func TestEnemyStates(t *testing.T) {
 		"repeated id":  func(s *pb.EnemyStates) { s.Enemies[1].Id = s.Enemies[0].Id },
 		"heading":      func(s *pb.EnemyStates) { s.Enemies[0].Heading = MaximumHeading + 1 },
 		"health":       func(s *pb.EnemyStates) { s.Enemies[0].Health = MaximumEnemyHealth + 1 },
-		"unknown flag": func(s *pb.EnemyStates) { s.Enemies[0].Flags = 1 << 9 },
+		"unknown flag": func(s *pb.EnemyStates) { s.Enemies[0].Flags = 1 << 14 },
 		"lone release": func(s *pb.EnemyStates) {
 			s.Enemies[0].Flags = uint32(pb.EnemyFlag_ENEMY_FLAG_CAST_RELEASED_RIGHT | pb.EnemyFlag_ENEMY_FLAG_CASTING_LEFT)
 		},
 		"lone dual cast": func(s *pb.EnemyStates) {
 			s.Enemies[0].Flags = uint32(pb.EnemyFlag_ENEMY_FLAG_DUAL_CASTING | pb.EnemyFlag_ENEMY_FLAG_CASTING_RIGHT)
 		},
+		"lone shout release": func(s *pb.EnemyStates) {
+			s.Enemies[0].Flags = uint32(pb.EnemyFlag_ENEMY_FLAG_SHOUT_RELEASED)
+		},
+		"lone shout words": func(s *pb.EnemyStates) {
+			s.Enemies[0].Flags = uint32(pb.EnemyFlag_ENEMY_FLAG_SHOUT_TWO_WORDS)
+		},
+		"two and three words": func(s *pb.EnemyStates) {
+			s.Enemies[2].Flags |= uint32(pb.EnemyFlag_ENEMY_FLAG_SHOUT_TWO_WORDS)
+		},
+		"failed unreleased": func(s *pb.EnemyStates) {
+			s.Enemies[2].Flags &^= uint32(pb.EnemyFlag_ENEMY_FLAG_SHOUT_RELEASED)
+		},
+		"shouting without shout": func(s *pb.EnemyStates) { s.Enemies[2].Shout = nil },
+		"shout without shouting": func(s *pb.EnemyStates) {
+			s.Enemies[0].Shout = &pb.FormRef{Plugin: "Skyrim.esm", FormId: 0x013E07}
+		},
+		"shout reference": func(s *pb.EnemyStates) { s.Enemies[2].Shout.Plugin = "" },
 		"too many": func(s *pb.EnemyStates) {
 			for id := range uint32(MaximumEnemies) {
 				s.Enemies = append(s.Enemies, &pb.EnemyState{Id: 0x1000 + id})

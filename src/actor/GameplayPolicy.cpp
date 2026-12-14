@@ -63,7 +63,7 @@ namespace GameplayPolicy
 
     bool ShowsShoutEffects(const RE::Actor* a_actor)
     {
-        return ActorRegistry::IsPartyMember(a_actor) || Load(s_showShoutEffects);
+        return Load(s_showShoutEffects) || ActorRegistry::IsPartyMember(a_actor) || ActorRegistry::IsEnemy(a_actor);
     }
 
     bool IsHealEffect(const RE::EffectSetting& a_effect)
@@ -184,7 +184,13 @@ namespace GameplayPolicy
             return false;
         }
         // A shared enemy's stand-in is a target too, but its harm comes from the leader's hits.
-        return ActorRegistry::IsPartyMember(a_actor) && (a_source == Source::kHeal || HitCapture::IsTarget(*a_actor));
+        // Only its shouts act natively, for their push, stagger, and other effects; their health
+        // damage is cut as a party member's is.
+        if (ActorRegistry::IsPartyMember(a_actor))
+        {
+            return a_source == Source::kHeal || HitCapture::IsTarget(*a_actor);
+        }
+        return a_source == Source::kShout && ActorRegistry::IsEnemy(a_actor);
     }
 
     // Actor::IsHostileToActor (ID 37537) is also true for an actor whose combat group
@@ -204,6 +210,18 @@ namespace GameplayPolicy
         // A leader's shared enemy takes a member's harm from the member's own hit on its stand-in.
         auto* player = RE::PlayerCharacter::GetSingleton();
         return player && !HitCapture::IsAttacker(*actor) && actor->IsHostileToActor(player);
+    }
+
+    // A shared enemy's allies and the party's stand-ins take its shout in their own worlds, and
+    // the member's own hostile actors are held; the world around the player takes its impacts.
+    bool MayReach(Source a_source, const RE::Actor* a_caster, RE::TESObjectREFR* a_target)
+    {
+        if (ActorRegistry::IsEnemy(a_caster))
+        {
+            const auto* actor = a_target ? a_target->As<RE::Actor>() : nullptr;
+            return !actor || actor->IsPlayerRef();
+        }
+        return MayReach(a_source, a_target);
     }
 
     bool ShowsNativeFire(const RE::MagicItem* a_spell, const RE::Actor* a_actor)

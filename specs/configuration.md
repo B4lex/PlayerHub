@@ -306,8 +306,9 @@ buttons in the game's language.
 How other players' actions show, in the Effects group (`ShowSpellEffects`,
 `ShowShoutEffects`); the Isolation group (`ID::kGameplayGroupIsolation`) holds
 the unsynced locations button below. Each setting applies to what this client
-shows of remote players outside its party; a party member's spells and shouts
-always show ([Combat presentation](combat-presentation.md#spell-world-isolation)).
+shows of remote players outside its party; a party member's spells and shouts,
+and a shared enemy's shouts, always show
+([Combat presentation](combat-presentation.md#spell-world-isolation)).
 How far remote actions reach into the local world
 follows party membership and friendly fire, not a setting: remote weapon
 attacks always hit nothing ([Remote actor](remote-actor.md#combat-isolation)),

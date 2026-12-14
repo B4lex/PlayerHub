@@ -575,26 +575,34 @@ func Equipment(e *pb.Equipment) error {
 }
 
 func Effects(e *pb.Effects) error {
-	if e.GetRevision() == 0 || len(e.GetEffects()) > MaximumEffects {
+	if e.GetRevision() == 0 || !activeEffects(e.GetEffects()) {
 		return ErrEffects
+	}
+	return nil
+}
+
+// activeEffects checks a list of effects: at most MaximumEffects, each effect once.
+func activeEffects(effects []*pb.ActiveEffect) bool {
+	if len(effects) > MaximumEffects {
+		return false
 	}
 	type key struct {
 		plugin string
 		formID uint32
 	}
-	seen := make(map[key]struct{}, len(e.GetEffects()))
-	for _, effect := range e.GetEffects() {
+	seen := make(map[key]struct{}, len(effects))
+	for _, effect := range effects {
 		if effect.Effect == nil || !formRef(effect.Effect) ||
 			!between(effect.GetMagnitude(), -MaximumMagnitude, MaximumMagnitude) {
-			return ErrEffects
+			return false
 		}
 		k := key{effect.Effect.GetPlugin(), effect.Effect.GetFormId()}
 		if _, duplicate := seen[k]; duplicate {
-			return ErrEffects
+			return false
 		}
 		seen[k] = struct{}{}
 	}
-	return nil
+	return true
 }
 
 func Hello(h *pb.Hello) error {

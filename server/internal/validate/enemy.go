@@ -15,7 +15,7 @@ const (
 	MaximumEnemyHealth          = 1000
 	MinimumEnemyScale           = 0.01
 	MaximumEnemyScale           = 10
-	knownEnemyFlags             = uint32(pb.EnemyFlag_ENEMY_FLAG_DUAL_CASTING)<<1 - 1
+	knownEnemyFlags             = uint32(pb.EnemyFlag_ENEMY_FLAG_SHOUT_FAILED)<<1 - 1
 )
 
 var ErrEnemy = errors.New("invalid enemy message")
@@ -43,10 +43,11 @@ func EnemyInfo(i *pb.EnemyInfo) bool {
 		formRef(i.Base) && i.Race != nil && formRef(i.Race) && i.GetLevel() <= MaximumLevel &&
 		between(i.GetScale(), MinimumEnemyScale, MaximumEnemyScale) && e != nil && Equipment(e) == nil &&
 		e.DefaultOutfit == nil && e.BeastRightHand == nil && e.BeastLeftHand == nil &&
-		len(e.GetBeastArmor()) == 0 && e.Shout == nil
+		len(e.GetBeastArmor()) == 0 && e.Shout == nil && activeEffects(i.GetEffects())
 }
 
-// EnemyStates checks a batch: each enemy at most once, with a checkpoint's position units.
+// EnemyStates checks a batch: each enemy at most once, with a checkpoint's position units, and a
+// shout exactly while it shouts.
 func EnemyStates(s *pb.EnemyStates) bool {
 	if s.GetEpoch() == 0 || s.GetSequence() == 0 || s.GetTime() > MaximumTime ||
 		len(s.GetEnemies()) > MaximumEnemies {
@@ -55,7 +56,8 @@ func EnemyStates(s *pb.EnemyStates) bool {
 	seen := make(map[uint32]struct{}, len(s.GetEnemies()))
 	for _, e := range s.GetEnemies() {
 		if _, repeated := seen[e.GetId()]; repeated || e.GetId() == 0 || e.GetHeading() > MaximumHeading ||
-			e.GetHealth() > MaximumEnemyHealth || !enemyFlags(e.GetFlags()) {
+			e.GetHealth() > MaximumEnemyHealth || !enemyFlags(e.GetFlags()) ||
+			(e.GetFlags()&uint32(pb.EnemyFlag_ENEMY_FLAG_SHOUTING) != 0) != (e.Shout != nil) || !optionalFormRef(e.Shout) {
 			return false
 		}
 		seen[e.GetId()] = struct{}{}
@@ -63,16 +65,22 @@ func EnemyStates(s *pb.EnemyStates) bool {
 	return true
 }
 
-// enemyFlags reports whether only known bits are set, and a release or a dual cast comes with its
-// hand's casting flag.
+// enemyFlags reports whether only known bits are set, a release or a dual cast comes with its
+// hand's casting flag, and a shout's flags with its shouting flag, as a checkpoint's.
 func enemyFlags(flags uint32) bool {
-	requires := func(flag, casting pb.EnemyFlag) bool {
-		return flags&uint32(flag) == 0 || flags&uint32(casting) != 0
+	requires := func(flag, needed pb.EnemyFlag) bool {
+		return flags&uint32(flag) == 0 || flags&uint32(needed) != 0
 	}
+	const words = uint32(pb.EnemyFlag_ENEMY_FLAG_SHOUT_TWO_WORDS | pb.EnemyFlag_ENEMY_FLAG_SHOUT_THREE_WORDS)
 	return flags&^knownEnemyFlags == 0 &&
 		requires(pb.EnemyFlag_ENEMY_FLAG_CAST_RELEASED_LEFT, pb.EnemyFlag_ENEMY_FLAG_CASTING_LEFT) &&
 		requires(pb.EnemyFlag_ENEMY_FLAG_CAST_RELEASED_RIGHT, pb.EnemyFlag_ENEMY_FLAG_CASTING_RIGHT) &&
-		requires(pb.EnemyFlag_ENEMY_FLAG_DUAL_CASTING, pb.EnemyFlag_ENEMY_FLAG_CASTING_LEFT)
+		requires(pb.EnemyFlag_ENEMY_FLAG_DUAL_CASTING, pb.EnemyFlag_ENEMY_FLAG_CASTING_LEFT) &&
+		requires(pb.EnemyFlag_ENEMY_FLAG_SHOUT_RELEASED, pb.EnemyFlag_ENEMY_FLAG_SHOUTING) &&
+		requires(pb.EnemyFlag_ENEMY_FLAG_SHOUT_TWO_WORDS, pb.EnemyFlag_ENEMY_FLAG_SHOUTING) &&
+		requires(pb.EnemyFlag_ENEMY_FLAG_SHOUT_THREE_WORDS, pb.EnemyFlag_ENEMY_FLAG_SHOUTING) &&
+		requires(pb.EnemyFlag_ENEMY_FLAG_SHOUT_FAILED, pb.EnemyFlag_ENEMY_FLAG_SHOUT_RELEASED) &&
+		flags&words != words
 }
 
 // EnemyActions checks a batch of graph events: each enemy at most once, with at least one event.

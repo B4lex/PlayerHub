@@ -870,6 +870,18 @@ ends the ownership.
   `released`), `Voice sync ending lingering shout` (the `kPostcast` end
   conditions), `Voice sync suppresses the fire of a shout that failed on its
   source`, and `Voice sync cast remote power`.
+- A shared enemy's stand-in shouts through the same `ApplyShout`, from its
+  enemy's states ([Shared enemies](shared-enemies.md#stand-ins)). While one
+  holds voice ownership, the `IsInCombat` condition answers true for it:
+  `VoicePresentation::InstallHooks` replaces the condition function in the
+  `IsInCombat` script command (`SCRIPT_FUNCTION::conditionFunction`, which
+  `TESConditionItem::IsTrue`, ID 29924, reads on each call) and keeps the
+  previous one as the original, which answers `Actor::IsInCombat` (ID
+  38562): a combat controller that has not stopped, which a stand-in never
+  has. A creature's voice start idle may require combat (`DraugrVoiceStart`,
+  `Skyrim.esm` `0x0C18FC`); without its start, the graph refuses the release
+  idle and the shout fails unfired. A condition with a parameter, which asks
+  about a combat state, is left to the original.
 
 A shout's and a power's spells fire through spell fire as native spells, so
 [spell world isolation](#spell-world-isolation) keeps them from the local
@@ -1058,9 +1070,12 @@ actor; and spawned hazards, which are placed once when their effect starts.
   as one. A new actor starts with
   nothing applied.
 - **One owner.** While the player's spells show, the `AddTarget` hook drops a
-  presented effect from any other source on a remote actor itself: a native
-  spell's or power's fire, its race's abilities, and its worn enchantments,
-  logging `Dropped remote actor effect that effect sync presents`. So an
+  presented effect from any other source on a remote player's actor itself: a
+  native spell's or power's fire, its race's abilities, and its worn
+  enchantments, logging `Dropped remote actor effect that effect sync
+  presents`. A [shared enemy's](shared-enemies.md#stand-ins) stand-in takes
+  its enemy's effects from `EnemyInfo` the same way, whatever the setting
+  says, so the hook always drops them from its own sources. So an
   effect shows once and ends when the source's does, also when the receiver's
   copy of the spell lasts longer. The runtime spells pass the self allowlist
   as any self effect does, and the `CastSpellImmediate` hook lets them
@@ -1077,7 +1092,7 @@ entry detour is ID 34407 (SE 33629).
 | Hook | Effect for a remote actor |
 | --- | --- |
 | `ArrowReleaseHandler::ExecuteHandler` (`arrowRelease`) | Returns handled without launching the arrow or spending ammo |
-| Spell fire (ID 34407, entry detour), from `MLh_SpellFire_Event`/`MRh_SpellFire_Event`, `Voice_SpellFire_Event`, and a casting caster's update | A native spell whose effects show (`GameplayPolicy::ShowsNativeFire`: always for a party member's, otherwise `ShowShoutEffects` for a shout's or power's spell and `ShowSpellEffects` for any other) runs the original: cost, application or launch, casting state 6 (`Remote actor native spell fire`, throttled), a Target Actor spell aimed at the source's [cast target](#spells). A stand-in, a native spell whose effects are hidden, or the voice spell of a shout under voice fire suppression ([Shouts and powers](#shout-and-power-receiver)) returns true without spending cost, applying or launching the spell, or entering casting state 6; a cast that is not concentration, running on a caster under cast or voice ownership ([Spells](#spells), [Shouts and powers](#shout-and-power-receiver)), is finished with `FinishCast`, as the skipped `FindTargets` (ID 34410) ends it. The voice caster's fire handler (ID 42818) then enters `kPostcast` as after a fired shout |
+| Spell fire (ID 34407, entry detour), from `MLh_SpellFire_Event`/`MRh_SpellFire_Event`, `Voice_SpellFire_Event`, and a casting caster's update | A native spell whose effects show (`GameplayPolicy::ShowsNativeFire`: always for a party member's and for a shared enemy's stand-in's shout, otherwise `ShowShoutEffects` for a shout's or power's spell and `ShowSpellEffects` for any other) runs the original: cost, application or launch, casting state 6 (`Remote actor native spell fire`, throttled), a Target Actor spell aimed at the source's [cast target](#spells). A stand-in, a native spell whose effects are hidden, or the voice spell of a shout under voice fire suppression ([Shouts and powers](#shout-and-power-receiver)) returns true without spending cost, applying or launching the spell, or entering casting state 6; a cast that is not concentration, running on a caster under cast or voice ownership ([Spells](#spells), [Shouts and powers](#shout-and-power-receiver)), is finished with `FinishCast`, as the skipped `FindTargets` (ID 34410) ends it. The voice caster's fire handler (ID 42818) then enters `kPostcast` as after a fired shout |
 | `ActorMagicCaster::CastSpellImmediate` (vfunc 1) | Does not cast, except on the caster whose native spell fire is running on that thread (a `thread_local`), in case the fire applies a self spell through it, an [active effect](#active-effects) spell, and a [party hit's damage spell](damage.md#application) |
 | `ActorMagicCaster::CheckCast` (vfunc 0xA) | Returns true with `kOK`, so magicka or the casting-disabled flag never interrupt |
 
@@ -1258,12 +1273,13 @@ so the hooks read them on any thread and a change applies from the next pass.
   destruction); a hazard and anything else is a spell. A HitData goes by its
   `sourceRef`, the projectile or explosion, and without one is an attack when
   it has a `weapon` or the melee or bash flag, else a spell.
-- **Reach.** `MayAffectWorld(source, actor)` is true only for a party
-  member's remote actor (`ActorRegistry::IsPartyMember`): for a heal, and for
-  any other spell or shout while it is one of `HitCapture`'s damage targets,
-  the party members' stand-ins while friendly fire is on
-  ([Damage](damage.md#capture)); a [shared enemy's](shared-enemies.md#hits)
-  stand-in, also a damage target, never reaches. It is never true for an attack, so a weapon's enchantment or poison and an arrow reach the
+- **Reach.** `MayAffectWorld(source, actor)` is true for a party member's
+  remote actor (`ActorRegistry::IsPartyMember`): for a heal, and for any
+  other spell or shout while it is one of `HitCapture`'s damage targets, the
+  party members' stand-ins while friendly fire is on
+  ([Damage](damage.md#capture)). A [shared enemy's](shared-enemies.md#hits)
+  stand-in, also a damage target, reaches with its shouts and powers alone. It
+  is never true for an attack, so a weapon's enchantment or poison and an arrow reach the
   local player only through the member's hit. The remote actor is the
   source's as [Spell world isolation](#spell-world-isolation) finds it
   (`SpellIsolation::GetRemoteSourceActor`), a HitData's `aggressor`, or the
@@ -1277,6 +1293,10 @@ so the hooks read them on any thread and a change applies from the next pass.
   member's hit already damages ([Shared enemies](shared-enemies.md#hits)). That also holds for an actor whose
   combat group targets the player, so a neutral actor the player fights is
   reached until the fight ends. It is read at each application, not cached.
+  Where the caster is known (`AddTarget`, HitData processing, the actor hit,
+  the impact effects, and the explosion knock), a shared enemy's stand-in
+  reaches no actor but the local player: the enemy's allies and the party's
+  stand-ins take its shout in their own worlds.
   `AddTarget` on anything but the caster, HitData processing, the actor hit
   ([Combat isolation](remote-actor.md#combat-isolation)), and the impact
   effects drop a world-reaching source's effect, hit, or impact on a target
@@ -1304,7 +1324,8 @@ so the hooks read them on any thread and a change applies from the next pass.
 - **Hidden effects.** The `[Gameplay]` show settings apply to remote players
   outside the local player's party; a party member's spells and shouts always
   show, whatever the settings and friendly fire, so in a party nothing is
-  hidden. `SyncCoordinator::SyncPeer` marks each peer's actor every pass
+  hidden, and so do a shared enemy's stand-in's shouts
+  ([Shared enemies](shared-enemies.md#stand-ins)), which are not a player's. `SyncCoordinator::SyncPeer` marks each peer's actor every pass
   (`ActorRegistry::SetPartyMember`, also kept on `RemoteActor::partyMember`
   for its next registration), and `GameplayPolicy::ShowsSpellEffects` and
   `ShowsShoutEffects` take the actor or its membership. For anyone else,

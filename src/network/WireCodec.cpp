@@ -70,6 +70,12 @@ namespace Network::Wire
             == static_cast<std::uint32_t>(playerhub_v1_EnemyFlag_ENEMY_FLAG_CAST_RELEASED_RIGHT));
         static_assert(Multiplayer::EnemyFlags::kDualCasting
             == static_cast<std::uint32_t>(playerhub_v1_EnemyFlag_ENEMY_FLAG_DUAL_CASTING));
+        static_assert(Multiplayer::EnemyFlags::kShouting
+            == static_cast<std::uint32_t>(playerhub_v1_EnemyFlag_ENEMY_FLAG_SHOUTING));
+        static_assert(Multiplayer::EnemyFlags::kShoutTwoWords
+            == static_cast<std::uint32_t>(playerhub_v1_EnemyFlag_ENEMY_FLAG_SHOUT_TWO_WORDS));
+        static_assert(Multiplayer::EnemyFlags::kShoutFailed
+            == static_cast<std::uint32_t>(playerhub_v1_EnemyFlag_ENEMY_FLAG_SHOUT_FAILED));
         static_assert(static_cast<int>(Multiplayer::kMaximumFlyState) == playerhub_v1_FlyState_FLY_STATE_ACTION);
         static_assert(static_cast<int>(Multiplayer::FlyState::kHovering) == playerhub_v1_FlyState_FLY_STATE_HOVERING);
         static_assert(static_cast<int>(Multiplayer::kMaximumWingState) == playerhub_v1_WingState_WING_STATE_FEATHERING);
@@ -98,6 +104,10 @@ namespace Network::Wire
         static_assert(Multiplayer::kMaximumHitItems == sizeof(playerhub_v1_Hit::items) / sizeof(playerhub_v1_HitItem));
         static_assert(Multiplayer::kMaximumItemEffects
             == sizeof(playerhub_v1_HitItem::effects) / sizeof(playerhub_v1_ItemEffect));
+        static_assert(Multiplayer::PlayerEffects::kMaximumEffects
+            == sizeof(playerhub_v1_Effects::effects) / sizeof(playerhub_v1_ActiveEffect));
+        static_assert(Multiplayer::PlayerEffects::kMaximumEffects
+            == sizeof(playerhub_v1_EnemyInfo::effects) / sizeof(playerhub_v1_ActiveEffect));
 
         // The generated ClientMessage union is large, so the envelope is written by hand.
         std::string EncodeClientMessage(pb_size_t a_tag, const pb_msgdesc_t* a_fields, const void* a_value)
@@ -736,19 +746,47 @@ namespace Network::Wire
             return Multiplayer::IsValidEquipment(a_result) ? nullptr : "value ranges";
         }
 
+        bool ReadActiveEffects(const playerhub_v1_ActiveEffect* a_effects, pb_size_t a_count,
+            std::vector<Multiplayer::ActiveEffect>& a_result)
+        {
+            a_result.clear();
+            a_result.reserve(a_count);
+            for (pb_size_t i = 0; i < a_count; ++i)
+            {
+                const auto& entry = a_effects[i];
+                auto& effect = a_result.emplace_back();
+                if (!entry.has_effect || !ReadFormReference(entry.effect, effect.effect))
+                {
+                    return false;
+                }
+                effect.magnitude = entry.magnitude;
+            }
+            return true;
+        }
+
+        bool WriteActiveEffects(const std::vector<Multiplayer::ActiveEffect>& a_effects,
+            playerhub_v1_ActiveEffect* a_result, pb_size_t& a_count)
+        {
+            a_count = static_cast<pb_size_t>(a_effects.size());
+            for (std::size_t i = 0; i < a_effects.size(); ++i)
+            {
+                auto& result = a_result[i];
+                result.has_effect = true;
+                result.magnitude = a_effects[i].magnitude;
+                if (!WriteFormReference(a_effects[i].effect, result.effect))
+                {
+                    return false;
+                }
+            }
+            return true;
+        }
+
         const char* ReadEffects(const playerhub_v1_Effects& a_effects, Multiplayer::PlayerEffects& a_result)
         {
             a_result.revision = a_effects.revision;
-            a_result.effects.clear();
-            for (pb_size_t i = 0; i < a_effects.effects_count; ++i)
+            if (!ReadActiveEffects(a_effects.effects, a_effects.effects_count, a_result.effects))
             {
-                const auto& entry = a_effects.effects[i];
-                auto& effect = a_result.effects.emplace_back();
-                if (!entry.has_effect || !ReadFormReference(entry.effect, effect.effect))
-                {
-                    return "effects.effect";
-                }
-                effect.magnitude = entry.magnitude;
+                return "effects.effect";
             }
             return Multiplayer::IsValidEffects(a_result) ? nullptr : "value ranges";
         }
@@ -844,7 +882,8 @@ namespace Network::Wire
                 .scale = a_info.scale };
             if (!a_info.has_base || !a_info.has_race || !a_info.has_equipment
                 || !ReadOptionalFormReference(a_info.has_reference, a_info.reference, result.reference)
-                || !ReadFormReference(a_info.base, result.base) || !ReadFormReference(a_info.race, result.race))
+                || !ReadFormReference(a_info.base, result.base) || !ReadFormReference(a_info.race, result.race)
+                || !ReadActiveEffects(a_info.effects, a_info.effects_count, result.effects))
             {
                 return std::unexpected("enemy info");
             }
@@ -873,12 +912,13 @@ namespace Network::Wire
             for (pb_size_t i = 0; i < a_states.enemies_count; ++i)
             {
                 const auto& state = a_states.enemies[i];
+                const bool shouting = (state.flags & Multiplayer::EnemyFlags::kShouting) != 0;
                 if (state.heading >= kHeadingSteps || state.health > Multiplayer::kMaximumEnemyHealth
-                    || !Multiplayer::EnemyFlags::IsValid(state.flags))
+                    || !Multiplayer::EnemyFlags::IsValid(state.flags) || state.has_shout != shouting)
                 {
                     return std::unexpected("enemy state");
                 }
-                result.enemies.push_back(Multiplayer::EnemyState{ .id = state.id,
+                auto& enemy = result.enemies.emplace_back(Multiplayer::EnemyState{ .id = state.id,
                     .x = DequantizePosition(state.x),
                     .y = DequantizePosition(state.y),
                     .z = DequantizePosition(state.z),
@@ -886,6 +926,10 @@ namespace Network::Wire
                     .health = static_cast<std::uint16_t>(state.health),
                     .flags = state.flags,
                     .target = state.target });
+                if (!ReadOptionalFormReference(state.has_shout, state.shout, enemy.shout))
+                {
+                    return std::unexpected("enemy state shout");
+                }
             }
             if (!Multiplayer::HasUniqueEnemies(result.enemies))
             {
@@ -1805,16 +1849,7 @@ namespace Network::Wire
         auto effects = std::make_unique<playerhub_v1_Effects>();
         *effects = playerhub_v1_Effects_init_zero;
         effects->revision = a_effects.revision;
-        effects->effects_count = static_cast<pb_size_t>(a_effects.effects.size());
-        bool written = true;
-        for (std::size_t i = 0; i < a_effects.effects.size(); ++i)
-        {
-            auto& result = effects->effects[i];
-            result.has_effect = true;
-            written = written && WriteFormReference(a_effects.effects[i].effect, result.effect);
-            result.magnitude = a_effects.effects[i].magnitude;
-        }
-        if (!written)
+        if (!WriteActiveEffects(a_effects.effects, effects->effects, effects->effects_count))
         {
             return {};
         }
@@ -1960,7 +1995,7 @@ namespace Network::Wire
         {
             return {};
         }
-        // About 22 KB with its equipment; kept off the stack.
+        // About 31 KB with its equipment and effects; kept off the stack.
         auto info = std::make_unique<playerhub_v1_EnemyInfo>();
         *info = playerhub_v1_EnemyInfo_init_zero;
         info->epoch = a_info.epoch;
@@ -1973,7 +2008,8 @@ namespace Network::Wire
         info->has_equipment = true;
         if (!WriteOptionalFormReference(a_info.reference, info->has_reference, info->reference)
             || !WriteFormReference(a_info.base, info->base) || !WriteFormReference(a_info.race, info->race)
-            || !WriteEquipment(a_info.equipment, info->equipment))
+            || !WriteEquipment(a_info.equipment, info->equipment)
+            || !WriteActiveEffects(a_info.effects, info->effects, info->effects_count))
         {
             return {};
         }
@@ -2015,6 +2051,10 @@ namespace Network::Wire
                 .health = (std::min)(state.health, Multiplayer::kMaximumEnemyHealth),
                 .flags = state.flags & Multiplayer::EnemyFlags::kKnown,
                 .target = state.target };
+            if (!WriteOptionalFormReference(state.shout, states->enemies[i].has_shout, states->enemies[i].shout))
+            {
+                return {};
+            }
         }
         return EncodeClientMessage(
             playerhub_v1_ClientMessage_enemy_states_tag, playerhub_v1_EnemyStates_fields, states.get());

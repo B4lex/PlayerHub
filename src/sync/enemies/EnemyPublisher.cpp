@@ -12,7 +12,9 @@
 #include "runtime/Profiling.h"
 #include "sync/chat/ChatRoster.h"
 #include "sync/combat/CombatSync.h"
+#include "sync/effects/EffectSync.h"
 #include "sync/equipment/EquipmentSync.h"
+#include "sync/voice/VoiceSync.h"
 
 #include <algorithm>
 #include <atomic>
@@ -41,6 +43,12 @@ namespace EnemyPublisher
         constexpr float kStatesIntervalSeconds = 0.05F;
         // An enemy that neither fights, moves, nor changes goes at this interval.
         constexpr float kIdleIntervalSeconds = 0.2F;
+        // As the player's own effects are polled.
+        constexpr float kEffectsIntervalSeconds = 0.1F;
+        // Effect changes keep well under the server's 20 EnemyInfo and EnemyRemove messages a
+        // second, which drops the rest, so equipment changes and new enemies still fit.
+        constexpr float kEffectsSendsPerSecond = 8.0F;
+        constexpr float kEffectsSendBurst = 16.0F;
         constexpr float kMovedUnits = 1.0F;
         // While the game is paused, the flag is repeated this often.
         constexpr auto kPausedInterval = std::chrono::milliseconds{ 500 };
@@ -72,6 +80,8 @@ namespace EnemyPublisher
         std::vector<Candidate> s_candidates;
         float s_scanElapsed = kScanIntervalSeconds;
         float s_statesElapsed = 0.0F;
+        float s_effectsElapsed = 0.0F;
+        float s_effectsSends = kEffectsSendBurst;
         std::uint64_t s_sequence = 0;
         // The latest states batch of the epoch, which graph events follow; 0 before the first.
         std::uint64_t s_statesSequence = 0;
@@ -168,6 +178,8 @@ namespace EnemyPublisher
             HitCapture::SetAttackers({});
             s_scanElapsed = kScanIntervalSeconds;
             s_statesElapsed = 0.0F;
+            s_effectsElapsed = 0.0F;
+            s_effectsSends = kEffectsSendBurst;
             s_statesSequence = 0;
             s_sharing = false;
             s_paused = false;
@@ -302,6 +314,37 @@ namespace EnemyPublisher
             logs::debug("Shared enemy equipment changed: enemy={:08X} revision={}", a_tracked.info.id, sent.revision);
         }
 
+        // A change goes as a new EnemyInfo, which a member entering the scope also receives. One
+        // past the budget stays unsent, so a later poll sends it.
+        void UpdateEffects(float a_elapsed)
+        {
+            PROFILE_FUNCTION();
+            s_effectsSends = (std::min)(s_effectsSends + a_elapsed * kEffectsSendsPerSecond, kEffectsSendBurst);
+            for (auto& tracked : s_tracked)
+            {
+                if (s_effectsSends < 1.0F)
+                {
+                    return;
+                }
+                const auto actor = tracked.handle.get();
+                if (!actor)
+                {
+                    continue;
+                }
+                std::uint32_t skipped = 0;
+                auto effects = EffectSync::CaptureEffects(*actor, skipped);
+                if (effects == tracked.info.effects)
+                {
+                    continue;
+                }
+                s_effectsSends -= 1.0F;
+                tracked.info.effects = std::move(effects);
+                Network::PublishEnemyInfo(tracked.info);
+                logs::debug("Shared enemy effects changed: enemy={:08X} effects={} skipped={}", tracked.info.id,
+                    tracked.info.effects.size(), skipped);
+            }
+        }
+
         // Keeps every tracked enemy while it stays loaded in the leader's space, dead or no longer
         // hostile, and adds the nearest new ones up to the limit.
         void Scan(RE::PlayerCharacter& a_player)
@@ -367,6 +410,8 @@ namespace EnemyPublisher
                 {
                     continue;
                 }
+                std::uint32_t skippedEffects = 0;
+                info->effects = EffectSync::CaptureEffects(*actor, skippedEffects);
                 Network::PublishEnemyInfo(*info);
                 logs::debug(
                     "Sharing enemy: enemy={:08X} reference={}|{:06X} base={}|{:06X} race={}|{:06X} level={} "
@@ -412,6 +457,22 @@ namespace EnemyPublisher
             return flags;
         }
 
+        // A shout that cannot be referenced is not sent.
+        std::uint32_t SampleShout(RE::Actor& a_actor, Multiplayer::FormReference& a_shout)
+        {
+            const auto voice = VoiceSync::ReadVoice(a_actor);
+            const auto* high = voice.shouting ? a_actor.GetHighProcess() : nullptr;
+            auto reference = high ? FormLookup::MakeFormReference(high->currentShout) : std::nullopt;
+            if (!reference)
+            {
+                return 0;
+            }
+            a_shout = std::move(*reference);
+            return EnemyFlags::kShouting | (voice.released ? EnemyFlags::kShoutReleased : 0)
+                | (voice.released && voice.failed ? EnemyFlags::kShoutFailed : 0)
+                | EnemyFlags::MakeShoutWords(voice.words);
+        }
+
         Multiplayer::EnemyState SampleState(const Tracked& a_tracked, RE::Actor& a_actor, RE::PlayerCharacter& a_player,
             Multiplayer::SessionID a_localSession)
         {
@@ -434,6 +495,8 @@ namespace EnemyPublisher
                 flags |= EnemyFlags::kSneaking;
             }
             flags |= SampleCastFlags(a_actor);
+            Multiplayer::FormReference shout;
+            flags |= SampleShout(a_actor, shout);
             const auto target = a_actor.GetActorRuntimeData().currentCombatTarget.get();
             const auto targetSession = !target ? 0
                 : target.get() == &a_player    ? a_localSession
@@ -445,16 +508,17 @@ namespace EnemyPublisher
                 .heading = a_actor.GetAngleZ(),
                 .health = ActorHealth::ReadPerMille(a_actor),
                 .flags = flags,
-                .target = targetSession };
+                .target = targetSession,
+                .shout = std::move(shout) };
         }
 
         // Fighting and moving enemies go in every batch; the rest at the idle interval, unless their
-        // health, flags, or target changed.
+        // health, flags, target, or shout changed.
         bool IsDue(const Tracked& a_tracked, const Multiplayer::EnemyState& a_state, RE::Actor& a_actor)
         {
             const auto& sent = a_tracked.sent;
             if (!sent || a_tracked.sinceSent >= kIdleIntervalSeconds || sent->health != a_state.health
-                || sent->flags != a_state.flags || sent->target != a_state.target)
+                || sent->flags != a_state.flags || sent->target != a_state.target || sent->shout != a_state.shout)
             {
                 return true;
             }
@@ -483,6 +547,20 @@ namespace EnemyPublisher
             };
             logs::debug("Shared enemy cast changed: enemy={:08X} flags={:#x} previous={:#x} right={:08X} left={:08X}",
                 a_tracked.info.id, a_state.flags & kCastFlags, previous, formID(false), formID(true));
+        }
+
+        void LogShoutChange(const Tracked& a_tracked, const Multiplayer::EnemyState& a_state)
+        {
+            constexpr auto kShoutFlags = EnemyFlags::kShouting | EnemyFlags::kShoutReleased
+                | EnemyFlags::kShoutTwoWords | EnemyFlags::kShoutThreeWords | EnemyFlags::kShoutFailed;
+            const auto previous = a_tracked.sent ? a_tracked.sent->flags & kShoutFlags : 0;
+            if ((a_state.flags & kShoutFlags) == previous)
+            {
+                return;
+            }
+            logs::debug("Shared enemy shout changed: enemy={:08X} flags={:#x} previous={:#x} shout={}|{:06X}",
+                a_tracked.info.id, a_state.flags & kShoutFlags, previous, a_state.shout.plugin,
+                a_state.shout.localFormID);
         }
 
         void BeginStates(bool a_paused)
@@ -521,6 +599,7 @@ namespace EnemyPublisher
                     continue;
                 }
                 LogCastChange(tracked, state, *actor);
+                LogShoutChange(tracked, state);
                 tracked.sent = state;
                 tracked.sinceSent = 0.0F;
                 s_states.enemies.push_back(state);
@@ -666,6 +745,11 @@ namespace EnemyPublisher
         {
             s_scanElapsed = 0.0F;
             Scan(*a_player);
+        }
+        s_effectsElapsed += delta;
+        if (s_effectsElapsed >= kEffectsIntervalSeconds)
+        {
+            UpdateEffects(std::exchange(s_effectsElapsed, 0.0F));
         }
         s_statesElapsed += delta;
         if (resumed || s_statesElapsed >= kStatesIntervalSeconds)

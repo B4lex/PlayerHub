@@ -38,6 +38,8 @@ namespace VoicePresentation
         std::uint8_t words{ 0 };
     };
 
+    void InstallHooks();
+
     void ApplyShout(RemoteActor& a_remote, const ShoutRequest& a_request, bool a_mayStart, float a_deltaTime);
     // Ends a charging shout and the voice ownership, for an actor that leaves the stage.
     void Release(RemoteActor& a_remote);

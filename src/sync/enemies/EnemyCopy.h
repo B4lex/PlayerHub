@@ -2,6 +2,7 @@
 
 #include "actor/RemoteActor.h"
 #include "protocol/EnemyState.h"
+#include "sync/effects/EffectSync.h"
 #include "sync/equipment/EquipmentSync.h"
 
 #include <RE/Skyrim.h>
@@ -50,6 +51,7 @@ namespace EnemyCopy
     {
         std::optional<RemoteActor> actor;
         EquipmentSync::RemoteState equipment;
+        EffectSync::RemoteState effects;
         // Of the resolved base: a playable race.
         bool humanoid{ false };
         bool wisp{ false };
@@ -79,6 +81,12 @@ namespace EnemyCopy
         bool scriptsDetached{ false };
         // The stand-in's own, read once it is ready: the member's hits are measured by it.
         float maximumHealth{ 0.0F };
+        // Counts the leader's enemy's shouts, so a shout the stand-in already played is told from
+        // the next one, which may already be released by then.
+        std::uint32_t shoutID{ 0 };
+        Multiplayer::FormReference shoutReference;
+        // The enemy's shout in this game, or its stand-in.
+        RE::TESShout* shout{ nullptr };
         // The leader's graph events still to replay, oldest first; the head was refused for
         // headRefusedSeconds.
         std::deque<QueuedEvent> events;

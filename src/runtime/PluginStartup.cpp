@@ -20,6 +20,7 @@
 #include "actor/SKEEInterfaces.h"
 #include "actor/SpellIsolation.h"
 #include "actor/SurvivalPolicy.h"
+#include "actor/VoicePresentation.h"
 #include "config/PluginConfig.h"
 #include "forms/BeastForms.h"
 #include "forms/ItemForms.h"
@@ -69,6 +70,7 @@ namespace PluginStartup
             ActorSkeleton::InstallHooks();
             ActorFace::InstallHooks();
             ActorMount::InstallHooks();
+            VoicePresentation::InstallHooks();
 
             logs::info(
                 "Installed remote-replica actor policy, damage/kill firewall, party hits, party spell health, party "

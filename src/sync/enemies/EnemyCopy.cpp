@@ -10,6 +10,7 @@
 #include "actor/GraphProbe.h"
 #include "actor/HandPresentation.h"
 #include "actor/RemoteCollision.h"
+#include "actor/VoicePresentation.h"
 #include "forms/FormLookup.h"
 #include "protocol/Quantization.h"
 #include "runtime/FrameTime.h"
@@ -68,8 +69,8 @@ namespace EnemyCopy
         ReplayCounts s_counts;
 
         // Events the stand-in's own state already sends: movement and turns from its samples,
-        // death from DEAD, draws and equips from WEAPON_DRAWN and its equipment, and casts from
-        // its casters. Kill moves are pairs a stand-in never plays. A wolf's
+        // death from DEAD, draws and equips from WEAPON_DRAWN and its equipment, casts from its
+        // casters, and shouts from its voice. Kill moves are pairs a stand-in never plays. A wolf's
         // graph refuses replayed moveForward and moveBackward, and a replayed canned turn holds it
         // in CannedTurnState, where it refuses the movement state's events too, while the samples
         // already turn it.
@@ -93,14 +94,14 @@ namespace EnemyCopy
                 return false;
             }
             return !AnimationEvents::IsWeaponTransitionTraceEvent(a_event)
-                && !AnimationEvents::IsCastAnimationEvent(a_event);
+                && !AnimationEvents::IsCastAnimationEvent(a_event) && !AnimationEvents::IsVoiceAnimationEvent(a_event);
         }
 
         // A refused stop finds the graph outside what it stops, so retrying it only holds back the
-        // events behind it. A voice event's refusal may still be its shout's timing.
+        // events behind it.
         constexpr bool IsDroppedWhenRefused(std::string_view a_event)
         {
-            return ASCIICase::EndsWith(a_event, "Stop") && !AnimationEvents::IsVoiceAnimationEvent(a_event);
+            return ASCIICase::EndsWith(a_event, "Stop");
         }
 
         // Attack starts, power attacks, a bow's draw and release, and blocks.
@@ -110,7 +111,7 @@ namespace EnemyCopy
         }
 
         static_assert(IsDroppedWhenRefused("IdleStop") && IsDroppedWhenRefused("blockStop"));
-        static_assert(!IsDroppedWhenRefused("shoutStop") && !IsDroppedWhenRefused("staggerStart"));
+        static_assert(!IsDroppedWhenRefused("staggerStart"));
         static_assert(WaitsForGraph("attackStart1HMBackSlash") && WaitsForGraph("bowAttackStart"));
         static_assert(WaitsForGraph("attackRelease") && WaitsForGraph("AttackStartLungeBite"));
         static_assert(!WaitsForGraph("staggerStart") && !WaitsForGraph("IdleSleepLayExitStart"));
@@ -121,6 +122,7 @@ namespace EnemyCopy
         static_assert(!IsReplayed("weaponDraw"));
         static_assert(!IsReplayed("MRh_SpellAimedConcentrationStart"));
         static_assert(!IsReplayed("BeginCastLeft"));
+        static_assert(!IsReplayed("shoutStart") && !IsReplayed("MT_BreathExhaleShort") && !IsReplayed("shoutStop"));
         static_assert(!IsReplayed("MagicForceEquipLeft"));
         static_assert(!IsReplayed("moveStart"));
         static_assert(!IsReplayed("moveForward"));
@@ -374,6 +376,7 @@ namespace EnemyCopy
             a_state.maximumHealth = 0.0F;
             a_state.sampleApplied = false;
             a_state.equipment = {};
+            EffectSync::OnActorSpawned(a_state.effects);
             if (UpdateWearsEquipment(a_state, a_info.equipment))
             {
                 StartWearingEquipment(a_state, a_info);
@@ -454,10 +457,50 @@ namespace EnemyCopy
                     mayStart, a_delta);
             }
         }
+
+        // A shouting state after one that was not, or a charge after a release, is the enemy's next
+        // shout, as VoiceSync::OnCheckpointPlayed counts a player's.
+        void CountShout(State& a_state, const Multiplayer::EnemyState& a_enemy, bool a_hasPrevious)
+        {
+            using namespace Multiplayer::EnemyFlags;
+            const auto flags = a_enemy.flags;
+            if ((flags & kShouting) == 0)
+            {
+                return;
+            }
+            const auto previous = a_hasPrevious ? a_state.to.flags : 0;
+            const bool continued = (previous & kShouting) != 0
+                && ((previous & kShoutReleased) == 0 || (flags & kShoutReleased) != 0);
+            if (a_enemy.shout != a_state.shoutReference)
+            {
+                a_state.shoutReference = a_enemy.shout;
+                a_state.shout = EquipmentSync::ResolveShoutOrStandIn(a_enemy.shout);
+            }
+            else if (continued)
+            {
+                return;
+            }
+            ++a_state.shoutID;
+        }
+
+        void SyncShout(State& a_state, RemoteActor& a_remote, const Sample& a_shown, float a_delta)
+        {
+            using namespace Multiplayer::EnemyFlags;
+            const auto flags = a_shown.flags;
+            VoicePresentation::ApplyShout(a_remote,
+                VoicePresentation::ShoutRequest{ .shout = a_state.shout,
+                    .shoutID = a_state.shoutID,
+                    .shouting = (flags & kShouting) != 0,
+                    .released = (flags & kShoutReleased) != 0,
+                    .failed = (flags & kShoutFailed) != 0,
+                    .words = GetShoutWords(flags) },
+                a_remote.ready, a_delta);
+        }
     }
 
     void AcceptInfo(State& a_state, const Multiplayer::EnemyInfo& a_info)
     {
+        EffectSync::AcceptEnemyEffects(a_state.effects, a_info.id, a_info.effects);
         if (!a_state.actor)
         {
             return;
@@ -483,6 +526,7 @@ namespace EnemyCopy
     void AcceptState(State& a_state, const Multiplayer::EnemyState& a_enemy, std::uint32_t a_sampleTime)
     {
         auto sample = Decode(a_enemy);
+        CountShout(a_state, a_enemy, a_state.sampleTime.has_value());
         if (!a_state.sampleTime)
         {
             a_state.from = sample;
@@ -564,6 +608,7 @@ namespace EnemyCopy
         if (dead && remote.ready)
         {
             a_state.events.clear();
+            VoicePresentation::Release(remote);
             const bool killed = ActorDeath::Kill(remote);
             logs::debug("Enemy stand-in died: enemy={:08X} killed={}", a_info.id, killed);
             return;
@@ -604,6 +649,8 @@ namespace EnemyCopy
                 }
             }
             SyncCasts(a_state, remote, shown, target.weaponDrawn, a_delta);
+            SyncShout(a_state, remote, shown, a_delta);
+            EffectSync::SyncEnemyEffects(a_state.effects, a_info.id, remote, a_delta);
         }
         // After the movement update, which may send the step an attack waits for.
         if (remote.ready && !a_state.events.empty())
@@ -642,6 +689,7 @@ namespace EnemyCopy
         a_state.headRefusedSeconds = 0.0F;
         if (a_state.actor)
         {
+            VoicePresentation::Release(*a_state.actor);
             ActorSpawner::Remove(*a_state.actor);
             a_state.actor.reset();
         }

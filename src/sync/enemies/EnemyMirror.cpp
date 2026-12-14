@@ -132,7 +132,8 @@ namespace EnemyMirror
             }
             else
             {
-                logs::debug("Leader enemy equipment changed: enemy={:08X} revision={}", a_info.id, equipment.revision);
+                logs::debug("Leader enemy info changed: enemy={:08X} equipmentRevision={} effects={}", a_info.id,
+                    equipment.revision, a_info.effects.size());
             }
             enemy.info = std::move(a_info);
             EnemyCopy::AcceptInfo(enemy.copy, enemy.info);

@@ -28,6 +28,7 @@ playerhub.v1.VoiceAccess.key max_size:32
 # Sets the callback fields inside the peer_enter and peer_appearance members.
 playerhub.v1.ServerMessage submsg_callback:true
 playerhub.v1.EnemyStates.enemies max_count:64
+playerhub.v1.EnemyInfo.effects max_count:32
 # Decoded one enemy at a time into the plugin's own buffer.
 playerhub.v1.EnemyActions.enemies type:FT_CALLBACK
 playerhub.v1.EnemyGraphEvents.events max_count:16 max_size:97

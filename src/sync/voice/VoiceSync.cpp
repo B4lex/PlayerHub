@@ -50,45 +50,16 @@ namespace VoiceSync
         // it checks the cast outside that state, so a shout used today, such as Dragon
         // Aspect, says its word and plays its release clip, then fails at the fire and the
         // voice caster's fire handler (ID 42818) enters kFail.
-        bool WillFireFail(RE::PlayerCharacter& a_player, const RE::HighProcessData& a_high)
+        bool WillFireFail(RE::Actor& a_actor, const RE::HighProcessData& a_high)
         {
             const auto* shout = a_high.currentShout;
             if (!shout || (shout->GetFormFlags() & RE::TESShout::RecordFlags::kTreatSpellsAsPowers) == 0)
             {
                 return false;
             }
-            const auto* caster = a_player.GetMagicCaster(RE::MagicSystem::CastingSource::kOther);
+            const auto* caster = a_actor.GetMagicCaster(RE::MagicSystem::CastingSource::kOther);
             auto* spell = caster ? caster->currentSpell : nullptr;
-            return spell && HasUsedPower(a_player, spell);
-        }
-
-        // The voice state update (ID 38805) stores a released shout's variation before
-        // its release; while charging, kContinue already means a second word.
-        Multiplayer::VoicePresentation GetVoicePresentation(RE::PlayerCharacter& a_player)
-        {
-            const auto* high = a_player.GetHighProcess();
-            if (!high || !high->currentShout)
-            {
-                return {};
-            }
-            const auto state = high->voiceState.get();
-            const bool released = state == VoiceState::kPrecast || state == VoiceState::kPostcast;
-            if (!released && state != VoiceState::kRequest && state != VoiceState::kStart
-                && state != VoiceState::kContinue)
-            {
-                return {};
-            }
-            const auto variation = static_cast<std::int32_t>(high->currentShoutVariation);
-            std::uint8_t words = state == VoiceState::kContinue ? 2 : 1;
-            if (released && variation >= 0)
-            {
-                words = static_cast<std::uint8_t>(
-                    (std::min)(variation + 1, static_cast<std::int32_t>(Multiplayer::VoicePresentation::kMaximumWords)));
-            }
-            return { .shouting = true,
-                .released = released,
-                .failed = state == VoiceState::kPrecast && WillFireFail(a_player, *high),
-                .words = words };
+            return spell && HasUsedPower(a_actor, spell);
         }
 
         PROFILE_HOOK_COUNTER(s_spellCastEventProfile, "spell cast events");
@@ -121,6 +92,36 @@ namespace VoiceSync
         };
     }
 
+    // The voice state update (ID 38805) stores a released shout's variation before its
+    // release; while charging, kContinue already means a second word. An NPC's variation is
+    // chosen before it starts, but its charge still passes kStart and kContinue by time.
+    Multiplayer::VoicePresentation ReadVoice(RE::Actor& a_actor)
+    {
+        const auto* high = a_actor.GetHighProcess();
+        if (!high || !high->currentShout)
+        {
+            return {};
+        }
+        const auto state = high->voiceState.get();
+        const bool released = state == VoiceState::kPrecast || state == VoiceState::kPostcast;
+        if (!released && state != VoiceState::kRequest && state != VoiceState::kStart
+            && state != VoiceState::kContinue)
+        {
+            return {};
+        }
+        const auto variation = static_cast<std::int32_t>(high->currentShoutVariation);
+        std::uint8_t words = state == VoiceState::kContinue ? 2 : 1;
+        if (released && variation >= 0)
+        {
+            words = static_cast<std::uint8_t>(
+                (std::min)(variation + 1, static_cast<std::int32_t>(Multiplayer::VoicePresentation::kMaximumWords)));
+        }
+        return { .shouting = true,
+            .released = released,
+            .failed = state == VoiceState::kPrecast && WillFireFail(a_actor, *high),
+            .words = words };
+    }
+
     void RegisterEventSinks()
     {
         static bool registered = false;
@@ -143,7 +144,7 @@ namespace VoiceSync
     {
         const auto previous = s_currentVoice;
         // A beast form's howls are shouts that its own graph's actions replay.
-        const auto current = a_transformed ? Multiplayer::VoicePresentation{} : GetVoicePresentation(a_local.player);
+        const auto current = a_transformed ? Multiplayer::VoicePresentation{} : ReadVoice(a_local.player);
         s_currentVoice = current;
         s_unpublishedVoice.shouting |= current.shouting;
         s_unpublishedVoice.released |= current.released;

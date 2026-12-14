@@ -4,12 +4,14 @@
 
 Only vanilla bandits (mages included), wolves, trolls, flame atronachs,
 draugr, skeevers, and a dragon priest have been shared in game. A creature
-stand-in's casts and a humanoid stand-in's ward have not been seen in game.
+stand-in's casts, a humanoid stand-in's ward, a creature stand-in's shout,
+an enemy shout's effects on a member, and an enemy's effects shared from
+`EnemyInfo` have not been seen in game.
 Solid stand-ins, the wisp fallback, the release of held actors whose cell
 detaches, held actors' isolation from hits, and creature stand-ins wearing
 the leader's equipment have not run in game. Engine assumptions 2 to 7, 9,
-11, and 12 are unchecked. Enemies noticing members by their movement has not
-run in game.
+and 11 to 13 are unchecked. Enemies noticing members by their movement has
+not run in game.
 
 ## Scope
 
@@ -125,6 +127,15 @@ world):
   default outfit, beast items, or shout). A `TESEquipEvent` on a shared
   enemy, from any thread, marks it; the next scan captures again and sends
   a new `EnemyInfo` when the items differ.
+- **Effects:** the enemy's presented effects, as a player's are captured
+  (`EffectSync::CaptureEffects`,
+  [Active effects](combat-presentation.md#active-effects)), every 0.1 s, sent
+  with a new `EnemyInfo` when they change, at most 8 a second with a burst of
+  16, so the server's `EnemyInfo` rate keeps room for equipment changes and
+  new enemies; a change past the budget goes with a later poll. Info carries
+  them rather than states, so a member whose scope starts later, or whose
+  stand-in spawns later, gets the effects of casts it never saw, such as
+  Dragon Aspect.
 - **States:** every 0.05 s, the enemies due: those in combat or moved 1 unit
   or turned a heading step, and the rest every 0.2 s or when health, flags,
   or target change. Position and heading as a checkpoint's, health per mille
@@ -132,7 +143,11 @@ world):
   `SNEAKING`, the drawn hands' casts as a checkpoint carries a player's
   (`CASTING_LEFT`/`RIGHT`, `CAST_RELEASED_LEFT`/`RIGHT`, `DUAL_CASTING`, read by
   `CombatSync::ReadHandCast`, [Combat presentation](combat-presentation.md#spells)),
-  and `target`: the leader's session when the enemy fights the
+  its shout as a checkpoint carries a player's (`SHOUTING`, `SHOUT_RELEASED`,
+  the word bits, `SHOUT_FAILED`, read by `VoiceSync::ReadVoice`,
+  [Combat presentation](combat-presentation.md#shout-and-power-capture)) with
+  the high process's `currentShout` in `shout`, none for a shout without a
+  form reference, and `target`: the leader's session when the enemy fights the
   leader, a member's when it fights that member's stand-in
   (`HitCapture::FindSession`).
 - **Actions:** `EnemyGraphCapture` queues, from the `AnimationFirewall`
@@ -243,12 +258,37 @@ Each roster enemy with a state gets an `EnemyCopy`:
   player's do (`HandPresentation::ApplySpellCast`,
   [Combat presentation](combat-presentation.md#spells)): the spell in the hand
   charges, readies, releases, or loops natively, with a dual cast on the left
-  caster. Its fire stays visual ([Hits](#hits)). A wearer's hands come from
+  caster. Its fire stays visual ([Hits](#hits)); its self-contained self
+  effects that are not presented, such as a ward, apply to it natively. A
+  wearer's hands come from
   its equipment; any other creature's base equips its spells only when its own AI
   fights, so `EquipmentSync::EquipHandSpells` equips the spell hands of the
   latest `EnemyInfo` that the member's game has, once the creature is ready
   and on each new info, retried every 0.5 s up to 4 times while a spell has
   not reached its hand.
+- **Shouts:** a humanoid or creature stand-in shouts natively from its
+  enemy's shout bits, as a remote player does from its checkpoint
+  (`VoicePresentation::ApplyShout`,
+  [Combat presentation](combat-presentation.md#shout-and-power-receiver)):
+  it charges, speaks its words, releases, and fires the shout, whose breath,
+  wave, or projectile shows in flight and whose self effects that are not
+  presented apply to it. While it holds the shout, conditions find it in combat,
+  so a creature's combat-only voice idles play
+  ([Shout and power receiver](combat-presentation.md#shout-and-power-receiver)).
+  `EnemyCopy` counts the enemy's shouts as `VoiceSync` counts a player's: a
+  shouting state after one that was not, a charge after a release, or another
+  `shout` starts the next. The shout resolves through
+  `EquipmentSync::ResolveShoutOrStandIn`, so a shout the member's game lacks
+  becomes Unrelenting Force. `[Gameplay] ShowShoutEffects` does not hide it.
+  Death and removal end the shout. The shout acts on the local
+  player and the world around it natively, on no other actor ([Hits](#hits)).
+- **Effects:** a stand-in other than a wisp shows its enemy's latest effects
+  through `EffectSync` as a remote player's
+  ([Active effects](combat-presentation.md#active-effects)), at once rather
+  than after a hold, since enemy actions replay as they arrive, and whatever
+  `[Gameplay] ShowSpellEffects` says. As for a player, the `AddTarget` hook
+  drops a presented effect from the stand-in's own casts, shouts, abilities,
+  and enchantments, so the effect shows once and ends when the enemy's does.
 - **Hostility:** a stand-in is hostile to the local player and the player
   to it, whatever its base's factions say, so conditions, spells, and other
   mods that ask `Actor::IsHostileToActor` treat it as an enemy
@@ -309,6 +349,9 @@ swings and spells harmless. Left out:
   which `WEAPON_DRAWN` and a wearer's equipment drive;
 - cast events (`AnimationEvents::IsCastAnimationEvent`, a creature's
   `Spell_*` included), which its casters send;
+- voice events (`AnimationEvents::IsVoiceAnimationEvent`: `shoutStart`, the
+  release's `*BreathExhale*` and `Shout*` events, `shoutStop`), which its
+  voice caster sends;
 - everything on a wisp, whose graph is not its source's.
 
 Each event is sent with the stand-in's `kAttackingDisabled` and
@@ -327,7 +370,7 @@ An event the graph refuses holds the events behind it while it is retried:
   `blockStart` waits up to 1 s, since the graph refuses it while the
   stand-in's previous swing or shout still plays, which can end later than
   its enemy's;
-- an event ending in `Stop`, other than a shout's, is dropped at once: the
+- an event ending in `Stop` is dropped at once: the
   graph is not in the state it stops, as after an idle the stand-in never
   played;
 - any other event, such as an attack while the draw that precedes it still
@@ -374,12 +417,20 @@ All hits judge in the attacker's world and apply in the victim's, through
   that level, on both sides. The leader's world sets the damage, not the
   stand-in's own weapon, which differs with the member's leveled stats and
   look, and a wisp needs no special case.
+- **Enemy shouts on a member:** a stand-in's shout also acts on the member
+  natively (`GameplayPolicy::MayAffectWorld` passes a shared enemy's shouts
+  and powers): its push, ragdoll, stagger, and other effects land where the
+  member's world has the shout, so a member can dodge or block them there.
+  Its health damage is cut as a party member's native spell's is
+  ([Damage](damage.md#native-spells)), since the leader's hit carries it. It
+  reaches no other actor: the enemy's allies and the party's stand-ins take
+  the shout in their own worlds, and the member's own hostile actors are held.
 - **Double counting:** a member's native remote spell never harms a shared
   enemy in the leader's world (`GameplayPolicy::MayReach`), nor an enemy
-  stand-in's replayed spell the member (`GameplayPolicy::MayAffectWorld` needs
-  a party member); `PartySpellHealth` cuts the health loss of a member's
-  weapon enchantment or poison on a shared enemy, which the hit's effects
-  carry.
+  stand-in's spell the member (`MayAffectWorld` passes no spell of an enemy);
+  `PartySpellHealth` cuts the health loss of a member's weapon enchantment or
+  poison on a shared enemy, and of an enemy's shout on the member, which the
+  hits' effects carry.
 
 ## Party bot
 
@@ -431,6 +482,13 @@ All hits judge in the attacker's world and apply in the victim's, through
 12. A shared enemy that is hostile to a member's stand-in and detects it
     starts combat with it through its own AI, as with the leader, or adds it
     to the targets of the combat it is already in.
+13. An NPC's shout runs through the same voice states as the player's, with
+    its shout in `currentShout` from `kRequest` through `kPostcast`. Every
+    creature's voice idles send events that match `IsVoiceAnimationEvent`, as
+    the vanilla draugr, dragon, and dwarven centurion idles' `shoutStart`,
+    `shoutRelease`, and `shoutStop` do; a creature whose shout sends other
+    names has them blocked by the firewall. No voice idle has a condition
+    other than `IsInCombat` that a stand-in fails.
 
 ## Acceptance criteria
 
@@ -441,8 +499,13 @@ All hits judge in the attacker's world and apply in the victim's, through
    spells pass through them without damage or an enemy meter.
 2. A base from a plugin the member lacks shows as a wisp that moves, takes
    hits, and dies.
-3. Enemy movement, attacks, blocks, bow draws, and casts play on the
-   stand-ins in step with the leader's enemies.
+3. Enemy movement, attacks, blocks, bow draws, casts, and shouts play on the
+   stand-ins in step with the leader's enemies; a stand-in's shout, a
+   draugr's included, speaks its words, shows its breath, wave, or projectile,
+   and pushes, ragdolls, or staggers the member natively, while its health
+   damage comes from the leader's hit alone.
+   An enemy's lasting effects, such as Dragon Aspect or a flesh spell, show
+   on its stand-in, also when the member did not see the cast.
 4. A member's melee hit, arrow, or spell on a stand-in damages, staggers,
    aggroes, and can kill the real enemy; the member sees and hears its hit
    natively and gains weapon skill XP.
@@ -488,3 +551,6 @@ All hits judge in the attacker's world and apply in the victim's, through
   and perks, not the member's.
 - A creature whose spell the member's game lacks does not cast.
 - An enemy's cast carries no cast target or aim pitch.
+- An enemy's shout lands on a member twice over: its push and other effects
+  where the member's world has it, its health damage where the leader's world
+  does, so one may land without the other.
