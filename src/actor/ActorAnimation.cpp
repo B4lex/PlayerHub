@@ -1021,6 +1021,7 @@ namespace ActorAnimation
         state.targetAnimationState = a_animationState;
         ActorRegistry::SetAuthoritativeDirection(a_remote);
         ActorRegistry::SetAuthoritativeWeaponDrawnState(a_remote, a_animationState.weaponDrawn);
+        ActorRegistry::SetMovementState(a_remote, a_animationState.movementState);
         RequestAnimationUpdate(state);
         if (previousAnimationState != a_animationState)
         {

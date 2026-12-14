@@ -5,6 +5,7 @@
 #include "actor/AimPresentation.h"
 #include "actor/AnimationFirewall.h"
 #include "actor/DamageScale.h"
+#include "actor/DetectionPresentation.h"
 #include "actor/EnemyHUD.h"
 #include "actor/HitApplication.h"
 #include "actor/HitCapture.h"
@@ -61,6 +62,7 @@ namespace PluginStartup
             PlayerDown::InstallHooks();
             SpellIsolation::InstallHooks();
             ReactionSuppression::InstallHooks();
+            DetectionPresentation::InstallHooks();
             RemoteCollision::InstallHooks();
             ScenePackageSuppression::InstallHooks();
             JumpSound::InstallHooks();
@@ -71,8 +73,8 @@ namespace PluginStartup
             logs::info(
                 "Installed remote-replica actor policy, damage/kill firewall, party hits, party spell health, party "
                 "bleedout, magic firewall, spell world isolation, animation firewall, aim targets, alias and scene "
-                "package suppression, reaction suppression, pass-through collision, jump sound attenuation, skeleton "
-                "pose and face replacement, and dragon seating");
+                "package suppression, reaction suppression, detection movement, pass-through collision, jump sound "
+                "attenuation, skeleton pose and face replacement, and dragon seating");
         }
 
         void OnDataLoaded()
@@ -103,7 +105,7 @@ namespace PluginStartup
         return 14 + CombatIsolation::kTrampolineSize + EnemyHUD::kTrampolineSize + HitCapture::kTrampolineSize
             + HitApplication::kTrampolineSize + PartySpellHealth::kTrampolineSize + PlayerDown::kTrampolineSize
             + SpellIsolation::kTrampolineSize
-            + ReactionSuppression::kTrampolineSize
+            + ReactionSuppression::kTrampolineSize + DetectionPresentation::kTrampolineSize
             + RemoteCollision::kTrampolineSize + ScenePackageSuppression::kTrampolineSize
             + JumpSound::kTrampolineSize + ActorSkeleton::kTrampolineSize + ActorFace::kTrampolineSize
             + UI::Overlay::kTrampolineSize;

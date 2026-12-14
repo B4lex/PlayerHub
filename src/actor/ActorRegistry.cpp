@@ -71,6 +71,7 @@ namespace ActorRegistry
             bool enemy{ false };
             bool solid{ false };
             float authoritativeSpeed{ 0.0F };
+            Multiplayer::MovementState movementState{ Multiplayer::MovementState::kIdle };
             float attackSpeedScale{ 1.0F };
             // Unset for an actor that takes no aim, such as a mount.
             std::optional<float> lookPitch;
@@ -647,6 +648,25 @@ namespace ActorRegistry
         }
         return registration->networkPlaced && !registration->dead
             ? std::optional<float>{ registration->authoritativeSpeed }
+            : std::nullopt;
+    }
+
+    void SetMovementState(const RemoteActor& a_remote, Multiplayer::MovementState a_state)
+    {
+        SetShared(a_remote, &Registration::movementState, a_state);
+    }
+
+    std::optional<Multiplayer::MovementState> GetMovementState(const RE::Actor* a_actor)
+    {
+        if (!a_actor || s_networkPlacedCount.load(std::memory_order_relaxed) == 0)
+        {
+            return std::nullopt;
+        }
+
+        const auto lock = LockSharedUnlessMainThread();
+        const auto* registration = Find(a_actor);
+        return registration && registration->networkPlaced && !registration->dead
+            ? std::optional{ registration->movementState }
             : std::nullopt;
     }
 

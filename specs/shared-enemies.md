@@ -8,7 +8,8 @@ stand-in's casts and a humanoid stand-in's ward have not been seen in game.
 Solid stand-ins, the wisp fallback, the release of held actors whose cell
 detaches, held actors' isolation from hits, and creature stand-ins wearing
 the leader's equipment have not run in game. Engine assumptions 2 to 7, 9,
-and 11 are unchecked.
+11, and 12 are unchecked. Enemies noticing members by their movement has not
+run in game.
 
 ## Scope
 
@@ -358,7 +359,12 @@ All hits judge in the attacker's world and apply in the victim's, through
   a stall.
 - **Enemy on member:** in the leader's world a shared enemy fights a party
   member's stand-in (`CombatIsolation`'s one exception; the leader's
-  followers and other local actors stay isolated from it). Its melee hits,
+  followers and other local actors stay isolated from it). It judges the
+  stand-in as it judges the leader, hostile exactly when hostile to the
+  leader, and hears the member's walking, running, and sneaking from the
+  member's movement state, so it notices and attacks a member as it would the
+  leader ([Remote actor](remote-actor.md#combat-isolation),
+  [Detection](remote-actor.md#detection)). Its melee hits,
   arrows, and spell effects on the stand-in are captured with
   `attacker_enemy_id` and basis `ATTACKER_BASE_HIT`, whatever friendly fire
   says. The member applies them with the enemy's stand-in as the aggressor,
@@ -422,6 +428,9 @@ All hits judge in the attacker's world and apply in the victim's, through
 11. Every creature's cast events match `IsCastAnimationEvent`, as the flame
     atronach's `Spell_*` do; a creature whose casts send other names has them
     blocked by the firewall.
+12. A shared enemy that is hostile to a member's stand-in and detects it
+    starts combat with it through its own AI, as with the leader, or adds it
+    to the targets of the combat it is already in.
 
 ## Acceptance criteria
 
@@ -437,23 +446,26 @@ All hits judge in the attacker's world and apply in the victim's, through
 4. A member's melee hit, arrow, or spell on a stand-in damages, staggers,
    aggroes, and can kill the real enemy; the member sees and hears its hit
    natively and gains weapon skill XP.
-5. An enemy's hit on a member's stand-in in the leader's world lands on the
+5. A leader's enemy notices a member who walks or runs near it as it would
+   the leader, notices a sneaking member less readily, and attacks a member it
+   notices.
+6. An enemy's hit on a member's stand-in in the leader's world lands on the
    member with the member's armor, block, and resistances; a lethal one downs
    the member ([Damage](damage.md#down)).
-6. The leader's followers never attack members' stand-ins; local actors that
+7. The leader's followers never attack members' stand-ins; local actors that
    are not shared never fight any remote actor.
-7. On a member, every stand-in is hostile to the local player and the player
+8. On a member, every stand-in is hostile to the local player and the player
    to it, including one whose base is not hostile in the member's game; one
    whose enemy is in combat in the leader's world shows on the enemy meter
    under the crosshair and as an enemy marker on the compass.
-8. While the leader's game is paused, stand-ins stand still and members' hits
+9. While the leader's game is paused, stand-ins stand still and members' hits
    do nothing.
-9. A living stand-in blocks the member and stops the member's arrows as a
-   local enemy does ([Remote actor](remote-actor.md#solid-remote-actors)).
-10. Leaving the party, the party ending, or a disconnect returns the member's
+10. A living stand-in blocks the member and stops the member's arrows as a
+    local enemy does ([Remote actor](remote-actor.md#solid-remote-actors)).
+11. Leaving the party, the party ending, or a disconnect returns the member's
     own actors exactly as they were; a save made in a party and loaded outside
     it has no held or spawned actor in a changed state.
-11. 64 shared enemies add no measurable frame time on the leader or a member
+12. 64 shared enemies add no measurable frame time on the leader or a member
     beyond the stand-ins' own rendering.
 
 ## Known limitations
@@ -472,5 +484,7 @@ All hits judge in the attacker's world and apply in the victim's, through
 - Events dropped as stale after a stall are not made up for: an enemy that
   started a lasting state during the stall, such as a bleedout, shows it only
   once a later event or state brings it.
+- The leader's enemies detect a member's stand-in with its own Sneak skill
+  and perks, not the member's.
 - A creature whose spell the member's game lacks does not cast.
 - An enemy's cast carries no cast target or aim pitch.

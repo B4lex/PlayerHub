@@ -1,5 +1,7 @@
 #pragma once
 
+#include "protocol/MovementState.h"
+
 #include <RE/Skyrim.h>
 
 #include <cstdint>
@@ -72,6 +74,11 @@ namespace ActorRegistry
     [[nodiscard]] std::optional<float> GetAttackSpeedScale(const RE::Actor* a_actor);
     void SetAuthoritativeSpeed(const RemoteActor& a_remote, float a_speed);
     [[nodiscard]] std::optional<float> GetAuthoritativeSpeed(const RE::Actor* a_actor);
+    // The source's locomotion, which local detection hears instead of the actor's own
+    // movement: a network-placed actor never moves by its movement controller.
+    void SetMovementState(const RemoteActor& a_remote, Multiplayer::MovementState a_state);
+    // Only a living network-placed actor has one.
+    [[nodiscard]] std::optional<Multiplayer::MovementState> GetMovementState(const RE::Actor* a_actor);
     void SetLookPitch(const RemoteActor& a_remote, float a_pitch);
     [[nodiscard]] std::optional<float> GetLookPitch(const RE::Actor* a_actor);
     // The actor the source's Target Actor spell targets: the local player or another remote actor.

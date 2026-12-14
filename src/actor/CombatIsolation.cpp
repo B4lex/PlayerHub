@@ -43,7 +43,11 @@ namespace CombatIsolation
         {
             kEngine,
             kIsolated,
-            kHostile
+            kHostile,
+            // A shared enemy asks about a party member's stand-in, whose own base has no faction:
+            // the engine would judge it a neutral stranger, which only a very aggressive enemy
+            // attacks on sight. It answers as it would for the player.
+            kAsPlayer
         };
 
         CombatQuery ClassifyCombatQuery(const RE::Actor* a_actor, const RE::Actor* a_target, std::string_view a_path)
@@ -57,7 +61,11 @@ namespace CombatIsolation
             }
             // A party leader's shared enemy and a party member's stand-in fight; the enemy's hits go to
             // the member through HitCapture.
-            if (IsEnemyEngagement(a_actor, a_target) || IsEnemyEngagement(a_target, a_actor))
+            if (IsEnemyEngagement(a_actor, a_target))
+            {
+                return CombatQuery::kAsPlayer;
+            }
+            if (IsEnemyEngagement(a_target, a_actor))
             {
                 return CombatQuery::kEngine;
             }
@@ -85,6 +93,19 @@ namespace CombatIsolation
                     a_path, a_actor ? a_actor->GetFormID() : 0, a_target ? a_target->GetFormID() : 0, count);
             }
             return CombatQuery::kIsolated;
+        }
+
+        bool LogPlayerHostility(const RE::Actor* a_enemy, const RE::Actor* a_standIn, bool a_hostile,
+            std::string_view a_path)
+        {
+            static std::atomic_uint32_t count{ 0 };
+            if (const auto occurrence = ++count; ShouldLogOccurrence(occurrence))
+            {
+                logs::debug("Shared enemy judged a party member's stand-in as the player: path={} enemy={:08X} "
+                            "standIn={:08X} hostile={} count={}",
+                    a_path, a_enemy->GetFormID(), a_standIn->GetFormID(), a_hostile, occurrence);
+            }
+            return a_hostile;
         }
 
         void LogSuppressedHit(const RE::Actor* a_aggressor, const RE::TESObjectREFR* a_target, std::string_view a_path)
@@ -239,6 +260,10 @@ namespace CombatIsolation
                         return true;
                     case CombatQuery::kIsolated:
                         return false;
+                    case CombatQuery::kAsPlayer:
+                        return LogPlayerHostility(a_actor, a_target,
+                            _original(a_actor, RE::PlayerCharacter::GetSingleton(), a_aggression, a_mode),
+                            "Hostility");
                     case CombatQuery::kEngine:
                         break;
                 }
@@ -260,6 +285,9 @@ namespace CombatIsolation
                         return true;
                     case CombatQuery::kIsolated:
                         return false;
+                    case CombatQuery::kAsPlayer:
+                        return LogPlayerHostility(a_actor, a_target,
+                            _original(a_actor, RE::PlayerCharacter::GetSingleton()), "IsHostileToActor");
                     case CombatQuery::kEngine:
                         break;
                 }
@@ -277,7 +305,21 @@ namespace CombatIsolation
         {
             static bool Thunk(RE::Actor* a_actor, RE::Actor* a_target, RE::CombatGroup* a_combatGroup)
             {
-                if (ClassifyCombatQuery(a_actor, a_target, "StartCombat") != CombatQuery::kEngine)
+                const auto query = ClassifyCombatQuery(a_actor, a_target, "StartCombat");
+                if (query == CombatQuery::kAsPlayer)
+                {
+                    const bool wasInCombat = a_actor->IsInCombat();
+                    const bool started = _original(a_actor, a_target, a_combatGroup);
+                    static std::atomic_uint32_t count{ 0 };
+                    if (const auto occurrence = ++count; !wasInCombat || ShouldLogOccurrence(occurrence))
+                    {
+                        logs::debug("Shared enemy started combat with a party member's stand-in: enemy={:08X} "
+                                    "standIn={:08X} started={} wasInCombat={} count={}",
+                            a_actor->GetFormID(), a_target->GetFormID(), started, wasInCombat, occurrence);
+                    }
+                    return started;
+                }
+                if (query != CombatQuery::kEngine)
                 {
                     return false;
                 }

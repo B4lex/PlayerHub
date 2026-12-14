@@ -7,7 +7,8 @@ Not run in game: [face](#face) blinks; the server's
 `interest.max_posed`; dropping edge probes before a window;
 [reaction windows](#source-window) for staggers and kill moves (a paralysis
 knockdown has run); [knock isolation](#knockdowns);
-[solid remote actors](#solid-remote-actors).
+[solid remote actors](#solid-remote-actors); [detection](#detection) of a
+remote actor's movement and sneaking.
 
 ## Scope
 
@@ -50,6 +51,7 @@ is decided by the [sync pipeline](sync-pipeline.md#actor-lifecycle).
 | `actor/RaceMenuOverlays` | Applies and releases a peer's RaceMenu overlays ([Appearance and equipment](appearance-and-equipment.md#overlays)) |
 | `actor/RaceMenuBodyMorphs` | Replaces a remote actor's body morphs with the peer's, keeps them after a 3D rebuild, and releases them ([Appearance and equipment](appearance-and-equipment.md#body-morphs)) |
 | `actor/ReactionSuppression` | Dialogue, flee, and detection hooks |
+| `actor/DetectionPresentation` | The movement and sneaking local detection hears from a remote actor ([Detection](#detection)) |
 | `actor/ScenePackageSuppression` | Scene package action hooks |
 | `actor/RemoteCollision` | Placement ownership, the skipped movement update, collision, support, Speed channel |
 | `actor/RemoteLights` | Keeps the configured number of remote actors' scene lights lit and culls the rest |
@@ -278,15 +280,20 @@ Two exceptions for [shared enemies](shared-enemies.md#hits): on a party leader,
 a shared enemy (`HitCapture::IsAttacker`) and a party member's stand-in
 (`HitCapture::FindSession`) pass the hostility and `StartCombat` hooks, so the
 enemy fights the stand-in and its hits are captured for the member; the
-leader's followers and other local actors stay isolated. On a member, an actor
-`HeldActors` holds is treated like a remote actor in those hooks, so nothing
-fights it and it fights nothing, and the actor hit, swing, and knock hooks drop
-any hit with a held actor on either side ([Hold](shared-enemies.md#hold)). A
-shared enemy's stand-in on a member (`ActorRegistry::IsEnemy`) is isolated like
-any remote actor, except that the hostility decision and `IsHostileToActor`
-answer true between it and the local player, in either order, without asking
-the engine; `StartCombat` still refuses it. The member's hits on it are
-captured as on a party member's stand-in ([Damage](damage.md#shared-enemies)).
+leader's followers and other local actors stay isolated. The enemy's hostility
+toward the stand-in is the engine's answer about the local player: the
+stand-in's runtime base has no faction, so the engine would judge it a neutral
+stranger, which only a very aggressive actor attacks on sight. The stand-in's
+own hostility toward the enemy and `StartCombat` between them are the engine's.
+On a member, an actor `HeldActors` holds is treated like a remote actor in
+those hooks, so nothing fights it and it fights nothing, and the actor hit,
+swing, and knock hooks drop any hit with a held actor on either side
+([Hold](shared-enemies.md#hold)). A shared enemy's stand-in on a member
+(`ActorRegistry::IsEnemy`) is isolated like any remote actor, except that the
+hostility decision and `IsHostileToActor` answer true between it and the local
+player, in either order, without asking the engine; `StartCombat` still refuses
+it. The member's hits on it are captured as on a party member's stand-in
+([Damage](damage.md#shared-enemies)).
 
 In 1.7.104 the hostility decision (ID 37534) replaces a `kPlayerTeammate`
 target with the player, so with the flag every actor hostile to the player
@@ -301,8 +308,8 @@ answer:
 
 | ID | Function | Moved entry bytes | A remote actor on either side |
 | --- | --- | --- | --- |
-| 37534 | Hostility decision `(actor, target, aggression, mode)` | `mov [rsp+20h], r9b` | returns false; true for a shared enemy's stand-in and the local player |
-| 37537 | `Actor::IsHostileToActor` (faction-reaction path) | `mov [rsp+10h], rbx` | returns false; true for a shared enemy's stand-in and the local player |
+| 37534 | Hostility decision `(actor, target, aggression, mode)` | `mov [rsp+20h], r9b` | returns false; true for a shared enemy's stand-in and the local player; for a shared enemy asking about a party member's stand-in, the original with the local player as target |
+| 37537 | `Actor::IsHostileToActor` (faction-reaction path) | `mov [rsp+10h], rbx` | returns false; true for a shared enemy's stand-in and the local player; for a shared enemy asking about a party member's stand-in, the original with the local player as target |
 | 38561 | `Actor::StartCombat` (also reached from hits) | `mov r11, rsp; push rbp; push rsi` | returns false |
 
 The wrappers 37532 and 37533 tail-call 37534, which also holds the frenzy
@@ -491,6 +498,21 @@ ID 23709 + `0xB0`, ID 23704 + `0x61`, and by the start action itself.
 scene package`, with scene, quest, alias, and package); the start hook resolves
 the alias through `TESQuest::GetAliasedRef` and treats a remote actor like an
 alias without an actor.
+
+## Detection
+
+Local detection measures a target's movement noise from its movement
+controller and its sneaking from its `ActorState`. A network-placed remote
+actor is moved by its transform, so it would always be heard as standing still
+and never sneaking, and a leader's enemy would not hear a member approach.
+`DetectionPresentation` detours three calls in the detection
+calculation (ID 37774, SE 36758), the target's `Actor::IsMoving` (ID 37953),
+`Actor::IsRunning` (ID 37234), and its sneak check (ID 24917, SE 19632), and
+answers them for a living network-placed remote actor from its source's
+movement state (`ActorRegistry::GetMovementState`, set with each animation
+state): moving unless standing, running when running, sprinting, or running
+while sneaking, and sneaking in the sneaking states. Other actors keep the
+engine's answer. Its sight, light, and line of sight are the engine's.
 
 ## World isolation
 
@@ -1067,6 +1089,16 @@ around it.
     the morph update on true and skips the call while bit 2 of the node's
     +0x160 flags is clear. In first person the player's third-person head keeps
     updating its finals.
+
+21. [Detection](#detection): the detection calculation (ID 37774, SE 36758)
+    reads the target's movement and sneaking only through its single calls to
+    ID 37953 (SE 36928), ID 37234 (SE 36252), and the first call to ID 24917
+    (SE 19632), which pass the target and feed the sneak formula (ID 26365);
+    the later sneak check passes the detector. `IsMoving` and `IsRunning` ask
+    the movement controller (+0x150), which never moves a network-placed
+    actor, and the sneak check reads the `ActorState` sneaking bit, which
+    nothing sets on a remote actor (checked by disassembly on 1.7.104 and
+    1.5.97).
 
 ## Acceptance criteria
 
