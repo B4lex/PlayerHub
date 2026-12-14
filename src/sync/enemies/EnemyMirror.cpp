@@ -17,6 +17,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string_view>
 #include <type_traits>
 #include <unordered_map>
@@ -45,6 +46,9 @@ namespace EnemyMirror
         std::atomic<bool> s_holdScanRequested{ false };
         bool s_excludedFromSaves = false;
         bool s_paused = false;
+        // The sample time of the leader's newest EnemyStates batch, which the replay measures its
+        // events' age by.
+        std::optional<std::uint32_t> s_leaderTime;
         float s_summaryElapsed = 0.0F;
         std::uint32_t s_batches = 0;
         std::uint32_t s_states = 0;
@@ -104,6 +108,7 @@ namespace EnemyMirror
             s_enemies.clear();
             s_scope = a_scope;
             s_paused = false;
+            s_leaderTime.reset();
             ResetCounters();
         }
 
@@ -147,6 +152,7 @@ namespace EnemyMirror
         void Accept(Multiplayer::EnemyStates&& a_states)
         {
             ++s_batches;
+            s_leaderTime = a_states.sampleTime;
             if (a_states.paused != s_paused)
             {
                 logs::debug("Leader enemies paused: paused={} epoch={}", a_states.paused, s_scope.epoch);
@@ -167,14 +173,15 @@ namespace EnemyMirror
 
         void Accept(Multiplayer::EnemyActions&& a_actions)
         {
-            // The server relays a batch's actions after its states, which the stand-ins have taken.
+            // The server relays a batch's actions after its states, which the stand-ins have taken,
+            // so the newest batch's time is the events'.
             for (auto& graphEvents : a_actions.enemies)
             {
                 s_events += static_cast<std::uint32_t>(graphEvents.events.size());
                 const auto enemy = s_enemies.find(graphEvents.id);
-                if (enemy != s_enemies.end() && !s_paused)
+                if (enemy != s_enemies.end() && !s_paused && s_leaderTime)
                 {
-                    EnemyCopy::AcceptEvents(enemy->second.copy, std::move(graphEvents.events));
+                    EnemyCopy::AcceptEvents(enemy->second.copy, std::move(graphEvents.events), *s_leaderTime);
                 }
             }
         }
@@ -341,9 +348,10 @@ namespace EnemyMirror
                 const auto replay = EnemyCopy::ConsumeReplayCounts();
                 logs::debug(
                     "Leader enemies: epoch={} roster={} standIns={} dead={} held={} added={} removed={} batches={} "
-                    "states={} unknownStates={} events={} replayed={} skipped={} dropped={} seconds={:.1f} paused={}",
+                    "states={} unknownStates={} events={} replayed={} skipped={} dropped={} stale={} seconds={:.1f} "
+                    "paused={}",
                     s_scope.epoch, s_enemies.size(), standIns, dead, HeldActors::Count(), s_added, s_removed, s_batches,
-                    s_states, s_unknownStates, s_events, replay.replayed, replay.skipped, replay.dropped,
+                    s_states, s_unknownStates, s_events, replay.replayed, replay.skipped, replay.dropped, replay.stale,
                     s_summaryElapsed, s_paused);
             }
             else
@@ -431,7 +439,7 @@ namespace EnemyMirror
         }
         for (auto& [id, enemy] : s_enemies)
         {
-            EnemyCopy::Sync(enemy.copy, enemy.info, a_delta);
+            EnemyCopy::Sync(enemy.copy, enemy.info, s_leaderTime, a_delta);
         }
         PublishFighting();
         LogSummary(a_delta);

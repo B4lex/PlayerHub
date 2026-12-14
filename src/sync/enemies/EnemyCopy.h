@@ -32,6 +32,13 @@ namespace EnemyCopy
         std::uint32_t sampleTime{ 0 };
     };
 
+    struct QueuedEvent
+    {
+        std::string name;
+        // The leader's sample time of the batch that carried it.
+        std::uint32_t leaderTime{ 0 };
+    };
+
     enum class Gait : std::uint8_t
     {
         kStanding,
@@ -72,7 +79,7 @@ namespace EnemyCopy
         float maximumHealth{ 0.0F };
         // The leader's graph events still to replay, oldest first; the head was refused for
         // headRefusedSeconds.
-        std::deque<std::string> events;
+        std::deque<QueuedEvent> events;
         float headRefusedSeconds{ 0.0F };
     };
 
@@ -81,14 +88,17 @@ namespace EnemyCopy
         std::uint32_t replayed{ 0 };
         std::uint32_t skipped{ 0 };
         std::uint32_t dropped{ 0 };
+        // Too late to play by the leader's newest batch.
+        std::uint32_t stale{ 0 };
     };
 
     // Game thread.
     void AcceptInfo(State& a_state, const Multiplayer::EnemyInfo& a_info);
     void AcceptState(State& a_state, const Multiplayer::EnemyState& a_enemy, std::uint32_t a_sampleTime);
-    void AcceptEvents(State& a_state, std::vector<std::string>&& a_events);
-    // Spawns the stand-in when due and drives it.
-    void Sync(State& a_state, const Multiplayer::EnemyInfo& a_info, float a_delta);
+    void AcceptEvents(State& a_state, std::vector<std::string>&& a_events, std::uint32_t a_leaderTime);
+    // Spawns the stand-in when due and drives it; a_leaderTime is the leader's newest batch's.
+    void Sync(State& a_state, const Multiplayer::EnemyInfo& a_info, std::optional<std::uint32_t> a_leaderTime,
+        float a_delta);
     void Remove(State& a_state);
     void SetExcludedFromSaves(const State& a_state, bool a_excluded);
     // Since the last call, over every stand-in.

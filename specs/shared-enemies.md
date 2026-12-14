@@ -291,9 +291,28 @@ Each event is sent with the stand-in's `kAttackingDisabled` and
 `kCastingDisabled` cleared for that call only, as `AttackDispatch` does for a
 remote player's attack: the flags keep its AI from fighting, but its graph
 also refuses a replayed attack while they are set. Events reach only a ready,
-living stand-in, not while the leader is paused, in arrival order, at most 48 waiting per stand-in (the oldest dropped). An
-event the graph refuses, such as an attack while the draw that precedes it
-still plays, is retried for 0.25 s before it is dropped.
+living stand-in, not while the leader is paused, in arrival order, at most 48 waiting per stand-in (the oldest dropped).
+
+Each queued event keeps the sample time of the `EnemyStates` batch it
+followed. An event more than 1 s older than the leader's newest batch is
+dropped unplayed: a stalled connection delivers its backlog in one pass, and
+the stand-in would otherwise play seconds of attacks long after its enemy did.
+An event the graph refuses holds the events behind it while it is retried:
+
+- an attack, power attack, bow draw or release (any event naming `attack`), or
+  `blockStart` waits up to 1 s, since the graph refuses it while the
+  stand-in's previous swing or shout still plays, which can end later than
+  its enemy's;
+- an event ending in `Stop`, other than a shout's, is dropped at once: the
+  graph is not in the state it stops, as after an idle the stand-in never
+  played;
+- any other event, such as an attack while the draw that precedes it still
+  plays, is retried for 0.25 s.
+
+Refused and late-taken events are logged (`Enemy stand-in graph refused an
+event`, `Enemy stand-in graph took a retried event`) with the time waited and
+the event's age; debug builds add the stand-in's active clips. The mirror's
+5 s summary counts replayed, skipped, dropped, and `stale` events.
 
 Staggers and recoils are replayed like any other event and play out on the
 stand-in; [graph recovery](remote-actor.md#graph-recovery) does not revert
@@ -423,5 +442,8 @@ All hits judge in the attacker's world and apply in the victim's, through
   next audience; the client warns when its enemy queue overflowed
   ([Network](network.md#shared-enemies)).
 - Replay has no catch-up: a late stand-in plays an attack at normal speed.
+- Events dropped as stale after a stall are not made up for: an enemy that
+  started a lasting state during the stall, such as a bleedout, shows it only
+  once a later event or state brings it.
 - A creature whose spell the member's game lacks does not cast.
 - An enemy's cast carries no cast target or aim pitch.

@@ -7,6 +7,7 @@
 #include "actor/ActorSpawner.h"
 #include "actor/AnimationEvents.h"
 #include "actor/AnimationFirewall.h"
+#include "actor/GraphProbe.h"
 #include "actor/HandPresentation.h"
 #include "actor/RemoteCollision.h"
 #include "forms/FormLookup.h"
@@ -19,6 +20,8 @@
 #include <algorithm>
 #include <cmath>
 #include <numbers>
+#include <optional>
+#include <string>
 #include <string_view>
 #include <utility>
 
@@ -51,6 +54,11 @@ namespace EnemyCopy
         // A graph may refuse an event while it finishes a transition the stand-in entered later
         // than its source, such as a draw before an attack.
         constexpr float kRefusedEventRetrySeconds = 0.25F;
+        // An attack or block refused while the stand-in's previous swing or shout still plays waits
+        // for it this long. An event this much older than the leader's newest batch is dropped
+        // unplayed: a stalled connection delivers its backlog at once, and the stand-in would play
+        // it long after its enemy did.
+        constexpr float kMaximumEventAgeSeconds = 1.0F;
         // Over a few seconds of the busiest enemy seen (14 accepted events per second).
         constexpr std::size_t kMaximumQueuedEvents = 48;
         // A spell equip that has not reached the hand is tried again, a few times.
@@ -88,6 +96,25 @@ namespace EnemyCopy
                 && !AnimationEvents::IsCastAnimationEvent(a_event);
         }
 
+        // A refused stop finds the graph outside what it stops, so retrying it only holds back the
+        // events behind it. A voice event's refusal may still be its shout's timing.
+        constexpr bool IsDroppedWhenRefused(std::string_view a_event)
+        {
+            return ASCIICase::EndsWith(a_event, "Stop") && !AnimationEvents::IsVoiceAnimationEvent(a_event);
+        }
+
+        // Attack starts, power attacks, a bow's draw and release, and blocks.
+        constexpr bool WaitsForGraph(std::string_view a_event)
+        {
+            return ASCIICase::Contains(a_event, "attack") || ASCIICase::Equals(a_event, "blockStart");
+        }
+
+        static_assert(IsDroppedWhenRefused("IdleStop") && IsDroppedWhenRefused("blockStop"));
+        static_assert(!IsDroppedWhenRefused("shoutStop") && !IsDroppedWhenRefused("staggerStart"));
+        static_assert(WaitsForGraph("attackStart1HMBackSlash") && WaitsForGraph("bowAttackStart"));
+        static_assert(WaitsForGraph("attackRelease") && WaitsForGraph("AttackStartLungeBite"));
+        static_assert(!WaitsForGraph("staggerStart") && !WaitsForGraph("IdleSleepLayExitStart"));
+
         static_assert(IsReplayed("attackPowerStartForward"));
         static_assert(IsReplayed("staggerStart"));
         static_assert(!IsReplayed("Spell_FireForget_LH"));
@@ -104,12 +131,37 @@ namespace EnemyCopy
         static_assert(!IsReplayed("DeathAnimation"));
         static_assert(!IsReplayed("KillMoveTrollA"));
 
-        void Replay(State& a_state, RE::Actor& a_actor, float a_delta)
+        float SecondsBetween(std::uint32_t a_earlier, std::uint32_t a_later)
+        {
+            const auto milliseconds
+                = (a_later + Network::kSampleTimeModulus - a_earlier) % Network::kSampleTimeModulus;
+            return static_cast<float>(milliseconds) / 1000.0F;
+        }
+
+        std::string DescribeClips([[maybe_unused]] RE::Actor& a_actor)
+        {
+#ifndef NDEBUG
+            return GraphProbe::DescribeActiveClips(a_actor);
+#else
+            return {};
+#endif
+        }
+
+        void Replay(State& a_state, RE::Actor& a_actor, std::optional<std::uint32_t> a_leaderTime, float a_delta)
         {
             auto& actorFlags = a_actor.GetActorRuntimeData().boolFlags;
             while (!a_state.events.empty())
             {
-                const RE::BSFixedString event{ a_state.events.front() };
+                const auto& head = a_state.events.front();
+                const float age = a_leaderTime ? SecondsBetween(head.leaderTime, *a_leaderTime) : 0.0F;
+                if (age > kMaximumEventAgeSeconds)
+                {
+                    ++s_counts.stale;
+                    a_state.events.pop_front();
+                    a_state.headRefusedSeconds = 0.0F;
+                    continue;
+                }
+                const RE::BSFixedString event{ head.name };
                 // As AttackDispatch does: the persistent flags that keep a stand-in's AI from
                 // fighting also make its graph refuse a replayed attack. No AI update runs
                 // inside this synchronous call.
@@ -121,20 +173,30 @@ namespace EnemyCopy
                 {
                     actorFlags.set(RE::Actor::BOOL_FLAGS::kCastingDisabled);
                 }
-                if (!accepted)
+                if (accepted)
                 {
-                    a_state.headRefusedSeconds += FrameTime::Clamp(a_delta);
-                    if (a_state.headRefusedSeconds < kRefusedEventRetrySeconds)
+                    if (a_state.headRefusedSeconds > 0.0F)
                     {
-                        return;
+                        logs::debug("Enemy stand-in graph took a retried event: actor={:08X} event={} "
+                                    "waitedSeconds={:.2f} ageSeconds={:.2f}",
+                            a_actor.GetHandle().native_handle(), head.name, a_state.headRefusedSeconds, age);
                     }
-                    logs::debug("Enemy stand-in graph refused an event: actor={:08X} event={}",
-                        a_actor.GetHandle().native_handle(), a_state.events.front());
-                    ++s_counts.dropped;
+                    ++s_counts.replayed;
                 }
                 else
                 {
-                    ++s_counts.replayed;
+                    a_state.headRefusedSeconds += FrameTime::Clamp(a_delta);
+                    const float retrySeconds
+                        = WaitsForGraph(head.name) ? kMaximumEventAgeSeconds : kRefusedEventRetrySeconds;
+                    if (!IsDroppedWhenRefused(head.name) && a_state.headRefusedSeconds < retrySeconds)
+                    {
+                        return;
+                    }
+                    logs::debug("Enemy stand-in graph refused an event: actor={:08X} event={} waitedSeconds={:.2f} "
+                                "ageSeconds={:.2f} clips=[{}]",
+                        a_actor.GetHandle().native_handle(), head.name, a_state.headRefusedSeconds, age,
+                        DescribeClips(a_actor));
+                    ++s_counts.dropped;
                 }
                 a_state.events.pop_front();
                 a_state.headRefusedSeconds = 0.0F;
@@ -174,13 +236,6 @@ namespace EnemyCopy
                 .heading = BlendHeading(from.heading, to.heading, fraction),
                 .health = to.health,
                 .flags = to.flags };
-        }
-
-        float SecondsBetween(std::uint32_t a_earlier, std::uint32_t a_later)
-        {
-            const auto milliseconds
-                = (a_later + Network::kSampleTimeModulus - a_earlier) % Network::kSampleTimeModulus;
-            return static_cast<float>(milliseconds) / 1000.0F;
         }
 
         void AddToTrail(State& a_state, const RE::NiPoint3& a_position, std::uint32_t a_sampleTime)
@@ -415,7 +470,7 @@ namespace EnemyCopy
         a_state.sampleApplied = false;
     }
 
-    void AcceptEvents(State& a_state, std::vector<std::string>&& a_events)
+    void AcceptEvents(State& a_state, std::vector<std::string>&& a_events, std::uint32_t a_leaderTime)
     {
         // Events reach only a stand-in that can play them; a later sample sets the rest. A wisp's
         // graph is not its source's.
@@ -433,11 +488,12 @@ namespace EnemyCopy
                 a_state.headRefusedSeconds = 0.0F;
                 ++s_counts.dropped;
             }
-            a_state.events.push_back(std::move(event));
+            a_state.events.push_back(QueuedEvent{ .name = std::move(event), .leaderTime = a_leaderTime });
         }
     }
 
-    void Sync(State& a_state, const Multiplayer::EnemyInfo& a_info, float a_delta)
+    void Sync(State& a_state, const Multiplayer::EnemyInfo& a_info, std::optional<std::uint32_t> a_leaderTime,
+        float a_delta)
     {
         PROFILE_FUNCTION();
         if (!a_state.sampleTime)
@@ -521,7 +577,7 @@ namespace EnemyCopy
         {
             if (const auto actor = remote.handle.get())
             {
-                Replay(a_state, *actor, a_delta);
+                Replay(a_state, *actor, a_leaderTime, a_delta);
             }
         }
         if (remote.ready && !a_state.scriptsDetached)
