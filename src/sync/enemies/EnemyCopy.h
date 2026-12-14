@@ -50,9 +50,11 @@ namespace EnemyCopy
     {
         std::optional<RemoteActor> actor;
         EquipmentSync::RemoteState equipment;
-        // Of the resolved base: a playable race wears the leader's equipment and draws weapons.
+        // Of the resolved base: a playable race.
         bool humanoid{ false };
         bool wisp{ false };
+        // Wears the leader's equipment through EquipmentSync; once set, kept until respawn.
+        bool wearsEquipment{ false };
         // The motion from what was shown when the newest sample arrived to that sample.
         Sample from;
         Sample to;

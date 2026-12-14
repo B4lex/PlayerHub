@@ -6,8 +6,9 @@ Only vanilla bandits (mages included), wolves, trolls, flame atronachs,
 draugr, skeevers, and a dragon priest have been shared in game. A creature
 stand-in's casts and a humanoid stand-in's ward have not been seen in game.
 Solid stand-ins, the wisp fallback, the release of held actors whose cell
-detaches, and held actors' isolation from hits have not run in game. Engine
-assumptions 2 to 7, 9, and 11 are unchecked.
+detaches, held actors' isolation from hits, and creature stand-ins wearing
+the leader's equipment have not run in game. Engine assumptions 2 to 7, 9,
+and 11 are unchecked.
 
 ## Scope
 
@@ -210,8 +211,13 @@ Each roster enemy with a state gets an `EnemyCopy`:
   `ActorRegistry::SetEnemy`, its Papyrus scripts are unbound once it is ready
   (`ActorSpawner::DetachScripts`), and the leader's scale is applied once.
   A base of a playable race wears the leader's equipment through
-  `EquipmentSync`; creatures and wisps use their own.
-  Its own inventory is removed once the equips it queued at spawn have run
+  `EquipmentSync`, and so does a creature once an `EnemyInfo` carries a
+  weapon hand or armor (`EnemyCopy::UpdateWearsEquipment`), since draugr,
+  falmer, and skeletons roll their own weapon and armor from leveled lists at
+  spawn and would otherwise only match the leader's in kind. A stand-in that
+  starts wearing them keeps doing so until it respawns. Other creatures and
+  wisps use their own. A wearer's own inventory is removed once the equips it
+  queued at spawn have run
   ([Reconciliation](appearance-and-equipment.md#reconciliation)).
 - **Motion:** each state is played from where the stand-in is shown toward
   the new position over the time since the enemy's previous state, between
@@ -225,7 +231,7 @@ Each roster enemy with a state gets an `EnemyCopy`:
   through `ActorMovement` with the ground probe, after the peers in the pass
   so the stand-ins share its probe budget.
 - **Stance:** a humanoid or creature stand-in draws and sheathes with the
-  leader's `WEAPON_DRAWN` (a humanoid once its hands are ready for a draw); a
+  leader's `WEAPON_DRAWN` (a wearer once its hands are ready for a draw); a
   wisp never draws. A creature's graph leaves its non-combat behavior only on
   a draw and refuses attacks until then, and a remote actor's weapon state is
   held to the network's, which would sheathe a replayed draw. A creature
@@ -236,8 +242,8 @@ Each roster enemy with a state gets an `EnemyCopy`:
   player's do (`HandPresentation::ApplySpellCast`,
   [Combat presentation](combat-presentation.md#spells)): the spell in the hand
   charges, readies, releases, or loops natively, with a dual cast on the left
-  caster. Its fire stays visual ([Hits](#hits)). A humanoid's hands come from
-  its equipment; a creature's base equips its spells only when its own AI
+  caster. Its fire stays visual ([Hits](#hits)). A wearer's hands come from
+  its equipment; any other creature's base equips its spells only when its own AI
   fights, so `EquipmentSync::EquipHandSpells` equips the spell hands of the
   latest `EnemyInfo` that the member's game has, once the creature is ready
   and on each new info, retried every 0.5 s up to 4 times while a spell has
@@ -299,7 +305,7 @@ swings and spells harmless. Left out:
 - `Ragdoll` and any event naming `Death`, which `DEAD` drives;
 - any event naming `KillMove` or `Paired`;
 - draw and equip events (`AnimationEvents::IsWeaponTransitionTraceEvent`),
-  which `WEAPON_DRAWN` and a humanoid's equipment drive;
+  which `WEAPON_DRAWN` and a wearer's equipment drive;
 - cast events (`AnimationEvents::IsCastAnimationEvent`, a creature's
   `Spell_*` included), which its casters send;
 - everything on a wisp, whose graph is not its source's.
@@ -384,7 +390,7 @@ All hits judge in the attacker's world and apply in the victim's, through
 3. A leveled pick that still uses templates may roll a new look at spawn; the
    stand-in may differ from the leader's actor.
 4. A spawned base's own default outfit stays beside the leader's equipment on
-   a humanoid stand-in.
+   a stand-in that wears it.
 5. A held actor's culled 3D and isolated bodies keep it out of sight and play
    between scans; the collision filter (ID 78553 on 1.7.104) skips a body
    with the no-collision bit for body pairs and for every ray layer but 44

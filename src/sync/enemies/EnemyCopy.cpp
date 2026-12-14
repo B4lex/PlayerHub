@@ -312,6 +312,31 @@ namespace EnemyCopy
             return base;
         }
 
+        // A creature that carries a weapon or armor (draugr, falmer, skeletons) rolls its own from
+        // leveled lists at spawn, so it wears the leader's as a humanoid does. Returns whether it
+        // started wearing them.
+        bool UpdateWearsEquipment(State& a_state, const Multiplayer::PlayerEquipment& a_equipment)
+        {
+            if (a_state.wearsEquipment || a_state.wisp)
+            {
+                return false;
+            }
+            const auto holdsWeapon = [](const std::optional<Multiplayer::EquipmentHand>& a_hand) {
+                return a_hand && a_hand->kind == Multiplayer::EquipmentHandKind::kWeapon;
+            };
+            a_state.wearsEquipment = a_state.humanoid || !a_equipment.armor.empty()
+                || holdsWeapon(a_equipment.rightHand) || holdsWeapon(a_equipment.leftHand);
+            return a_state.wearsEquipment;
+        }
+
+        void StartWearingEquipment(State& a_state, const Multiplayer::EnemyInfo& a_info)
+        {
+            a_state.spellsPending = false;
+            EquipmentSync::AcceptRemoteEquipment(
+                a_state.equipment, 0, Multiplayer::PlayerEquipment{ a_info.equipment });
+            EquipmentSync::OnActorSpawned(a_state.equipment);
+        }
+
         void Spawn(State& a_state, const Multiplayer::EnemyInfo& a_info, float a_delta)
         {
             if (a_state.retryRemaining > 0.0F)
@@ -340,7 +365,8 @@ namespace EnemyCopy
             ActorRegistry::SetEnemy(*a_state.actor);
             RemoteCollision::SetSolid(*a_state.actor, true);
             a_state.actor->creature = !a_state.humanoid;
-            a_state.spellsPending = !a_state.humanoid && !a_state.wisp;
+            a_state.wearsEquipment = false;
+            a_state.spellsPending = !a_state.wisp;
             a_state.spellAttempts = 0;
             a_state.spellRetryElapsed = kSpellRetrySeconds;
             a_state.scaled = false;
@@ -348,17 +374,15 @@ namespace EnemyCopy
             a_state.maximumHealth = 0.0F;
             a_state.sampleApplied = false;
             a_state.equipment = {};
-            if (a_state.humanoid)
+            if (UpdateWearsEquipment(a_state, a_info.equipment))
             {
-                EquipmentSync::AcceptRemoteEquipment(
-                    a_state.equipment, 0, Multiplayer::PlayerEquipment{ a_info.equipment });
-                EquipmentSync::OnActorSpawned(a_state.equipment);
+                StartWearingEquipment(a_state, a_info);
             }
             logs::debug(
                 "Spawned enemy stand-in: enemy={:08X} base={}|{:06X} resolved={:08X} wisp={} humanoid={} "
-                "actor={:08X}",
+                "wearsEquipment={} actor={:08X}",
                 a_info.id, a_info.base.plugin, a_info.base.localFormID, base->GetFormID(), a_state.wisp,
-                a_state.humanoid, a_state.actor->handle.native_handle());
+                a_state.humanoid, a_state.wearsEquipment, a_state.actor->handle.native_handle());
         }
 
         void Lose(State& a_state, const Multiplayer::EnemyInfo& a_info)
@@ -385,13 +409,13 @@ namespace EnemyCopy
                 movement = MovementState::kSneakingIdle;
             }
             const bool weaponDrawn = !a_state.wisp && (a_shown.flags & Multiplayer::EnemyFlags::kWeaponDrawn) != 0
-                && (!a_state.humanoid || EquipmentSync::IsReadyForWeaponDraw(a_state.equipment));
+                && (!a_state.wearsEquipment || EquipmentSync::IsReadyForWeaponDraw(a_state.equipment));
             return Multiplayer::AnimationState{
                 .movementState = movement, .jumping = false, .weaponDrawn = weaponDrawn
             };
         }
 
-        // EquipmentSync wears a humanoid's; a creature's base holds its spells but equips them
+        // EquipmentSync equips a wearer's hands; a creature's base holds its spells but equips them
         // only when its own AI fights.
         void EquipCreatureSpells(State& a_state, RE::Actor& a_actor, const Multiplayer::EnemyInfo& a_info, float a_delta)
         {
@@ -418,7 +442,7 @@ namespace EnemyCopy
         {
             using namespace Multiplayer::EnemyFlags;
             const auto flags = a_weaponDrawn ? a_shown.flags : 0;
-            const bool mayStart = !a_state.humanoid || EquipmentSync::AreHandsSettled(a_state.equipment);
+            const bool mayStart = !a_state.wearsEquipment || EquipmentSync::AreHandsSettled(a_state.equipment);
             for (const bool leftHand : { true, false })
             {
                 const bool casting = (flags & (leftHand ? kCastingLeft : kCastingRight)) != 0;
@@ -434,12 +458,21 @@ namespace EnemyCopy
 
     void AcceptInfo(State& a_state, const Multiplayer::EnemyInfo& a_info)
     {
-        if (a_state.actor && a_state.humanoid)
+        if (!a_state.actor)
+        {
+            return;
+        }
+        if (a_state.wearsEquipment)
         {
             EquipmentSync::AcceptRemoteEquipment(
                 a_state.equipment, 0, Multiplayer::PlayerEquipment{ a_info.equipment });
         }
-        else if (a_state.actor && !a_state.wisp)
+        else if (UpdateWearsEquipment(a_state, a_info.equipment))
+        {
+            logs::debug("Enemy stand-in started wearing its enemy's equipment: enemy={:08X}", a_info.id);
+            StartWearingEquipment(a_state, a_info);
+        }
+        else if (!a_state.wisp)
         {
             a_state.spellsPending = true;
             a_state.spellAttempts = 0;
@@ -538,7 +571,7 @@ namespace EnemyCopy
 
         remote.health = ActorHealth::Target{ .share
             = static_cast<float>(shown.health) / static_cast<float>(Multiplayer::kMaximumEnemyHealth) };
-        if (a_state.humanoid)
+        if (a_state.wearsEquipment)
         {
             EquipmentSync::SyncEquipment(a_state.equipment, 0, remote, a_delta);
         }

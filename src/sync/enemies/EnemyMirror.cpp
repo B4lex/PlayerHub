@@ -122,11 +122,13 @@ namespace EnemyMirror
                 ++s_added;
                 logs::debug(
                     "Leader enemy received: enemy={:08X} reference={}|{:06X} base={}|{:06X} race={}|{:06X} "
-                    "female={} level={} scale={:.2f} armor={} right={} left={}",
+                    "female={} level={} scale={:.2f} armor={} right={}|{:06X} left={}|{:06X}",
                     a_info.id, a_info.reference.plugin, a_info.reference.localFormID, a_info.base.plugin,
                     a_info.base.localFormID, a_info.race.plugin, a_info.race.localFormID, a_info.female, a_info.level,
-                    a_info.scale, equipment.armor.size(), equipment.rightHand.has_value(),
-                    equipment.leftHand.has_value());
+                    a_info.scale, equipment.armor.size(), equipment.rightHand ? equipment.rightHand->form.plugin : "",
+                    equipment.rightHand ? equipment.rightHand->form.localFormID : 0,
+                    equipment.leftHand ? equipment.leftHand->form.plugin : "",
+                    equipment.leftHand ? equipment.leftHand->form.localFormID : 0);
             }
             else
             {
