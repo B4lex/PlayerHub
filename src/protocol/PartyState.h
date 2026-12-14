@@ -155,7 +155,16 @@ namespace Multiplayer
         PartyChange change{ PartyChange::kNone };
         SessionID subject{ 0 };
         FriendlyFire friendlyFire{ FriendlyFire::kUnavailable };
-        bool sharedWeatherTime{ false };
+        bool sharedTime{ false };
+        bool sharedWeather{ false };
+    };
+
+    // The leader's settings for its party, all of them in each message.
+    struct PartySettings
+    {
+        bool friendlyFire{ false };
+        bool sharedTime{ false };
+        bool sharedWeather{ false };
     };
 
     struct PartyVitals

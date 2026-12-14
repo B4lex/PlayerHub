@@ -1750,12 +1750,20 @@ msgctxt "PartyFriendlyFireHint"
 msgid "Party members can damage each other."
 msgstr ""
 
-msgctxt "PartySharedWeatherTime"
-msgid "Sync time and weather"
+msgctxt "PartySyncTimeOfDay"
+msgid "Sync time of day"
 msgstr ""
 
-msgctxt "PartySharedWeatherTimeHint"
-msgid "Party members follow the leader's weather and time of day."
+msgctxt "PartySyncTimeOfDayHint"
+msgid "Party members follow the leader's time of day."
+msgstr ""
+
+msgctxt "PartySyncWeather"
+msgid "Sync weather"
+msgstr ""
+
+msgctxt "PartySyncWeatherHint"
+msgid "Party members follow the leader's weather while both are outdoors in the same world."
 msgstr ""
 
 msgctxt "PartyDisband"

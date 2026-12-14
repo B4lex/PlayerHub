@@ -1778,13 +1778,21 @@ msgctxt "PartyFriendlyFireHint"
 msgid "Party members can damage each other."
 msgstr "パーティーメンバー同士でダメージを与えられます。"
 
-msgctxt "PartySharedWeatherTime"
-msgid "Sync time and weather"
-msgstr "時刻と天候を同期"
+msgctxt "PartySyncTimeOfDay"
+msgid "Sync time of day"
+msgstr "時刻を同期"
 
-msgctxt "PartySharedWeatherTimeHint"
-msgid "Party members follow the leader's weather and time of day."
-msgstr "パーティーメンバーはリーダーの天候と時刻に合わせます。"
+msgctxt "PartySyncTimeOfDayHint"
+msgid "Party members follow the leader's time of day."
+msgstr "パーティーメンバーはリーダーの時刻に合わせます。"
+
+msgctxt "PartySyncWeather"
+msgid "Sync weather"
+msgstr "天候を同期"
+
+msgctxt "PartySyncWeatherHint"
+msgid "Party members follow the leader's weather while both are outdoors in the same world."
+msgstr "同じワールドの屋外にいるとき、パーティーメンバーはリーダーの天候に合わせます。"
 
 msgctxt "PartyDisband"
 msgid "Disband"

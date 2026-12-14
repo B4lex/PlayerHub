@@ -2213,10 +2213,12 @@ func (x *PartyVitals) GetMaximumHealth() uint32 {
 type PartySettings struct {
 	state        protoimpl.MessageState `protogen:"open.v1"`
 	FriendlyFire bool                   `protobuf:"varint,1,opt,name=friendly_fire,json=friendlyFire,proto3" json:"friendly_fire,omitempty"`
-	// Members follow the leader's weather and time of day.
-	SharedWeatherTime bool `protobuf:"varint,2,opt,name=shared_weather_time,json=sharedWeatherTime,proto3" json:"shared_weather_time,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	// Members follow the leader's time of day.
+	SharedTime bool `protobuf:"varint,2,opt,name=shared_time,json=sharedTime,proto3" json:"shared_time,omitempty"`
+	// Members follow the leader's weather.
+	SharedWeather bool `protobuf:"varint,3,opt,name=shared_weather,json=sharedWeather,proto3" json:"shared_weather,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *PartySettings) Reset() {
@@ -2256,19 +2258,27 @@ func (x *PartySettings) GetFriendlyFire() bool {
 	return false
 }
 
-func (x *PartySettings) GetSharedWeatherTime() bool {
+func (x *PartySettings) GetSharedTime() bool {
 	if x != nil {
-		return x.SharedWeatherTime
+		return x.SharedTime
 	}
 	return false
 }
 
-// From the leader while its party shares weather and time, relayed to the other connected members.
+func (x *PartySettings) GetSharedWeather() bool {
+	if x != nil {
+		return x.SharedWeather
+	}
+	return false
+}
+
+// From the leader while its party shares time or weather, relayed to the other connected members.
 type PartyEnvironment struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The game hour, 0 to below 24.
 	Hour float32 `protobuf:"fixed32,1,opt,name=hour,proto3" json:"hour,omitempty"`
-	// The leader's worldspace while it is outdoors; unset indoors, with the weather fields unset too.
+	// The leader's worldspace while it is outdoors and its party shares weather; otherwise unset, with
+	// the weather fields unset too.
 	Worldspace *FormRef `protobuf:"bytes,2,opt,name=worldspace,proto3" json:"worldspace,omitempty"`
 	// The leader's current weather; unset for one without a plugin.
 	Weather       *FormRef     `protobuf:"bytes,3,opt,name=weather,proto3" json:"weather,omitempty"`
@@ -5383,10 +5393,12 @@ type PartyState struct {
 	Change       PartyChange            `protobuf:"varint,4,opt,name=change,proto3,enum=playerhub.v1.PartyChange" json:"change,omitempty"`
 	Subject      uint64                 `protobuf:"varint,5,opt,name=subject,proto3" json:"subject,omitempty"`
 	FriendlyFire FriendlyFire           `protobuf:"varint,6,opt,name=friendly_fire,json=friendlyFire,proto3,enum=playerhub.v1.FriendlyFire" json:"friendly_fire,omitempty"`
-	// Members follow the leader's weather and time of day; a new party starts with it on.
-	SharedWeatherTime bool `protobuf:"varint,7,opt,name=shared_weather_time,json=sharedWeatherTime,proto3" json:"shared_weather_time,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	// Members follow the leader's time of day; a new party starts with it on.
+	SharedTime bool `protobuf:"varint,7,opt,name=shared_time,json=sharedTime,proto3" json:"shared_time,omitempty"`
+	// Members follow the leader's weather; a new party starts with it off.
+	SharedWeather bool `protobuf:"varint,8,opt,name=shared_weather,json=sharedWeather,proto3" json:"shared_weather,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *PartyState) Reset() {
@@ -5461,9 +5473,16 @@ func (x *PartyState) GetFriendlyFire() FriendlyFire {
 	return FriendlyFire_FRIENDLY_FIRE_UNAVAILABLE
 }
 
-func (x *PartyState) GetSharedWeatherTime() bool {
+func (x *PartyState) GetSharedTime() bool {
 	if x != nil {
-		return x.SharedWeatherTime
+		return x.SharedTime
+	}
+	return false
+}
+
+func (x *PartyState) GetSharedWeather() bool {
+	if x != nil {
+		return x.SharedWeather
 	}
 	return false
 }
@@ -6200,10 +6219,12 @@ const file_playerhub_v1_messages_proto_rawDesc = "" +
 	"\n" +
 	"session_id\x18\x01 \x01(\x04R\tsessionId\x12\x16\n" +
 	"\x06health\x18\x02 \x01(\rR\x06health\x12%\n" +
-	"\x0emaximum_health\x18\x03 \x01(\rR\rmaximumHealth\"d\n" +
+	"\x0emaximum_health\x18\x03 \x01(\rR\rmaximumHealth\"|\n" +
 	"\rPartySettings\x12#\n" +
-	"\rfriendly_fire\x18\x01 \x01(\bR\ffriendlyFire\x12.\n" +
-	"\x13shared_weather_time\x18\x02 \x01(\bR\x11sharedWeatherTime\"\xcf\x01\n" +
+	"\rfriendly_fire\x18\x01 \x01(\bR\ffriendlyFire\x12\x1f\n" +
+	"\vshared_time\x18\x02 \x01(\bR\n" +
+	"sharedTime\x12%\n" +
+	"\x0eshared_weather\x18\x03 \x01(\bR\rsharedWeather\"\xcf\x01\n" +
 	"\x10PartyEnvironment\x12\x12\n" +
 	"\x04hour\x18\x01 \x01(\x02R\x04hour\x125\n" +
 	"\n" +
@@ -6445,7 +6466,7 @@ const file_playerhub_v1_messages_proto_rawDesc = "" +
 	"\x06health\x18\x02 \x01(\rR\x06health\x12%\n" +
 	"\x0emaximum_health\x18\x03 \x01(\rR\rmaximumHealth\x12\x14\n" +
 	"\x05level\x18\x04 \x01(\rR\x05level\x12)\n" +
-	"\x04race\x18\x05 \x01(\v2\x15.playerhub.v1.FormRefR\x04race\"\xb2\x02\n" +
+	"\x04race\x18\x05 \x01(\v2\x15.playerhub.v1.FormRefR\x04race\"\xca\x02\n" +
 	"\n" +
 	"PartyState\x12\x19\n" +
 	"\bparty_id\x18\x01 \x01(\rR\apartyId\x12\x16\n" +
@@ -6453,8 +6474,10 @@ const file_playerhub_v1_messages_proto_rawDesc = "" +
 	"\amembers\x18\x03 \x03(\v2\x19.playerhub.v1.PartyMemberR\amembers\x121\n" +
 	"\x06change\x18\x04 \x01(\x0e2\x19.playerhub.v1.PartyChangeR\x06change\x12\x18\n" +
 	"\asubject\x18\x05 \x01(\x04R\asubject\x12?\n" +
-	"\rfriendly_fire\x18\x06 \x01(\x0e2\x1a.playerhub.v1.FriendlyFireR\ffriendlyFire\x12.\n" +
-	"\x13shared_weather_time\x18\a \x01(\bR\x11sharedWeatherTime\"\xa7\x12\n" +
+	"\rfriendly_fire\x18\x06 \x01(\x0e2\x1a.playerhub.v1.FriendlyFireR\ffriendlyFire\x12\x1f\n" +
+	"\vshared_time\x18\a \x01(\bR\n" +
+	"sharedTime\x12%\n" +
+	"\x0eshared_weather\x18\b \x01(\bR\rsharedWeather\"\xa7\x12\n" +
 	"\rServerMessage\x121\n" +
 	"\awelcome\x18\x01 \x01(\v2\x15.playerhub.v1.WelcomeH\x00R\awelcome\x12;\n" +
 	"\vchat_result\x18\x02 \x01(\v2\x18.playerhub.v1.ChatResultH\x00R\n" +

@@ -2103,8 +2103,8 @@ the game thread. The [player menu](#party-items) and the
 
 The leader's window for managing the party, over the open chat. It holds a
 title with a close button, the [friendly fire](party.md#friendly-fire) switch
-while the server allows party damage, and below it the
-[shared weather and time](party.md#shared-weather-and-time) switch.
+while the server allows party damage, and below it the shared time and shared
+weather switches ([Shared weather and time](party.md#shared-weather-and-time)).
 
 - Each switch row (`DrawSwitch`) has the label on the left and a
   `Controls::Toggle` at the right edge; hovering either shows a hint saying
@@ -2113,10 +2113,11 @@ while the server allows party damage, and below it the
 - Friendly fire (`DrawFriendlyFire`, `##PartyFriendlyFire`) is hidden while
   `View::friendlyFire` is `UNAVAILABLE`; a click calls
   `PartySync::SetFriendlyFire` (`requestedFriendlyFire`).
-- Shared weather and time (`DrawSharedWeatherTime`,
-  `##PartySharedWeatherTime`) always shows and follows
-  `View::sharedWeatherTime`; a click calls `PartySync::SetSharedWeatherTime`
-  (`requestedSharedWeatherTime`).
+- Shared time (`DrawSharedTime`, `##PartySharedTime`) and shared weather
+  (`DrawSharedWeather`, `##PartySharedWeather`) always show and follow
+  `View::sharedTime` and `View::sharedWeather`; a click calls
+  `PartySync::SetSharedTime` or `SetSharedWeather` (`requestedSharedTime`,
+  `requestedSharedWeather`).
 
 - `PartyManager` draws it and `ChatWindow` places and begins it as it does
   the [player manager](#player-manager) (`BeginManager`, `##PartyManager`):

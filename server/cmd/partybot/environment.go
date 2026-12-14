@@ -12,7 +12,7 @@ import (
 )
 
 const (
-	// As the plugin's leader: every 5 s while the party shares weather and time.
+	// As the plugin's leader: every 5 s while the party shares time or weather.
 	environmentInterval = 5 * time.Second
 	// Skyrim's default timescale, game seconds per real second.
 	botTimescale = 20
@@ -31,7 +31,8 @@ func weatherClassName(c pb.WeatherClass) string {
 	return enumName(c.String(), "WEATHER_CLASS_")
 }
 
-func (b *bot) setSharedWeatherTime(on bool) {
+// setShared turns the party's shared time or weather on or off, keeping the other settings.
+func (b *bot) setShared(weather, on bool) {
 	if b.party.id == 0 {
 		b.say("not in a party")
 		return
@@ -39,12 +40,17 @@ func (b *bot) setSharedWeatherTime(on bool) {
 	if b.party.leader != b.session {
 		b.say("the bot does not lead its party; the server ignores the setting")
 	}
-	b.postSettings(b.party.friendlyFire == pb.FriendlyFire_FRIENDLY_FIRE_ON, on)
+	settings := b.party.settings()
+	if weather {
+		settings.SharedWeather = on
+	} else {
+		settings.SharedTime = on
+	}
+	b.postSettings(settings)
 }
 
-func (b *bot) postSettings(friendlyFire, shared bool) {
-	b.post(&pb.ClientMessage{Message: &pb.ClientMessage_PartySettings{
-		PartySettings: &pb.PartySettings{FriendlyFire: friendlyFire, SharedWeatherTime: shared}}})
+func (b *bot) postSettings(settings *pb.PartySettings) {
+	b.post(&pb.ClientMessage{Message: &pb.ClientMessage_PartySettings{PartySettings: settings}})
 }
 
 // skyCommand takes `off`, or an hour with an optional Skyrim.esm weather form ID in hex and its class.
@@ -89,7 +95,7 @@ func (b *bot) advanceSky(now time.Time, dt float64) {
 		return
 	}
 	b.sky.hour = math.Mod(b.sky.hour+dt*botTimescale/3600, 24)
-	if b.party.id == 0 || b.party.leader != b.session || !b.party.sharedWeatherTime ||
+	if b.party.id == 0 || b.party.leader != b.session || !(b.party.sharedTime || b.party.sharedWeather) ||
 		now.Sub(b.sky.sentAt) < environmentInterval {
 		return
 	}
@@ -97,7 +103,7 @@ func (b *bot) advanceSky(now time.Time, dt float64) {
 	if environment.Hour >= 24 {
 		environment.Hour = 0
 	}
-	if worldspace := b.space.worldspace.ref(); worldspace != nil && b.space.cell.plugin == "" {
+	if worldspace := b.space.worldspace.ref(); b.party.sharedWeather && worldspace != nil && b.space.cell.plugin == "" {
 		environment.Worldspace = worldspace
 		if b.sky.weather != 0 {
 			environment.Weather = &pb.FormRef{Plugin: "Skyrim.esm", FormId: b.sky.weather}

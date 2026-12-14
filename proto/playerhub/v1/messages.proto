@@ -180,8 +180,10 @@ message PartyVitals {
 // From the leader: the party's settings, all of them in each message.
 message PartySettings {
   bool friendly_fire = 1;
-  // Members follow the leader's weather and time of day.
-  bool shared_weather_time = 2;
+  // Members follow the leader's time of day.
+  bool shared_time = 2;
+  // Members follow the leader's weather.
+  bool shared_weather = 3;
 }
 
 // A weather's classification, by its lowest flag.
@@ -193,11 +195,12 @@ enum WeatherClass {
   WEATHER_CLASS_SNOW = 4;
 }
 
-// From the leader while its party shares weather and time, relayed to the other connected members.
+// From the leader while its party shares time or weather, relayed to the other connected members.
 message PartyEnvironment {
   // The game hour, 0 to below 24.
   float hour = 1;
-  // The leader's worldspace while it is outdoors; unset indoors, with the weather fields unset too.
+  // The leader's worldspace while it is outdoors and its party shares weather; otherwise unset, with
+  // the weather fields unset too.
   FormRef worldspace = 2;
   // The leader's current weather; unset for one without a plugin.
   FormRef weather = 3;
@@ -661,8 +664,10 @@ message PartyState {
   PartyChange change = 4;
   uint64 subject = 5;
   FriendlyFire friendly_fire = 6;
-  // Members follow the leader's weather and time of day; a new party starts with it on.
-  bool shared_weather_time = 7;
+  // Members follow the leader's time of day; a new party starts with it on.
+  bool shared_time = 7;
+  // Members follow the leader's weather; a new party starts with it off.
+  bool shared_weather = 8;
 }
 
 message ServerMessage {

@@ -1807,13 +1807,21 @@ msgctxt "PartyFriendlyFireHint"
 msgid "Party members can damage each other."
 msgstr "I membri del gruppo possono ferirsi a vicenda."
 
-msgctxt "PartySharedWeatherTime"
-msgid "Sync time and weather"
-msgstr "Sincronizza ora e meteo"
+msgctxt "PartySyncTimeOfDay"
+msgid "Sync time of day"
+msgstr "Sincronizza ora del giorno"
 
-msgctxt "PartySharedWeatherTimeHint"
-msgid "Party members follow the leader's weather and time of day."
-msgstr "I membri del gruppo seguono il meteo e l'ora del giorno del capo."
+msgctxt "PartySyncTimeOfDayHint"
+msgid "Party members follow the leader's time of day."
+msgstr "I membri del gruppo seguono l'ora del giorno del capo."
+
+msgctxt "PartySyncWeather"
+msgid "Sync weather"
+msgstr "Sincronizza meteo"
+
+msgctxt "PartySyncWeatherHint"
+msgid "Party members follow the leader's weather while both are outdoors in the same world."
+msgstr "I membri del gruppo seguono il meteo del capo quando entrambi sono all'aperto nello stesso mondo."
 
 msgctxt "PartyDisband"
 msgid "Disband"

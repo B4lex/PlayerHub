@@ -117,7 +117,9 @@ func (b *bot) setFriendlyFire(on bool) {
 	if b.party.leader != b.session {
 		b.say("the bot does not lead its party; the server ignores the setting")
 	}
-	b.postSettings(on, b.party.sharedWeatherTime)
+	settings := b.party.settings()
+	settings.FriendlyFire = on
+	b.postSettings(settings)
 }
 
 func (b *bot) receiveHit(h *pb.Hit) {

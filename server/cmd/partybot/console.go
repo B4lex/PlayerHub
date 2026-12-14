@@ -18,7 +18,8 @@ const help = `Party:
 Combat:
   ff on|off                   turn the party's friendly fire on or off; only the leader may
 Weather and time:
-  share on|off                turn the party's shared weather and time on or off; only the leader may
+  share time|weather on|off   turn the party's shared time of day or weather on or off; only the
+                              leader may
   sky <hour> [weather] [class]
                               as the leader, send this hour every 5 s, running at timescale 20,
                               and while outdoors a Skyrim.esm weather (hex form ID) and its class
@@ -132,12 +133,12 @@ func (b *bot) command(name string, args []string) {
 		}
 		b.setFriendlyFire(on)
 	case "share":
-		on, ok := parseSwitch(args)
-		if !ok {
-			b.say("usage: share on|off")
+		on, ok := parseSwitch(args[min(1, len(args)):])
+		if !ok || (args[0] != "time" && args[0] != "weather") {
+			b.say("usage: share time|weather on|off")
 			return
 		}
-		b.setSharedWeatherTime(on)
+		b.setShared(args[0] == "weather", on)
 	case "sky":
 		b.skyCommand(args)
 	case "hit":

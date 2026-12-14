@@ -838,7 +838,8 @@ namespace Network::Wire
                 .change = static_cast<Multiplayer::PartyChange>(a_state.change),
                 .subject = a_state.subject,
                 .friendlyFire = static_cast<Multiplayer::FriendlyFire>(a_state.friendly_fire),
-                .sharedWeatherTime = a_state.shared_weather_time };
+                .sharedTime = a_state.shared_time,
+                .sharedWeather = a_state.shared_weather };
             if (result.id == 0)
             {
                 if (a_state.members_count != 0 || a_state.leader != 0)
@@ -1920,9 +1921,9 @@ namespace Network::Wire
         return EncodeClientMessage(playerhub_v1_ClientMessage_party_vitals_tag, playerhub_v1_PartyVitals_fields, &vitals);
     }
 
-    std::string EncodePartySettings(bool a_friendlyFire, bool a_sharedWeatherTime)
+    std::string EncodePartySettings(const Multiplayer::PartySettings& a_settings)
     {
-        playerhub_v1_PartySettings settings{ a_friendlyFire, a_sharedWeatherTime };
+        playerhub_v1_PartySettings settings{ a_settings.friendlyFire, a_settings.sharedTime, a_settings.sharedWeather };
         return EncodeClientMessage(
             playerhub_v1_ClientMessage_party_settings_tag, playerhub_v1_PartySettings_fields, &settings);
     }

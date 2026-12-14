@@ -397,8 +397,11 @@ func describeParty(state *pb.PartyState) string {
 	case pb.FriendlyFire_FRIENDLY_FIRE_UNAVAILABLE:
 		s += " ff-unavailable"
 	}
-	if !state.SharedWeatherTime {
-		s += " shared-off"
+	if !state.SharedTime {
+		s += " time-off"
+	}
+	if state.SharedWeather {
+		s += " weather-on"
 	}
 	return s
 }

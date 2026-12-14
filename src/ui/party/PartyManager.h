@@ -32,7 +32,8 @@ namespace UI
         // A label with a hint and a switch at the right edge.
         [[nodiscard]] static bool DrawSwitch(Text::ID a_label, Text::ID a_hint, const char* a_id, bool& a_on);
         void DrawFriendlyFire();
-        void DrawSharedWeatherTime();
+        void DrawSharedTime();
+        void DrawSharedWeather();
 
         bool open{ false };
         bool focusRequested{ false };
@@ -41,7 +42,8 @@ namespace UI
         std::uint64_t revision{ 0 };
         // Shown until the party's state answers it.
         std::optional<bool> requestedFriendlyFire;
-        std::optional<bool> requestedSharedWeatherTime;
+        std::optional<bool> requestedSharedTime;
+        std::optional<bool> requestedSharedWeather;
 
         ImVec2 shownMin;
         ImVec2 shownMax;

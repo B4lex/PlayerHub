@@ -5,8 +5,8 @@ import (
 	"playerhub/server/internal/wire/pb"
 )
 
-// partyEnvironment relays the leader's weather and time to the other connected members. A
-// message that crosses the leader turning the sharing off is dropped without an error.
+// partyEnvironment relays the leader's time and weather to the other connected members. A
+// message that crosses the leader turning both off is dropped without an error.
 func (h *Hub) partyEnvironment(m *member, environment *pb.PartyEnvironment) error {
 	p := m.party
 	switch {
@@ -16,7 +16,7 @@ func (h *Hub) partyEnvironment(m *member, environment *pb.PartyEnvironment) erro
 		return ErrNotPartyLeader
 	case !m.partyEnvironment.Allow(h.opts.Clock.Now(), partyEnvironmentPerSecond, partyEnvironmentBurst):
 		return ErrRateLimited
-	case !p.sharedWeatherTime:
+	case !p.sharedTime && !p.sharedWeather:
 		return nil
 	}
 	bytes := wire.Marshal(&pb.ServerMessage{Message: &pb.ServerMessage_PartyEnvironment{

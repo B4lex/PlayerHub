@@ -94,9 +94,14 @@ func (h *Hub) setPartySettings(m *member, settings *pb.PartySettings) error {
 		h.opts.Logger.Info("party friendly fire", "party", p.id, "on", p.friendlyFire)
 		changed = true
 	}
-	if p.sharedWeatherTime != settings.GetSharedWeatherTime() {
-		p.sharedWeatherTime = settings.GetSharedWeatherTime()
-		h.opts.Logger.Info("party shared weather and time", "party", p.id, "on", p.sharedWeatherTime)
+	if p.sharedTime != settings.GetSharedTime() {
+		p.sharedTime = settings.GetSharedTime()
+		h.opts.Logger.Info("party shared time", "party", p.id, "on", p.sharedTime)
+		changed = true
+	}
+	if p.sharedWeather != settings.GetSharedWeather() {
+		p.sharedWeather = settings.GetSharedWeather()
+		h.opts.Logger.Info("party shared weather", "party", p.id, "on", p.sharedWeather)
 		changed = true
 	}
 	if changed {
