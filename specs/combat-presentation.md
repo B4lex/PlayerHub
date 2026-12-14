@@ -438,6 +438,8 @@ spell, it also sees what the spell does when it fires, as a native NPC cast:
 its self effects on the caster, and its projectiles, beams, and sprays in
 flight. None of it acts on or marks the peer's world
 ([Spell world isolation](#spell-world-isolation)).
+A [shared enemy](shared-enemies.md#stand-ins) stand-in casts through the same
+path from its enemy's cast flags.
 
 While the remote player's spells show (`[Gameplay] ShowSpellEffects`, or
 always for a party member: [Hidden effects](#spell-world-isolation)), a hand
@@ -547,8 +549,12 @@ spell satisfies, so the left cast plays `RitualSpellStart` or
   or casting without a release.
 - While a cast is held or stopping, the registry marks cast ownership, and the
   firewall passes cast events, which the caster sends then and on later updates
-  ([Remote actor](remote-actor.md#animation-firewall)). Names are matched
-  ignoring case: the left release idle sends `MLH_SpellRelease_event`.
+  ([Remote actor](remote-actor.md#animation-firewall)): names starting with
+  `MLh_`, `MRh_`, `DualMagic_`, `RitualSpell`, or a creature caster's
+  `Spell_` (a flame atronach's `Spell_FireForget_LH`, `Spell_Ready`,
+  `Spell_Release`, `Spell_Interrupt`), or containing `Cast`
+  (`AnimationEvents::IsCastAnimationEvent`). Names are matched ignoring case:
+  the left release idle sends `MLH_SpellRelease_event`.
 
 ### Staves
 

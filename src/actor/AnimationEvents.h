@@ -29,9 +29,11 @@ namespace AnimationEvents
     }
 
     // Graph event names are case-insensitive, and the left release idle sends MLH_SpellRelease_event.
+    // Creature casters' idles send Spell_*: a flame atronach's Spell_FireForget_LH, Spell_Ready,
+    // Spell_Release, and Spell_Interrupt.
     constexpr bool IsCastAnimationEvent(std::string_view a_eventName) noexcept
     {
-        for (const std::string_view prefix : { "MLh_", "MRh_", "DualMagic_", "RitualSpell" })
+        for (const std::string_view prefix : { "MLh_", "MRh_", "DualMagic_", "RitualSpell", "Spell_" })
         {
             if (ASCIICase::Equals(a_eventName.substr(0, prefix.size()), prefix))
             {
@@ -45,6 +47,7 @@ namespace AnimationEvents
     static_assert(IsCastAnimationEvent("DualMagic_SpellAimedStart"));
     static_assert(IsCastAnimationEvent("RitualSpellAimConcentrationStart"));
     static_assert(IsCastAnimationEvent("BeginCastLeft"));
+    static_assert(IsCastAnimationEvent("Spell_FireForget_LH"));
     static_assert(!IsCastAnimationEvent("attackStart"));
 
     // The voice idles' events (Skyrim.esm VoiceRoot and its children): shoutStart, the

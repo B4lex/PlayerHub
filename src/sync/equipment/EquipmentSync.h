@@ -21,6 +21,10 @@ namespace EquipmentSync
     // Another actor's worn armor, hands, and ammo, as the local player's are captured; no default
     // outfit, shout, or vampire lord items. The revision is left 0.
     [[nodiscard]] Multiplayer::PlayerEquipment CaptureActorEquipment(RE::Actor& a_actor, std::uint32_t& a_skipped);
+    // Equips each spell hand of a_equipment that this game has and the hand does not hold
+    // already; other hands are left as they are. False while an equipped spell is not yet in
+    // its hand.
+    bool EquipHandSpells(RE::Actor& a_actor, const Multiplayer::PlayerEquipment& a_equipment);
 
     struct ResolvedHand
     {

@@ -62,6 +62,10 @@ namespace EnemyCopy
         bool sampleApplied{ false };
         float spawnWaitSeconds{ 0.0F };
         float retryRemaining{ 0.0F };
+        // A creature's leader's spell hands, equipped once it is ready and again on new info.
+        bool spellsPending{ false };
+        std::uint8_t spellAttempts{ 0 };
+        float spellRetryElapsed{ 0.0F };
         bool scaled{ false };
         bool scriptsDetached{ false };
         // The stand-in's own, read once it is ready: the member's hits are measured by it.

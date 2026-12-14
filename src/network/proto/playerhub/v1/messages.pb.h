@@ -100,7 +100,14 @@ typedef enum _playerhub_v1_EnemyFlag {
     playerhub_v1_EnemyFlag_ENEMY_FLAG_DEAD = 1,
     playerhub_v1_EnemyFlag_ENEMY_FLAG_WEAPON_DRAWN = 2,
     playerhub_v1_EnemyFlag_ENEMY_FLAG_IN_COMBAT = 4,
-    playerhub_v1_EnemyFlag_ENEMY_FLAG_SNEAKING = 8
+    playerhub_v1_EnemyFlag_ENEMY_FLAG_SNEAKING = 8,
+    playerhub_v1_EnemyFlag_ENEMY_FLAG_CASTING_LEFT = 16,
+    playerhub_v1_EnemyFlag_ENEMY_FLAG_CASTING_RIGHT = 32,
+    /* Only with the hand's casting flag. */
+    playerhub_v1_EnemyFlag_ENEMY_FLAG_CAST_RELEASED_LEFT = 64,
+    playerhub_v1_EnemyFlag_ENEMY_FLAG_CAST_RELEASED_RIGHT = 128,
+    /* Only with ENEMY_FLAG_CASTING_LEFT. */
+    playerhub_v1_EnemyFlag_ENEMY_FLAG_DUAL_CASTING = 256
 } playerhub_v1_EnemyFlag;
 
 typedef enum _playerhub_v1_ChatRejection {
@@ -789,8 +796,8 @@ extern "C" {
 #define _playerhub_v1_HitEffectType_ARRAYSIZE ((playerhub_v1_HitEffectType)(playerhub_v1_HitEffectType_HIT_EFFECT_TYPE_HEALTH+1))
 
 #define _playerhub_v1_EnemyFlag_MIN playerhub_v1_EnemyFlag_ENEMY_FLAG_NONE
-#define _playerhub_v1_EnemyFlag_MAX playerhub_v1_EnemyFlag_ENEMY_FLAG_SNEAKING
-#define _playerhub_v1_EnemyFlag_ARRAYSIZE ((playerhub_v1_EnemyFlag)(playerhub_v1_EnemyFlag_ENEMY_FLAG_SNEAKING+1))
+#define _playerhub_v1_EnemyFlag_MAX playerhub_v1_EnemyFlag_ENEMY_FLAG_DUAL_CASTING
+#define _playerhub_v1_EnemyFlag_ARRAYSIZE ((playerhub_v1_EnemyFlag)(playerhub_v1_EnemyFlag_ENEMY_FLAG_DUAL_CASTING+1))
 
 #define _playerhub_v1_ChatRejection_MIN playerhub_v1_ChatRejection_CHAT_REJECTION_NONE
 #define _playerhub_v1_ChatRejection_MAX playerhub_v1_ChatRejection_CHAT_REJECTION_NOT_IN_PARTY

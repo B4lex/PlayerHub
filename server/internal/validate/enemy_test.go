@@ -19,7 +19,9 @@ func validEnemyStates() *pb.EnemyStates {
 	return &pb.EnemyStates{Epoch: 1, Sequence: 1, Time: MaximumTime, Paused: true, Enemies: []*pb.EnemyState{
 		{Id: 0x100, X: -4, Y: 8, Z: 12, Heading: MaximumHeading, Health: MaximumEnemyHealth,
 			Flags: uint32(pb.EnemyFlag_ENEMY_FLAG_DEAD | pb.EnemyFlag_ENEMY_FLAG_SNEAKING), Target: 3},
-		{Id: 0x200}}}
+		{Id: 0x200, Flags: uint32(pb.EnemyFlag_ENEMY_FLAG_CASTING_LEFT | pb.EnemyFlag_ENEMY_FLAG_CAST_RELEASED_LEFT |
+			pb.EnemyFlag_ENEMY_FLAG_DUAL_CASTING | pb.EnemyFlag_ENEMY_FLAG_CASTING_RIGHT |
+			pb.EnemyFlag_ENEMY_FLAG_CAST_RELEASED_RIGHT)}}}
 }
 
 func validEnemyActions() *pb.EnemyActions {
@@ -102,7 +104,13 @@ func TestEnemyStates(t *testing.T) {
 		"repeated id":  func(s *pb.EnemyStates) { s.Enemies[1].Id = s.Enemies[0].Id },
 		"heading":      func(s *pb.EnemyStates) { s.Enemies[0].Heading = MaximumHeading + 1 },
 		"health":       func(s *pb.EnemyStates) { s.Enemies[0].Health = MaximumEnemyHealth + 1 },
-		"unknown flag": func(s *pb.EnemyStates) { s.Enemies[0].Flags = 1 << 4 },
+		"unknown flag": func(s *pb.EnemyStates) { s.Enemies[0].Flags = 1 << 9 },
+		"lone release": func(s *pb.EnemyStates) {
+			s.Enemies[0].Flags = uint32(pb.EnemyFlag_ENEMY_FLAG_CAST_RELEASED_RIGHT | pb.EnemyFlag_ENEMY_FLAG_CASTING_LEFT)
+		},
+		"lone dual cast": func(s *pb.EnemyStates) {
+			s.Enemies[0].Flags = uint32(pb.EnemyFlag_ENEMY_FLAG_DUAL_CASTING | pb.EnemyFlag_ENEMY_FLAG_CASTING_RIGHT)
+		},
 		"too many": func(s *pb.EnemyStates) {
 			for id := range uint32(MaximumEnemies) {
 				s.Enemies = append(s.Enemies, &pb.EnemyState{Id: 0x1000 + id})

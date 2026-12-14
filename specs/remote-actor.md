@@ -215,6 +215,12 @@ pauses until graph and controller have been ready for two consecutive passes;
 then the newest checkpoint is replayed and a held idle re-entered
 ([Idle presentation](idle-presentation.md#re-entry)).
 
+An enemy stand-in recovers only from ragdoll, knock state, or paralysis: its
+stagger and recoil variables are set by the leader's replayed reaction
+([Shared enemies](shared-enemies.md#replay)), and a revert would leave its
+graph in the sheathed default state while `ActorState` stays drawn, so the
+graph would refuse every later attack.
+
 ## Survival and AI policy
 
 - `ApplyRemoteReplicaPolicy`, every update, clears `kPlayerTeammate`,
@@ -592,10 +598,12 @@ actor` and `no longer places the actor` log each change.
 ### Solid remote actors
 
 Goal: a network-placed remote actor or mount whose player is in the local
-player's [party](party.md#collision) collides as a local NPC does: it blocks
-the local player and NPCs, stops arrows and spells, pushes clutter, and sets
-off local traps, pressure plates, and trigger volumes, an exception to world
-isolation that party membership brings. Every other remote actor is passable.
+player's [party](party.md#collision), and every
+[shared enemy stand-in](#shared-enemy-stand-ins), collides as a local NPC
+does: it blocks the local player and NPCs, stops arrows and spells, pushes
+clutter, and sets off local traps, pressure plates, and trigger volumes, an
+exception to world isolation that party play brings. Every other remote actor
+is passable.
 Non-goal: colliding with only the player and arrows, which would need a detour
 at each of the collision comparison's seven callers and a per-group registry.
 
@@ -631,14 +639,22 @@ survival, collision placement, and `ActorMovement`. It differs in that:
 
 - the registry marks it `enemy` (`ActorRegistry::SetEnemy`), and its
   `ActorHealth::Target` holds the leader's health share;
+- it is [solid](#solid-remote-actors) from its spawn
+  (`RemoteCollision::SetSolid`), so the member bumps into it and its arrows
+  stop on it as on a local enemy;
 - its base's Papyrus scripts are unbound once it is ready
   (`ActorSpawner::DetachScripts`, `RemoveAllBoundObjects` on its handle, as the
   engine does for a deleted reference), since a vanilla enemy base may carry
   scripts a player's base does not;
-- its movement state comes from the speed between the leader's samples and its
-  graph from the leader's raw graph events, through
+- its movement state comes from the speed between the leader's samples, its
+  weapon stance from the leader's `WEAPON_DRAWN` (a creature's as well as a
+  humanoid's), its spell casts from the leader's cast flags through
+  `HandPresentation::ApplySpellCast`, and the rest of its graph from the
+  leader's raw graph events, through
   `AnimationFirewall::NotifyNetworkAnimationGraph`
-  ([Shared enemies](shared-enemies.md#replay)).
+  ([Shared enemies](shared-enemies.md#replay));
+- a stand-in of a race that is not playable is marked `creature`, so its
+  weapon transitions complete as a [beast's](locomotion.md#beast-graphs) do.
 
 ## Light budget
 
@@ -1132,7 +1148,8 @@ around it.
   launches no arrow or bolt.
 - [Solid remote actors](#solid-remote-actors) set off local traps, pressure
   plates, and trigger volumes, including quest and scene triggers, and push
-  clutter, so a party member can change the local world. An actor turned solid while overlapping a body collides with it only
+  clutter, so a party member or a shared enemy stand-in can change the local
+  world. An actor turned solid while overlapping a body collides with it only
   once they separate.
 - Skeleton (bone) bodies are not isolated: local spells, melee, traps that test
   them, and the crosshair still find the actor. Isolating them would need the

@@ -1026,6 +1026,31 @@ namespace EquipmentSync
         a_remote.latest = std::move(a_equipment);
     }
 
+    bool EquipHandSpells(RE::Actor& a_actor, const Multiplayer::PlayerEquipment& a_equipment)
+    {
+        auto* equipManager = RE::ActorEquipManager::GetSingleton();
+        bool equipped = true;
+        for (const bool leftHand : { false, true })
+        {
+            const auto& hand = leftHand ? a_equipment.leftHand : a_equipment.rightHand;
+            if (!hand || hand->kind != Multiplayer::EquipmentHandKind::kSpell)
+            {
+                continue;
+            }
+            auto* spell = FormLookup::ResolveForm<RE::SpellItem>(hand->form);
+            if (!spell || a_actor.GetEquippedObject(leftHand) == spell)
+            {
+                continue;
+            }
+            if (equipManager)
+            {
+                equipManager->EquipSpell(&a_actor, spell, GetHandSlot(leftHand));
+            }
+            equipped = equipped && a_actor.GetEquippedObject(leftHand) == spell;
+        }
+        return equipped;
+    }
+
     void OnActorSpawned(RemoteState& a_remote)
     {
         ResetReconciliation(a_remote);

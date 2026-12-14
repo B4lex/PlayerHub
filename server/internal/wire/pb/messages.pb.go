@@ -541,28 +541,45 @@ func (HitEffectType) EnumDescriptor() ([]byte, []int) {
 type EnemyFlag int32
 
 const (
-	EnemyFlag_ENEMY_FLAG_NONE         EnemyFlag = 0
-	EnemyFlag_ENEMY_FLAG_DEAD         EnemyFlag = 1
-	EnemyFlag_ENEMY_FLAG_WEAPON_DRAWN EnemyFlag = 2
-	EnemyFlag_ENEMY_FLAG_IN_COMBAT    EnemyFlag = 4
-	EnemyFlag_ENEMY_FLAG_SNEAKING     EnemyFlag = 8
+	EnemyFlag_ENEMY_FLAG_NONE          EnemyFlag = 0
+	EnemyFlag_ENEMY_FLAG_DEAD          EnemyFlag = 1
+	EnemyFlag_ENEMY_FLAG_WEAPON_DRAWN  EnemyFlag = 2
+	EnemyFlag_ENEMY_FLAG_IN_COMBAT     EnemyFlag = 4
+	EnemyFlag_ENEMY_FLAG_SNEAKING      EnemyFlag = 8
+	EnemyFlag_ENEMY_FLAG_CASTING_LEFT  EnemyFlag = 16
+	EnemyFlag_ENEMY_FLAG_CASTING_RIGHT EnemyFlag = 32
+	// Only with the hand's casting flag.
+	EnemyFlag_ENEMY_FLAG_CAST_RELEASED_LEFT  EnemyFlag = 64
+	EnemyFlag_ENEMY_FLAG_CAST_RELEASED_RIGHT EnemyFlag = 128
+	// Only with ENEMY_FLAG_CASTING_LEFT.
+	EnemyFlag_ENEMY_FLAG_DUAL_CASTING EnemyFlag = 256
 )
 
 // Enum value maps for EnemyFlag.
 var (
 	EnemyFlag_name = map[int32]string{
-		0: "ENEMY_FLAG_NONE",
-		1: "ENEMY_FLAG_DEAD",
-		2: "ENEMY_FLAG_WEAPON_DRAWN",
-		4: "ENEMY_FLAG_IN_COMBAT",
-		8: "ENEMY_FLAG_SNEAKING",
+		0:   "ENEMY_FLAG_NONE",
+		1:   "ENEMY_FLAG_DEAD",
+		2:   "ENEMY_FLAG_WEAPON_DRAWN",
+		4:   "ENEMY_FLAG_IN_COMBAT",
+		8:   "ENEMY_FLAG_SNEAKING",
+		16:  "ENEMY_FLAG_CASTING_LEFT",
+		32:  "ENEMY_FLAG_CASTING_RIGHT",
+		64:  "ENEMY_FLAG_CAST_RELEASED_LEFT",
+		128: "ENEMY_FLAG_CAST_RELEASED_RIGHT",
+		256: "ENEMY_FLAG_DUAL_CASTING",
 	}
 	EnemyFlag_value = map[string]int32{
-		"ENEMY_FLAG_NONE":         0,
-		"ENEMY_FLAG_DEAD":         1,
-		"ENEMY_FLAG_WEAPON_DRAWN": 2,
-		"ENEMY_FLAG_IN_COMBAT":    4,
-		"ENEMY_FLAG_SNEAKING":     8,
+		"ENEMY_FLAG_NONE":                0,
+		"ENEMY_FLAG_DEAD":                1,
+		"ENEMY_FLAG_WEAPON_DRAWN":        2,
+		"ENEMY_FLAG_IN_COMBAT":           4,
+		"ENEMY_FLAG_SNEAKING":            8,
+		"ENEMY_FLAG_CASTING_LEFT":        16,
+		"ENEMY_FLAG_CASTING_RIGHT":       32,
+		"ENEMY_FLAG_CAST_RELEASED_LEFT":  64,
+		"ENEMY_FLAG_CAST_RELEASED_RIGHT": 128,
+		"ENEMY_FLAG_DUAL_CASTING":        256,
 	}
 )
 
@@ -6511,13 +6528,18 @@ const file_playerhub_v1_messages_proto_rawDesc = "" +
 	"\x15HIT_EFFECT_TYPE_FROST\x10\x02\x12\x19\n" +
 	"\x15HIT_EFFECT_TYPE_SHOCK\x10\x03\x12\x1a\n" +
 	"\x16HIT_EFFECT_TYPE_POISON\x10\x04\x12\x1a\n" +
-	"\x16HIT_EFFECT_TYPE_HEALTH\x10\x05*\x85\x01\n" +
+	"\x16HIT_EFFECT_TYPE_HEALTH\x10\x05*\xa6\x02\n" +
 	"\tEnemyFlag\x12\x13\n" +
 	"\x0fENEMY_FLAG_NONE\x10\x00\x12\x13\n" +
 	"\x0fENEMY_FLAG_DEAD\x10\x01\x12\x1b\n" +
 	"\x17ENEMY_FLAG_WEAPON_DRAWN\x10\x02\x12\x18\n" +
 	"\x14ENEMY_FLAG_IN_COMBAT\x10\x04\x12\x17\n" +
-	"\x13ENEMY_FLAG_SNEAKING\x10\b*\xcd\x01\n" +
+	"\x13ENEMY_FLAG_SNEAKING\x10\b\x12\x1b\n" +
+	"\x17ENEMY_FLAG_CASTING_LEFT\x10\x10\x12\x1c\n" +
+	"\x18ENEMY_FLAG_CASTING_RIGHT\x10 \x12!\n" +
+	"\x1dENEMY_FLAG_CAST_RELEASED_LEFT\x10@\x12#\n" +
+	"\x1eENEMY_FLAG_CAST_RELEASED_RIGHT\x10\x80\x01\x12\x1c\n" +
+	"\x17ENEMY_FLAG_DUAL_CASTING\x10\x80\x02*\xcd\x01\n" +
 	"\rChatRejection\x12\x17\n" +
 	"\x13CHAT_REJECTION_NONE\x10\x00\x12\x1a\n" +
 	"\x16CHAT_REJECTION_INVALID\x10\x01\x12\x1f\n" +

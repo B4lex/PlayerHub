@@ -15,7 +15,7 @@ const (
 	MaximumEnemyHealth          = 1000
 	MinimumEnemyScale           = 0.01
 	MaximumEnemyScale           = 10
-	knownEnemyFlags             = uint32(pb.EnemyFlag_ENEMY_FLAG_SNEAKING)<<1 - 1
+	knownEnemyFlags             = uint32(pb.EnemyFlag_ENEMY_FLAG_DUAL_CASTING)<<1 - 1
 )
 
 var ErrEnemy = errors.New("invalid enemy message")
@@ -55,12 +55,24 @@ func EnemyStates(s *pb.EnemyStates) bool {
 	seen := make(map[uint32]struct{}, len(s.GetEnemies()))
 	for _, e := range s.GetEnemies() {
 		if _, repeated := seen[e.GetId()]; repeated || e.GetId() == 0 || e.GetHeading() > MaximumHeading ||
-			e.GetHealth() > MaximumEnemyHealth || e.GetFlags()&^knownEnemyFlags != 0 {
+			e.GetHealth() > MaximumEnemyHealth || !enemyFlags(e.GetFlags()) {
 			return false
 		}
 		seen[e.GetId()] = struct{}{}
 	}
 	return true
+}
+
+// enemyFlags reports whether only known bits are set, and a release or a dual cast comes with its
+// hand's casting flag.
+func enemyFlags(flags uint32) bool {
+	requires := func(flag, casting pb.EnemyFlag) bool {
+		return flags&uint32(flag) == 0 || flags&uint32(casting) != 0
+	}
+	return flags&^knownEnemyFlags == 0 &&
+		requires(pb.EnemyFlag_ENEMY_FLAG_CAST_RELEASED_LEFT, pb.EnemyFlag_ENEMY_FLAG_CASTING_LEFT) &&
+		requires(pb.EnemyFlag_ENEMY_FLAG_CAST_RELEASED_RIGHT, pb.EnemyFlag_ENEMY_FLAG_CASTING_RIGHT) &&
+		requires(pb.EnemyFlag_ENEMY_FLAG_DUAL_CASTING, pb.EnemyFlag_ENEMY_FLAG_CASTING_LEFT)
 }
 
 // EnemyActions checks a batch of graph events: each enemy at most once, with at least one event.

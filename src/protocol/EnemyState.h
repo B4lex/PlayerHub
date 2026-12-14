@@ -35,7 +35,26 @@ namespace Multiplayer
         inline constexpr std::uint32_t kWeaponDrawn = 1U << 1;
         inline constexpr std::uint32_t kInCombat = 1U << 2;
         inline constexpr std::uint32_t kSneaking = 1U << 3;
-        inline constexpr std::uint32_t kKnown = (1U << 4) - 1;
+        inline constexpr std::uint32_t kCastingLeft = 1U << 4;
+        inline constexpr std::uint32_t kCastingRight = 1U << 5;
+        inline constexpr std::uint32_t kCastReleasedLeft = 1U << 6;
+        inline constexpr std::uint32_t kCastReleasedRight = 1U << 7;
+        inline constexpr std::uint32_t kDualCasting = 1U << 8;
+        inline constexpr std::uint32_t kKnown = (1U << 9) - 1;
+
+        [[nodiscard]] constexpr bool IsValid(std::uint32_t a_flags) noexcept
+        {
+            const auto needs = [a_flags](std::uint32_t a_flag, std::uint32_t a_casting) {
+                return (a_flags & a_flag) == 0 || (a_flags & a_casting) != 0;
+            };
+            return (a_flags & ~kKnown) == 0 && needs(kCastReleasedLeft, kCastingLeft)
+                && needs(kCastReleasedRight, kCastingRight) && needs(kDualCasting, kCastingLeft);
+        }
+
+        static_assert(IsValid(kCastingLeft | kCastReleasedLeft | kDualCasting));
+        static_assert(!IsValid(kCastReleasedRight | kCastingLeft));
+        static_assert(!IsValid(kDualCasting));
+        static_assert(!IsValid(1U << 9));
     }
 
     // One of the leader's enemies: its identity and look.

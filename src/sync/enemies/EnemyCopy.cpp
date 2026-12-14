@@ -7,6 +7,8 @@
 #include "actor/ActorSpawner.h"
 #include "actor/AnimationEvents.h"
 #include "actor/AnimationFirewall.h"
+#include "actor/HandPresentation.h"
+#include "actor/RemoteCollision.h"
 #include "forms/FormLookup.h"
 #include "protocol/Quantization.h"
 #include "runtime/FrameTime.h"
@@ -51,15 +53,19 @@ namespace EnemyCopy
         constexpr float kRefusedEventRetrySeconds = 0.25F;
         // Over a few seconds of the busiest enemy seen (14 accepted events per second).
         constexpr std::size_t kMaximumQueuedEvents = 48;
+        // A spell equip that has not reached the hand is tried again, a few times.
+        constexpr float kSpellRetrySeconds = 0.5F;
+        constexpr std::uint8_t kMaximumSpellAttempts = 4;
 
         ReplayCounts s_counts;
 
         // Events the stand-in's own state already sends: movement and turns from its samples,
-        // death from DEAD, and, on a humanoid, draws and equips from WEAPON_DRAWN and its
-        // equipment. Kill moves are pairs a stand-in never plays. A wolf's graph refuses replayed
-        // moveForward and moveBackward, and a replayed canned turn holds it in CannedTurnState,
-        // where it refuses the movement state's events too, while the samples already turn it.
-        constexpr bool IsReplayed(std::string_view a_event, bool a_humanoid)
+        // death from DEAD, draws and equips from WEAPON_DRAWN and its equipment, and casts from
+        // its casters. Kill moves are pairs a stand-in never plays. A wolf's
+        // graph refuses replayed moveForward and moveBackward, and a replayed canned turn holds it
+        // in CannedTurnState, where it refuses the movement state's events too, while the samples
+        // already turn it.
+        constexpr bool IsReplayed(std::string_view a_event)
         {
             using ASCIICase::Contains;
             using ASCIICase::Equals;
@@ -78,29 +84,44 @@ namespace EnemyCopy
             {
                 return false;
             }
-            return !a_humanoid || !AnimationEvents::IsWeaponTransitionTraceEvent(a_event);
+            return !AnimationEvents::IsWeaponTransitionTraceEvent(a_event)
+                && !AnimationEvents::IsCastAnimationEvent(a_event);
         }
 
-        static_assert(IsReplayed("attackPowerStartForward", true));
-        static_assert(IsReplayed("staggerStart", true));
-        static_assert(IsReplayed("weaponDraw", false));
-        static_assert(!IsReplayed("weaponDraw", true));
-        static_assert(!IsReplayed("MagicForceEquipLeft", true));
-        static_assert(!IsReplayed("moveStart", false));
-        static_assert(!IsReplayed("moveForward", false));
-        static_assert(!IsReplayed("moveBackward", false));
-        static_assert(!IsReplayed("TurnLeft", false));
-        static_assert(!IsReplayed("cannedTurnLeft180", false));
-        static_assert(!IsReplayed("cannedTurnRight90Flee", false));
-        static_assert(!IsReplayed("DeathAnimation", false));
-        static_assert(!IsReplayed("KillMoveTrollA", false));
+        static_assert(IsReplayed("attackPowerStartForward"));
+        static_assert(IsReplayed("staggerStart"));
+        static_assert(!IsReplayed("Spell_FireForget_LH"));
+        static_assert(!IsReplayed("weaponDraw"));
+        static_assert(!IsReplayed("MRh_SpellAimedConcentrationStart"));
+        static_assert(!IsReplayed("BeginCastLeft"));
+        static_assert(!IsReplayed("MagicForceEquipLeft"));
+        static_assert(!IsReplayed("moveStart"));
+        static_assert(!IsReplayed("moveForward"));
+        static_assert(!IsReplayed("moveBackward"));
+        static_assert(!IsReplayed("TurnLeft"));
+        static_assert(!IsReplayed("cannedTurnLeft180"));
+        static_assert(!IsReplayed("cannedTurnRight90Flee"));
+        static_assert(!IsReplayed("DeathAnimation"));
+        static_assert(!IsReplayed("KillMoveTrollA"));
 
         void Replay(State& a_state, RE::Actor& a_actor, float a_delta)
         {
+            auto& actorFlags = a_actor.GetActorRuntimeData().boolFlags;
             while (!a_state.events.empty())
             {
                 const RE::BSFixedString event{ a_state.events.front() };
-                if (!AnimationFirewall::NotifyNetworkAnimationGraph(a_actor, event))
+                // As AttackDispatch does: the persistent flags that keep a stand-in's AI from
+                // fighting also make its graph refuse a replayed attack. No AI update runs
+                // inside this synchronous call.
+                const bool castingDisabled = actorFlags.all(RE::Actor::BOOL_FLAGS::kCastingDisabled);
+                actorFlags.reset(RE::Actor::BOOL_FLAGS::kAttackingDisabled, RE::Actor::BOOL_FLAGS::kCastingDisabled);
+                const bool accepted = AnimationFirewall::NotifyNetworkAnimationGraph(a_actor, event);
+                actorFlags.set(RE::Actor::BOOL_FLAGS::kAttackingDisabled);
+                if (castingDisabled)
+                {
+                    actorFlags.set(RE::Actor::BOOL_FLAGS::kCastingDisabled);
+                }
+                if (!accepted)
                 {
                     a_state.headRefusedSeconds += FrameTime::Clamp(a_delta);
                     if (a_state.headRefusedSeconds < kRefusedEventRetrySeconds)
@@ -262,6 +283,11 @@ namespace EnemyCopy
                 return;
             }
             ActorRegistry::SetEnemy(*a_state.actor);
+            RemoteCollision::SetSolid(*a_state.actor, true);
+            a_state.actor->creature = !a_state.humanoid;
+            a_state.spellsPending = !a_state.humanoid && !a_state.wisp;
+            a_state.spellAttempts = 0;
+            a_state.spellRetryElapsed = kSpellRetrySeconds;
             a_state.scaled = false;
             a_state.scriptsDetached = false;
             a_state.maximumHealth = 0.0F;
@@ -304,11 +330,51 @@ namespace EnemyCopy
             {
                 movement = MovementState::kSneakingIdle;
             }
-            const bool weaponDrawn = a_state.humanoid && (a_shown.flags & Multiplayer::EnemyFlags::kWeaponDrawn) != 0
-                && EquipmentSync::IsReadyForWeaponDraw(a_state.equipment);
+            const bool weaponDrawn = !a_state.wisp && (a_shown.flags & Multiplayer::EnemyFlags::kWeaponDrawn) != 0
+                && (!a_state.humanoid || EquipmentSync::IsReadyForWeaponDraw(a_state.equipment));
             return Multiplayer::AnimationState{
                 .movementState = movement, .jumping = false, .weaponDrawn = weaponDrawn
             };
+        }
+
+        // EquipmentSync wears a humanoid's; a creature's base holds its spells but equips them
+        // only when its own AI fights.
+        void EquipCreatureSpells(State& a_state, RE::Actor& a_actor, const Multiplayer::EnemyInfo& a_info, float a_delta)
+        {
+            a_state.spellRetryElapsed += FrameTime::Clamp(a_delta);
+            if (a_state.spellRetryElapsed < kSpellRetrySeconds)
+            {
+                return;
+            }
+            a_state.spellRetryElapsed = 0.0F;
+            const bool equipped = EquipmentSync::EquipHandSpells(a_actor, a_info.equipment);
+            a_state.spellsPending = !equipped && ++a_state.spellAttempts < kMaximumSpellAttempts;
+            if (!a_state.spellsPending)
+            {
+                logs::debug("Enemy stand-in spell hands: enemy={:08X} equipped={} attempts={} right={:08X} left={:08X}",
+                    a_info.id, equipped, a_state.spellAttempts,
+                    a_actor.GetEquippedObject(false) ? a_actor.GetEquippedObject(false)->GetFormID() : 0,
+                    a_actor.GetEquippedObject(true) ? a_actor.GetEquippedObject(true)->GetFormID() : 0);
+            }
+        }
+
+        // The casts go through the stand-in's casters, as a remote player's do: its magic graph
+        // interrupts a cast the caster did not request, so replayed cast events are refused.
+        void SyncCasts(State& a_state, RemoteActor& a_remote, const Sample& a_shown, bool a_weaponDrawn, float a_delta)
+        {
+            using namespace Multiplayer::EnemyFlags;
+            const auto flags = a_weaponDrawn ? a_shown.flags : 0;
+            const bool mayStart = !a_state.humanoid || EquipmentSync::AreHandsSettled(a_state.equipment);
+            for (const bool leftHand : { true, false })
+            {
+                const bool casting = (flags & (leftHand ? kCastingLeft : kCastingRight)) != 0;
+                HandPresentation::ApplySpellCast(a_remote,
+                    HandPresentation::CastRequest{ .leftHand = leftHand,
+                        .casting = casting,
+                        .released = casting && (flags & (leftHand ? kCastReleasedLeft : kCastReleasedRight)) != 0,
+                        .dual = casting && leftHand && (flags & kDualCasting) != 0 },
+                    mayStart, a_delta);
+            }
         }
     }
 
@@ -318,6 +384,12 @@ namespace EnemyCopy
         {
             EquipmentSync::AcceptRemoteEquipment(
                 a_state.equipment, 0, Multiplayer::PlayerEquipment{ a_info.equipment });
+        }
+        else if (a_state.actor && !a_state.wisp)
+        {
+            a_state.spellsPending = true;
+            a_state.spellAttempts = 0;
+            a_state.spellRetryElapsed = kSpellRetrySeconds;
         }
     }
 
@@ -351,7 +423,7 @@ namespace EnemyCopy
         const bool playable = a_state.actor && a_state.actor->ready && !a_state.actor->dead && !a_state.wisp;
         for (auto& event : a_events)
         {
-            if (!playable || !IsReplayed(event, a_state.humanoid))
+            if (!playable || !IsReplayed(event))
             {
                 ++s_counts.skipped;
                 continue;
@@ -428,6 +500,17 @@ namespace EnemyCopy
         {
             Lose(a_state, a_info);
             return;
+        }
+        if (remote.ready && !a_state.wisp)
+        {
+            if (a_state.spellsPending)
+            {
+                if (const auto actor = remote.handle.get())
+                {
+                    EquipCreatureSpells(a_state, *actor, a_info, a_delta);
+                }
+            }
+            SyncCasts(a_state, remote, shown, target.weaponDrawn, a_delta);
         }
         // After the movement update, which may send the step an attack waits for.
         if (remote.ready && !a_state.events.empty())

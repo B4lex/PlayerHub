@@ -2,10 +2,11 @@
 
 ## Status
 
-Only vanilla bandits and wolves have been shared in game. The wisp fallback,
-the stand-ins' gait hysteresis, the skipped canned turns and `move*` events,
-the wait for a humanoid stand-in's queued equips, and the release of held
-actors whose cell detaches have not run in game. Engine assumptions 2 to 7 and 9 are unchecked.
+Only vanilla bandits (mages included), wolves, trolls, and flame atronachs
+have been shared in game. A creature stand-in's casts and a humanoid
+stand-in's ward have not been seen in game. Solid stand-ins, the wisp fallback, the wait for a humanoid stand-in's queued
+equips, and the release of held actors whose cell detaches have not run in
+game. Engine assumptions 2 to 7, 9, and 11 are unchecked.
 
 ## Scope
 
@@ -124,7 +125,10 @@ world):
   or turned a heading step, and the rest every 0.2 s or when health, flags,
   or target change. Position and heading as a checkpoint's, health per mille
   (`ActorHealth::ReadPerMille`), flags `DEAD`, `WEAPON_DRAWN`, `IN_COMBAT`,
-  `SNEAKING`, and `target`: the leader's session when the enemy fights the
+  `SNEAKING`, the drawn hands' casts as a checkpoint carries a player's
+  (`CASTING_LEFT`/`RIGHT`, `CAST_RELEASED_LEFT`/`RIGHT`, `DUAL_CASTING`, read by
+  `CombatSync::ReadHandCast`, [Combat presentation](combat-presentation.md#spells)),
+  and `target`: the leader's session when the enemy fights the
   leader, a member's when it fights that member's stand-in
   (`HitCapture::FindSession`).
 - **Actions:** `EnemyGraphCapture` queues, from the `AnimationFirewall`
@@ -188,7 +192,7 @@ Each roster enemy with a state gets an `EnemyCopy`:
   `ActorRegistry::SetEnemy`, its Papyrus scripts are unbound once it is ready
   (`ActorSpawner::DetachScripts`), and the leader's scale is applied once.
   A base of a playable race wears the leader's equipment through
-  `EquipmentSync` and draws its weapons; creatures and wisps use their own.
+  `EquipmentSync`; creatures and wisps use their own.
   Its own inventory is removed once the equips it queued at spawn have run
   ([Reconciliation](appearance-and-equipment.md#reconciliation)).
 - **Motion:** each state is played from where the stand-in is shown toward
@@ -202,6 +206,24 @@ Each roster enemy with a state gets an `EnemyCopy`:
   from 200 and walking again under 150; sneaking from `SNEAKING`. Placement goes
   through `ActorMovement` with the ground probe, after the peers in the pass
   so the stand-ins share its probe budget.
+- **Stance:** a humanoid or creature stand-in draws and sheathes with the
+  leader's `WEAPON_DRAWN` (a humanoid once its hands are ready for a draw); a
+  wisp never draws. A creature's graph leaves its non-combat behavior only on
+  a draw and refuses attacks until then, and a remote actor's weapon state is
+  held to the network's, which would sheathe a replayed draw. A creature
+  stand-in is marked `creature`, so its draw completes on the engine's weapon
+  state ([Beast graphs](locomotion.md#beast-graphs)).
+- **Casts:** a humanoid or creature stand-in's hands cast through their
+  casters from the leader's cast flags while it is drawn, as a remote
+  player's do (`HandPresentation::ApplySpellCast`,
+  [Combat presentation](combat-presentation.md#spells)): the spell in the hand
+  charges, readies, releases, or loops natively, with a dual cast on the left
+  caster. Its fire stays visual ([Hits](#hits)). A humanoid's hands come from
+  its equipment; a creature's base equips its spells only when its own AI
+  fights, so `EquipmentSync::EquipHandSpells` equips the spell hands of the
+  latest `EnemyInfo` that the member's game has, once the creature is ready
+  and on each new info, retried every 0.5 s up to 4 times while a spell has
+  not reached its hand.
 - **Hostility:** a stand-in is hostile to the local player and the player
   to it, whatever its base's factions say, so conditions, spells, and other
   mods that ask `Actor::IsHostileToActor` treat it as an enemy
@@ -255,15 +277,23 @@ swings and spells harmless. Left out:
   the states already turn it;
 - `Ragdoll` and any event naming `Death`, which `DEAD` drives;
 - any event naming `KillMove` or `Paired`;
-- on a humanoid, draw and equip events
-  (`AnimationEvents::IsWeaponTransitionTraceEvent`), which `WEAPON_DRAWN` and
-  its equipment drive;
+- draw and equip events (`AnimationEvents::IsWeaponTransitionTraceEvent`),
+  which `WEAPON_DRAWN` and a humanoid's equipment drive;
+- cast events (`AnimationEvents::IsCastAnimationEvent`, a creature's
+  `Spell_*` included), which its casters send;
 - everything on a wisp, whose graph is not its source's.
 
-Events reach only a ready, living stand-in, not while the leader is paused,
-in arrival order, at most 48 waiting per stand-in (the oldest dropped). An
+Each event is sent with the stand-in's `kAttackingDisabled` and
+`kCastingDisabled` cleared for that call only, as `AttackDispatch` does for a
+remote player's attack: the flags keep its AI from fighting, but its graph
+also refuses a replayed attack while they are set. Events reach only a ready,
+living stand-in, not while the leader is paused, in arrival order, at most 48 waiting per stand-in (the oldest dropped). An
 event the graph refuses, such as an attack while the draw that precedes it
 still plays, is retried for 0.25 s before it is dropped.
+
+Staggers and recoils are replayed like any other event and play out on the
+stand-in; [graph recovery](remote-actor.md#graph-recovery) does not revert
+them.
 
 ## Hits
 
@@ -320,8 +350,8 @@ All hits judge in the attacker's world and apply in the victim's, through
    are restored for it. A detached cell keeps a held actor's disabled AI and
    blocked activation, as an unloaded one does, and keeps the reference for
    longer than a scan, so `HeldActors::Refresh` can restore it.
-6. Raw replay of a humanoid enemy's attack, block, bow, and cast events plays
-   them on a stand-in that has the same weapon drawn.
+6. Raw replay of an enemy's attack, block, and bow events plays them on a
+   stand-in that has the same weapon drawn.
 7. A stand-in whose hostility to the player is true but whose `StartCombat`
    is refused stays in its DoNothing package and plays only what the leader's
    states and events drive.
@@ -336,6 +366,13 @@ All hits judge in the attacker's world and apply in the victim's, through
    `fHostileActorInteriorDistance` or `fHostileActorExteriorDistance` that
    the hostility decision (ID 37533 to 37534) finds hostile, so it counts a
    stand-in.
+10. `Actor::DrawWeaponMagicHands` draws a creature stand-in whose AI runs the
+    DoNothing package, and the engine's weapon state reaches drawn and
+    sheathed for it as for the leader's enemy, without equip clip exit
+    annotations in its graph.
+11. Every creature's cast events match `IsCastAnimationEvent`, as the flame
+    atronach's `Spell_*` do; a creature whose casts send other names has them
+    blocked by the firewall.
 
 ## Acceptance criteria
 
@@ -361,10 +398,12 @@ All hits judge in the attacker's world and apply in the victim's, through
    under the crosshair and as an enemy marker on the compass.
 8. While the leader's game is paused, stand-ins stand still and members' hits
    do nothing.
-9. Leaving the party, the party ending, or a disconnect returns the member's
-   own actors exactly as they were; a save made in a party and loaded outside
-   it has no held or spawned actor in a changed state.
-10. 64 shared enemies add no measurable frame time on the leader or a member
+9. A living stand-in blocks the member and stops the member's arrows as a
+   local enemy does ([Remote actor](remote-actor.md#solid-remote-actors)).
+10. Leaving the party, the party ending, or a disconnect returns the member's
+    own actors exactly as they were; a save made in a party and loaded outside
+    it has no held or spawned actor in a changed state.
+11. 64 shared enemies add no measurable frame time on the leader or a member
     beyond the stand-ins' own rendering.
 
 ## Known limitations
@@ -380,3 +419,5 @@ All hits judge in the attacker's world and apply in the victim's, through
   next audience; the client warns when its enemy queue overflowed
   ([Network](network.md#shared-enemies)).
 - Replay has no catch-up: a late stand-in plays an attack at normal speed.
+- A creature whose spell the member's game lacks does not cast.
+- An enemy's cast carries no cast target or aim pitch.

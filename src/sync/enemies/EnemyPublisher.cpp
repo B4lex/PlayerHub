@@ -11,6 +11,7 @@
 #include "runtime/PluginTime.h"
 #include "runtime/Profiling.h"
 #include "sync/chat/ChatRoster.h"
+#include "sync/combat/CombatSync.h"
 #include "sync/equipment/EquipmentSync.h"
 
 #include <algorithm>
@@ -387,6 +388,30 @@ namespace EnemyPublisher
             s_overLimit = overLimit;
         }
 
+        std::uint32_t SampleCastFlags(RE::Actor& a_actor)
+        {
+            const auto* actorState = a_actor.AsActorState();
+            if (!actorState || !actorState->IsWeaponDrawn())
+            {
+                return 0;
+            }
+            const auto left = CombatSync::ReadHandCast(a_actor, true);
+            const auto right = CombatSync::ReadHandCast(a_actor, false);
+            std::uint32_t flags = 0;
+            if (left.casting)
+            {
+                flags |= EnemyFlags::kCastingLeft;
+                // A dual cast runs on the left caster (Actor::TryDualCast, ID 38762).
+                flags |= (left.released ? EnemyFlags::kCastReleasedLeft : 0)
+                    | (a_actor.IsDualCasting() ? EnemyFlags::kDualCasting : 0);
+            }
+            if (right.casting)
+            {
+                flags |= EnemyFlags::kCastingRight | (right.released ? EnemyFlags::kCastReleasedRight : 0);
+            }
+            return flags;
+        }
+
         Multiplayer::EnemyState SampleState(const Tracked& a_tracked, RE::Actor& a_actor, RE::PlayerCharacter& a_player,
             Multiplayer::SessionID a_localSession)
         {
@@ -408,6 +433,7 @@ namespace EnemyPublisher
             {
                 flags |= EnemyFlags::kSneaking;
             }
+            flags |= SampleCastFlags(a_actor);
             const auto target = a_actor.GetActorRuntimeData().currentCombatTarget.get();
             const auto targetSession = !target ? 0
                 : target.get() == &a_player    ? a_localSession
@@ -440,6 +466,23 @@ namespace EnemyPublisher
                 || std::abs(a_state.y - sent->y) >= kMovedUnits || std::abs(a_state.z - sent->z) >= kMovedUnits
                 || Network::QuantizeHeading(a_state.heading) != Network::QuantizeHeading(sent->heading);
             return moved || a_actor.IsInCombat();
+        }
+
+        void LogCastChange(const Tracked& a_tracked, const Multiplayer::EnemyState& a_state, RE::Actor& a_actor)
+        {
+            constexpr auto kCastFlags = EnemyFlags::kCastingLeft | EnemyFlags::kCastingRight
+                | EnemyFlags::kCastReleasedLeft | EnemyFlags::kCastReleasedRight | EnemyFlags::kDualCasting;
+            const auto previous = a_tracked.sent ? a_tracked.sent->flags & kCastFlags : 0;
+            if ((a_state.flags & kCastFlags) == previous)
+            {
+                return;
+            }
+            const auto formID = [&a_actor](bool a_leftHand) {
+                const auto* object = a_actor.GetEquippedObject(a_leftHand);
+                return object ? object->GetFormID() : 0;
+            };
+            logs::debug("Shared enemy cast changed: enemy={:08X} flags={:#x} previous={:#x} right={:08X} left={:08X}",
+                a_tracked.info.id, a_state.flags & kCastFlags, previous, formID(false), formID(true));
         }
 
         void BeginStates(bool a_paused)
@@ -477,6 +520,7 @@ namespace EnemyPublisher
                 {
                     continue;
                 }
+                LogCastChange(tracked, state, *actor);
                 tracked.sent = state;
                 tracked.sinceSent = 0.0F;
                 s_states.enemies.push_back(state);

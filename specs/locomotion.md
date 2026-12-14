@@ -412,7 +412,8 @@ drives them.
 - A beast's draw and sheathe have no clip exit annotation, so the transition
   completes when Skyrim's weapon state reaches drawn or sheathed, or at the
   2.5 s bound; `IdleForceDefaultState`, which the beast graphs lack, is never
-  sent.
+  sent. A [shared enemy stand-in](remote-actor.md#shared-enemy-stand-ins) of a
+  race that is not playable (`RemoteActor::creature`) is treated the same way.
 - The idle turn machines number states as the human ones do, so the
   [idle turn hold](#turning) applies unchanged.
 
