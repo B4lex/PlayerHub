@@ -246,7 +246,9 @@ graph would refuse every later attack.
   `MagicTarget::AddTarget` on `Character`, refuses a hostile or detrimental
   effect, and any shout's (`kVoicePower`) effect unless the actor cast it on
   itself, since effects through projectiles or explosions do not always keep
-  their caster. An effect of the local player's spell, staff, or shout that it
+  their caster. A shared enemy's stand-in keeps the hostile and detrimental
+  effects it casts on itself, such as its base's abilities
+  ([Shared enemies](shared-enemies.md#stand-ins)). An effect of the local player's spell, staff, or shout that it
   refuses on a party member's stand-in is measured as a party hit first
   ([Damage](damage.md#spells)). Each update dispels an effect the hook missed
   by the same rule

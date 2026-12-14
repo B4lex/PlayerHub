@@ -289,6 +289,12 @@ Each roster enemy with a state gets an `EnemyCopy`:
   `[Gameplay] ShowSpellEffects` says. As for a player, the `AddTarget` hook
   drops a presented effect from the stand-in's own casts, shouts, abilities,
   and enchantments, so the effect shows once and ends when the enemy's does.
+  Effect sync leaves out hostile and detrimental effects, so the stand-in keeps
+  those it casts on itself, which the remote actor's
+  [magic firewall](remote-actor.md#survival-and-ai-policy) refuses on a remote
+  player: its base's abilities, such as an atronach's cloak, whose aura and
+  trail show, and its elemental weakness. The cloak's spell reaches no other
+  actor, as for any spell of a stand-in ([Hits](#hits)).
 - **Hostility:** a stand-in is hostile to the local player and the player
   to it, whatever its base's factions say, so conditions, spells, and other
   mods that ask `Actor::IsHostileToActor` treat it as an enemy

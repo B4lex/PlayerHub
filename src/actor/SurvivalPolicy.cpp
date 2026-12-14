@@ -18,11 +18,14 @@ namespace SurvivalPolicy
     {
         using ActorConstants::ShouldLogOccurrence;
 
-        // A remote actor's own shout reaches itself only through its self effects,
-        // which SpellIsolation filters.
-        bool ShouldSuppressRemoteActorEffect(
-            const RE::MagicItem* a_magicItem, const RE::Effect* a_effect, bool a_castBySelf)
+        bool ShouldSuppressRemoteActorEffect(const RE::Actor* a_target, const RE::MagicItem* a_magicItem,
+            const RE::Effect* a_effect, bool a_castBySelf)
         {
+            if (a_castBySelf && ActorRegistry::IsEnemy(a_target))
+            {
+                return false;
+            }
+
             // Effects propagated through projectiles or explosions do not always
             // retain a caster.
             if (!a_castBySelf && a_magicItem
@@ -45,7 +48,8 @@ namespace SurvivalPolicy
             const auto* caster = a_targetData.caster ? a_targetData.caster->As<RE::Actor>() : nullptr;
             const bool castBySelf = caster && caster->AsMagicTarget() == a_target;
             if (!a_target
-                || !ShouldSuppressRemoteActorEffect(a_targetData.magicItem, a_targetData.effect, castBySelf))
+                || !ShouldSuppressRemoteActorEffect(
+                    caster, a_targetData.magicItem, a_targetData.effect, castBySelf))
             {
                 return {};
             }
@@ -76,7 +80,8 @@ namespace SurvivalPolicy
                 }
 
                 const bool castBySelf = activeEffect->caster == a_actor.GetHandle();
-                if (ShouldSuppressRemoteActorEffect(activeEffect->spell, activeEffect->effect, castBySelf))
+                if (ShouldSuppressRemoteActorEffect(
+                        std::addressof(a_actor), activeEffect->spell, activeEffect->effect, castBySelf))
                 {
                     effectsToDispel.push_back(activeEffect);
                 }
