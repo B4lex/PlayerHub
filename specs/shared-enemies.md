@@ -2,11 +2,12 @@
 
 ## Status
 
-Only vanilla bandits (mages included), wolves, trolls, and flame atronachs
-have been shared in game. A creature stand-in's casts and a humanoid
-stand-in's ward have not been seen in game. Solid stand-ins, the wisp fallback, the wait for a humanoid stand-in's queued
-equips, and the release of held actors whose cell detaches have not run in
-game. Engine assumptions 2 to 7, 9, and 11 are unchecked.
+Only vanilla bandits (mages included), wolves, trolls, flame atronachs,
+draugr, skeevers, and a dragon priest have been shared in game. A creature
+stand-in's casts and a humanoid stand-in's ward have not been seen in game.
+Solid stand-ins, the wisp fallback, the release of held actors whose cell
+detaches, and held actors' isolation from hits have not run in game. Engine
+assumptions 2 to 7, 9, and 11 are unchecked.
 
 ## Scope
 
@@ -163,16 +164,26 @@ wherever it is, not only near the leader:
   next pass after a `TESCombatEvent` that puts an actor in combat with the
   player.
 - Only an actor in an attached cell is held. A held actor's combat stops, its
-  AI is disabled, activation blocked, its 3D culled, its character body loses
-  collision (`RemoteCollision::SetCharacterBodyIsolated`), and Precision
-  excludes it; `CombatIsolation` treats it like a remote actor, so nothing
-  fights it and it fights nothing. Each scan first runs
-  `HeldActors::Refresh`: it culls 3D again, since a reloaded 3D is drawn
-  again, releases an actor whose cell is no longer attached, as at a party's
-  end, and forgets one whose reference is gone. Skyrim keeps a detached
-  actor's frozen AI with its cell ([assumption 5](#engine-assumptions)), so
-  an actor the member walks away from would otherwise return frozen after the
-  party; a later scan holds it again once it is back in the process lists.
+  AI is disabled, activation blocked, its 3D culled, and Precision excludes
+  it. `RemoteCollision::SetHeldBodiesIsolated` sets the no-collision bit on
+  its character body and, while it lives, on its bone bodies, so bodies, ray
+  picks such as the crosshair's and the swing target's, and projectiles pass
+  through it; a dead one's ragdoll keeps its collision, since it is simulated
+  and would fall through the world. `CombatIsolation` treats it like a remote
+  actor, so nothing fights it and it fights nothing.
+- A held actor neither takes nor deals a hit, whatever finds it: the actor
+  hit, swing target, weapon swing, knock, and `HitData` hooks and Precision's
+  pre-hit callback drop any hit with a held actor on either side,
+  `SpellIsolation` attaches no hostile or detrimental effect from another
+  caster to it, and `HandleHealthDamage` keeps any other damage off its
+  health, so it never shows on the enemy meter.
+- Each scan first runs `HeldActors::Refresh`: it culls 3D and isolates the
+  bodies again, since a reloaded 3D is drawn and collides again, releases an
+  actor whose cell is no longer attached, as at a party's end, and forgets one
+  whose reference is gone. Skyrim keeps a detached actor's frozen AI with its
+  cell ([assumption 5](#engine-assumptions)), so an actor the member walks
+  away from would otherwise return frozen after the party; a later scan holds
+  it again once it is back in the process lists.
 - Released, with AI and activation restored as they were, when the player is
   no longer a member (leaving, the party ending, a disconnect, which clears
   the client's party), and before a loading screen: the `LoadingMenu` opening
@@ -368,9 +379,12 @@ All hits judge in the attacker's world and apply in the victim's, through
    stand-in may differ from the leader's actor.
 4. A spawned base's own default outfit stays beside the leader's equipment on
    a humanoid stand-in.
-5. A held actor's culled 3D and isolated body keep it out of sight and play
-   between scans; the save keeps nothing of the hold when AI and activation
-   are restored for it. A detached cell keeps a held actor's disabled AI and
+5. A held actor's culled 3D and isolated bodies keep it out of sight and play
+   between scans; the collision filter (ID 78553 on 1.7.104) skips a body
+   with the no-collision bit for body pairs and for every ray layer but 44
+   (checked by disassembly), and no pick the member's crosshair, swings, or
+   projectiles use is on layer 44. The save keeps nothing of the hold when AI
+   and activation are restored for it. A detached cell keeps a held actor's disabled AI and
    blocked activation, as an unloaded one does, and keeps the reference for
    longer than a scan, so `HeldActors::Refresh` can restore it.
 6. Raw replay of an enemy's attack, block, and bow events plays them on a
@@ -402,7 +416,8 @@ All hits judge in the attacker's world and apply in the victim's, through
 1. A member near the leader sees each of the leader's loaded hostile
    humanoids and ground creatures where the leader's game has them, with the
    same look and gear; a member sees none of its own hostile actors or
-   followers anywhere while in a party.
+   followers anywhere while in a party, and its crosshair, hits, arrows, and
+   spells pass through them without damage or an enemy meter.
 2. A base from a plugin the member lacks shows as a wisp that moves, takes
    hits, and dies.
 3. Enemy movement, attacks, blocks, bow draws, and casts play on the

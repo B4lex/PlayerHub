@@ -93,15 +93,22 @@ namespace CombatIsolation
             const auto count = ++suppressedCount;
             if (ShouldLogOccurrence(count))
             {
-                logs::debug("Suppressed hit involving remote actor: path={} aggressor={:08X} target={:08X} count={}",
+                logs::debug(
+                    "Suppressed hit involving remote or held actor: path={} aggressor={:08X} target={:08X} count={}",
                     a_path, a_aggressor ? a_aggressor->GetFormID() : 0, a_target ? a_target->GetFormID() : 0, count);
             }
         }
 
-        bool IsRemoteActorSwing(const RE::Actor* a_attacker, std::string_view a_path)
+        bool IsHeldTarget(RE::TESObjectREFR* a_target)
+        {
+            return a_target && HeldActors::IsHeld(a_target->As<RE::Actor>());
+        }
+
+        // A held actor's attack that was already playing when it was held still reaches its hit frame.
+        bool IsIsolatedSwing(const RE::Actor* a_attacker, std::string_view a_path)
         {
             PROFILE_HOOK(s_hitProfile);
-            if (!ActorRegistry::IsRegistered(a_attacker))
+            if (!ActorRegistry::IsRegistered(a_attacker) && !HeldActors::IsHeld(a_attacker))
             {
                 return false;
             }
@@ -111,11 +118,17 @@ namespace CombatIsolation
 
         // A hit on a remote actor never lands, since its health is a replica, and
         // neither does a remote actor's weapon hit. Its spell's hit lands only where
-        // GameplayPolicy lets its source reach the local world and the target.
+        // GameplayPolicy lets its source reach the local world and the target. A held
+        // actor neither takes nor deals a hit.
         bool IsIsolatedHit(const RE::Actor* a_aggressor, RE::TESObjectREFR* a_target,
             const RE::Projectile* a_projectile, std::string_view a_path)
         {
             PROFILE_HOOK(s_hitProfile);
+            if (HeldActors::IsHeld(a_aggressor) || IsHeldTarget(a_target))
+            {
+                LogSuppressedHit(a_aggressor, a_target, a_path);
+                return true;
+            }
             const bool remoteTarget = a_target && ActorRegistry::IsRegistered(a_target->As<RE::Actor>());
             if (!remoteTarget && !ActorRegistry::IsRegistered(a_aggressor))
             {
@@ -282,7 +295,7 @@ namespace CombatIsolation
         {
             static void Thunk(RE::Actor* a_attacker, bool a_leftHand, bool a_flag)
             {
-                if (IsRemoteActorSwing(a_attacker, "WeaponSwing"))
+                if (IsIsolatedSwing(a_attacker, "WeaponSwing"))
                 {
                     return;
                 }
@@ -300,11 +313,17 @@ namespace CombatIsolation
         {
             static RE::TESObjectREFR* Thunk(RE::Actor* a_attacker)
             {
-                if (IsRemoteActorSwing(a_attacker, "SwingHitTarget"))
+                if (IsIsolatedSwing(a_attacker, "SwingHitTarget"))
                 {
                     return nullptr;
                 }
-                return _original(a_attacker);
+                auto* target = _original(a_attacker);
+                if (IsHeldTarget(target))
+                {
+                    LogSuppressedHit(a_attacker, target, "SwingHitTarget");
+                    return nullptr;
+                }
+                return target;
             }
 
             static inline REL::Relocation<decltype(Thunk)> _original;
@@ -352,13 +371,13 @@ namespace CombatIsolation
                 RE::AIProcess* a_process, RE::Actor* a_actor, const RE::NiPoint3& a_location, float a_magnitude)
             {
                 PROFILE_HOOK(s_knockProfile);
-                if (ActorRegistry::IsRegistered(a_actor))
+                if (ActorRegistry::IsRegistered(a_actor) || HeldActors::IsHeld(a_actor))
                 {
                     static std::atomic_uint32_t suppressedCount{ 0 };
                     const auto count = ++suppressedCount;
                     if (ShouldLogOccurrence(count))
                     {
-                        logs::debug("Suppressed knock of remote actor: actor={:08X} magnitude={:.2f} count={}",
+                        logs::debug("Suppressed knock of remote or held actor: actor={:08X} magnitude={:.2f} count={}",
                             a_actor->GetFormID(), a_magnitude, count);
                     }
                     return;

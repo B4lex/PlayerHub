@@ -3,6 +3,7 @@
 #include "actor/ActorRegistry.h"
 #include "actor/EffectPresentation.h"
 #include "actor/GameplayPolicy.h"
+#include "actor/HeldActors.h"
 #include "actor/HitApplication.h"
 #include "actor/HitCapture.h"
 #include "actor/SelfEffects.h"
@@ -98,6 +99,40 @@ namespace SpellIsolation
                 logs::debug("Suppressed remote spell world effect: path={} source={:08X} target={:08X} count={}",
                     a_path, a_source ? a_source->GetFormID() : 0, a_target ? a_target->GetFormID() : 0, count);
             }
+        }
+
+        void LogHeldSuppressed(std::atomic_uint32_t& a_counter, std::string_view a_path, const RE::TESForm* a_source,
+            const RE::TESForm* a_target, const RE::TESForm* a_effect)
+        {
+            const auto count = ++a_counter;
+            if (ShouldLogOccurrence(count))
+            {
+                logs::debug(
+                    "Suppressed magic involving held actor: path={} source={:08X} target={:08X} effect={:08X} count={}",
+                    a_path, a_source ? a_source->GetFormID() : 0, a_target ? a_target->GetFormID() : 0,
+                    a_effect ? a_effect->GetFormID() : 0, count);
+            }
+        }
+
+        // A held actor takes no harmful effect from another caster, such as an area spell, a cloak,
+        // a rune, or a hazard; its own abilities stay.
+        bool IsHarmToHeld(RE::MagicTarget* a_target, const RE::MagicTarget::AddTargetData& a_data)
+        {
+            const auto* effect = a_data.effect;
+            if (!effect || !a_target
+                || !(effect->IsHostile() || (effect->baseEffect && effect->baseEffect->IsDetrimental())))
+            {
+                return false;
+            }
+            auto* targetRef = a_target->GetTargetStatsObject();
+            auto* target = targetRef ? targetRef->As<RE::Actor>() : nullptr;
+            if (a_data.caster == targetRef || !HeldActors::IsHeld(target))
+            {
+                return false;
+            }
+            static std::atomic_uint32_t suppressedCount{ 0 };
+            LogHeldSuppressed(suppressedCount, "ActorTarget", a_data.caster, target, effect->baseEffect);
+            return true;
         }
 
         bool IsRemoteCause(const RE::ActorCause* a_cause)
@@ -225,7 +260,7 @@ namespace SpellIsolation
             static bool Thunk(RE::MagicTarget* a_target, RE::MagicTarget::AddTargetData& a_data)
             {
                 PROFILE_HOOK(s_magicTargetProfile);
-                if (!MayAddTarget(a_target, a_data, "ActorTarget"))
+                if (IsHarmToHeld(a_target, a_data) || !MayAddTarget(a_target, a_data, "ActorTarget"))
                 {
                     return false;
                 }
@@ -315,13 +350,19 @@ namespace SpellIsolation
         // Processes a HitData against an actor (ID 38586, SE 37633): damage, stagger,
         // impulses, hit effects, and the target's TESHitEvent. Spell projectiles,
         // beams, and explosions reach it without the actor hit (ID 38627) that
-        // CombatIsolation filters.
+        // CombatIsolation filters. A held actor neither takes nor deals one.
         struct HitDataHook
         {
             static void Thunk(RE::Actor* a_target, RE::HitData& a_hitData)
             {
                 PROFILE_HOOK(s_hitDataProfile);
                 const auto aggressor = a_hitData.aggressor.get();
+                if (HeldActors::IsHeld(a_target) || HeldActors::IsHeld(aggressor.get()))
+                {
+                    static std::atomic_uint32_t heldCount{ 0 };
+                    LogHeldSuppressed(heldCount, "HitData", aggressor.get(), a_target, nullptr);
+                    return;
+                }
                 if (ActorRegistry::IsRegistered(aggressor.get())
                     && !HitApplication::IsNetworkHit(aggressor.get(), a_target))
                 {

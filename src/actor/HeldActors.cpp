@@ -41,7 +41,7 @@ namespace HeldActors
             {
                 root->SetAppCulled(true);
             }
-            RemoteCollision::SetCharacterBodyIsolated(a_actor, true, kCollisionOwner);
+            RemoteCollision::SetHeldBodiesIsolated(a_actor, true, kCollisionOwner);
         }
 
         void Freeze(RE::Actor& a_actor)
@@ -75,7 +75,7 @@ namespace HeldActors
             {
                 root->SetAppCulled(false);
             }
-            RemoteCollision::SetCharacterBodyIsolated(a_actor, false, kCollisionOwner);
+            RemoteCollision::SetHeldBodiesIsolated(a_actor, false, kCollisionOwner);
         }
 
         bool IsInAttachedCell(const RE::Actor& a_actor)

@@ -274,18 +274,19 @@ which acts on the local player whatever friendly fire says
 player cut, since the member's hit or heal carries it
 ([Damage](damage.md#native-spells)).
 
-Two exceptions for [shared enemies](shared-enemies.md#hits): on a party
-leader, a shared enemy (`HitCapture::IsAttacker`) and a party member's stand-in
+Two exceptions for [shared enemies](shared-enemies.md#hits): on a party leader,
+a shared enemy (`HitCapture::IsAttacker`) and a party member's stand-in
 (`HitCapture::FindSession`) pass the hostility and `StartCombat` hooks, so the
 enemy fights the stand-in and its hits are captured for the member; the
 leader's followers and other local actors stay isolated. On a member, an actor
 `HeldActors` holds is treated like a remote actor in those hooks, so nothing
-fights it and it fights nothing. A shared enemy's stand-in on a member
-(`ActorRegistry::IsEnemy`) is isolated like any remote actor, except that the
-hostility decision and `IsHostileToActor` answer true between it and the local
-player, in either order, without asking the engine; `StartCombat` still
-refuses it. The member's hits on it are captured as on a party member's
-stand-in ([Damage](damage.md#shared-enemies)).
+fights it and it fights nothing, and the actor hit, swing, and knock hooks drop
+any hit with a held actor on either side ([Hold](shared-enemies.md#hold)). A
+shared enemy's stand-in on a member (`ActorRegistry::IsEnemy`) is isolated like
+any remote actor, except that the hostility decision and `IsHostileToActor`
+answer true between it and the local player, in either order, without asking
+the engine; `StartCombat` still refuses it. The member's hits on it are
+captured as on a party member's stand-in ([Damage](damage.md#shared-enemies)).
 
 In 1.7.104 the hostility decision (ID 37534) replaces a `kPlayerTeammate`
 target with the player, so with the flag every actor hostile to the player
@@ -368,7 +369,8 @@ vanilla hit frame, which the hooks drop:
   hit on a `HitCapture` target and a shared enemy's hit on a party member's
   stand-in, before Precision's hit stop, impulse, and hit events. A shared
   enemy's stand-in on a member is hittable as a target, and every party
-  member's stand-in on a leader sharing enemies. If Precision refuses the
+  member's stand-in on a leader sharing enemies. It also drops every hit with a
+  [held actor](shared-enemies.md#hold) on either side. If Precision refuses the
   callback, no stand-in is made hittable.
 - Precision clears its disabled actors when the player's `bhkWorld` changes and
   re-adds actors after `fWorldChangedWaitTime` (0.4 s), so

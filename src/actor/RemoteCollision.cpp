@@ -306,23 +306,30 @@ namespace RemoteCollision
 
     // Skyrim gives every actor but the player a rigid-body controller (ID 37171), whose character
     // body is also its world collision: a body the physics step simulates, which collides with and
-    // pushes local bodies and triggers.
-    void SetCharacterBodyIsolated(RE::Actor& a_actor, bool a_isolated, std::string_view a_owner)
+    // pushes local bodies and triggers. A living actor's keyframed bone bodies are what ray picks
+    // and projectiles find. The collision filter (ID 78553 on 1.7.104), used for body pairs and ray
+    // casts alike, skips a body with the no-collision bit for every ray layer but 44. A dead actor's
+    // ragdoll is simulated and would fall through the world without collision.
+    void SetHeldBodiesIsolated(RE::Actor& a_actor, bool a_isolated, std::string_view a_owner)
     {
         auto* controller = a_actor.GetCharController();
         auto* body = controller ? controller->GetRigidBody() : nullptr;
-        if (!body)
+        if (body)
         {
-            return;
+            auto& filter = body->collidable.broadPhaseHandle.collisionFilterInfo;
+            if (filter.QNoCollision() != a_isolated)
+            {
+                filter.SetNoCollision(a_isolated);
+                logs::debug("Character body collision {}: actor={:08X} owner={}", a_isolated ? "disabled" : "restored",
+                    a_actor.GetHandle().native_handle(), a_owner);
+            }
         }
-        auto& filter = body->collidable.broadPhaseHandle.collisionFilterInfo;
-        if (filter.QNoCollision() == a_isolated)
+        const bool skeletonIsolated = a_isolated && !a_actor.IsDead();
+        if (const auto changed = SetSkeletonIsolated(a_actor, skeletonIsolated); changed > 0)
         {
-            return;
+            logs::debug("Skeleton collision {}: actor={:08X} owner={} bodies={}",
+                skeletonIsolated ? "disabled" : "restored", a_actor.GetHandle().native_handle(), a_owner, changed);
         }
-        filter.SetNoCollision(a_isolated);
-        logs::debug("Character body collision {}: actor={:08X} owner={}", a_isolated ? "disabled" : "restored",
-            a_actor.GetHandle().native_handle(), a_owner);
     }
 
     void InstallHooks()

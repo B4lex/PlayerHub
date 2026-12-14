@@ -2,6 +2,7 @@
 #include "actor/ActorConstants.h"
 #include "actor/ActorHealth.h"
 #include "actor/ActorRegistry.h"
+#include "actor/HeldActors.h"
 #include "actor/HitCapture.h"
 #include "runtime/Profiling.h"
 
@@ -239,6 +240,19 @@ namespace SurvivalPolicy
                 if (blockedDamageCount != 0)
                 {
                     LogBlockedHealthDamage(actorHandle, blockedDamageCount, "HandleHealthDamage", a_damage);
+                    return;
+                }
+                // A held actor's hits and harmful magic are dropped before they land; this keeps
+                // anything that reaches its health some other way out too.
+                if (HeldActors::IsHeld(a_actor))
+                {
+                    static std::atomic_uint32_t heldCount{ 0 };
+                    if (const auto count = ++heldCount; ShouldLogOccurrence(count))
+                    {
+                        logs::debug("Blocked health damage to held actor: actor={:08X} attacker={:08X} damage={:.3f} "
+                                    "count={}",
+                            a_actor->GetFormID(), a_attacker ? a_attacker->GetFormID() : 0, a_damage, count);
+                    }
                     return;
                 }
 
