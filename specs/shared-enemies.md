@@ -105,7 +105,8 @@ world):
   prey: in vanilla every deer, elk, fox, hare, goat, chicken, and cow base is
   Cowardly, and no fighting creature is; aggression would not do, since
   mudcrabs, sabre cats, and some wolves are Unaggressive and hostile through
-  their factions.
+  their factions. A dead actor is not added, so corpses from before the
+  audience began are never shared.
 - A shared enemy stays shared while it is loaded in the leader's space, dead
   or alive, even once it is no longer hostile. A disabled or deleted one, one whose 3D
   unloads, or one in another space is removed with `EnemyRemove`.
@@ -252,9 +253,12 @@ Each roster enemy with a state gets an `EnemyCopy`:
 - **Health:** the share from `health` is held on the stand-in
   (`ActorHealth::Target`), which the vanilla enemy meter shows.
 - **Death:** `DEAD` kills a ready stand-in (`ActorDeath::Kill`) and the body
-  is left to the engine; enemies already dead when shared appear as corpses.
-  A corpse cannot be looted or activated. A state without `DEAD` on a dead
-  stand-in respawns it.
+  is left to the engine. A corpse cannot be looted or activated. Only a
+  stand-in that was spawned alive leaves one: no stand-in is spawned while the
+  newest state has `DEAD`, so an enemy the leader killed before the member
+  joined, or one whose stand-in a new scope or loading screen removed, stays
+  absent. A state without `DEAD` on a dead stand-in, or on an enemy without
+  one, spawns it.
 - **Pause:** the leader's paused states repeat the last positions, so the
   stand-ins stand still, and replay stops.
 - A new scope removes every stand-in; `EnemyRemove` removes one; leaving the

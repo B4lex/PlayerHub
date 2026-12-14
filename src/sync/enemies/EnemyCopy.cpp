@@ -301,10 +301,9 @@ namespace EnemyCopy
             }
             logs::debug(
                 "Spawned enemy stand-in: enemy={:08X} base={}|{:06X} resolved={:08X} wisp={} humanoid={} "
-                "actor={:08X} dead={}",
+                "actor={:08X}",
                 a_info.id, a_info.base.plugin, a_info.base.localFormID, base->GetFormID(), a_state.wisp,
-                a_state.humanoid, a_state.actor->handle.native_handle(),
-                (at.flags & Multiplayer::EnemyFlags::kDead) != 0);
+                a_state.humanoid, a_state.actor->handle.native_handle());
         }
 
         void Lose(State& a_state, const Multiplayer::EnemyInfo& a_info)
@@ -447,6 +446,11 @@ namespace EnemyCopy
         }
         if (!a_state.actor)
         {
+            if ((a_state.to.flags & Multiplayer::EnemyFlags::kDead) != 0)
+            {
+                a_state.spawnWaitSeconds = 0.0F;
+                return;
+            }
             Spawn(a_state, a_info, a_delta);
             if (!a_state.actor)
             {

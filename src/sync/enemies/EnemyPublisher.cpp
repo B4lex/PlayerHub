@@ -335,7 +335,7 @@ namespace EnemyPublisher
                     for (const auto& handle : *handles)
                     {
                         const auto actor = handle.get();
-                        if (!actor || s_trackedIDs.contains(actor->GetFormID())
+                        if (!actor || actor->IsDead() || s_trackedIDs.contains(actor->GetFormID())
                             || s_rejected.contains(actor->GetFormID()) || !IsPresent(*actor, a_player)
                             || !EnemyRules::IsEnemy(*actor, a_player))
                         {
@@ -370,9 +370,9 @@ namespace EnemyPublisher
                 Network::PublishEnemyInfo(*info);
                 logs::debug(
                     "Sharing enemy: enemy={:08X} reference={}|{:06X} base={}|{:06X} race={}|{:06X} level={} "
-                    "dead={} distance={:.0f}",
+                    "distance={:.0f}",
                     info->id, info->reference.plugin, info->reference.localFormID, info->base.plugin,
-                    info->base.localFormID, info->race.plugin, info->race.localFormID, info->level, actor->IsDead(),
+                    info->base.localFormID, info->race.plugin, info->race.localFormID, info->level,
                     std::sqrt(candidate.distanceSquared));
                 s_trackedIDs.insert(info->id);
                 s_tracked.push_back(Tracked{ .handle = candidate.handle, .info = std::move(*info) });
