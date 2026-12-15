@@ -183,9 +183,6 @@ namespace GameplayPolicy
         {
             return false;
         }
-        // A shared enemy's stand-in is a target too, but its harm comes from the leader's hits.
-        // Only its shouts act natively, for their push, stagger, and other effects; their health
-        // damage is cut as a party member's is.
         if (ActorRegistry::IsPartyMember(a_actor))
         {
             return a_source == Source::kHeal || HitCapture::IsTarget(*a_actor);

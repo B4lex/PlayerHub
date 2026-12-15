@@ -1208,7 +1208,8 @@ spawned hazard's own spells reach targets through new `AddTarget` calls with
 the remote actor or the hazard as their source, so the aura and the hazard
 around the caster show while their effects are dropped. The allowlist applies to every effect
 whose source is the remote actor itself, including its abilities and
-equipment enchantments.
+equipment enchantments, except a shared enemy's stand-in's abilities, whose
+scripted effects stay ([Shared enemies](shared-enemies.md#stand-ins)).
 
 `kActorScriptEffects` lets through the vanilla `kScript` effects a player can
 have that show and whose scripts act on the actor alone (in `Skyrim.esm`,

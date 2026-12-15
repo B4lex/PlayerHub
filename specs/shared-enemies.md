@@ -11,7 +11,9 @@ Solid stand-ins, the wisp fallback, the release of held actors whose cell
 detaches, held actors' isolation from hits, and creature stand-ins wearing
 the leader's equipment have not run in game. Engine assumptions 2 to 7, 9,
 and 11 to 13 are unchecked. Enemies noticing members by their movement has
-not run in game.
+not run in game. Scripted ability effects on stand-ins, such as the
+atronachs' storm and flame trail, and the flame atronach's death explosion in
+a member's world, have not run in game.
 
 ## Scope
 
@@ -292,9 +294,21 @@ Each roster enemy with a state gets an `EnemyCopy`:
   Effect sync leaves out hostile and detrimental effects, so the stand-in keeps
   those it casts on itself, which the remote actor's
   [magic firewall](remote-actor.md#survival-and-ai-policy) refuses on a remote
-  player: its base's abilities, such as an atronach's cloak, whose aura and
-  trail show, and its elemental weakness. The cloak's spell reaches no other
-  actor, as for any spell of a stand-in ([Hits](#hits)).
+  player, such as an atronach's cloak and elemental weakness. The cloak's
+  spell reaches no other actor, as for any spell of a stand-in
+  ([Hits](#hits)). The stand-in also keeps its abilities' scripted effects,
+  which the [self allowlist](combat-presentation.md#spell-world-isolation)
+  drops for a remote player, because some creatures' look comes from such
+  scripts: the atronachs' `AbFXAtronachStorm` and `AbFXAtronachFlame`
+  (`FXAtronachStormSCRIPT`, `FlameAtronachEffectScript`) play the storm, the
+  flame trail, their shaders, and the storm armor, and their death effects.
+  An explosion such a script places with `PlaceAtMe`, such as the flame
+  atronach's death explosion, has no owner and acts on the member's world as
+  in vanilla, on the local player included. Its damage reaches the member only
+  this way: in the leader's world the enemy's own explosion has no owner
+  either, so `HitCapture` sends no hit for it, and the
+  [remote actor's health block](remote-actor.md#survival-and-ai-policy) keeps
+  it off the member's stand-in.
 - **Hostility:** a stand-in is hostile to the local player and the player
   to it, whatever its base's factions say, so conditions, spells, and other
   mods that ask `Actor::IsHostileToActor` treat it as an enemy

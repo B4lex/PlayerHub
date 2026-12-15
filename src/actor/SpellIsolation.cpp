@@ -187,6 +187,17 @@ namespace SpellIsolation
             return archetype == Archetype::kSummonCreature || archetype == Archetype::kReanimate;
         }
 
+        // Scripts give some creatures their look, such as an atronach's
+        // FXAtronachStormSCRIPT and FlameAtronachEffectScript. An explosion such a
+        // script places has no owner, so it acts on the local world natively.
+        bool IsEnemyAbilityEffect(
+            const RE::Actor& a_caster, const RE::EffectSetting& a_effect, const RE::MagicItem* a_item)
+        {
+            return a_item && a_item->GetSpellType() == RE::MagicSystem::SpellType::kAbility
+                && ActorRegistry::IsEnemy(&a_caster) && !IsCreatureEffect(a_effect)
+                && !SelfEffects::IsPresentationOwned(a_effect);
+        }
+
         // Returns false when a remote actor's magic must not attach to the target.
         // While its source is isolated, that is anything but the caster itself, and
         // on the caster anything but self-contained effects. A source that may act on
@@ -225,6 +236,7 @@ namespace SpellIsolation
             {
                 if (baseEffect
                     && (SelfEffects::IsSelfContained(*baseEffect, a_data.magicItem)
+                        || IsEnemyAbilityEffect(*casterActor, *baseEffect, a_data.magicItem)
                         || (mayAffectWorld && !SelfEffects::IsPresentationOwned(*baseEffect)
                             && !SelfEffects::IsScripted(*baseEffect, a_data.magicItem))))
                 {
