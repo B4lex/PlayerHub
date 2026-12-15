@@ -53,7 +53,7 @@ is decided by the [sync pipeline](sync-pipeline.md#actor-lifecycle).
 | `actor/ReactionSuppression` | Dialogue, flee, and detection hooks |
 | `actor/DetectionPresentation` | The movement and sneaking local detection hears from a remote actor ([Detection](#detection)) |
 | `actor/ScenePackageSuppression` | Scene package action hooks |
-| `actor/RemoteCollision` | Placement ownership, the skipped movement update, collision, support, Speed channel |
+| `actor/RemoteCollision` | Placement ownership, the skipped movement update, collision, support, controller step time, Speed channel |
 | `actor/RemoteLights` | Keeps the configured number of remote actors' scene lights lit and culls the rest |
 | `actor/ActorLipSync`, `actor/VoiceOcclusion` | Mouth openness and head-to-head occlusion rays ([Voice](#voice)) |
 | `runtime/RemoteActorActivation` | The local player's activation of a remote actor: the dead body's prompt and the player menu request |
@@ -645,6 +645,23 @@ at each of the collision comparison's seven callers and a per-group registry.
 - The player's arrows stop on the actor through that body (`L_PROJECTILE`
   collides with `L_CHARCONTROLLER`, not a live actor's `L_BIPED` bones), and
   the actor hit hook drops their hit ([Hooks](#hooks)).
+- `RemoteCollision::PlaceByNetwork` writes the frame delta, clamped with
+  `FrameTime::Clamp`, to the controller's `stepInfo.deltaTime` and
+  `invDeltaTime`, which only the skipped movement update writes otherwise; a
+  paused pass keeps the last value. Havok's
+  `hkpCharacterRigidBody::setLinearVelocity` (`0xB99710` on 1.7.104), called
+  from the controller's `SetLinearVelocityImpl` (`0x109B1C0`), stores the
+  body's `acceleration` as the velocity change over that delta, and
+  `hkpCharacterRigidBodyListener::considerCollisionEntryForMassModification`
+  (`0x10E0580`) scales the character's inverse mass in a contact with a dynamic
+  body by the other body's mass times `acceleration` · normal over `maxForce`
+  (1000) when that ratio exceeds 1. A delta of 0 made both infinite, after
+  which nearly every awake body nearby, touched or not, kept drifting at one
+  shared velocity. A `maxForce` of 0 would avoid the factor but makes Havok give
+  the other body a zero inverse-mass factor, so clutter stops the character
+  instead of moving.
+- The body has no velocity of its own, since `SetPosition` moves it, so it
+  pushes clutter only by overlap and more weakly than the local player does.
 
 ### Pass-through for the local player
 
@@ -1174,6 +1191,8 @@ around it.
 
 ## Known limitations
 
+- A solid remote actor pushes clutter more weakly than the local player
+  ([Solid remote actors](#solid-remote-actors)).
 - The skeleton pose's COM translation is the source skeleton's, so an actor of
   another height, race, or skeleton stands slightly too high or low during a
   window. A kill move shows only the source's side; a reaction shows the

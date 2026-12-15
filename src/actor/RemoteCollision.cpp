@@ -281,6 +281,24 @@ namespace RemoteCollision
                 a_placesActor ? "places" : "no longer places", a_actor.GetHandle().native_handle());
         }
 
+        // Havok's setLinearVelocity (0xB99710 on 1.7.104), which the controller's
+        // SetLinearVelocityImpl (0x109B1C0) calls, stores the character body's acceleration as the
+        // velocity change over the controller's stepInfo.deltaTime, which only the skipped update
+        // writes. Left at 0 it made the acceleration infinite, and with it the inverse-mass factor
+        // Havok gives the character in a contact with a dynamic body (0x10E0580); nearby awake
+        // bodies then kept drifting. A paused pass keeps the last step time.
+        void KeepStepTime(RE::Actor& a_actor, float a_deltaTime)
+        {
+            const auto delta = FrameTime::Clamp(a_deltaTime);
+            auto* controller = a_actor.GetCharController();
+            if (!controller || delta <= 0.0F)
+            {
+                return;
+            }
+            controller->stepInfo.deltaTime = delta;
+            controller->stepInfo.invDeltaTime = 1.0F / delta;
+        }
+
         // Only the skipped update's controller integration measures support.
         // Skyrim ends swimming in the actor update (ID 37348) once the actor is
         // submerged below 70% of its height and its controller is supported; the
@@ -362,13 +380,14 @@ namespace RemoteCollision
         logs::debug("Remote actor collision changed: actor={:08X} solid={}", a_remote.handle.native_handle(), a_solid);
     }
 
-    void PlaceByNetwork(RE::Actor& a_actor, RemoteActor& a_remote)
+    void PlaceByNetwork(RE::Actor& a_actor, RemoteActor& a_remote, float a_deltaTime)
     {
         PROFILE_FUNCTION();
         SetNetworkPlaced(a_remote, true, "network");
         SetBodyPlacesActor(a_actor, false);
         SetCharacterBodyCollision(
             a_actor, a_remote.collision.solid ? BodyCollision::kSolid : BodyCollision::kIsolated, "network");
+        KeepStepTime(a_actor, a_deltaTime);
         ReportSupport(a_actor, a_remote);
     }
 

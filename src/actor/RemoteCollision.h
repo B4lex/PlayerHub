@@ -25,7 +25,7 @@ namespace RemoteCollision
     // Takes effect from the next PlaceByNetwork.
     void SetSolid(RemoteActor& a_remote, bool a_solid);
 
-    void PlaceByNetwork(RE::Actor& a_actor, RemoteActor& a_remote);
+    void PlaceByNetwork(RE::Actor& a_actor, RemoteActor& a_remote, float a_deltaTime);
 
     void ReleaseToEngine(RE::Actor& a_actor, RemoteActor& a_remote, std::string_view a_owner, bool a_carried);
 

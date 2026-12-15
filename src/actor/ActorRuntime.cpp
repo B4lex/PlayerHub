@@ -121,7 +121,7 @@ namespace ActorRuntime
             RemoteCollision::ReleaseToEngine(*actor, a_remote, "furniture", false);
             return true;
         }
-        RemoteCollision::PlaceByNetwork(*actor, a_remote);
+        RemoteCollision::PlaceByNetwork(*actor, a_remote, a_deltaTime);
 
         // Graph events can reactivate an idle turn machine.
         ActorAnimation::HoldIdleTurnState(*actor, a_remote);
@@ -210,7 +210,7 @@ namespace ActorRuntime
         {
             return true;
         }
-        RemoteCollision::PlaceByNetwork(*actor, a_remote);
+        RemoteCollision::PlaceByNetwork(*actor, a_remote, a_deltaTime);
 
         // The mount's own graph is never firewalled: only its gait or flight is driven.
         bool moving = false;
