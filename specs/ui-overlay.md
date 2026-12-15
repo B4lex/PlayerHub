@@ -814,9 +814,18 @@ at all, so the hint stays until one is applied.
   settings window then opens on that page with the keyboard in the field
   ([Settings window](#settings-window)).
 - `UI::IsGameViewShown` (`ui/hud/GameView`) is true while menus are shown
-  (`UI::IsShowingMenus`), the game is not paused (`UI::GameIsPaused`), and
-  neither the dialogue nor the race menu is open. The
-  [nameplates](#nameplates) use it too.
+  (`UI::IsShowingMenus`), the game is not paused (`UI::GameIsPaused`), no menu
+  on `UI::menuStack` has `kPausesGame`, `kUsesMenuContext`, or `kUsesCursor`,
+  and neither the dialogue nor the race menu is open. The menu flags hide the
+  overlay's HUD layers under menus an unpaused-menu mod keeps running, as they
+  hide under the paused vanilla menus: Skyrim Souls RE clears `kPausesGame`
+  (and lowers `numPausesGame`) on the menus it unpauses, after which
+  `InventoryMenu` (flags `0x3000a5c4`) and `TweenMenu` (`0x3000cd44`) keep only
+  `kUsesCursor` of the three; `Journal Menu` keeps `kUsesMenuContext` too.
+  When the flags start hiding the layers while the game is not paused,
+  `Game view hidden by unpaused menus` is logged at debug level with the
+  names and flags of the menus that hide them. The [nameplates](#nameplates)
+  use it too.
 
 ## Nameplates
 
@@ -876,8 +885,9 @@ plate for the player's own character.
   ImGui's background draw list, under every window and under the
   [backdrop](#backdrop), which hides them behind the trade window. It draws
   nothing outside a game, with `[UI] Nameplates` off, or while
-  `UI::IsGameViewShown` is false: the game is paused, menus are hidden, or
-  the dialogue or race menu is open ([Display name hint](#display-name-hint)).
+  `UI::IsGameViewShown` is false: the game is paused, a menu that would pause
+  it, takes input, or shows the cursor is open, menus are hidden, or the
+  dialogue or race menu is open ([Display name hint](#display-name-hint)).
 - A plate's anchor is `kHeadClearance` above the head node, times the node's
   world scale, projected each frame with `Main::WorldRootCamera`, so it
   follows the head as rendered. `NiCamera::WorldPtToScreenPt3` divides by the
@@ -3027,6 +3037,14 @@ IDs matched against 1.5.97 where given.
     1` before `BSScaleformManager::LoadMovie`), the movie's 640 × 480 stage,
     and the shape's placement, assuming the movie's viewport is the whole
     screen, so the stage fits the screen's height.
+20. No menu that stays open during play has `kUsesMenuContext` or
+    `kUsesCursor`, and every menu an unpaused-menu mod keeps running has one of
+    them ([Display name hint](#display-name-hint)). In game on 1.7.104 with
+    Skyrim Souls RE, `HUD Menu`, `Fader Menu`, `Cursor Menu`, its
+    `CombatAlertOverlayMenu`, and SkyParkour's menu had neither; other
+    plugins' HUD menus, such as QuickLoot's, were not seen. The
+    `Game view hidden by unpaused menus` log names a menu that hides the
+    layers.
 
 ## Acceptance criteria
 
@@ -3397,7 +3415,8 @@ IDs matched against 1.5.97 where given.
   while only part of the character is in sight, and keeps its result for up
   to 0.2 s after the view changes. Plates of players standing close
   together overlap; nearer ones are drawn over farther ones. A plate shows
-  while another plugin's menu that neither pauses nor hides the HUD is open.
+  while another plugin's menu that neither pauses the game, takes input
+  through a menu context, shows the cursor, nor hides the HUD is open.
 - Lists, tooltips, notices, notes, and recent chat lines have no menu frame,
   since its corners are taller than a line or two. Nothing marks where a
   window resizes or where the chat can be grabbed to move it but the cursor.
