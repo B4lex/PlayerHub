@@ -164,6 +164,7 @@ namespace Config
     {
         bool showSpellEffects{ true };
         bool showShoutEffects{ true };
+        bool countPartyKills{ true };
 
         bool operator==(const GameplaySettings&) const = default;
     };

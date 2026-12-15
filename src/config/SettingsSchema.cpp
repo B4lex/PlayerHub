@@ -436,6 +436,10 @@ namespace Config
             a_visitor.Bool("ShowShoutEffects", ID::kGameplayShowShoutEffects, a_settings.showShoutEffects,
                 ID::kGameplayShowShoutEffectsComment);
 
+            a_visitor.Comment(ID::kGameplayGroupParty);
+            a_visitor.Bool("CountPartyKills", ID::kGameplayCountPartyKills, a_settings.countPartyKills,
+                ID::kGameplayCountPartyKillsComment);
+
             a_visitor.Comment(ID::kGameplayGroupIsolation);
 
             a_visitor.UnsyncedLocations(ID::kGameplayUnsyncedLocationsManage, ID::kGameplayUnsyncedLocationsComment);

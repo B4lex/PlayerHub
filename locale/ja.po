@@ -440,6 +440,20 @@ msgid ""
 "always show."
 msgstr "パーティー外のプレイヤーのシャウトのブレス、衝撃波、投射物と、シャウトやパワーが本人に与える効果を表示します。パーティーメンバーのシャウトは常に表示されます。"
 
+msgctxt "GameplayGroupParty"
+msgid "Party"
+msgstr "パーティー"
+
+msgctxt "GameplayCountPartyKills"
+msgid "Count party kills"
+msgstr "パーティーの撃破を反映"
+
+msgctxt "GameplayCountPartyKillsComment"
+msgid ""
+"When one of your party leader's enemies dies, your own copy of that enemy\n"
+"dies where it fell, so your quests and cleared locations count the kill."
+msgstr "パーティーリーダーの敵が倒れると、自分の世界の同じ敵もその場所で倒れ、クエストや制圧済みの場所に撃破が反映されます。"
+
 msgctxt "GameplayGroupIsolation"
 msgid "Isolation"
 msgstr "隔離"

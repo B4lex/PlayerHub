@@ -304,9 +304,11 @@ buttons in the game's language.
 ### `[Gameplay]`
 
 How other players' actions show, in the Effects group (`ShowSpellEffects`,
-`ShowShoutEffects`); the Isolation group (`ID::kGameplayGroupIsolation`) holds
-the unsynced locations button below. Each setting applies to what this client
-shows of remote players outside its party; a party member's spells and shouts,
+`ShowShoutEffects`); what a party leader's world counts in this one, in the
+Party group (`ID::kGameplayGroupParty`, `CountPartyKills`); the Isolation
+group (`ID::kGameplayGroupIsolation`) holds the unsynced locations button
+below. Each Effects setting applies to what this client shows of remote
+players outside its party; a party member's spells and shouts,
 and a shared enemy's shouts, always show
 ([Combat presentation](combat-presentation.md#spell-world-isolation)).
 How far remote actions reach into the local world
@@ -321,6 +323,7 @@ and collision follows membership ([Party](party.md#collision)).
 | --- | --- | --- |
 | `ShowSpellEffects` | Remote hands may hold the receiver's own spell, and remote staves cast the receiver's own enchantment ([Combat presentation](combat-presentation.md#staves)), whose fire shows natively; off, every hand holds or casts a stand-in, which shows the cast and the spell's look in hand only ([Combat presentation](combat-presentation.md#spells)). It also governs the lasting effects shown on remote players from their active effects ([Combat presentation](combat-presentation.md#active-effects)) | `true` |
 | `ShowShoutEffects` | Remote shouts and powers fire their spells; off, a shout still charges, speaks its words, and plays its release, without its breath, wave, projectile, or self effects, and a power casts nothing ([Combat presentation](combat-presentation.md#shout-and-power-receiver)) | `true` |
+| `CountPartyKills` | As a party member sharing its leader's enemies, this world's own copy of an enemy that dies in the leader's world dies too, where its stand-in fell, killed by the local player, so quests and cleared locations count it; off, the copies return alive after the party ([Shared enemies](shared-enemies.md#local-kills)) | `true` |
 
 The page ends with a button that opens the
 [unsynced locations](sync-pipeline.md#unsynced-locations)

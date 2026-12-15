@@ -457,6 +457,20 @@ msgid ""
 "always show."
 msgstr "Mostra il soffio, l'onda o il proiettile degli urli dei giocatori fuori dal tuo gruppo e ciò che i loro urli e poteri fanno su di loro. Gli urli dei membri del tuo gruppo sono sempre mostrati."
 
+msgctxt "GameplayGroupParty"
+msgid "Party"
+msgstr "Gruppo"
+
+msgctxt "GameplayCountPartyKills"
+msgid "Count party kills"
+msgstr "Conta le uccisioni del gruppo"
+
+msgctxt "GameplayCountPartyKillsComment"
+msgid ""
+"When one of your party leader's enemies dies, your own copy of that enemy\n"
+"dies where it fell, so your quests and cleared locations count the kill."
+msgstr "Quando muore un nemico del capo del tuo gruppo, la tua copia di quel nemico muore dove è caduto, così le tue missioni e i luoghi ripuliti contano l'uccisione."
+
 msgctxt "GameplayGroupIsolation"
 msgid "Isolation"
 msgstr "Isolamento"

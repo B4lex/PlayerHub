@@ -10,11 +10,12 @@ an enemy shout's effects on a member, and an enemy's effects shared from
 Solid stand-ins, the wisp fallback, the release of held actors whose cell
 detaches, held actors' isolation from hits, and creature stand-ins wearing
 the leader's equipment have not run in game. Engine assumptions 2 to 7, 9,
-and 11 to 13 are unchecked. Enemies noticing members by their movement has
+and 11 to 16 are unchecked. Enemies noticing members by their movement has
 not run in game. Scripted ability effects on stand-ins, such as the
 atronachs' storm and flame trail, and the flame atronach's death explosion in
-a member's world, have not run in game. The leader's shared enemies switch
-has not run in game.
+a member's world, have not run in game. Sharing fought actors that are not
+hostile, such as Arvel, and moving a local copy without a stand-in, or out of
+its furniture, have not run in game.
 
 ## Scope
 
@@ -28,8 +29,9 @@ decided in the leader's world; the member's world decides its own defense
 
 This system owns which enemies a leader shares, the audience and scope a
 server derives from the party and positions, the member's hold of its own
-actors, the stand-ins and their motion, graph event replay, and the routing of
-hits on and by shared enemies. Party membership is [Party](party.md); the
+actors, the stand-ins and their motion, graph event replay, the routing of
+hits on and by shared enemies, and the member's own copies dying with the
+leader's enemies. Party membership is [Party](party.md); the
 wire messages and their validation are in [Network](network.md#shared-enemies);
 delivery order and rates in
 [Interest and delivery](interest-and-delivery.md#ordering); hit capture and
@@ -43,7 +45,9 @@ enemies only while its leader turns it on ([Sharing](#sharing)).
 
 Goal: party members near their leader see and fight the same enemies as the
 leader, each hit counting once in the leader's world, while each member's own
-world stays as it was once the party ends.
+world stays as it was once the party ends, except that, while the member
+counts party kills, its own copies of the enemies the leader's world killed
+are dead there too ([Local kills](#local-kills)).
 
 Non-goals:
 
@@ -68,10 +72,11 @@ Non-goals:
 | `src/protocol/EnemyState.h` | Plain enemy values: IDs, epochs, flags, info, states, actions, scope |
 | `sync/enemies/EnemyPublisher` | Leader: the audience, the scan, infos and removals, states and actions, the paused path, the attackers `HitCapture` captures |
 | `actor/EnemyGraphCapture` | Leader: accepted graph input events of watched enemies, queued from the `AnimationFirewall` Character hook on any thread |
-| `actor/EnemyRules` | The hostility rule the leader shares by and the member holds by |
-| `sync/enemies/EnemyMirror` | Member: scope, roster, states and actions to stand-ins, the hold scan, releases around loads and saves, hit targets and attackers for `DamageSync` |
+| `actor/EnemyRules` | The hostility rule the leader shares by and the member holds by, and who counts as the player's side in a fight |
+| `sync/enemies/EnemyMirror` | Member: scope, roster, states and actions to stand-ins, the hold scan, releases around loads and saves, hit targets and attackers for `DamageSync`, local kills |
 | `sync/enemies/EnemyCopy` | Member: one stand-in: spawn, motion, health, death, graph event replay |
 | `actor/HeldActors` | Member: its own actors taken out of play and restored as they were |
+| `actor/ActorDeath` | `KillLocal`: a member's own actor moved where its stand-in shows and killed by the local player |
 | `actor/EnemyHUD` | Member: the fighting stand-ins on the enemy meter and the compass |
 | `equipment/EquipmentSync` | `CaptureActorEquipment`, an enemy's items in a player's equipment shape |
 
@@ -125,6 +130,17 @@ setting, or a member changes space or leaves the world):
   mudcrabs, sabre cats, and some wolves are Unaggressive and hostile through
   their factions. A dead actor is not added, so corpses from before the
   audience began are never shared.
+- **Fought:** an actor the player's side hits or kills during the audience
+  is also shared, hostile or not, alive or dead, if it passes the same
+  exclusions (`EnemyRules::MayShare`): the player's side is the player, its
+  teammates, and actors it commands (`EnemyRules::IsPlayerSide`), read from
+  `TESHitEvent.cause` and `TESDeathEvent.actorKiller`. This covers actors
+  that never turn hostile, such as Arvel the Swift fleeing on an
+  ignore-combat package, and one killed at once, so members' copies of them
+  die with them ([Local kills](#local-kills)). The events may come from any
+  thread; they queue the target (up to 64 between scans), and the next scan
+  adds the queued actors, looking a fought one up by form ID, since a corpse
+  may have left the process lists. The fought set lasts for the audience.
 - A shared enemy stays shared while it is loaded in the leader's space, dead
   or alive, even once it is no longer hostile. A disabled or deleted one, one whose 3D
   unloads, or one in another space is removed with `EnemyRemove`.
@@ -190,7 +206,8 @@ a party that shares enemies, wherever it is, not only near the leader:
 - Held: living actors that `EnemyRules::IsEnemy` names, living teammates that
   are not commanded (followers; the member's own summons stay), and the
   references the leader's roster names, alive or dead, which the leader's
-  enemy stands in for.
+  enemy stands in for, except one killed for its enemy
+  ([Local kills](#local-kills)).
 - Scanned every 0.5 s over the high and middle-high process lists, and on the
   next pass after a `TESCombatEvent` that puts an actor in combat with the
   player.
@@ -350,7 +367,8 @@ Each roster enemy with a state gets an `EnemyCopy`:
 - **Health:** the share from `health` is held on the stand-in
   (`ActorHealth::Target`), which the vanilla enemy meter shows.
 - **Death:** `DEAD` kills a ready stand-in (`ActorDeath::Kill`) and the body
-  is left to the engine. A corpse cannot be looted or activated. Only a
+  is left to the engine, unless the member's own copy of the enemy takes its
+  place ([Local kills](#local-kills)). A corpse cannot be looted or activated. Only a
   stand-in that was spawned alive leaves one: no stand-in is spawned while the
   newest state has `DEAD`, so an enemy the leader killed before the member
   joined, or one whose stand-in a new scope or loading screen removed, stays
@@ -362,6 +380,44 @@ Each roster enemy with a state gets an `EnemyCopy`:
   world, a save load, or a loading screen removes them all and later states
   spawn them again. Around a save, the stand-ins are excluded from it as
   remote players are.
+
+### Local kills
+
+While `[Gameplay] CountPartyKills` is on ([Configuration](configuration.md#gameplay)),
+a leader's enemy that dies also dies in the member's world, so the member's
+quests that need it dead and its locations to clear count the kill:
+
+- The member's copy is the reference `EnemyInfo.reference` names, resolved
+  through `FormLookup`; the same reference the [hold](#hold) takes out of
+  play. An enemy without one, created at run time in the leader's game, has
+  no copy, and its stand-in dies as before.
+- `EnemyMirror` tries the copy in the first pass whose newest state has
+  `DEAD`, before `EnemyCopy` would kill the stand-in. A copy that is loaded in
+  an attached cell, enabled, and alive is released from the hold, moved where
+  the stand-in shows (`SetPosition` and heading in the same cell, `MoveTo`
+  into the stand-in's cell otherwise, so the corpse is saved with the cell it
+  lies in), and killed with the local player as its killer and the death
+  event sent (`ActorDeath::KillLocal`); the stand-in is removed in the same
+  pass. The member's corpse plays its own death and holds its own
+  inventory, which the member can loot. Without a ready stand-in, such as for
+  an enemy shared already dead or a state that arrives dead at scope start,
+  the copy is moved to the leader's latest state's position and heading when
+  that position lies in the copy's own cell (its interior, or the exterior
+  cell `TES::GetCell` finds there), and otherwise dies where it stands. A
+  copy that is moved leaves its furniture at once first
+  (`ActorFurniture::LeaveLocalFurniture`: marker reservations released,
+  `ClearFurniture`, sit state normal, `IdleForceDefaultState`), since a
+  seated or lying one, such as Arvel in his web, would die back in it.
+- An essential or protected copy is kept alive and held: the member's world
+  may still need it. A dead, deleted, or registered one is left as it is.
+- A copy that is not loaded is retried on each hold scan while its enemy is
+  in the roster, and then moved onto the stand-in's corpse. One whose enemy
+  leaves the roster or the scope first is kept by reference and dies where
+  it stands once it loads, until the member stops holding.
+- A killed copy is not held again, also when the leader's enemy revives.
+- The setting is read when an enemy dies and on each hold scan, so turning it
+  on kills the copies of the roster's dead enemies on the next scan; turning
+  it off brings back no copy.
 
 ### Replay
 
@@ -523,6 +579,15 @@ All hits judge in the attacker's world and apply in the victim's, through
     `shoutRelease`, and `shoutStop` do; a creature whose shout sends other
     names has them blocked by the firewall. No voice idle has a condition
     other than `IsInCombat` that a stand-in fails.
+14. `Actor::KillImpl` with a killer and `a_sendEvent` set kills a loaded actor
+    as Papyrus `Kill` does: the death event reaches its and its aliases'
+    `OnDeath` with the killer, and the engine's location clearing and kill
+    statistics count it.
+15. `TESObjectREFR::MoveTo` of a loaded, AI-enabled actor into another
+    attached exterior cell moves it there at once, before the kill.
+16. `IdleForceDefaultState` after `ClearFurniture` and a normal sit state ends
+    a local actor's furniture pose, so it dies where it was moved rather than
+    in the furniture.
 
 ## Acceptance criteria
 
@@ -569,6 +634,14 @@ All hits judge in the attacker's world and apply in the victim's, through
     with its own actors as outside a party; turning it off during a fight
     removes the stand-ins and returns the member's own actors at once, and
     turning it on again shares the leader's enemies anew.
+14. With `[Gameplay] CountPartyKills` on, an enemy that dies in the leader's
+    world, by anyone's hand, or an actor the leader's side killed that was
+    never hostile, such as Arvel the Swift with the Golden Claw, also dies in the member's world where its
+    stand-in fell: the member's own corpse lies there with its own inventory
+    and can be looted, the member's quests that need it dead advance, and a
+    location the leader clears is cleared for the member too; after the party
+    ends it stays dead. An essential or protected copy stays alive. With the
+    setting off, the member's own copies return alive after the party.
 
 ## Known limitations
 
@@ -576,7 +649,23 @@ All hits judge in the attacker's world and apply in the victim's, through
 - An enemy the leader's roster removes stays held on the member until the
   party ends.
 - Quest-scripted enemy behavior runs only in the leader's world; a member's
-  quest target held by `HeldActors` stays alive and untouched there.
+  quest target held by `HeldActors` stays alive there unless it dies with its
+  enemy ([Local kills](#local-kills)).
+- Only enemies with a reference count as local kills: one the leader's game
+  created at run time, such as a random encounter, has no copy to kill. An
+  enemy that was already dead when the leader's audience began was never
+  shared, so it is not counted either.
+- A local kill shows the member's copy, whose look, gear, and death may
+  differ from the stand-in's, and whose kill is counted as the local
+  player's, which may count as a crime where the copy was not hostile.
+- A copy killed for its enemy stays dead when the leader's enemy revives.
+- An actor that is not hostile is shared only from the player's side's first
+  hit on it; until then, a member sees its own copy where its own world has
+  it, such as Arvel still in his web after the leader cut him free.
+- A non-hostile actor the leader only hits, such as a brawl opponent, stays
+  shared and its member copies held while it is loaded in the leader's
+  space; if it dies, a member's copy dies as the local player's kill, which
+  may count as a crime there.
 - An enemy whose base the member has, but changed by its own mods, looks as
   the member's version.
 - A refused or lost `EnemyInfo` leaves that enemy without a stand-in until the

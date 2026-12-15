@@ -517,6 +517,31 @@ namespace ActorFurniture
         return a_remote.furniture.targetHeldByOtherActor;
     }
 
+    RE::FormID LeaveLocalFurniture(RE::Actor& a_actor)
+    {
+        if (!GameThread::Require("LeaveLocalFurniture"))
+        {
+            return 0;
+        }
+        auto furniture = a_actor.GetOccupiedFurniture().get();
+        if (!furniture && GetActorSitSleepState(a_actor) == RE::SIT_SLEEP_STATE::kNormal)
+        {
+            return 0;
+        }
+        if (furniture)
+        {
+            (void)ReleaseFurnitureMarkerReservations(a_actor, *furniture);
+        }
+        if (auto* process = a_actor.GetActorRuntimeData().currentProcess)
+        {
+            process->ClearFurniture(std::addressof(a_actor));
+        }
+        (void)SetActorSitSleepState(a_actor, RE::SIT_SLEEP_STATE::kNormal);
+        // The sit or lie idle would otherwise hold the pose where the furniture was.
+        a_actor.NotifyAnimationGraph("IdleForceDefaultState");
+        return furniture ? furniture->GetFormID() : 0;
+    }
+
     void ReleaseFurniture(RE::Actor& a_actor, RemoteActor& a_remote)
     {
         if (!GameThread::Require("ReleaseFurniture"))

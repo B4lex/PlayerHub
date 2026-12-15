@@ -451,6 +451,20 @@ msgid ""
 "always show."
 msgstr "Pokazuje oddech, falę lub pocisk krzyków graczy spoza twojej drużyny oraz działanie ich krzyków i mocy na nich samych. Krzyki członków twojej drużyny są zawsze widoczne."
 
+msgctxt "GameplayGroupParty"
+msgid "Party"
+msgstr "Drużyna"
+
+msgctxt "GameplayCountPartyKills"
+msgid "Count party kills"
+msgstr "Zaliczaj zabójstwa drużyny"
+
+msgctxt "GameplayCountPartyKillsComment"
+msgid ""
+"When one of your party leader's enemies dies, your own copy of that enemy\n"
+"dies where it fell, so your quests and cleared locations count the kill."
+msgstr "Gdy ginie wróg lidera twojej drużyny, twoja własna kopia tego wroga ginie tam, gdzie padł, więc twoje zadania i oczyszczone lokacje zaliczają zabójstwo."
+
 msgctxt "GameplayGroupIsolation"
 msgid "Isolation"
 msgstr "Izolacja"

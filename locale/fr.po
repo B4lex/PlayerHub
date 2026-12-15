@@ -456,6 +456,20 @@ msgid ""
 "always show."
 msgstr "Affiche le souffle, l'onde ou le projectile des cris des joueurs hors de votre groupe, et ce que leurs cris et pouvoirs leur font. Les cris des membres de votre groupe s'affichent toujours."
 
+msgctxt "GameplayGroupParty"
+msgid "Party"
+msgstr "Groupe"
+
+msgctxt "GameplayCountPartyKills"
+msgid "Count party kills"
+msgstr "Compter les victimes du groupe"
+
+msgctxt "GameplayCountPartyKillsComment"
+msgid ""
+"When one of your party leader's enemies dies, your own copy of that enemy\n"
+"dies where it fell, so your quests and cleared locations count the kill."
+msgstr "Quand un ennemi du chef de votre groupe meurt, votre propre version de cet ennemi meurt là où il est tombé, pour que vos quêtes et lieux nettoyés comptent sa mort."
+
 msgctxt "GameplayGroupIsolation"
 msgid "Isolation"
 msgstr "Isolation"

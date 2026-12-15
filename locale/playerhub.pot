@@ -431,6 +431,20 @@ msgid ""
 "always show."
 msgstr ""
 
+msgctxt "GameplayGroupParty"
+msgid "Party"
+msgstr ""
+
+msgctxt "GameplayCountPartyKills"
+msgid "Count party kills"
+msgstr ""
+
+msgctxt "GameplayCountPartyKillsComment"
+msgid ""
+"When one of your party leader's enemies dies, your own copy of that enemy\n"
+"dies where it fell, so your quests and cleared locations count the kill."
+msgstr ""
+
 msgctxt "GameplayGroupIsolation"
 msgid "Isolation"
 msgstr ""

@@ -15,6 +15,7 @@ namespace HeldActors
     // Hides 3D that Skyrim loaded again and isolates a new character controller; releases an
     // actor whose cell detached and forgets one whose reference is gone.
     void Refresh();
+    void Release(RE::Actor& a_actor, std::string_view a_reason);
     void ReleaseAll(std::string_view a_reason);
     [[nodiscard]] std::size_t Count();
 

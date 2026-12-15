@@ -454,6 +454,20 @@ msgid ""
 "always show."
 msgstr "Muestra el aliento, la onda o el proyectil de los gritos de los jugadores fuera de tu grupo y lo que sus gritos y poderes les hacen. Los gritos de los miembros de tu grupo siempre se muestran."
 
+msgctxt "GameplayGroupParty"
+msgid "Party"
+msgstr "Grupo"
+
+msgctxt "GameplayCountPartyKills"
+msgid "Count party kills"
+msgstr "Contar las muertes del grupo"
+
+msgctxt "GameplayCountPartyKillsComment"
+msgid ""
+"When one of your party leader's enemies dies, your own copy of that enemy\n"
+"dies where it fell, so your quests and cleared locations count the kill."
+msgstr "Cuando muere uno de los enemigos del líder de tu grupo, tu propia copia de ese enemigo muere donde cayó, para que tus misiones y lugares despejados cuenten la muerte."
+
 msgctxt "GameplayGroupIsolation"
 msgid "Isolation"
 msgstr "Aislamiento"

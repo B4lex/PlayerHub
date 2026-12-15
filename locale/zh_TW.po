@@ -433,6 +433,20 @@ msgid ""
 "always show."
 msgstr "顯示隊伍外玩家龍吼的吐息、衝擊波或投射物，以及龍吼與能力對他們自身的作用。隊伍成員的龍吼一律顯示。"
 
+msgctxt "GameplayGroupParty"
+msgid "Party"
+msgstr "隊伍"
+
+msgctxt "GameplayCountPartyKills"
+msgid "Count party kills"
+msgstr "計入隊伍擊殺"
+
+msgctxt "GameplayCountPartyKillsComment"
+msgid ""
+"When one of your party leader's enemies dies, your own copy of that enemy\n"
+"dies where it fell, so your quests and cleared locations count the kill."
+msgstr "隊長的敵人死亡時，你世界中的同一個敵人也會在倒下處死亡，讓你的任務與已肅清的地點計入這次擊殺。"
+
 msgctxt "GameplayGroupIsolation"
 msgid "Isolation"
 msgstr "隔離"

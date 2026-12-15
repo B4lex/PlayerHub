@@ -150,6 +150,25 @@ namespace HeldActors
         });
     }
 
+    void Release(RE::Actor& a_actor, std::string_view a_reason)
+    {
+        if (!GameThread::Require("HeldActors::Release"))
+        {
+            return;
+        }
+        const auto handle = a_actor.GetHandle();
+        const auto held = std::ranges::find(s_held, handle, &Held::handle);
+        if (held == s_held.end())
+        {
+            return;
+        }
+        Unhold(a_actor, *held);
+        PrecisionIsolation::Release(handle);
+        Track(held->pointer, false);
+        logs::debug("Released held local actor: actor={:08X} reason={}", held->formID, a_reason);
+        s_held.erase(held);
+    }
+
     void ReleaseAll(std::string_view a_reason)
     {
         if (!GameThread::Require("HeldActors::ReleaseAll") || s_held.empty())

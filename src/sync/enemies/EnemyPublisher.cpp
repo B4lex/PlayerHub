@@ -53,6 +53,7 @@ namespace EnemyPublisher
         // While the game is paused, the flag is repeated this often.
         constexpr auto kPausedInterval = std::chrono::milliseconds{ 500 };
         constexpr std::size_t kMaximumQueuedEquipEvents = 64;
+        constexpr std::size_t kMaximumQueuedFights = 64;
         static_assert(ActorHealth::kFullPerMille == Multiplayer::kMaximumEnemyHealth);
 
         struct Tracked
@@ -77,6 +78,8 @@ namespace EnemyPublisher
         std::unordered_set<EnemyID> s_trackedIDs;
         // Actors never shared: no referenceable base or race, a flying race, or an info the wire refuses.
         std::unordered_set<RE::FormID> s_rejected;
+        // Actors the player's side hit or killed in this epoch, shared hostile or not, alive or dead.
+        std::unordered_set<RE::FormID> s_fought;
         std::vector<Candidate> s_candidates;
         float s_scanElapsed = kScanIntervalSeconds;
         float s_statesElapsed = 0.0F;
@@ -99,6 +102,58 @@ namespace EnemyPublisher
         std::atomic_bool s_watchingEquipment{ false };
         std::mutex s_equipLock;
         std::vector<RE::FormID> s_equipChanged;
+        std::atomic_bool s_watchingFights{ false };
+        std::mutex s_fightLock;
+        std::vector<RE::FormID> s_fightsQueued;
+
+        void QueueFight(const RE::TESObjectREFR* a_target, const RE::TESObjectREFR* a_cause)
+        {
+            if (!a_target || !s_watchingFights.load(std::memory_order_acquire) || a_target->IsPlayerRef()
+                || !a_target->Is(RE::FormType::ActorCharacter) || !EnemyRules::IsPlayerSide(a_cause))
+            {
+                return;
+            }
+            const auto id = a_target->GetFormID();
+            const std::scoped_lock lock{ s_fightLock };
+            if (s_fightsQueued.size() < kMaximumQueuedFights && !std::ranges::contains(s_fightsQueued, id))
+            {
+                s_fightsQueued.push_back(id);
+            }
+        }
+
+        // An actor the party fights is shared even when it is not hostile, such as one fleeing on an
+        // ignore-combat package, so members' copies of it die with it. May fire off the main-loop
+        // thread; the next scan adds it.
+        class FightEventSink final : public RE::BSTEventSink<RE::TESHitEvent>,
+                                     public RE::BSTEventSink<RE::TESDeathEvent>
+        {
+        public:
+            static FightEventSink* GetSingleton()
+            {
+                static FightEventSink singleton;
+                return std::addressof(singleton);
+            }
+
+            RE::BSEventNotifyControl ProcessEvent(
+                const RE::TESHitEvent* a_event, RE::BSTEventSource<RE::TESHitEvent>*) override
+            {
+                if (a_event)
+                {
+                    QueueFight(a_event->target.get(), a_event->cause.get());
+                }
+                return RE::BSEventNotifyControl::kContinue;
+            }
+
+            RE::BSEventNotifyControl ProcessEvent(
+                const RE::TESDeathEvent* a_event, RE::BSTEventSource<RE::TESDeathEvent>*) override
+            {
+                if (a_event)
+                {
+                    QueueFight(a_event->actorDying.get(), a_event->actorKiller.get());
+                }
+                return RE::BSEventNotifyControl::kContinue;
+            }
+        };
 
         class EquipEventSink final : public RE::BSTEventSink<RE::TESEquipEvent>
         {
@@ -173,6 +228,7 @@ namespace EnemyPublisher
             s_tracked.clear();
             s_trackedIDs.clear();
             s_rejected.clear();
+            s_fought.clear();
             s_events.clear();
             EnemyGraphCapture::SetWatched({});
             HitCapture::SetAttackers({});
@@ -185,8 +241,13 @@ namespace EnemyPublisher
             s_paused = false;
             s_overLimit = 0;
             s_watchingEquipment.store(false, std::memory_order_release);
-            const std::scoped_lock lock{ s_equipLock };
-            s_equipChanged.clear();
+            s_watchingFights.store(false, std::memory_order_release);
+            {
+                const std::scoped_lock lock{ s_equipLock };
+                s_equipChanged.clear();
+            }
+            const std::scoped_lock lock{ s_fightLock };
+            s_fightsQueued.clear();
         }
 
         // In the leader's interior cell, or anywhere in its worldspace's loaded exterior.
@@ -369,8 +430,17 @@ namespace EnemyPublisher
                 return true;
             });
 
+            {
+                const std::scoped_lock lock{ s_fightLock };
+                s_fought.insert(s_fightsQueued.begin(), s_fightsQueued.end());
+                s_fightsQueued.clear();
+            }
             s_candidates.clear();
             const auto origin = a_player.GetPosition();
+            const auto isNew = [&a_player](RE::Actor& a_actor) {
+                const auto id = a_actor.GetFormID();
+                return !s_trackedIDs.contains(id) && !s_rejected.contains(id) && IsPresent(a_actor, a_player);
+            };
             if (auto* lists = RE::ProcessLists::GetSingleton())
             {
                 for (const auto* handles : { &lists->highActorHandles, &lists->middleHighActorHandles })
@@ -378,8 +448,7 @@ namespace EnemyPublisher
                     for (const auto& handle : *handles)
                     {
                         const auto actor = handle.get();
-                        if (!actor || actor->IsDead() || s_trackedIDs.contains(actor->GetFormID())
-                            || s_rejected.contains(actor->GetFormID()) || !IsPresent(*actor, a_player)
+                        if (!actor || actor->IsDead() || s_fought.contains(actor->GetFormID()) || !isNew(*actor)
                             || !EnemyRules::IsEnemy(*actor, a_player))
                         {
                             continue;
@@ -387,6 +456,16 @@ namespace EnemyPublisher
                         s_candidates.push_back(
                             { .handle = handle, .distanceSquared = actor->GetPosition().GetSquaredDistance(origin) });
                     }
+                }
+            }
+            // A corpse may have left the process lists.
+            for (const auto id : s_fought)
+            {
+                auto* actor = RE::TESForm::LookupByID<RE::Actor>(id);
+                if (actor && isNew(*actor) && EnemyRules::MayShare(*actor, a_player))
+                {
+                    s_candidates.push_back({ .handle = actor->GetHandle(),
+                        .distanceSquared = actor->GetPosition().GetSquaredDistance(origin) });
                 }
             }
             std::ranges::sort(s_candidates, {}, &Candidate::distanceSquared);
@@ -415,10 +494,10 @@ namespace EnemyPublisher
                 Network::PublishEnemyInfo(*info);
                 logs::debug(
                     "Sharing enemy: enemy={:08X} reference={}|{:06X} base={}|{:06X} race={}|{:06X} level={} "
-                    "distance={:.0f}",
+                    "distance={:.0f} fought={} dead={}",
                     info->id, info->reference.plugin, info->reference.localFormID, info->base.plugin,
                     info->base.localFormID, info->race.plugin, info->race.localFormID, info->level,
-                    std::sqrt(candidate.distanceSquared));
+                    std::sqrt(candidate.distanceSquared), s_fought.contains(info->id), actor->IsDead());
                 s_trackedIDs.insert(info->id);
                 s_tracked.push_back(Tracked{ .handle = candidate.handle, .info = std::move(*info) });
                 ++added;
@@ -676,6 +755,8 @@ namespace EnemyPublisher
             return;
         }
         eventSources->AddEventSink<RE::TESEquipEvent>(EquipEventSink::GetSingleton());
+        eventSources->AddEventSink<RE::TESHitEvent>(FightEventSink::GetSingleton());
+        eventSources->AddEventSink<RE::TESDeathEvent>(FightEventSink::GetSingleton());
         registered = true;
     }
 
@@ -729,6 +810,7 @@ namespace EnemyPublisher
         {
             s_sharing = true;
             s_watchingEquipment.store(true, std::memory_order_release);
+            s_watchingFights.store(true, std::memory_order_release);
             logs::debug("Sharing enemies: epoch={}", s_epoch);
         }
 

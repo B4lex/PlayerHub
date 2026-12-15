@@ -1,8 +1,10 @@
 #include "sync/enemies/EnemyMirror.h"
+#include "actor/ActorDeath.h"
 #include "actor/ActorRegistry.h"
 #include "actor/EnemyHUD.h"
 #include "actor/EnemyRules.h"
 #include "actor/HeldActors.h"
+#include "config/PluginConfig.h"
 #include "forms/FormLookup.h"
 #include "protocol/EnemyState.h"
 #include "runtime/FrameTime.h"
@@ -23,6 +25,7 @@
 #include <unordered_map>
 #include <utility>
 #include <variant>
+#include <vector>
 
 namespace EnemyMirror
 {
@@ -33,15 +36,30 @@ namespace EnemyMirror
         constexpr float kHoldScanIntervalSeconds = 0.5F;
         constexpr float kSummaryIntervalSeconds = 5.0F;
 
+        // The member's own copy of a leader's enemy, which dies with it under [Gameplay] CountPartyKills.
+        enum class LocalDeath : std::uint8_t
+        {
+            kWaiting,
+            kKilled,
+            // Without a copy that may die: none, already dead, or essential or protected.
+            kKept
+        };
+
         struct Enemy
         {
             Multiplayer::EnemyInfo info;
             EnemyCopy::State copy;
+            LocalDeath localDeath{ LocalDeath::kWaiting };
+            // The leader's enemy is dead and its copy was tried; hold scans retry a copy not loaded.
+            bool deathSeen{ false };
         };
 
         std::uint64_t s_connectionGeneration = 0;
         Multiplayer::EnemyScope s_scope;
         std::unordered_map<EnemyID, Enemy> s_enemies;
+        // Copies of enemies that died while their copy was not loaded and that left the roster; they
+        // die once loaded, while the member still holds.
+        std::vector<Multiplayer::FormReference> s_pendingKills;
         float s_holdScanElapsed = kHoldScanIntervalSeconds;
         std::atomic<bool> s_holdScanRequested{ false };
         bool s_excludedFromSaves = false;
@@ -77,6 +95,137 @@ namespace EnemyMirror
             EnemyHUD::SetFighting({});
         }
 
+        bool IsInAttachedCell(const RE::Actor& a_actor)
+        {
+            const auto* cell = a_actor.GetParentCell();
+            return cell && cell->IsAttached();
+        }
+
+        bool IsDeadForLeader(const EnemyCopy::State& a_copy)
+        {
+            return a_copy.sampleTime && (a_copy.to.flags & Multiplayer::EnemyFlags::kDead) != 0;
+        }
+
+        void KeepPendingKill(const Enemy& a_enemy)
+        {
+            if (a_enemy.deathSeen && a_enemy.localDeath == LocalDeath::kWaiting
+                && !std::ranges::contains(s_pendingKills, a_enemy.info.reference))
+            {
+                s_pendingKills.push_back(a_enemy.info.reference);
+            }
+        }
+
+        enum class KillResult : std::uint8_t
+        {
+            kKilled,
+            kKept,
+            kNotLoaded
+        };
+
+        // The member's own reference of a leader's enemy that died is killed by the local player, so
+        // its quests and locations count the kill; moved first to where the enemy's stand-in shows,
+        // which is removed, or else to the enemy's latest position, so the member's corpse with its
+        // own inventory lies where the enemy fell.
+        KillResult KillLocalCopy(const Multiplayer::FormReference& a_reference, EnemyCopy::State* a_copy,
+            RE::PlayerCharacter& a_player, EnemyID a_id)
+        {
+            auto* actor = FormLookup::ResolveForm<RE::Actor>(a_reference);
+            if (actor && (actor->IsDeleted() || ActorRegistry::IsRegistered(actor) || actor->IsDead()))
+            {
+                return KillResult::kKept;
+            }
+            if (!actor || actor->IsDisabled() || !actor->Is3DLoaded() || !IsInAttachedCell(*actor))
+            {
+                return KillResult::kNotLoaded;
+            }
+            // Its quests in the member's world may still need it.
+            if (actor->IsEssential() || actor->IsProtected())
+            {
+                logs::debug(
+                    "Kept essential local copy of a dead leader enemy: enemy={:08X} actor={:08X} "
+                    "essential={} protected={}",
+                    a_id, actor->GetFormID(), actor->IsEssential(), actor->IsProtected());
+                return KillResult::kKept;
+            }
+            RE::NiPointer<RE::Actor> standIn;
+            ActorDeath::DeathPlace place;
+            if (a_copy && a_copy->actor && a_copy->actor->ready)
+            {
+                standIn = a_copy->actor->handle.get();
+                place.placeOf = standIn.get();
+            }
+            // An enemy shared already dead, such as one killed at once, never had a stand-in: its
+            // copy goes where the leader's game has the body, which the scope keeps in this space.
+            if (!place.placeOf && a_copy && a_copy->sampleTime)
+            {
+                place.position = a_copy->to.position;
+                place.heading = a_copy->to.heading;
+            }
+            HeldActors::Release(*actor, "leader enemy died");
+            bool moved = false;
+            const bool killed = ActorDeath::KillLocal(*actor, place, &a_player, moved);
+            if (a_copy)
+            {
+                EnemyCopy::Remove(*a_copy);
+            }
+            logs::debug(
+                "Killed local copy of a leader enemy: enemy={:08X} actor={:08X} standIn={} moved={} "
+                "killed={}",
+                a_id, actor->GetFormID(), standIn != nullptr, moved, killed);
+            return KillResult::kKilled;
+        }
+
+        // At the first pass that finds the leader's enemy dead, and again on each hold scan while its
+        // copy is not loaded.
+        void TakeDeath(EnemyID a_id, Enemy& a_enemy, RE::PlayerCharacter& a_player, bool a_counts, bool a_retry)
+        {
+            if (!IsDeadForLeader(a_enemy.copy))
+            {
+                a_enemy.deathSeen = false;
+                return;
+            }
+            const bool first = !a_enemy.deathSeen;
+            if (!first && !a_retry)
+            {
+                return;
+            }
+            a_enemy.deathSeen = true;
+            if (a_enemy.localDeath != LocalDeath::kWaiting)
+            {
+                return;
+            }
+            if (a_enemy.info.reference.IsEmpty())
+            {
+                a_enemy.localDeath = LocalDeath::kKept;
+                return;
+            }
+            if (!a_counts)
+            {
+                return;
+            }
+            switch (KillLocalCopy(a_enemy.info.reference, &a_enemy.copy, a_player, a_id))
+            {
+                case KillResult::kKilled:
+                    a_enemy.localDeath = LocalDeath::kKilled;
+                    break;
+                case KillResult::kKept:
+                    a_enemy.localDeath = LocalDeath::kKept;
+                    break;
+                case KillResult::kNotLoaded:
+                    if (first)
+                    {
+                        logs::debug("Local copy of a dead leader enemy is not loaded: enemy={:08X} reference={}|{:06X}",
+                            a_id, a_enemy.info.reference.plugin, a_enemy.info.reference.localFormID);
+                    }
+                    break;
+            }
+        }
+
+        bool CountsPartyKills()
+        {
+            return Config::Get()->gameplay.countPartyKills;
+        }
+
         // The leader's world decides who fights: a stand-in counts as fighting the local player
         // while its enemy is in combat there, with the leader or any member.
         void PublishFighting()
@@ -105,6 +254,10 @@ namespace EnemyMirror
             logs::debug("Enemy scope: leader={} epoch={} previousEpoch={} roster={} reason={}", a_scope.leader,
                 a_scope.epoch, s_scope.epoch, s_enemies.size(), a_reason);
             RemoveCopies();
+            for (const auto& [id, enemy] : s_enemies)
+            {
+                KeepPendingKill(enemy);
+            }
             s_enemies.clear();
             s_scope = a_scope;
             s_paused = false;
@@ -147,6 +300,7 @@ namespace EnemyMirror
                 return;
             }
             EnemyCopy::Remove(enemy->second.copy);
+            KeepPendingKill(enemy->second);
             s_enemies.erase(enemy);
             ++s_removed;
             logs::debug("Leader enemy removed: enemy={:08X}", a_remove.id);
@@ -299,6 +453,16 @@ namespace EnemyMirror
             PROFILE_FUNCTION();
             const auto before = HeldActors::Count();
             HeldActors::Refresh();
+            if (CountsPartyKills())
+            {
+                std::erase_if(s_pendingKills, [&a_player](const Multiplayer::FormReference& a_reference) {
+                    return KillLocalCopy(a_reference, nullptr, a_player, 0) != KillResult::kNotLoaded;
+                });
+                for (auto& [id, enemy] : s_enemies)
+                {
+                    TakeDeath(id, enemy, a_player, true, true);
+                }
+            }
             if (auto* lists = RE::ProcessLists::GetSingleton())
             {
                 for (const auto* handles : { &lists->highActorHandles, &lists->middleHighActorHandles })
@@ -316,7 +480,7 @@ namespace EnemyMirror
             }
             for (const auto& [id, enemy] : s_enemies)
             {
-                if (enemy.info.reference.IsEmpty())
+                if (enemy.info.reference.IsEmpty() || enemy.localDeath == LocalDeath::kKilled)
                 {
                     continue;
                 }
@@ -423,6 +587,7 @@ namespace EnemyMirror
         {
             HeldActors::ReleaseAll("not sharing a party's enemies");
             SetScope({}, "not sharing a party's enemies");
+            s_pendingKills.clear();
             return;
         }
         if (!a_player || !a_inWorld)
@@ -441,8 +606,19 @@ namespace EnemyMirror
         {
             return;
         }
+        // Read only when an enemy dies or revives.
+        std::optional<bool> counts;
         for (auto& [id, enemy] : s_enemies)
         {
+            // Before the stand-in's own sync, which would kill the stand-in this pass.
+            if (enemy.deathSeen != IsDeadForLeader(enemy.copy))
+            {
+                if (!counts)
+                {
+                    counts = CountsPartyKills();
+                }
+                TakeDeath(id, enemy, *a_player, *counts, false);
+            }
             EnemyCopy::Sync(enemy.copy, enemy.info, s_leaderTime, a_delta);
         }
         PublishFighting();

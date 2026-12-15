@@ -453,6 +453,20 @@ msgid ""
 "always show."
 msgstr "Показывает дыхание, волну или снаряд криков игроков вне вашей группы и действие их криков и сил на них самих. Крики участников вашей группы показываются всегда."
 
+msgctxt "GameplayGroupParty"
+msgid "Party"
+msgstr "Группа"
+
+msgctxt "GameplayCountPartyKills"
+msgid "Count party kills"
+msgstr "Засчитывать убийства группы"
+
+msgctxt "GameplayCountPartyKillsComment"
+msgid ""
+"When one of your party leader's enemies dies, your own copy of that enemy\n"
+"dies where it fell, so your quests and cleared locations count the kill."
+msgstr "Когда погибает враг лидера вашей группы, ваша собственная копия этого врага погибает там, где он пал, и ваши задания и зачищенные локации засчитывают убийство."
+
 msgctxt "GameplayGroupIsolation"
 msgid "Isolation"
 msgstr "Изоляция"
