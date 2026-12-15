@@ -1778,6 +1778,14 @@ msgctxt "PartySyncWeatherHint"
 msgid "Party members follow the leader's weather while both are outdoors in the same world."
 msgstr "與隊長同在同一世界的戶外時，隊伍成員跟隨隊長的天氣。"
 
+msgctxt "PartySyncEnemies"
+msgid "Sync enemies (Experimental)"
+msgstr "同步敵人（實驗性）"
+
+msgctxt "PartySyncEnemiesHint"
+msgid "Party members near the leader see and fight its enemies."
+msgstr "靠近隊長的隊伍成員可以看見並對抗隊長的敵人。"
+
 msgctxt "PartyDisband"
 msgid "Disband"
 msgstr "解散"

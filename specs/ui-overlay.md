@@ -2104,7 +2104,8 @@ the game thread. The [player menu](#party-items) and the
 The leader's window for managing the party, over the open chat. It holds a
 title with a close button, the [friendly fire](party.md#friendly-fire) switch
 while the server allows party damage, and below it the shared time and shared
-weather switches ([Shared weather and time](party.md#shared-weather-and-time)).
+weather switches ([Shared weather and time](party.md#shared-weather-and-time))
+and the [shared enemies](shared-enemies.md#sharing) switch.
 
 - Each switch row (`DrawSwitch`) has the label on the left and a
   `Controls::Toggle` at the right edge; hovering either shows a hint saying
@@ -2118,6 +2119,10 @@ weather switches ([Shared weather and time](party.md#shared-weather-and-time)).
   `View::sharedTime` and `View::sharedWeather`; a click calls
   `PartySync::SetSharedTime` or `SetSharedWeather` (`requestedSharedTime`,
   `requestedSharedWeather`).
+- Shared enemies (`DrawSharedEnemies`, `##PartySharedEnemies`) always shows,
+  its label marking the feature experimental, and follows
+  `View::sharedEnemies`; a click calls `PartySync::SetSharedEnemies`
+  (`requestedSharedEnemies`).
 
 - `PartyManager` draws it and `ChatWindow` places and begins it as it does
   the [player manager](#player-manager) (`BeginManager`, `##PartyManager`):

@@ -1794,6 +1794,14 @@ msgctxt "PartySyncWeatherHint"
 msgid "Party members follow the leader's weather while both are outdoors in the same world."
 msgstr "同じワールドの屋外にいるとき、パーティーメンバーはリーダーの天候に合わせます。"
 
+msgctxt "PartySyncEnemies"
+msgid "Sync enemies (Experimental)"
+msgstr "敵を同期（実験的）"
+
+msgctxt "PartySyncEnemiesHint"
+msgid "Party members near the leader see and fight its enemies."
+msgstr "リーダーの近くにいるパーティーメンバーは、リーダーの敵を見て戦えます。"
+
 msgctxt "PartyDisband"
 msgid "Disband"
 msgstr "解散"

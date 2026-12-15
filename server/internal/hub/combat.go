@@ -104,8 +104,16 @@ func (h *Hub) setPartySettings(m *member, settings *pb.PartySettings) error {
 		h.opts.Logger.Info("party shared weather", "party", p.id, "on", p.sharedWeather)
 		changed = true
 	}
-	if changed {
+	enemies := p.sharedEnemies != settings.GetSharedEnemies()
+	if enemies {
+		p.sharedEnemies = settings.GetSharedEnemies()
+		h.opts.Logger.Info("party shared enemies", "party", p.id, "on", p.sharedEnemies)
+	}
+	if changed || enemies {
 		h.broadcastParty(p, pb.PartyChange_PARTY_CHANGE_NONE, m.Session)
+	}
+	if enemies {
+		h.updateEnemies(p)
 	}
 	return nil
 }

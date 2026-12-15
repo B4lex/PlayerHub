@@ -88,8 +88,13 @@ func enemyAttackerHit(sequence uint32, target uint64, id uint32, physical uint32
 		Physical: physical}}}
 }
 
-// enemyParty forms a party of n led by the first player, all placed along the X axis at the given
-// positions in one worldspace, and collects the hub's hit rejections.
+func sharingEnemies(on bool) *pb.ClientMessage {
+	return &pb.ClientMessage{Message: &pb.ClientMessage_PartySettings{
+		PartySettings: &pb.PartySettings{SharedTime: true, SharedEnemies: on}}}
+}
+
+// enemyParty forms a party of n led by the first player that shares enemies, all placed along the
+// X axis at the given positions in one worldspace, and collects the hub's hit rejections.
 func enemyParty(t *testing.T, options EnemyOptions, xs ...int32) (*fixture, []uint32, *rejections) {
 	c := clock.NewFake()
 	rejected := &rejections{}
@@ -103,6 +108,7 @@ func enemyParty(t *testing.T, options EnemyOptions, xs ...int32) (*fixture, []ui
 	for i := 1; i < len(p); i++ {
 		f.join(uint32(i), p[0], p[i])
 	}
+	f.send(p[0], sharingEnemies(true))
 	for i, x := range xs {
 		f.placeAt(p[i], 1, x)
 	}
@@ -130,6 +136,41 @@ func TestNoMemberNearMeansNoAudience(t *testing.T) {
 
 func TestSharingOffAtZeroDistance(t *testing.T) {
 	f, p, _ := enemyParty(t, EnemyOptions{}, 0, 100)
+	f.hub.UpdateInterest()
+	expect(t, f.enemyLines(p[0]))
+	expect(t, f.enemyLines(p[1]))
+}
+
+func TestTheLeaderTurnsEnemySharingOnAndOff(t *testing.T) {
+	f, p, _ := enemyParty(t, DefaultEnemies(), 0, 100)
+	f.send(p[0], sharingEnemies(false))
+	expect(t, f.received(p[1]), "party 1 leader 1 1:1 2:2 ff-off")
+	f.hub.UpdateInterest()
+	expect(t, f.enemyLines(p[0]))
+	f.drain(p[1])
+	f.reject(p[1], sharingEnemies(true), ErrNotPartyLeader)
+	f.send(p[0], sharingEnemies(true))
+	expect(t, f.enemyLines(p[0]), "enemy audience 1")
+	expect(t, f.received(p[1]), "party 1 leader 1 1:1 2:2 ff-off enemies-on", "enemy scope 1 epoch 1")
+	f.send(p[0], enemyInfo(1, 0x100))
+	f.drain(p...)
+	f.send(p[0], sharingEnemies(false))
+	expect(t, f.enemyLines(p[0]), "enemy audience 0")
+	expect(t, f.enemyLines(p[1]), "enemy scope 0 epoch 0")
+	// Turned on again, the sharing starts a new epoch with an empty roster.
+	f.send(p[0], sharingEnemies(true))
+	expect(t, f.enemyLines(p[0]), "enemy audience 2")
+	expect(t, f.enemyLines(p[1]), "enemy scope 1 epoch 2")
+}
+
+func TestANewPartyDoesNotShareEnemies(t *testing.T) {
+	c := clock.NewFake()
+	f := &fixture{t: t, clock: c, boxes: make(map[uint32]*delivery.Outbox),
+		hub: New(Options{Clock: c, Enemies: DefaultEnemies()})}
+	p := []uint32{f.connectAs("Lydia"), f.connectAs("Serana")}
+	f.join(1, p[0], p[1])
+	f.placeAt(p[0], 1, 0)
+	f.placeAt(p[1], 1, 100)
 	f.hub.UpdateInterest()
 	expect(t, f.enemyLines(p[0]))
 	expect(t, f.enemyLines(p[1]))

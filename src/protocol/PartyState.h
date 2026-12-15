@@ -157,6 +157,7 @@ namespace Multiplayer
         FriendlyFire friendlyFire{ FriendlyFire::kUnavailable };
         bool sharedTime{ false };
         bool sharedWeather{ false };
+        bool sharedEnemies{ false };
     };
 
     // The leader's settings for its party, all of them in each message.
@@ -165,6 +166,7 @@ namespace Multiplayer
         bool friendlyFire{ false };
         bool sharedTime{ false };
         bool sharedWeather{ false };
+        bool sharedEnemies{ false };
     };
 
     struct PartyVitals

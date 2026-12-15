@@ -33,6 +33,8 @@ Weather and time:
                               as a member, hit the leader's nearest live enemy for a share of
                               its health
 Enemies:
+  share enemies on|off        turn the party's shared enemies on or off, off for a new party; only
+                              the leader may
   enemies <n>                 as the party's leader, share n scripted enemies (0..64) around the bot,
                               by turns a Nord bandit, a wolf, and a wisp (a base from a plugin no one
                               has); they patrol rings, run at the target and attack it, and take,
@@ -134,11 +136,11 @@ func (b *bot) command(name string, args []string) {
 		b.setFriendlyFire(on)
 	case "share":
 		on, ok := parseSwitch(args[min(1, len(args)):])
-		if !ok || (args[0] != "time" && args[0] != "weather") {
-			b.say("usage: share time|weather on|off")
+		if !ok || (args[0] != "time" && args[0] != "weather" && args[0] != "enemies") {
+			b.say("usage: share time|weather|enemies on|off")
 			return
 		}
-		b.setShared(args[0] == "weather", on)
+		b.setShared(args[0], on)
 	case "sky":
 		b.skyCommand(args)
 	case "hit":

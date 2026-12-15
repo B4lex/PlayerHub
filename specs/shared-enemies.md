@@ -13,7 +13,8 @@ the leader's equipment have not run in game. Engine assumptions 2 to 7, 9,
 and 11 to 13 are unchecked. Enemies noticing members by their movement has
 not run in game. Scripted ability effects on stand-ins, such as the
 atronachs' storm and flame trail, and the flame atronach's death explosion in
-a member's world, have not run in game.
+a member's world, have not run in game. The leader's shared enemies switch
+has not run in game.
 
 ## Scope
 
@@ -37,7 +38,8 @@ application, which this system extends with enemy targets and attackers, in
 [Remote actor](remote-actor.md#shared-enemy-stand-ins).
 
 Sharing is one way, leader to members: a member's own enemies are never shown
-to the leader or to other members.
+to the leader or to other members. It is experimental, so a party shares
+enemies only while its leader turns it on ([Sharing](#sharing)).
 
 Goal: party members near their leader see and fight the same enemies as the
 leader, each hit counting once in the leader's world, while each member's own
@@ -75,11 +77,19 @@ Non-goals:
 
 ## Sharing
 
-The server decides who receives a leader's enemies from the party and the
-players' last checkpoints (`Hub.updateEnemies`, run on every interest update
-and at once when a party changes or a member changes space or leaves the
-world):
+The leader turns sharing on or off with the shared enemies switch in the
+[party manager](ui-overlay.md#party-manager), off for a new party:
+`PartySync::SetSharedEnemies` sends it in `PartySettings` with the other party
+settings ([Party](party.md#settings)), and every member gets it in
+`PartyState.shared_enemies` ([Network](network.md#party)).
 
+The server decides who receives a leader's enemies from the party, its
+setting, and the players' last checkpoints (`Hub.updateEnemies`, run on every
+interest update and at once when a party changes, the leader changes the
+setting, or a member changes space or leaves the world):
+
+- Nothing is shared while the party's `sharedEnemies` is off: the leader has
+  no audience and no member a scope.
 - A member is near its leader when both are placed in the same space and,
   outdoors, within `enemies.share_distance` (12288 game units, about the
   loaded 5 × 5 cell grid) of it; one already receiving leaves at 1.2 times
@@ -96,8 +106,9 @@ world):
 - Every leader message carries the epoch; one with an epoch other than the
   current audience's is dropped without an error, so messages sent before a
   change never reach the next audience.
-- Leaving the party, the party ending, and `enemies.enabled` false end both
-  sides. A disconnected player is not told.
+- Leaving the party, the party ending, the leader turning sharing off, and
+  `enemies.enabled` false end both sides. Turned on again, sharing starts a
+  new epoch. A disconnected player is not told.
 
 ## Leader
 
@@ -168,12 +179,13 @@ world):
 
 ## Member
 
-`EnemyMirror` runs while the local player is in a party it does not lead.
+`EnemyMirror` runs while the local player is in a party that shares enemies
+and that it does not lead.
 
 ### Hold
 
-`HeldActors` takes the member's own actors out of play while it is a member,
-wherever it is, not only near the leader:
+`HeldActors` takes the member's own actors out of play while it is a member of
+a party that shares enemies, wherever it is, not only near the leader:
 
 - Held: living actors that `EnemyRules::IsEnemy` names, living teammates that
   are not commanded (followers; the member's own summons stay), and the
@@ -205,7 +217,8 @@ wherever it is, not only near the leader:
   it again once it is back in the process lists.
 - Released, with AI and activation restored as they were, when the player is
   no longer a member (leaving, the party ending, a disconnect, which clears
-  the client's party), and before a loading screen. A leader's disconnect
+  the client's party) or its party stops sharing enemies, and before a
+  loading screen. A leader's disconnect
   with its seat kept does not release them, so a short disconnect does not
   bring the member's own enemies back for a moment. For a save load the
   release is SKSE's `kPreLoadGame`, which comes before Skyrim starts
@@ -454,7 +467,8 @@ All hits judge in the attacker's world and apply in the victim's, through
 
 ## Party bot
 
-`partybot`'s `enemies <n>` makes a bot a scripted leader of up to 64 enemies
+`partybot`'s `share enemies on` turns sharing on as the leader, and
+`enemies <n>` makes a bot a scripted leader of up to 64 enemies
 ([Party](party.md#party-bot)).
 
 ## Engine assumptions
@@ -550,6 +564,11 @@ All hits judge in the attacker's world and apply in the victim's, through
     it has no held or spawned actor in a changed state.
 12. 64 shared enemies add no measurable frame time on the leader or a member
     beyond the stand-ins' own rendering.
+13. The leader's party manager has a shared enemies switch, off for a new
+    party. With it off, a member sees none of the leader's enemies and plays
+    with its own actors as outside a party; turning it off during a fight
+    removes the stand-ins and returns the member's own actors at once, and
+    turning it on again shares the leader's enemies anew.
 
 ## Known limitations
 

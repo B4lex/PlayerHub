@@ -34,6 +34,7 @@ namespace UI
         void DrawFriendlyFire();
         void DrawSharedTime();
         void DrawSharedWeather();
+        void DrawSharedEnemies();
 
         bool open{ false };
         bool focusRequested{ false };
@@ -44,6 +45,7 @@ namespace UI
         std::optional<bool> requestedFriendlyFire;
         std::optional<bool> requestedSharedTime;
         std::optional<bool> requestedSharedWeather;
+        std::optional<bool> requestedSharedEnemies;
 
         ImVec2 shownMin;
         ImVec2 shownMax;

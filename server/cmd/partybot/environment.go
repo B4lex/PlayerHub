@@ -31,8 +31,9 @@ func weatherClassName(c pb.WeatherClass) string {
 	return enumName(c.String(), "WEATHER_CLASS_")
 }
 
-// setShared turns the party's shared time or weather on or off, keeping the other settings.
-func (b *bot) setShared(weather, on bool) {
+// setShared turns the party's shared time, weather, or enemies on or off, keeping the other
+// settings.
+func (b *bot) setShared(what string, on bool) {
 	if b.party.id == 0 {
 		b.say("not in a party")
 		return
@@ -41,10 +42,13 @@ func (b *bot) setShared(weather, on bool) {
 		b.say("the bot does not lead its party; the server ignores the setting")
 	}
 	settings := b.party.settings()
-	if weather {
-		settings.SharedWeather = on
-	} else {
+	switch what {
+	case "time":
 		settings.SharedTime = on
+	case "weather":
+		settings.SharedWeather = on
+	case "enemies":
+		settings.SharedEnemies = on
 	}
 	b.postSettings(settings)
 }

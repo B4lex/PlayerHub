@@ -53,6 +53,7 @@ namespace PartySync
         Multiplayer::FriendlyFire friendlyFire{ Multiplayer::FriendlyFire::kUnavailable };
         bool sharedTime{ false };
         bool sharedWeather{ false };
+        bool sharedEnemies{ false };
 
         [[nodiscard]] bool IsMember(Multiplayer::SessionID a_session) const;
         [[nodiscard]] bool IsInvited(Multiplayer::PeerSlot a_player) const;
@@ -69,6 +70,7 @@ namespace PartySync
     void SetFriendlyFire(bool a_on);
     void SetSharedTime(bool a_on);
     void SetSharedWeather(bool a_on);
+    void SetSharedEnemies(bool a_on);
     [[nodiscard]] bool CopyView(std::uint64_t& a_revision, View& a_view);
     [[nodiscard]] bool IsInParty();
     // Any thread: whether another player's invitation waits for the local player's answer.

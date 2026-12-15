@@ -48,7 +48,8 @@ namespace PartySync
                 kKick,
                 kFriendlyFire,
                 kSharedTime,
-                kSharedWeather
+                kSharedWeather,
+                kSharedEnemies
             };
 
             Kind kind{ Kind::kInvite };
@@ -154,6 +155,7 @@ namespace PartySync
             view.friendlyFire = s_party.id != 0 ? s_party.friendlyFire : Multiplayer::FriendlyFire::kUnavailable;
             view.sharedTime = s_party.id != 0 && s_party.sharedTime;
             view.sharedWeather = s_party.id != 0 && s_party.sharedWeather;
+            view.sharedEnemies = s_party.id != 0 && s_party.sharedEnemies;
             if (s_received && !s_received->answered)
             {
                 view.invitation
@@ -441,10 +443,10 @@ namespace PartySync
                     "Party {} friendly fire: {}", a_state.id, Multiplayer::GetFriendlyFireName(a_state.friendlyFire));
             }
             if (a_state.sharedTime != previous.sharedTime || a_state.sharedWeather != previous.sharedWeather
-                || previous.id != a_state.id)
+                || a_state.sharedEnemies != previous.sharedEnemies || previous.id != a_state.id)
             {
-                logs::debug(
-                    "Party {} shared time: {}, weather: {}", a_state.id, a_state.sharedTime, a_state.sharedWeather);
+                logs::debug("Party {} shared time: {}, weather: {}, enemies: {}", a_state.id, a_state.sharedTime,
+                    a_state.sharedWeather, a_state.sharedEnemies);
             }
             PostChange(previous, a_state, local);
             s_party = std::move(a_state);
@@ -544,6 +546,7 @@ namespace PartySync
                 case Command::Kind::kFriendlyFire:
                 case Command::Kind::kSharedTime:
                 case Command::Kind::kSharedWeather:
+                case Command::Kind::kSharedEnemies:
                 {
                     if (s_party.id == 0
                         || (a_command.kind == Command::Kind::kFriendlyFire
@@ -554,7 +557,8 @@ namespace PartySync
                     auto settings = s_requestedSettings.value_or(Multiplayer::PartySettings{
                         .friendlyFire = s_party.friendlyFire == Multiplayer::FriendlyFire::kOn,
                         .sharedTime = s_party.sharedTime,
-                        .sharedWeather = s_party.sharedWeather });
+                        .sharedWeather = s_party.sharedWeather,
+                        .sharedEnemies = s_party.sharedEnemies });
                     switch (a_command.kind)
                     {
                         case Command::Kind::kFriendlyFire:
@@ -565,6 +569,9 @@ namespace PartySync
                             break;
                         case Command::Kind::kSharedWeather:
                             settings.sharedWeather = a_command.accept;
+                            break;
+                        case Command::Kind::kSharedEnemies:
+                            settings.sharedEnemies = a_command.accept;
                             break;
                         default:
                             break;
@@ -710,6 +717,11 @@ namespace PartySync
     void SetSharedWeather(bool a_on)
     {
         PushCommand(Command{ .kind = Command::Kind::kSharedWeather, .accept = a_on });
+    }
+
+    void SetSharedEnemies(bool a_on)
+    {
+        PushCommand(Command{ .kind = Command::Kind::kSharedEnemies, .accept = a_on });
     }
 
     const Multiplayer::PartyState& GetParty()

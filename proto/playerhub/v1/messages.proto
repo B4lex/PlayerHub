@@ -184,6 +184,8 @@ message PartySettings {
   bool shared_time = 2;
   // Members follow the leader's weather.
   bool shared_weather = 3;
+  // Members near the leader see and fight its enemies.
+  bool shared_enemies = 4;
 }
 
 // A weather's classification, by its lowest flag.
@@ -389,7 +391,8 @@ message EnemyActions {
   repeated EnemyGraphEvents enemies = 3;
 }
 
-// To the party leader: the epoch of its enemy sharing while a member is near it; 0 when none is.
+// To the party leader: the epoch of its enemy sharing while its party shares enemies and a member
+// is near it; 0 otherwise.
 // Every new epoch asks for the whole roster again.
 message EnemyAudience {
   uint32 epoch = 1;
@@ -668,6 +671,8 @@ message PartyState {
   bool shared_time = 7;
   // Members follow the leader's weather; a new party starts with it off.
   bool shared_weather = 8;
+  // Members near the leader see and fight its enemies; a new party starts with it off.
+  bool shared_enemies = 9;
 }
 
 message ServerMessage {

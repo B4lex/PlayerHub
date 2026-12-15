@@ -30,9 +30,10 @@ The party is scaffolding for later shared play. Outside
 [Damage](damage.md), a [ragdoll down](damage.md#down) in place of every death
 while in a party, [collision](#collision) between members,
 [shared weather and time](#shared-weather-and-time), which sets a member's
-clock and sky to the leader's, and [shared enemies](shared-enemies.md), which
-holds a member's own hostile actors and followers out of play and shows it the
-leader's enemies near the leader, it changes nothing in a player's world.
+clock and sky to the leader's, and [shared enemies](shared-enemies.md), which,
+while the leader turns it on, holds a member's own hostile actors and followers
+out of play and shows it the leader's enemies near the leader, it changes
+nothing in a player's world.
 
 Goal: a player can form a party with up to four other connected players, see
 who is in it, who leads it, and who is away, see each member's health, talk
@@ -65,7 +66,7 @@ Non-goals:
 | `ui/party/PartyPosition` | The panel's place on screen and the drag that moves it ([UI overlay](ui-overlay.md#party-panel-position)) |
 | `ui/party/PartyManage` | The buttons in the panel framed for the open chat: manage, for the leader, and leave or disband ([UI overlay](ui-overlay.md#party-panel)) |
 | `ui/party/PartyManager` | The leader's party manager window that manage opens ([UI overlay](ui-overlay.md#party-manager)) |
-| `server/internal/hub/combat.go` | The leader's `PartySettings`: friendly fire, shared time, and shared weather, which each `PartyState` carries ([Friendly fire](#friendly-fire)) |
+| `server/internal/hub/combat.go` | The leader's `PartySettings`: friendly fire, shared time, shared weather, and shared enemies, which each `PartyState` carries ([Friendly fire](#friendly-fire)) |
 | `server/internal/hub/environment.go` | The leader's `PartyEnvironment` relayed to the other members ([Shared weather and time](#shared-weather-and-time)) |
 | `sync/environment/EnvironmentSync` | The leader's weather and hour sent, a member's clock and weather following them ([Shared weather and time](#shared-weather-and-time)) |
 | `sync/environment/SkyControl` | The engine side: the game hour read and moved, the sky's weather read, classified, and held as its override, and the held override kept in the SKSE co-save |
@@ -263,6 +264,10 @@ gets them in `PartyState.shared_time` and `shared_weather`
 (`Party <id> shared time`). Unlike friendly fire, no server option turns them
 off.
 
+The same message and state carry `shared_enemies`, the leader's
+[shared enemies](shared-enemies.md#sharing) switch below these two
+(`PartySync::SetSharedEnemies`), off for a new party.
+
 ### The leader
 
 `EnvironmentSync::Sync` runs right after `PartySync::Sync` every pass
@@ -383,8 +388,9 @@ server's `max_players_per_address` need it raised.
   stagger, and age.
   A bot is placed only while it follows a target in the world, so its hits pass
   the server's checks only then.
-- `share time|weather on|off` sets the party's shared time or weather
-  ([Shared weather and time](#shared-weather-and-time)) as its leader.
+- `share time|weather|enemies on|off` sets the party's shared time, weather,
+  or enemies ([Shared weather and time](#shared-weather-and-time),
+  [Shared enemies](shared-enemies.md#sharing)) as its leader.
   `sky <hour> [weather] [class]` makes a leading bot send
   `PartyEnvironment` with that hour every 5 s while the party shares either, the
   hour running at timescale 20, and while the party shares weather and the bot
@@ -393,7 +399,7 @@ server's `max_players_per_address` need it raised.
   stops. A bot in another's party prints the leader's weather and time when its
   place or weather changes, and `status` shows both.
 - `enemies <n>` (0..64) makes a leading bot a scripted shared-enemy leader, to
-  test the member side alone. By turns its enemies are `EncBandit01Melee1HTankNordM`
+  test the member side alone; its party needs `share enemies on` first. By turns its enemies are `EncBandit01Melee1HTankNordM`
   in iron gear, `EncWolf`, and a base and race from `PartyBotEnemies.esp`,
   which no player has, so members show a wisp. IDs are `0xFF…`, like references
   created at run time, so no member hides a reference of its own. They patrol

@@ -48,6 +48,7 @@ namespace UI
             requestedFriendlyFire.reset();
             requestedSharedTime.reset();
             requestedSharedWeather.reset();
+            requestedSharedEnemies.reset();
         }
         if (!view.localLeader)
         {
@@ -105,6 +106,16 @@ namespace UI
         }
     }
 
+    void PartyManager::DrawSharedEnemies()
+    {
+        bool on = requestedSharedEnemies.value_or(view.sharedEnemies);
+        if (DrawSwitch(Text::ID::kPartySyncEnemies, Text::ID::kPartySyncEnemiesHint, "##PartySharedEnemies", on))
+        {
+            requestedSharedEnemies = on;
+            PartySync::SetSharedEnemies(on);
+        }
+    }
+
     void PartyManager::Draw()
     {
         const auto& style = ImGui::GetStyle();
@@ -127,5 +138,6 @@ namespace UI
         DrawFriendlyFire();
         DrawSharedTime();
         DrawSharedWeather();
+        DrawSharedEnemies();
     }
 }

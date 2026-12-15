@@ -324,6 +324,8 @@ typedef struct _playerhub_v1_PartySettings {
     bool shared_time;
     /* Members follow the leader's weather. */
     bool shared_weather;
+    /* Members near the leader see and fight its enemies. */
+    bool shared_enemies;
 } playerhub_v1_PartySettings;
 
 /* From the leader while its party shares time or weather, relayed to the other connected members. */
@@ -473,7 +475,8 @@ typedef struct _playerhub_v1_EnemyActions {
     pb_callback_t enemies;
 } playerhub_v1_EnemyActions;
 
-/* To the party leader: the epoch of its enemy sharing while a member is near it; 0 when none is.
+/* To the party leader: the epoch of its enemy sharing while its party shares enemies and a member
+ is near it; 0 otherwise.
  Every new epoch asks for the whole roster again. */
 typedef struct _playerhub_v1_EnemyAudience {
     uint32_t epoch;
@@ -726,6 +729,8 @@ typedef struct _playerhub_v1_PartyState {
     bool shared_time;
     /* Members follow the leader's weather; a new party starts with it off. */
     bool shared_weather;
+    /* Members near the leader see and fight its enemies; a new party starts with it off. */
+    bool shared_enemies;
 } playerhub_v1_PartyState;
 
 typedef struct _playerhub_v1_ServerMessage {
@@ -943,7 +948,7 @@ extern "C" {
 #define playerhub_v1_PartyLeave_init_default     {0}
 #define playerhub_v1_PartyKick_init_default      {0}
 #define playerhub_v1_PartyVitals_init_default    {0, 0, 0}
-#define playerhub_v1_PartySettings_init_default  {0, 0, 0}
+#define playerhub_v1_PartySettings_init_default  {0, 0, 0, 0}
 #define playerhub_v1_PartyEnvironment_init_default {0, false, playerhub_v1_FormRef_init_default, false, playerhub_v1_FormRef_init_default, _playerhub_v1_WeatherClass_MIN}
 #define playerhub_v1_HitEffect_init_default      {_playerhub_v1_HitEffectType_MIN, 0, 0}
 #define playerhub_v1_ItemEffect_init_default     {false, playerhub_v1_FormRef_init_default, 0, 0, 0, 0}
@@ -984,7 +989,7 @@ extern "C" {
 #define playerhub_v1_PartyInvite_init_default    {0, false, playerhub_v1_PlayerIdentity_init_default, false, playerhub_v1_PlayerIdentity_init_default}
 #define playerhub_v1_PartyInviteClose_init_default {0, _playerhub_v1_PartyInviteCloseReason_MIN}
 #define playerhub_v1_PartyMember_init_default    {false, playerhub_v1_PlayerIdentity_init_default, 0, 0, 0, false, playerhub_v1_FormRef_init_default}
-#define playerhub_v1_PartyState_init_default     {0, 0, 0, {playerhub_v1_PartyMember_init_default, playerhub_v1_PartyMember_init_default, playerhub_v1_PartyMember_init_default, playerhub_v1_PartyMember_init_default, playerhub_v1_PartyMember_init_default}, _playerhub_v1_PartyChange_MIN, 0, _playerhub_v1_FriendlyFire_MIN, 0, 0}
+#define playerhub_v1_PartyState_init_default     {0, 0, 0, {playerhub_v1_PartyMember_init_default, playerhub_v1_PartyMember_init_default, playerhub_v1_PartyMember_init_default, playerhub_v1_PartyMember_init_default, playerhub_v1_PartyMember_init_default}, _playerhub_v1_PartyChange_MIN, 0, _playerhub_v1_FriendlyFire_MIN, 0, 0, 0}
 #define playerhub_v1_ServerMessage_init_default  {{{NULL}, NULL}, 0, {playerhub_v1_Welcome_init_default}}
 #define playerhub_v1_Hello_init_zero             {0, 0, {0, {0}}, "", {{NULL}, NULL}}
 #define playerhub_v1_Enter_init_zero             {0}
@@ -1009,7 +1014,7 @@ extern "C" {
 #define playerhub_v1_PartyLeave_init_zero        {0}
 #define playerhub_v1_PartyKick_init_zero         {0}
 #define playerhub_v1_PartyVitals_init_zero       {0, 0, 0}
-#define playerhub_v1_PartySettings_init_zero     {0, 0, 0}
+#define playerhub_v1_PartySettings_init_zero     {0, 0, 0, 0}
 #define playerhub_v1_PartyEnvironment_init_zero  {0, false, playerhub_v1_FormRef_init_zero, false, playerhub_v1_FormRef_init_zero, _playerhub_v1_WeatherClass_MIN}
 #define playerhub_v1_HitEffect_init_zero         {_playerhub_v1_HitEffectType_MIN, 0, 0}
 #define playerhub_v1_ItemEffect_init_zero        {false, playerhub_v1_FormRef_init_zero, 0, 0, 0, 0}
@@ -1050,7 +1055,7 @@ extern "C" {
 #define playerhub_v1_PartyInvite_init_zero       {0, false, playerhub_v1_PlayerIdentity_init_zero, false, playerhub_v1_PlayerIdentity_init_zero}
 #define playerhub_v1_PartyInviteClose_init_zero  {0, _playerhub_v1_PartyInviteCloseReason_MIN}
 #define playerhub_v1_PartyMember_init_zero       {false, playerhub_v1_PlayerIdentity_init_zero, 0, 0, 0, false, playerhub_v1_FormRef_init_zero}
-#define playerhub_v1_PartyState_init_zero        {0, 0, 0, {playerhub_v1_PartyMember_init_zero, playerhub_v1_PartyMember_init_zero, playerhub_v1_PartyMember_init_zero, playerhub_v1_PartyMember_init_zero, playerhub_v1_PartyMember_init_zero}, _playerhub_v1_PartyChange_MIN, 0, _playerhub_v1_FriendlyFire_MIN, 0, 0}
+#define playerhub_v1_PartyState_init_zero        {0, 0, 0, {playerhub_v1_PartyMember_init_zero, playerhub_v1_PartyMember_init_zero, playerhub_v1_PartyMember_init_zero, playerhub_v1_PartyMember_init_zero, playerhub_v1_PartyMember_init_zero}, _playerhub_v1_PartyChange_MIN, 0, _playerhub_v1_FriendlyFire_MIN, 0, 0, 0}
 #define playerhub_v1_ServerMessage_init_zero     {{{NULL}, NULL}, 0, {playerhub_v1_Welcome_init_zero}}
 
 /* Field tags (for use in manual encoding/decoding) */
@@ -1112,6 +1117,7 @@ extern "C" {
 #define playerhub_v1_PartySettings_friendly_fire_tag 1
 #define playerhub_v1_PartySettings_shared_time_tag 2
 #define playerhub_v1_PartySettings_shared_weather_tag 3
+#define playerhub_v1_PartySettings_shared_enemies_tag 4
 #define playerhub_v1_PartyEnvironment_hour_tag   1
 #define playerhub_v1_PartyEnvironment_worldspace_tag 2
 #define playerhub_v1_PartyEnvironment_weather_tag 3
@@ -1287,6 +1293,7 @@ extern "C" {
 #define playerhub_v1_PartyState_friendly_fire_tag 6
 #define playerhub_v1_PartyState_shared_time_tag  7
 #define playerhub_v1_PartyState_shared_weather_tag 8
+#define playerhub_v1_PartyState_shared_enemies_tag 9
 #define playerhub_v1_ServerMessage_welcome_tag   1
 #define playerhub_v1_ServerMessage_chat_result_tag 2
 #define playerhub_v1_ServerMessage_peer_states_tag 3
@@ -1485,7 +1492,8 @@ X(a, STATIC,   SINGULAR, UINT32,   maximum_health,    3)
 #define playerhub_v1_PartySettings_FIELDLIST(X, a) \
 X(a, STATIC,   SINGULAR, BOOL,     friendly_fire,     1) \
 X(a, STATIC,   SINGULAR, BOOL,     shared_time,       2) \
-X(a, STATIC,   SINGULAR, BOOL,     shared_weather,    3)
+X(a, STATIC,   SINGULAR, BOOL,     shared_weather,    3) \
+X(a, STATIC,   SINGULAR, BOOL,     shared_enemies,    4)
 #define playerhub_v1_PartySettings_CALLBACK NULL
 #define playerhub_v1_PartySettings_DEFAULT NULL
 
@@ -1897,7 +1905,8 @@ X(a, STATIC,   SINGULAR, UENUM,    change,            4) \
 X(a, STATIC,   SINGULAR, UINT64,   subject,           5) \
 X(a, STATIC,   SINGULAR, UENUM,    friendly_fire,     6) \
 X(a, STATIC,   SINGULAR, BOOL,     shared_time,       7) \
-X(a, STATIC,   SINGULAR, BOOL,     shared_weather,    8)
+X(a, STATIC,   SINGULAR, BOOL,     shared_weather,    8) \
+X(a, STATIC,   SINGULAR, BOOL,     shared_enemies,    9)
 #define playerhub_v1_PartyState_CALLBACK NULL
 #define playerhub_v1_PartyState_DEFAULT NULL
 #define playerhub_v1_PartyState_members_MSGTYPE playerhub_v1_PartyMember
@@ -2153,8 +2162,8 @@ extern const pb_msgdesc_t playerhub_v1_ServerMessage_msg;
 #define playerhub_v1_PartyLeave_size             0
 #define playerhub_v1_PartyMember_size            447
 #define playerhub_v1_PartyRequest_size           6
-#define playerhub_v1_PartySettings_size          6
-#define playerhub_v1_PartyState_size             2286
+#define playerhub_v1_PartySettings_size          8
+#define playerhub_v1_PartyState_size             2288
 #define playerhub_v1_PartyVitals_size            23
 #define playerhub_v1_PeerAction_size             314
 #define playerhub_v1_PeerContext_size            1176

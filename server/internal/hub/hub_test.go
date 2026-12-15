@@ -403,6 +403,9 @@ func describeParty(state *pb.PartyState) string {
 	if state.SharedWeather {
 		s += " weather-on"
 	}
+	if state.SharedEnemies {
+		s += " enemies-on"
+	}
 	return s
 }
 

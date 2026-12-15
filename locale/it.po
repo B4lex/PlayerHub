@@ -1823,6 +1823,14 @@ msgctxt "PartySyncWeatherHint"
 msgid "Party members follow the leader's weather while both are outdoors in the same world."
 msgstr "I membri del gruppo seguono il meteo del capo quando entrambi sono all'aperto nello stesso mondo."
 
+msgctxt "PartySyncEnemies"
+msgid "Sync enemies (Experimental)"
+msgstr "Sincronizza nemici (sperimentale)"
+
+msgctxt "PartySyncEnemiesHint"
+msgid "Party members near the leader see and fight its enemies."
+msgstr "I membri del gruppo vicini al capo vedono e combattono i suoi nemici."
+
 msgctxt "PartyDisband"
 msgid "Disband"
 msgstr "Sciogli"

@@ -263,11 +263,12 @@ namespace EnemyMirror
             }
         };
 
-        // A party member, not its leader: the leader's own enemies are the shared ones.
+        // A member, not the leader, of a party that shares enemies: the leader's own enemies are the
+        // shared ones.
         bool IsHoldingMember()
         {
             const auto& party = PartySync::GetParty();
-            return party.id != 0 && party.leader != ChatRoster::GetLocalSession();
+            return party.id != 0 && party.sharedEnemies && party.leader != ChatRoster::GetLocalSession();
         }
 
         bool ShouldHold(RE::Actor& a_actor, RE::PlayerCharacter& a_player, const char*& a_reason)
@@ -420,8 +421,8 @@ namespace EnemyMirror
         const bool member = IsHoldingMember();
         if (!member)
         {
-            HeldActors::ReleaseAll("not a party member");
-            SetScope({}, "not a party member");
+            HeldActors::ReleaseAll("not sharing a party's enemies");
+            SetScope({}, "not sharing a party's enemies");
             return;
         }
         if (!a_player || !a_inWorld)

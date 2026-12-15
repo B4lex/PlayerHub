@@ -24,10 +24,12 @@ type party struct {
 	leader uint64
 	// In joining order, the leader first.
 	seats []*partySeat
-	// Set by the leader; a new party starts with friendly fire and shared time on, shared weather off.
+	// Set by the leader; a new party starts with friendly fire and shared time on, shared weather
+	// and enemies off.
 	friendlyFire  bool
 	sharedTime    bool
 	sharedWeather bool
+	sharedEnemies bool
 }
 
 // A member's place in its party, kept by session while it is disconnected.
@@ -259,7 +261,7 @@ func (h *Hub) partyVitals(m *member, vitals *pb.PartyVitals) error {
 func (h *Hub) partyState(p *party, change pb.PartyChange, subject uint64) []byte {
 	state := &pb.PartyState{PartyId: p.id, Leader: p.leader, Change: change, Subject: subject,
 		Members: make([]*pb.PartyMember, 0, len(p.seats)), FriendlyFire: h.friendlyFire(p),
-		SharedTime: p.sharedTime, SharedWeather: p.sharedWeather}
+		SharedTime: p.sharedTime, SharedWeather: p.sharedWeather, SharedEnemies: p.sharedEnemies}
 	for _, s := range p.seats {
 		state.Members = append(state.Members, &pb.PartyMember{
 			Player: &pb.PlayerIdentity{Slot: s.slot, Name: s.name, SessionId: s.session, Role: s.role},

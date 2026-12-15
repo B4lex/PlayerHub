@@ -90,11 +90,15 @@ func (h *Hub) nearLeader(r, leader *member, inScope bool) bool {
 	return interest.Distance(&r.view, &leader.view) <= limit
 }
 
-// updateEnemies recomputes a party's enemy sharing: the leader's audience lasts while a member
-// is near it, and each new one starts a new epoch with an empty roster.
+// updateEnemies recomputes a party's enemy sharing: while the party shares enemies, the leader's
+// audience lasts while a member is near it, and each new one starts a new epoch with an empty
+// roster.
 func (h *Hub) updateEnemies(p *party) {
 	leader := h.partyLeader(p)
-	if leader == nil || leader.outbox == nil || h.opts.Enemies.ShareDistance <= 0 {
+	if leader == nil || leader.outbox == nil || !p.sharedEnemies || h.opts.Enemies.ShareDistance <= 0 {
+		if leader != nil {
+			h.setEnemyAudience(leader, 0)
+		}
 		for _, s := range p.seats {
 			if r := h.members[s.slot]; s.slot != 0 && r != nil && r.party == p {
 				h.setEnemyScope(r, enemyScope{})
