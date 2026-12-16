@@ -43,6 +43,9 @@ namespace GameplayPolicy
     // a party member's spell or shout while friendly fire is on, and its heal always, and a
     // shared enemy's stand-in's shout.
     [[nodiscard]] bool MayAffectWorld(Source a_source, const RE::Actor* a_actor);
+    // Whether a remote actor's spells and melee hits damage destructible objects: a party
+    // member's always, whatever friendly fire says.
+    [[nodiscard]] bool MayDamageObjects(const RE::Actor* a_actor);
     // Whether a source that may act on the local world may act on this target: a heal only
     // the local player and remote actors, anything else all but a local actor that is not
     // hostile to the player.

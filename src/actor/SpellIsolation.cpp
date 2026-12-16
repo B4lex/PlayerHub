@@ -404,18 +404,33 @@ namespace SpellIsolation
         };
 
         // TaskQueueInterface::QueueUpdateDestructibleObject (ID 36909, SE 35934):
-        // damages a destructible reference on behalf of a cause.
+        // damages a destructible reference on behalf of a cause. Its task runs
+        // Actor::DoDamage (ID 37335) for an actor, else the reference's DamageObject
+        // (vfunc 0x42). ProcessImpacts passes the projectile's shooter as the cause.
         struct DestructibleHook
         {
             static void Thunk(RE::TaskQueueInterface* a_queue, RE::TESObjectREFR* a_ref, float a_damage, bool a_arg4,
                 RE::TESObjectREFR* a_cause)
             {
                 PROFILE_HOOK(s_projectileProfile);
-                if (GetRemoteSourceActor(a_cause) && !MayAffectWorld(*a_cause))
+                if (const auto actor = GetRemoteSourceActor(a_cause))
                 {
-                    static std::atomic_uint32_t suppressedCount{ 0 };
-                    LogSuppressed(suppressedCount, "Destructible", a_cause, a_ref);
-                    return;
+                    if (a_ref && !a_ref->As<RE::Actor>() && GameplayPolicy::MayDamageObjects(actor.get()))
+                    {
+                        static std::atomic_uint32_t damagedCount{ 0 };
+                        if (const auto count = ++damagedCount; ShouldLogOccurrence(count))
+                        {
+                            logs::debug("Remote party member damaged object: cause={:08X} actor={:08X} "
+                                        "object={:08X} damage={:.2f} count={}",
+                                a_cause->GetFormID(), actor->GetFormID(), a_ref->GetFormID(), a_damage, count);
+                        }
+                    }
+                    else if (!MayAffectWorld(*a_cause))
+                    {
+                        static std::atomic_uint32_t suppressedCount{ 0 };
+                        LogSuppressed(suppressedCount, "Destructible", a_cause, a_ref);
+                        return;
+                    }
                 }
                 PROFILE_HOOK_ORIGINAL(_original(a_queue, a_ref, a_damage, a_arg4, a_cause));
             }

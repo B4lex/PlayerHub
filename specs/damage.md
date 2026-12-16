@@ -192,7 +192,8 @@ to the stand-in is cut where the hit decides it:
   `call [rip+disp]` to a thunk that skips it during a capture and otherwise
   makes the same vcall.
 
-The stand-in's own replayed swing still hits nothing (ID 38603 is unchanged).
+The stand-in's own replayed swing still hits no actor; it reaches objects alone
+([Object damage](remote-actor.md#object-damage)).
 
 ### Precision
 

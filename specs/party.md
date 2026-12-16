@@ -30,10 +30,12 @@ The party is scaffolding for later shared play. Outside
 [Damage](damage.md), a [ragdoll down](damage.md#down) in place of every death
 while in a party, [collision](#collision) between members,
 [shared weather and time](#shared-weather-and-time), which sets a member's
-clock and sky to the leader's, and [shared enemies](shared-enemies.md), which,
+clock and sky to the leader's, [shared enemies](shared-enemies.md), which,
 while the leader turns it on, holds a member's own hostile actors and followers
-out of play and shows it the leader's enemies near the leader, it changes
-nothing in a player's world.
+out of play and shows it the leader's enemies near the leader, and members'
+swings and spells, which damage objects in each other's worlds so object
+scripts advance quests there ([Object damage](remote-actor.md#object-damage)),
+it changes nothing in a player's world.
 
 Goal: a player can form a party with up to four other connected players, see
 who is in it, who leads it, and who is away, see each member's health, talk

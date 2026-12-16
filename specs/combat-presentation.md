@@ -1118,7 +1118,9 @@ spell places no flames. Self effects that stay on the caster (a flesh spell's
 shader, Candlelight, invisibility, a cloak's aura, a ward, and a hazard cast
 around the caster, such as Blizzard or Circle of Protection) apply to the
 remote actor. No local actor, the local player, or any object takes damage,
-a hit, a stagger, an effect, a push, or destruction; no creature is summoned
+a hit, a stagger, an effect, a push, or destruction, except that a party
+member's spell damages objects whatever friendly fire says
+([Object damage](remote-actor.md#object-damage)); no creature is summoned
 or reanimated, and no weapon is bound.
 
 `SpellIsolation` drops each part where the engine applies it, so the fire,
@@ -1135,7 +1137,7 @@ so a hazard cast around the caster acts for it.
 | `MagicTarget::AddTarget` (vfunc 1) of `Character` and `PlayerCharacter` (both ID 38786, SE 37832, chained after the [magic firewall](remote-actor.md#survival-and-ai-policy)) and `NonActorMagicTarget` (vtable 1, its `MagicTarget` base at +0x10; vtable 0 is `BSExtraData`) | Any effect on another actor or an object, and on the caster itself any archetype but value modifiers (`kValueModifier`, `kDualValueModifier`, `kPeakValueModifier`, `kValueAndParts`, `kAccumulateMagnitude`), `kInvisibility`, `kLight`, `kNightEye`, `kEtherealize`, `kDisguise`, `kCloak`, `kSpawnHazard` (not for a shout or power), and the `kScript` effects in `kActorScriptEffects`, except an effect in `kIgnoredEffects`; on the caster also a presented effect from anything but its [active effect](#active-effects) spell. Returns false, as the magic firewall does |
 | Projectile spell impact (ID 34412, SE 33634) `(caster, location, projectile, target, …)`, call detours in its callers: `Projectile::ProcessImpacts` (ID 44123, SE 42943), the beam, flame, and arrow impacts (ID 44206, SE 43015), and a lobber's detonation (ID 34411, SE 33633) | The spell where a projectile struck. Every impact casts through it with the shooter's own caster. This includes target-location summons |
 | HitData processing (ID 38586, SE 37633) `(target, hitData)` | A hit whose `aggressor` is remote: damage, stagger, hit impulse, hit effects, `TESHitEvent`. Spell projectiles (ID 44123 + 0x269), beams (ID 44204 + 0x3AA), and explosions (ID 43849 + 0x412) reach it without the actor hit hook |
-| `TaskQueueInterface::QueueUpdateDestructibleObject` (ID 36909, SE 35934), call detours in its callers: IDs 14168, 25818, 44123 (`ProcessImpacts`), and 56107 (SE 14069, 25298, 42943, 55578) | Destruction damage whose cause is a remote source |
+| `TaskQueueInterface::QueueUpdateDestructibleObject` (ID 36909, SE 35934), call detours in its callers: IDs 14168, 25818, 44123 (`ProcessImpacts`), and 56107 (SE 14069, 25298, 42943, 55578) | Destruction damage whose cause is a remote source, except a party member's on a reference that is not an actor ([Object damage](remote-actor.md#object-damage)). `ProcessImpacts` passes the projectile's shooter as the cause |
 | Projectile impact impulse (ID 44215, SE 43024), call detour in its only caller, `ProcessImpacts` | The push on the rigid body a projectile struck (`ScaleGameplayImpulseForce`, ID 26004, then the body's point impulse) |
 | `ConeProjectile::HandleHits` (vfunc 0xBE, ID 43802, SE 42634; reached only through its vtable) | Everything a cone touches, such as Unrelenting Force or a breath shout: the push on each non-actor rigid body, which the cone applies itself (`SetLinearImpulse`/`SetAngularImpulse`, IDs 78091/78092) rather than through ID 44215, and its hits on references. Returns true, as the original does on its only exit |
 | Explosion targets (ID 43849, SE 42677), call detour in its only caller, the explosion update (ID 43851, SE 42679) | Every reference the explosion found: actor cause, HitData, the enchantment, and the impulse (ID 39895). Sets `kTargetsProcessed`, as the original does first, so the update does not call it again |
@@ -1251,7 +1253,7 @@ fire and nothing else needs it (the former `IsolateSpellEffects` and
 `IsolateShoutEffects` were removed for that); a member's spells that reach the
 local player alone; a member's spells on local actors that are not the local
 player's enemies, such as followers and townspeople, harmful or beneficial,
-so a member cannot hurt or provoke them, and its heals on any local actor; remote weapon attacks that land, which
+so a member cannot hurt or provoke them, and its heals on any local actor; remote weapon attacks that land on an actor, which
 [combat isolation](remote-actor.md#combat-isolation) always drops; and impact
 effects shown for an isolated projectile.
 
@@ -1312,7 +1314,8 @@ so the hooks read them on any thread and a change applies from the next pass.
   caster, the projectile spell impact, HitData processing, destructible
   damage, impact effects, impact impulse, cone hits, explosion targets and
   forces, the rune launch, the explosion factory) drop what `MayAffectWorld`
-  refuses for their source.
+  refuses for their source; the destructible damage hook first passes a party
+  member's damage to an object ([Object damage](remote-actor.md#object-damage)).
   On the caster, `AddTarget` passes a self-contained effect as above and, while
   its source may affect the world, any other effect except two kinds. One is
   those a sync stage owns: bound weapons (equipment), werewolf and vampire
@@ -1560,8 +1563,10 @@ Native hands ([Spells](#spells)):
 9. Except for a party member's spells and shouts while friendly fire is on
    on the local player, objects, and local actors hostile to the local player
    or fighting them, and its heals on the local player whatever friendly fire
-   says ([Reach](#reach)), nothing is hit, staggered, damaged, pushed, or
-   destroyed, and no local actor, object, or the local player receives an
+   says ([Reach](#reach)), and a party member's spells damaging objects
+   whatever friendly fire says
+   ([Object damage](remote-actor.md#object-damage)), nothing is hit,
+   staggered, damaged, pushed, or destroyed, and no local actor, object, or the local player receives an
    effect, including from a
    native hand's projectiles, beams, sprays, cloaks, and hazards. A native
    projectile leaves no explosion, impact effect, decal, or wall flames, and a

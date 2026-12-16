@@ -190,6 +190,11 @@ namespace GameplayPolicy
         return a_source == Source::kShout && ActorRegistry::IsEnemy(a_actor);
     }
 
+    bool MayDamageObjects(const RE::Actor* a_actor)
+    {
+        return ActorRegistry::IsPartyMember(a_actor);
+    }
+
     // Actor::IsHostileToActor (ID 37537) is also true for an actor whose combat group
     // targets the player (ID 38571), such as a neutral one the player attacked. A heal
     // lands on the players alone: on the local player, and on remote actors for show.

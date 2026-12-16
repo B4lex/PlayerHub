@@ -335,14 +335,21 @@ namespace CombatIsolation
         // after being queued to another update pass.
         struct WeaponSwingHitHook
         {
-            static void Thunk(RE::Actor* a_attacker, bool a_leftHand, bool a_flag)
+            static void Thunk(RE::Actor* a_attacker, bool a_leftHand, bool a_hitsTarget)
             {
+                if (a_hitsTarget && GameplayPolicy::MayDamageObjects(a_attacker))
+                {
+                    HitObjects(a_attacker, a_leftHand, a_hitsTarget);
+                    return;
+                }
                 if (IsIsolatedSwing(a_attacker, "WeaponSwing"))
                 {
                     return;
                 }
-                _original(a_attacker, a_leftHand, a_flag);
+                _original(a_attacker, a_leftHand, a_hitsTarget);
             }
+
+            static void HitObjects(RE::Actor* a_attacker, bool a_leftHand, bool a_hitsTarget);
 
             static inline REL::Relocation<decltype(Thunk)> _original;
         };
@@ -370,6 +377,32 @@ namespace CombatIsolation
 
             static inline REL::Relocation<decltype(Thunk)> _original;
         };
+
+        // The swing's hit target returns an actor it strikes at once. Anything else it handles
+        // itself: the impulse on the struck body, TESHitEvent, the impact effects, and the
+        // reference's DamageObject (vfunc 0x42). So a party member's swing reaches objects
+        // without the rest of the hit frame (the power attack's stamina, the actor hits). The
+        // hit frame returns without a process, and on a thread that may not run it
+        // (ShouldUseTaskQueue, ID 39033) only queues itself as a task that calls it again.
+        void WeaponSwingHitHook::HitObjects(RE::Actor* a_attacker, bool a_leftHand, bool a_hitsTarget)
+        {
+            if (!a_attacker->GetActorRuntimeData().currentProcess)
+            {
+                return;
+            }
+            if (RE::TaskQueueInterface::ShouldUseTaskQueue())
+            {
+                _original(a_attacker, a_leftHand, a_hitsTarget);
+                return;
+            }
+            const auto* target = SwingHitTargetHook::_original(a_attacker);
+            static std::atomic_uint32_t count{ 0 };
+            if (const auto occurrence = ++count; ShouldLogOccurrence(occurrence))
+            {
+                logs::debug("Remote party member swing hit objects only: attacker={:08X} droppedTarget={:08X} count={}",
+                    a_attacker->GetFormID(), target ? target->GetFormID() : 0, occurrence);
+            }
+        }
 
         // The actor hit (ID 38627): builds HitData for the aggressor and applies
         // damage, stagger, hit effects, and the target's hit event. The melee hit frame
