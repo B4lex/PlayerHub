@@ -49,6 +49,8 @@ namespace Config
             ID::kUIBorderAccent };
         constexpr std::array<ID, VoiceSettings::kModeNames.size()> kVoiceModeLabels{ ID::kVoiceModePushToTalk,
             ID::kVoiceModeVoiceActivation };
+        constexpr std::array<ID, AdvancedSettings::kGatewayNames.size()> kGatewayLabels{ ID::kAdvancedGatewayPrimary,
+            ID::kAdvancedGatewaySecondary, ID::kAdvancedGatewayCloudflare };
         struct BindableKey
         {
             std::string_view name;
@@ -215,9 +217,38 @@ namespace Config
             return result;
         }
 
-        constexpr std::string_view kDefaultServerAddress = PLAYERHUB_DEFAULT_SERVER_ADDRESS;
-        static_assert(ParseServerAddress(kDefaultServerAddress).has_value(),
+        constexpr std::array<std::string_view, AdvancedSettings::kGatewayNames.size()> kGatewayAddresses{
+            PLAYERHUB_PRIMARY_SERVER_ADDRESS, PLAYERHUB_SECONDARY_SERVER_ADDRESS, PLAYERHUB_CLOUDFLARE_SERVER_ADDRESS
+        };
+        static_assert(ParseServerAddress(kGatewayAddresses[AdvancedSettings::kPrimaryGateway]).has_value(),
             "server_address must be a host or host:port");
+        static_assert(std::ranges::all_of(kGatewayAddresses,
+                          [](std::string_view a_address) {
+                              return a_address.empty() || ParseServerAddress(a_address).has_value();
+                          }),
+            "server_address_secondary and server_address_cloudflare must be empty, a host, or host:port");
+
+        constexpr bool kHasGatewayChoice = !kGatewayAddresses[AdvancedSettings::kSecondaryGateway].empty()
+                                        || !kGatewayAddresses[AdvancedSettings::kCloudflareGateway].empty();
+
+        const std::array<ServerAddress, kGatewayAddresses.size()>& GetGatewayAddresses()
+        {
+            static const auto addresses = [] {
+                std::array<ServerAddress, kGatewayAddresses.size()> result;
+                for (std::size_t gateway = 0; gateway < result.size(); ++gateway)
+                {
+                    const auto text = kGatewayAddresses[gateway].empty()
+                                        ? kGatewayAddresses[AdvancedSettings::kPrimaryGateway]
+                                        : kGatewayAddresses[gateway];
+                    const auto address = *ParseServerAddress(text);
+                    result[gateway] = ServerAddress{
+                        .host = std::string{ address.host }, .port = address.port, .tls = PLAYERHUB_SERVER_TLS
+                    };
+                }
+                return result;
+            }();
+            return addresses;
+        }
 
         constexpr std::string_view kWhitespace = " \t\r\n";
 
@@ -411,6 +442,12 @@ namespace Config
         void DescribeAdvanced(AdvancedSettings& a_settings, SettingsVisitor& a_visitor)
         {
             a_visitor.Section("Advanced", ID::kSectionAdvanced, ID::kNone);
+            a_visitor.ShowNextIf(kHasGatewayChoice);
+            a_visitor.Comment(ID::kAdvancedGroupNetwork);
+            a_visitor.ShowNextIf(kHasGatewayChoice);
+            a_visitor.Choice("Gateway", ID::kAdvancedGateway, a_settings.gateway, ID::kAdvancedGatewayComment,
+                AdvancedSettings::kGatewayNames, kGatewayLabels);
+
             a_visitor.Comment(ID::kAdvancedGroupPerformance);
             a_visitor.Unsigned("ViewRadius", ID::kAdvancedViewRadius, a_settings.viewRadius,
                 ID::kAdvancedViewRadiusComment, AdvancedSettings::kMaximumViewRadius, ID::kAdvancedViewRadiusAuto,
@@ -498,27 +535,31 @@ namespace Config
         return defaults;
     }
 
-    ServerAddress GetDefaultServerAddress()
+    const ServerAddress& GetOfficialServerAddress(std::uint32_t a_gateway)
     {
-        constexpr auto address = *ParseServerAddress(kDefaultServerAddress);
-        return ServerAddress{
-            .host = std::string{ address.host }, .port = address.port, .tls = PLAYERHUB_DEFAULT_SERVER_TLS
-        };
+        const auto& addresses = GetGatewayAddresses();
+        return addresses[a_gateway < addresses.size() ? a_gateway : AdvancedSettings::kPrimaryGateway];
     }
 
-    std::optional<ServerAddress> GetServerAddress(const ConnectionSettings& a_settings)
+    bool IsOfficialServerAddress(const ServerAddress& a_address)
     {
-        if (!a_settings.customServer)
+        return std::ranges::contains(GetGatewayAddresses(), a_address);
+    }
+
+    std::optional<ServerAddress> GetServerAddress(const PluginConfig& a_config)
+    {
+        const auto& connection = a_config.connection;
+        if (!connection.customServer)
         {
-            return GetDefaultServerAddress();
+            return GetOfficialServerAddress(a_config.advanced.gateway);
         }
-        const auto address = ParseServerAddress(a_settings.serverAddress);
+        const auto address = ParseServerAddress(connection.serverAddress);
         if (!address)
         {
             return std::nullopt;
         }
         return ServerAddress{
-            .host = std::string{ address->host }, .port = address->port, .tls = a_settings.serverTLS
+            .host = std::string{ address->host }, .port = address->port, .tls = connection.serverTLS
         };
     }
 

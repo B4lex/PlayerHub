@@ -50,7 +50,8 @@ compatibility shims; a version mismatch is refused at the handshake.
   `ws://host:port` or `wss://host:port` and Go clients none, so both join. The
   origin's host is not compared with `Host`, since behind a proxy the plugin
   names the public host.
-- The server address (`Config::GetServerAddress`: the official server, or
+- The server address (`Config::GetServerAddress`: the official server through
+  the `[Advanced] Gateway`, [Configuration](configuration.md#gateways), or
   `[Connection] ServerAddress` and `ServerTls` with `CustomServer` on,
   [Configuration](configuration.md#official-and-custom-server)) is a host,
   a port, and whether to use TLS. `Network::ToWebSocketURL` makes it
@@ -1110,15 +1111,16 @@ Datagrams (`server/internal/voice/datagram.go`, `network/VoiceTransport`):
 ### Server keys
 
 - `Network::ToServerKey` names a server in `PlayerHub.session` and
-  `PlayerHub.players`: `official` for the build's official address
-  (`Config::GetDefaultServerAddress`, also when a custom address equals it),
-  and the WebSocket URL for any other. The official server's sessions,
-  friends, mutes, and vanishes therefore survive a build whose official
-  address has another host, port, or TLS setting. A URL always starts with
+  `PlayerHub.players`: `official` for any of the build's official gateway
+  addresses (`Config::IsOfficialServerAddress`, also when a custom address
+  equals one), and the WebSocket URL for any other. The official server's
+  sessions, friends, mutes, and vanishes therefore follow the player across
+  gateways and survive a build whose official address has another host, port,
+  or TLS setting. A URL always starts with
   `ws://` or `wss://`, so it never equals `official`.
 - Migration from files that keyed the official server by its URL: each store,
   when it first reads its file, moves every line whose URL's host is the
-  official host or the host of the `legacy_server_address` build option
+  `Primary` gateway's host or the host of the `legacy_server_address` build option
   ([Configuration](configuration.md#official-and-custom-server)), with any
   scheme and port, to `official` (`Network::IsLegacyOfficialServerKey`),
   writes the file back, and logs the move. Hosts compare without case. A

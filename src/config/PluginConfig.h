@@ -86,7 +86,12 @@ namespace Config
         static constexpr std::uint32_t kViewRadiusStep = 100;
         static constexpr std::uint32_t kMaximumSpawnsPerSecond = 100;
         static constexpr std::uint32_t kMaximumRemoteLights = 8;
+        static constexpr std::uint32_t kPrimaryGateway = 0;
+        static constexpr std::uint32_t kSecondaryGateway = 1;
+        static constexpr std::uint32_t kCloudflareGateway = 2;
+        static constexpr std::array<std::string_view, 3> kGatewayNames{ "Primary", "Secondary", "Cloudflare" };
 
+        std::uint32_t gateway{ kPrimaryGateway };
         std::uint32_t viewRadius{ 0 };
         std::uint32_t spawnsPerSecond{ 20 };
         std::uint32_t remoteLights{ 0 };
@@ -213,9 +218,11 @@ namespace Config
 
     [[nodiscard]] bool Apply(PluginConfig a_config);
 
-    [[nodiscard]] ServerAddress GetDefaultServerAddress();
+    [[nodiscard]] const ServerAddress& GetOfficialServerAddress(std::uint32_t a_gateway);
 
-    [[nodiscard]] std::optional<ServerAddress> GetServerAddress(const ConnectionSettings& a_settings);
+    [[nodiscard]] bool IsOfficialServerAddress(const ServerAddress& a_address);
+
+    [[nodiscard]] std::optional<ServerAddress> GetServerAddress(const PluginConfig& a_config);
 
     [[nodiscard]] bool HasServerAddress(const ConnectionSettings& a_settings);
 }

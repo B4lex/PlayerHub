@@ -884,7 +884,7 @@ namespace Network
         void OpenSocket()
         {
             // ConnectionMonitor opens none without an address; one removed since then fails to connect.
-            const auto address = Config::GetServerAddress(Config::Get()->connection).value_or(Config::ServerAddress{});
+            const auto address = Config::GetServerAddress(*Config::Get()).value_or(Config::ServerAddress{});
             {
                 const std::scoped_lock lock{ attemptLock };
                 attemptAddress = address;
@@ -1223,7 +1223,7 @@ namespace Network
             }
         }
         const auto config = Config::Get();
-        const auto address = Config::GetServerAddress(config->connection);
+        const auto address = Config::GetServerAddress(*config);
         return address ? ToServerKey(*address) : std::string{};
     }
 

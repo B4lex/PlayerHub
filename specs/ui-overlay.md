@@ -1965,7 +1965,9 @@ peers keep seeing the player.
   ([Official and custom server](configuration.md#official-and-custom-server)):
   `ServerAddress` as a field without a label, since the switch above it
   already names it, and `ServerTls` as a switch row under it. The official
-  server's address is never drawn.
+  server's address is never drawn. `[Advanced]` shows the `Gateway` combo
+  and its group heading only in builds with an extra gateway address
+  ([Gateways](configuration.md#gateways)).
 - A setting's comment is not drawn; it is the tooltip of the row's label, and
   of a text field while its value is invalid.
 - A number's slider runs from 0 to its maximum and shows the value. A drag

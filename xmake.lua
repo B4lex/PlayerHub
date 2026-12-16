@@ -39,13 +39,25 @@ option_end()
 option("server_address")
     set_default("127.0.0.1")
     set_showmenu(true)
-    set_description("Official server built into the plugin: host or host:port (14201 if omitted)")
+    set_description("Official server's Primary gateway built into the plugin: host or host:port (14201 if omitted)")
+option_end()
+
+option("server_address_secondary")
+    set_default("")
+    set_showmenu(true)
+    set_description("Official server's Secondary gateway, host or host:port")
+option_end()
+
+option("server_address_cloudflare")
+    set_default("")
+    set_showmenu(true)
+    set_description("Official server's Cloudflare gateway, host or host:port")
 option_end()
 
 option("server_tls")
     set_default(true)
     set_showmenu(true)
-    set_description("Connect to the official server over TLS")
+    set_description("Connect to the official server over TLS, through every gateway")
 option_end()
 
 -- Temporary, with the official server key migration: remove both in the release after it.
@@ -209,8 +221,17 @@ target("PlayerHub")
         if not is_server_address(address) then
             raise("server_address must be a host or host:port, such as example.org or example.org:443")
         end
-        target:add("defines", format('PLAYERHUB_DEFAULT_SERVER_ADDRESS="%s"', address))
-        target:add("defines", "PLAYERHUB_DEFAULT_SERVER_TLS=" .. (has_config("server_tls") and "true" or "false"))
+        target:add("defines", format('PLAYERHUB_PRIMARY_SERVER_ADDRESS="%s"', address))
+        for _, entry in ipairs({{"server_address_secondary", "PLAYERHUB_SECONDARY_SERVER_ADDRESS"},
+                {"server_address_cloudflare", "PLAYERHUB_CLOUDFLARE_SERVER_ADDRESS"}}) do
+            local option, define = entry[1], entry[2]
+            local gateway = get_config(option) or ""
+            if gateway ~= "" and not is_server_address(gateway) then
+                raise("%s must be empty, a host, or host:port, such as example.org:443", option)
+            end
+            target:add("defines", format('%s="%s"', define, gateway))
+        end
+        target:add("defines", "PLAYERHUB_SERVER_TLS=" .. (has_config("server_tls") and "true" or "false"))
         local legacyAddress = get_config("legacy_server_address") or ""
         if legacyAddress ~= "" and not is_server_address(legacyAddress) then
             raise("legacy_server_address must be empty, a host, or host:port, such as example.org:14201")

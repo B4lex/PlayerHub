@@ -497,6 +497,32 @@ msgctxt "UnsyncedSaveFailed"
 msgid "Could not save your unsynced locations; the change lasts until the game exits"
 msgstr "無法儲存你不同步的地點；變更只在遊戲結束前有效"
 
+msgctxt "AdvancedGroupNetwork"
+msgid "Network"
+msgstr "網路"
+
+msgctxt "AdvancedGateway"
+msgid "Gateway"
+msgstr "閘道"
+
+msgctxt "AdvancedGatewayComment"
+msgid ""
+"Gateway used to connect to the official server. Try a different one if you\n"
+"experience connection issues."
+msgstr "用來連線到官方伺服器的閘道。如果遇到連線問題，請試試其他閘道。"
+
+msgctxt "AdvancedGatewayPrimary"
+msgid "Primary"
+msgstr "主要"
+
+msgctxt "AdvancedGatewaySecondary"
+msgid "Secondary"
+msgstr "次要"
+
+msgctxt "AdvancedGatewayCloudflare"
+msgid "Cloudflare"
+msgstr "Cloudflare"
+
 msgctxt "AdvancedGroupPerformance"
 msgid "Performance"
 msgstr "效能"

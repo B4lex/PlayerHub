@@ -342,7 +342,8 @@ namespace UI
 
             void Comment(Text::ID a_comment) override
             {
-                if (!sectionOpen)
+                const bool hidden = std::exchange(hideNext, false);
+                if (!sectionOpen || hidden)
                 {
                     return;
                 }

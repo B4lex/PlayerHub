@@ -74,8 +74,8 @@ sidebar ([UI overlay](ui-overlay.md#settings-window)).
 - `Layout` is a window measure the player sets by dragging that window: an
   unsigned value within both limits, not shown in the window, with a plain
   English comment for the file.
-- `ShowNextIf` makes the next setting's row depend on a value described before
-  it; reading and saving ignore it.
+- `ShowNextIf` makes the next setting's row or group heading depend on a value
+  described before it, or on the build; reading and saving ignore it.
 - `Comment` names a group of the settings after it: a comment line in a new
   file, a group heading in the window.
 - `AudioDevice` is a device's system name, read and saved as a string
@@ -109,24 +109,25 @@ in the DLL. The client's files name it `official` rather than by address
 ([Network](network.md#server-keys)), so changing it keeps players' sessions.
 
 `Config::GetServerAddress` is the `Config::ServerAddress` (host, port, TLS)
-the client connects to: the build's default while `CustomServer` is `false`,
-`ServerAddress` with `ServerTls` while `true`, and none when `ServerAddress` is
-empty, so nothing connects ([Network](network.md#connection)).
-`Config::HasServerAddress` answers the same without building one, for per-frame
-checks; `Config::GetDefaultServerAddress` is the build's default. The default
-is never written to the file, so a later build with another official server
-moves every player who did not switch, and the settings window never draws it.
-The log calls it `the official server` and any other `a custom server`, never
-by address.
+the client connects to: the official address of the chosen
+[gateway](#gateways) while `CustomServer` is `false`, `ServerAddress` with
+`ServerTls` while `true`, and none when `ServerAddress` is empty, so nothing
+connects ([Network](network.md#connection)). `Config::HasServerAddress`
+answers the same without building one, for per-frame checks;
+`Config::GetOfficialServerAddress` is a gateway's official address. Official
+addresses are never written to the file, so a later build with another
+official server moves every player who did not switch, and the settings window
+never draws them. The log calls the official server `the official server` and
+any other `a custom server`, never by address.
 
 The repository does not name the public server. The `server_address` and
 `server_tls` xmake options hold it (`xmake f --server_address=example.org:443
 --server_tls=y`, or an IDE profile's configure arguments), passed by the
-target's `on_config` as the `PLAYERHUB_DEFAULT_SERVER_ADDRESS` and
-`PLAYERHUB_DEFAULT_SERVER_TLS` defines. Options, not environment variables,
-because an IDE's run configuration does not reach the build. Release builds set
-them; the defaults, `127.0.0.1` without TLS, reach a server run from `server/`
-on the same machine. An invalid `server_address` fails the configuration and a
+target's `on_config` as the `PLAYERHUB_PRIMARY_SERVER_ADDRESS` and
+`PLAYERHUB_SERVER_TLS` defines. Options, not environment variables, because an
+IDE's run configuration does not reach the build. Release builds set them; the
+defaults, `127.0.0.1` without TLS, reach a server run from `server/` on the
+same machine. An invalid `server_address` fails the configuration and a
 `static_assert` in `SettingsSchema.cpp`.
 
 `legacy_server_address`, empty by default, names the previous release's
@@ -134,6 +135,32 @@ official server in the same form (`PLAYERHUB_LEGACY_SERVER_ADDRESS`). Lines
 saved under its host move to the official key
 ([Network](network.md#server-keys)); the port is not compared. An invalid
 value fails the configuration. It exists only for that migration.
+
+#### Gateways
+
+Goal: a player who cannot reach the official server through one route picks
+another in `[Advanced] Gateway`. The gateways are other addresses of the same
+server, so they share its sessions and players' lines
+([Network](network.md#server-keys)) and need no per-address settings.
+
+| Gateway | xmake option | Define |
+| --- | --- | --- |
+| `Primary` | `server_address` | `PLAYERHUB_PRIMARY_SERVER_ADDRESS` |
+| `Secondary` | `server_address_secondary` | `PLAYERHUB_SECONDARY_SERVER_ADDRESS` |
+| `Cloudflare` | `server_address_cloudflare` | `PLAYERHUB_CLOUDFLARE_SERVER_ADDRESS` |
+
+The extra options are empty by default and take the
+[address form](#server-address) otherwise; an invalid one fails the
+configuration and a `static_assert`. `server_tls` applies to every gateway. A
+gateway without an address uses `Primary`'s, and the settings window shows the
+`Gateway` row and its group heading only when the build has at least one extra
+address (`ShowNextIf`). The file keeps the key either way. Choosing a gateway
+leaves a live connection on its route; the next attempt, by Connect or a
+reconnect, takes the new one, as a `CustomServer` change does
+([Network](network.md#connection)). Voice datagrams go to the gateway's host
+unless the server names its own, so a gateway without UDP, such as an HTTPS
+tunnel, needs the server's `voice.public_host`
+([Voice chat](voice-chat.md#relay-link)).
 
 #### Server address
 
@@ -316,13 +343,14 @@ groups: Microphone (`InputDevice`, `Mode`, the input meter, `ActivationLevel`,
 
 ### `[Advanced]`
 
-Settings most players leave alone, in two groups: Performance, then
-Diagnostics. The maximums are narrow so the sliders stay usable: a server
-clamps `ViewRadius` to its enter radius (8192 by default), so 15000 leaves room
-for a larger one. A file value above a maximum loads as the default.
+Settings most players leave alone, in groups: Network (shown only in builds
+with [gateways](#gateways) to choose), Performance, then Diagnostics. The
+maximums are narrow so the sliders stay usable: a server clamps `ViewRadius` to
+its enter radius (8192 by default), so 15000 leaves room for a larger one. A file value above a maximum loads as the default.
 
 | Key | Meaning | Default |
 | --- | --- | --- |
+| `Gateway` | The route to the official server: `Primary`, `Secondary`, or `Cloudflare` ([Gateways](#gateways)); applies on the next connection attempt and only while `CustomServer` is `false` | `Primary` |
 | `ViewRadius` | Game units within which other players are shown, `0..15000`, slider step `100`; sent in `Hello` and clamped by the server ([Interest and delivery](interest-and-delivery.md#subscriptions)); applies on the next connection | `0`, the server's range |
 | `SpawnsPerSecond` | Remote actor and mount spawns started per second at most, `0..100`; `0` is unlimited and shown by the schema's zero name ([Sync pipeline](sync-pipeline.md#actor-lifecycle)) | `20` |
 | `LightsLimit` | Lights on remote actors that light the scene at most, nearest to the camera first, `0..8` (`AdvancedSettings::kMaximumRemoteLights`); `0` leaves every one dark and has no zero name; the effects stay ([Remote actor](remote-actor.md#light-budget)) | `0` |
@@ -347,7 +375,7 @@ revision before the snapshot never misses a change.
 | `EquipmentSync` | main loop | the next capture selecting from the new outfit and publishing a new revision |
 | `AppearanceSync` | main loop | the next capture taking the new default race, which publishes a new revision for a modded race |
 | `ConnectionMonitor` | main loop | reading `ConnectAutomatically` and whether `DisplayName` and a server address are set when a game starts; ending the player's choice to connect when `DisplayName` is cleared, or while there is no address and no connection is welcomed |
-| `ServerClient` | transport, worker | reading `Config::GetServerAddress` for each attempt, and `DisplayName` and `ViewRadius` for each hello |
+| `ServerClient` | transport, worker | reading `Config::GetServerAddress` (with `[Advanced] Gateway`) for each attempt, and `DisplayName` and `ViewRadius` for each hello |
 | `ConnectionControls` | overlay | reading `Config::HasServerAddress` each frame the `[Connection]` page draws |
 | `SettingsWindow` | overlay, input | reading `OpenSettings` on each focus key press |
 | `ChatWindow` | input | reading `OpenChat` and `ManagePlayers` on each focus key press |
@@ -405,6 +433,9 @@ on its edges ([UI overlay](ui-overlay.md#size)) or one that moves it
    do not spawn in one frame.
 5. Applying changes takes effect without a restart, and the file keeps
    hand-written comments.
+6. In a build with an extra gateway address, the next connection after
+   choosing `[Advanced] Gateway` goes to that gateway's address and resumes
+   the same official session; a build without one shows no `Gateway` row.
 
 ## Known limitations
 

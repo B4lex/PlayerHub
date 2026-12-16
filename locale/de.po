@@ -524,6 +524,32 @@ msgctxt "UnsyncedSaveFailed"
 msgid "Could not save your unsynced locations; the change lasts until the game exits"
 msgstr "Deine nicht synchronisierten Orte konnten nicht gespeichert werden; die Änderung gilt bis zum Beenden des Spiels"
 
+msgctxt "AdvancedGroupNetwork"
+msgid "Network"
+msgstr "Netzwerk"
+
+msgctxt "AdvancedGateway"
+msgid "Gateway"
+msgstr "Gateway"
+
+msgctxt "AdvancedGatewayComment"
+msgid ""
+"Gateway used to connect to the official server. Try a different one if you\n"
+"experience connection issues."
+msgstr "Gateway für die Verbindung mit dem offiziellen Server. Versuche einen anderen, wenn du Verbindungsprobleme hast."
+
+msgctxt "AdvancedGatewayPrimary"
+msgid "Primary"
+msgstr "Primär"
+
+msgctxt "AdvancedGatewaySecondary"
+msgid "Secondary"
+msgstr "Sekundär"
+
+msgctxt "AdvancedGatewayCloudflare"
+msgid "Cloudflare"
+msgstr "Cloudflare"
+
 msgctxt "AdvancedGroupPerformance"
 msgid "Performance"
 msgstr "Leistung"

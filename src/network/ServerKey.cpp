@@ -7,15 +7,6 @@
 
 namespace Network
 {
-    namespace
-    {
-        const Config::ServerAddress& GetOfficialAddress()
-        {
-            static const auto address = Config::GetDefaultServerAddress();
-            return address;
-        }
-    }
-
     // A custom server's URL keys its lines in PlayerHub.session and PlayerHub.players, so it leaves out
     // the scheme's own port, as a URL is usually written, and stays the same however the port was entered.
     std::string ToWebSocketURL(const Config::ServerAddress& a_address)
@@ -28,7 +19,8 @@ namespace Network
 
     std::string ToServerKey(const Config::ServerAddress& a_address)
     {
-        return a_address == GetOfficialAddress() ? std::string{ kOfficialServerKey } : ToWebSocketURL(a_address);
+        return Config::IsOfficialServerAddress(a_address) ? std::string{ kOfficialServerKey }
+                                                          : ToWebSocketURL(a_address);
     }
 
     std::string_view DescribeServer(std::string_view a_server)
@@ -48,7 +40,9 @@ namespace Network
             {
                 a_server.remove_prefix(prefix.size());
                 const auto host = a_server.substr(0, a_server.find_first_of(":/"));
-                return ASCIICase::Equals(host, GetOfficialAddress().host)
+                const auto& officialHost
+                    = Config::GetOfficialServerAddress(Config::AdvancedSettings::kPrimaryGateway).host;
+                return ASCIICase::Equals(host, officialHost)
                     || (!legacyHost.empty() && ASCIICase::Equals(host, legacyHost));
             }
         }
