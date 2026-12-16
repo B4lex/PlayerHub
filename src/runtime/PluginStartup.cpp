@@ -106,7 +106,7 @@ namespace PluginStartup
     {
         return 14 + CombatIsolation::kTrampolineSize + EnemyHUD::kTrampolineSize + HitCapture::kTrampolineSize
             + HitApplication::kTrampolineSize + PartySpellHealth::kTrampolineSize + PlayerDown::kTrampolineSize
-            + SpellIsolation::kTrampolineSize
+            + SpellIsolation::kTrampolineSize + SurvivalPolicy::kTrampolineSize
             + ReactionSuppression::kTrampolineSize + DetectionPresentation::kTrampolineSize
             + RemoteCollision::kTrampolineSize + ScenePackageSuppression::kTrampolineSize
             + JumpSound::kTrampolineSize + ActorSkeleton::kTrampolineSize + ActorFace::kTrampolineSize

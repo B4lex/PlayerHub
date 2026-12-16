@@ -69,6 +69,7 @@ namespace ActorRegistry
             bool networkPlaced{ false };
             bool partyMember{ false };
             bool enemy{ false };
+            bool creature{ false };
             bool solid{ false };
             float authoritativeSpeed{ 0.0F };
             Multiplayer::MovementState movementState{ Multiplayer::MovementState::kIdle };
@@ -265,6 +266,7 @@ namespace ActorRegistry
         registration.networkPlaced = a_remote.collision.networkPlaced;
         registration.partyMember = a_remote.partyMember;
         registration.enemy = a_remote.enemy;
+        registration.creature = a_remote.creature;
         registration.solid = a_remote.collision.solid;
         registration.authoritativeSpeed = a_remote.animation.publishedGraphSpeed;
         registration.observeWeaponTransitionEndEvent = a_remote.animation.targetAnimationState.weaponDrawn;
@@ -536,10 +538,12 @@ namespace ActorRegistry
         return registration && registration->partyMember;
     }
 
-    void SetEnemy(RemoteActor& a_remote)
+    void SetEnemy(RemoteActor& a_remote, bool a_creature)
     {
         a_remote.enemy = true;
+        a_remote.creature = a_creature;
         SetShared(a_remote, &Registration::enemy, true);
+        SetShared(a_remote, &Registration::creature, a_creature);
     }
 
     bool IsEnemy(const RE::Actor* a_actor)
@@ -720,7 +724,8 @@ namespace ActorRegistry
             .dead = registration->dead,
             .mounted = registration->mounted,
             .gaitDriven = registration->gaitDriven,
-            .flightDriven = registration->flightDriven };
+            .flightDriven = registration->flightDriven,
+            .creature = registration->creature };
     }
 
     void RecordSwimTransition(const RE::IAnimationGraphManagerHolder* a_holder, bool a_started)

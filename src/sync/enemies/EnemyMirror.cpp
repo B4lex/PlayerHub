@@ -702,6 +702,14 @@ namespace EnemyMirror
         return s_paused;
     }
 
+    void OnHitSent(Multiplayer::EnemyID a_id)
+    {
+        if (const auto enemy = s_enemies.find(a_id); enemy != s_enemies.end())
+        {
+            EnemyCopy::AcceptSentHit(enemy->second.copy);
+        }
+    }
+
     std::optional<Attacker> FindAttacker(Multiplayer::EnemyID a_id)
     {
         const auto enemy = s_enemies.find(a_id);

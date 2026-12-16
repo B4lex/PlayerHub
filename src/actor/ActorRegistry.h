@@ -62,8 +62,9 @@ namespace ActorRegistry
     // Also stores it on the remote actor for its next registration.
     void SetPartyMember(RemoteActor& a_remote, bool a_member);
     [[nodiscard]] bool IsPartyMember(const RE::Actor* a_actor);
-    // Also stores it on the remote actor for its next registration.
-    void SetEnemy(RemoteActor& a_remote);
+    // Also stores it, and whether its race is not playable, on the remote actor for its next
+    // registration.
+    void SetEnemy(RemoteActor& a_remote, bool a_creature);
     [[nodiscard]] bool IsEnemy(const RE::Actor* a_actor);
     void SetSolid(const RemoteActor& a_remote, bool a_solid);
     // A remote actor the local player and other characters pass through.
@@ -96,6 +97,7 @@ namespace ActorRegistry
         bool mounted{ false };
         bool gaitDriven{ false };
         bool flightDriven{ false };
+        bool creature{ false };
     };
 
     [[nodiscard]] std::optional<GraphInput> FindGraphInput(const RE::IAnimationGraphManagerHolder* a_holder);

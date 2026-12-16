@@ -555,8 +555,9 @@ stage that drives the actor:
   activation hook.
 - `RemoteCollision` releases placement (`owner=death`).
 - `ActorRegistry::SetDead` marks the registration dead: the `KillImpl`,
-  `KillDying`, `HandleHealthDamage`, and health `ModActorValue` guards let calls
-  through, and the firewall admits every graph event.
+  `KillDying`, `HandleHealthDamage`, health `ModActorValue`, and `DoDamage`
+  health write guards let calls through, and the firewall admits every graph
+  event.
 - `kEssential` and `kProtected` are cleared.
 - `Actor::KillImpl(nullptr, 0, false, true)` kills it with no attacker and no
   death event, so no local quest, script, crime, or statistic observes it, and

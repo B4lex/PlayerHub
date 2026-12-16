@@ -19,6 +19,17 @@ namespace AnimationEvents
     static_assert(IsWeaponTransitionTraceEvent("Unequip_OutMoving"));
     static_assert(IsWeaponTransitionTraceEvent("weaponDraw"));
     static_assert(!IsWeaponTransitionTraceEvent("FootLeft"));
+    // A creature's draw and sheathe: Actor::DrawWeaponMagicHands sends combatStanceStart before
+    // weaponDraw, and the frostbite spider's graph leaves NonCombatState only on it; its attacks
+    // need iCombatStance 1.
+    constexpr bool IsCombatStanceEvent(std::string_view a_eventName) noexcept
+    {
+        return ASCIICase::Equals(a_eventName, "combatStanceStart")
+            || ASCIICase::Equals(a_eventName, "combatStanceStop");
+    }
+
+    static_assert(IsCombatStanceEvent("CombatStanceStart"));
+    static_assert(!IsCombatStanceEvent("spitStanceStart"));
     constexpr bool IsWeaponTransitionEndEvent(std::string_view a_eventName, bool a_weaponDrawn) noexcept
     {
         // Spell hands draw and sheathe through the magic equip branch instead.

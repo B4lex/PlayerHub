@@ -29,6 +29,8 @@ namespace EnemyMirror
     void AppendHitTargets(std::vector<HitCapture::Target>& a_targets, std::vector<RE::ActorHandle>& a_handles);
     // Game thread: the leader's enemies are frozen in its paused game, so hits on them are dropped.
     [[nodiscard]] bool IsPaused();
+    // Game thread: the local player's hit on a_id went to the leader.
+    void OnHitSent(Multiplayer::EnemyID a_id);
 
     struct Attacker
     {

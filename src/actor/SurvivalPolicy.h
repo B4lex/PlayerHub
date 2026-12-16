@@ -1,11 +1,17 @@
 #pragma once
 
 #include "actor/ActorHealth.h"
+#include "runtime/CodeDetour.h"
 
 #include <RE/Skyrim.h>
 
+#include <cstddef>
+
 namespace SurvivalPolicy
 {
+    // The DoDamage health write's call detour.
+    inline constexpr std::size_t kTrampolineSize = CodeDetour::kCallDetourTrampolineSize;
+
     void InstallHooks();
     void RegisterEventSinks();
 

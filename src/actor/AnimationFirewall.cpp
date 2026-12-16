@@ -21,6 +21,7 @@ namespace AnimationFirewall
     {
         using ActorConstants::ShouldLogOccurrence;
         using AnimationEvents::IsCastAnimationEvent;
+        using AnimationEvents::IsCombatStanceEvent;
         using AnimationEvents::IsVoiceAnimationEvent;
         using AnimationEvents::IsWeaponTransitionEndEvent;
         using AnimationEvents::IsWeaponTransitionTraceEvent;
@@ -193,7 +194,8 @@ namespace AnimationFirewall
                     const std::string_view eventView = eventName ? std::string_view{ eventName } : std::string_view{};
                     // Weapon draw/sheathe requests can reach this hook from an
                     // animation worker after the authoritative request was queued.
-                    allowClientManagedEvent = IsClientManagedAnimationEvent(eventView);
+                    allowClientManagedEvent = IsClientManagedAnimationEvent(eventView)
+                        || (registration->creature && IsCombatStanceEvent(eventView));
                     allowNativeGraphEvent
                         = registration->furnitureAnimationOwned || registration->dead || registration->mounted;
                     allowCastEvent = (registration->castAnimationOwned && IsCastAnimationEvent(eventView))

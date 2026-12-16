@@ -91,6 +91,9 @@ namespace EnemyCopy
         // headRefusedSeconds.
         std::deque<QueuedEvent> events;
         float headRefusedSeconds{ 0.0F };
+        // Left of the wait for a lower health after the local player's hit, which points the enemy
+        // meter at the stand-in.
+        float meterHitSeconds{ 0.0F };
     };
 
     struct ReplayCounts
@@ -106,6 +109,9 @@ namespace EnemyCopy
     void AcceptInfo(State& a_state, const Multiplayer::EnemyInfo& a_info);
     void AcceptState(State& a_state, const Multiplayer::EnemyState& a_enemy, std::uint32_t a_sampleTime);
     void AcceptEvents(State& a_state, std::vector<std::string>&& a_events, std::uint32_t a_leaderTime);
+    // The local player's hit on the enemy was sent: its damage reaches the stand-in only through
+    // the leader's health, which a later state brings.
+    void AcceptSentHit(State& a_state);
     // Spawns the stand-in when due and drives it; a_leaderTime is the leader's newest batch's.
     void Sync(State& a_state, const Multiplayer::EnemyInfo& a_info, std::optional<std::uint32_t> a_leaderTime,
         float a_delta);

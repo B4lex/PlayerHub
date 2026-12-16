@@ -1,6 +1,7 @@
 #include "sync/enemies/EnemyCopy.h"
 #include "actor/ActorAnimation.h"
 #include "actor/ActorDeath.h"
+#include "actor/ActorHealth.h"
 #include "actor/ActorMovement.h"
 #include "actor/ActorRegistry.h"
 #include "actor/ActorRuntime.h"
@@ -34,6 +35,8 @@ namespace EnemyCopy
         constexpr float kSpawnSpeed = 550.0F;
         constexpr float kSpawnStoppingDistance = 1.0F;
         constexpr float kSpawnRetrySeconds = 1.0F;
+        // How long a sent hit waits for the leader's lower health, which returns through the server.
+        constexpr float kMeterHitSeconds = 2.0F;
         // A sample is played over the time since the enemy's previous one, within these bounds.
         constexpr float kMinimumMotionSeconds = 0.05F;
         constexpr float kMaximumMotionSeconds = 0.3F;
@@ -94,7 +97,8 @@ namespace EnemyCopy
                 return false;
             }
             return !AnimationEvents::IsWeaponTransitionTraceEvent(a_event)
-                && !AnimationEvents::IsCastAnimationEvent(a_event) && !AnimationEvents::IsVoiceAnimationEvent(a_event);
+                && !AnimationEvents::IsCombatStanceEvent(a_event) && !AnimationEvents::IsCastAnimationEvent(a_event)
+                && !AnimationEvents::IsVoiceAnimationEvent(a_event);
         }
 
         // A refused stop finds the graph outside what it stops, so retrying it only holds back the
@@ -120,6 +124,7 @@ namespace EnemyCopy
         static_assert(IsReplayed("staggerStart"));
         static_assert(!IsReplayed("Spell_FireForget_LH"));
         static_assert(!IsReplayed("weaponDraw"));
+        static_assert(!IsReplayed("combatStanceStart"));
         static_assert(!IsReplayed("MRh_SpellAimedConcentrationStart"));
         static_assert(!IsReplayed("BeginCastLeft"));
         static_assert(!IsReplayed("shoutStart") && !IsReplayed("MT_BreathExhaleShort") && !IsReplayed("shoutStop"));
@@ -364,9 +369,8 @@ namespace EnemyCopy
                     a_info.base.plugin, a_info.base.localFormID, a_state.wisp);
                 return;
             }
-            ActorRegistry::SetEnemy(*a_state.actor);
+            ActorRegistry::SetEnemy(*a_state.actor, !a_state.humanoid);
             RemoteCollision::SetSolid(*a_state.actor, true);
-            a_state.actor->creature = !a_state.humanoid;
             a_state.wearsEquipment = false;
             a_state.spellsPending = !a_state.wisp;
             a_state.spellAttempts = 0;
@@ -386,6 +390,27 @@ namespace EnemyCopy
                 "wearsEquipment={} actor={:08X}",
                 a_info.id, a_info.base.plugin, a_info.base.localFormID, base->GetFormID(), a_state.wisp,
                 a_state.humanoid, a_state.wearsEquipment, a_state.actor->handle.native_handle());
+        }
+
+        // The local player's hit never lowers the stand-in's own health, so the engine's health
+        // callback, which points the enemy meter at an actor the player damaged, never runs for it;
+        // the leader's lower health after a sent hit does that instead.
+        void SyncHealth(State& a_state, RemoteActor& a_remote, const Sample& a_shown, float a_delta)
+        {
+            const ActorHealth::Target health{ .share = static_cast<float>(a_shown.health)
+                    / static_cast<float>(Multiplayer::kMaximumEnemyHealth) };
+            const bool dropped = health.share < a_remote.health.share;
+            a_remote.health = health;
+            if (dropped && a_state.meterHitSeconds > 0.0F && a_remote.ready)
+            {
+                const auto actor = a_remote.handle.get();
+                if (actor && ActorHealth::HoldTarget(*actor, health).change < 0.0F)
+                {
+                    a_state.meterHitSeconds = 0.0F;
+                    ActorHealth::TargetEnemyMeter(*actor);
+                }
+            }
+            a_state.meterHitSeconds = (std::max)(a_state.meterHitSeconds - FrameTime::Clamp(a_delta), 0.0F);
         }
 
         void Lose(State& a_state, const Multiplayer::EnemyInfo& a_info)
@@ -569,6 +594,11 @@ namespace EnemyCopy
         }
     }
 
+    void AcceptSentHit(State& a_state)
+    {
+        a_state.meterHitSeconds = kMeterHitSeconds;
+    }
+
     void Sync(State& a_state, const Multiplayer::EnemyInfo& a_info, std::optional<std::uint32_t> a_leaderTime,
         float a_delta)
     {
@@ -614,8 +644,7 @@ namespace EnemyCopy
             return;
         }
 
-        remote.health = ActorHealth::Target{ .share
-            = static_cast<float>(shown.health) / static_cast<float>(Multiplayer::kMaximumEnemyHealth) };
+        SyncHealth(a_state, remote, shown, a_delta);
         if (a_state.wearsEquipment)
         {
             EquipmentSync::SyncEquipment(a_state.equipment, 0, remote, a_delta);

@@ -3,7 +3,8 @@
 ## Status
 
 Only vanilla bandits (mages included), wolves, trolls, flame atronachs,
-draugr, skeevers, and a dragon priest have been shared in game. A creature
+draugr, skeevers, a frostbite spider, and a dragon priest have been shared in
+game; the spider's attacks have not been seen on its stand-in. A creature
 stand-in's casts, a humanoid stand-in's ward, a creature stand-in's shout,
 an enemy shout's effects on a member, and an enemy's effects shared from
 `EnemyInfo` have not been seen in game.
@@ -73,7 +74,7 @@ Non-goals:
 | `sync/enemies/EnemyPublisher` | Leader: the audience, the scan, infos and removals, states and actions, the paused path, the attackers `HitCapture` captures |
 | `actor/EnemyGraphCapture` | Leader: accepted graph input events of watched enemies, queued from the `AnimationFirewall` Character hook on any thread |
 | `actor/EnemyRules` | The hostility rule the leader shares by and the member holds by, and who counts as the player's side in a fight |
-| `sync/enemies/EnemyMirror` | Member: scope, roster, states and actions to stand-ins, the hold scan, releases around loads and saves, hit targets and attackers for `DamageSync`, local kills |
+| `sync/enemies/EnemyMirror` | Member: scope, roster, states and actions to stand-ins, the hold scan, releases around loads and saves, hit targets and attackers for `DamageSync` and the hits it sent, local kills |
 | `sync/enemies/EnemyCopy` | Member: one stand-in: spawn, motion, health, death, graph event replay |
 | `actor/HeldActors` | Member: its own actors taken out of play and restored as they were |
 | `actor/ActorDeath` | `KillLocal`: a member's own actor moved where its stand-in shows and killed by the local player |
@@ -223,8 +224,9 @@ a party that shares enemies, wherever it is, not only near the leader:
   hit, swing target, weapon swing, knock, and `HitData` hooks and Precision's
   pre-hit callback drop any hit with a held actor on either side,
   `SpellIsolation` attaches no hostile or detrimental effect from another
-  caster to it, and `HandleHealthDamage` keeps any other damage off its
-  health, so it never shows on the enemy meter.
+  caster to it, and the `DoDamage` health write and `HandleHealthDamage`
+  guards keep any other damage off its health, so it never shows on the enemy
+  meter.
 - Each scan first runs `HeldActors::Refresh`: it culls 3D and isolates the
   bodies again, since a reloaded 3D is drawn and collides again, releases an
   actor whose cell is no longer attached, as at a party's end, and forgets one
@@ -365,7 +367,14 @@ Each roster enemy with a state gets an `EnemyCopy`:
   through the hostility decision, which a stand-in passes
   ([assumption 9](#engine-assumptions)).
 - **Health:** the share from `health` is held on the stand-in
-  (`ActorHealth::Target`), which the vanilla enemy meter shows.
+  (`ActorHealth::Target`), which the vanilla enemy meter shows. The member's
+  own hits never lower it ([Remote actor](remote-actor.md#survival-and-ai-policy)),
+  so it drops only with the leader's state. Since the engine's health
+  callback, which points the meter at an actor the player damages, then never
+  runs for it, `DamageSync` tells `EnemyMirror::OnHitSent` of each hit it
+  sends on the enemy, and a drop of the held share within
+  `kMeterHitSeconds` (2 s) of it applies at once and sends the meter's target
+  message (`ActorHealth::TargetEnemyMeter`).
 - **Death:** `DEAD` kills a ready stand-in (`ActorDeath::Kill`) and the body
   is left to the engine, unless the member's own copy of the enemy takes its
   place ([Local kills](#local-kills)). A corpse cannot be looted or activated. Only a
@@ -434,8 +443,12 @@ swings and spells harmless. Left out:
   the states already turn it;
 - `Ragdoll` and any event naming `Death`, which `DEAD` drives;
 - any event naming `KillMove` or `Paired`;
-- draw and equip events (`AnimationEvents::IsWeaponTransitionTraceEvent`),
-  which `WEAPON_DRAWN` and a wearer's equipment drive;
+- draw and equip events (`AnimationEvents::IsWeaponTransitionTraceEvent`) and
+  `combatStanceStart` and `combatStanceStop`
+  (`AnimationEvents::IsCombatStanceEvent`), which `WEAPON_DRAWN` and a
+  wearer's equipment drive: a replayed stance start would draw a creature
+  before its `WEAPON_DRAWN` arrives, and the weapon state hold would sheathe
+  it again;
 - cast events (`AnimationEvents::IsCastAnimationEvent`, a creature's
   `Spell_*` included), which its casters send;
 - voice events (`AnimationEvents::IsVoiceAnimationEvent`: `shoutStart`, the
@@ -672,6 +685,8 @@ All hits judge in the attacker's world and apply in the victim's, through
   next audience; the client warns when its enemy queue overflowed
   ([Network](network.md#shared-enemies)).
 - Replay has no catch-up: a late stand-in plays an attack at normal speed.
+- A member's hit lowers a stand-in's health on the enemy meter only once the
+  leader's state returns it, a round trip after the impact.
 - Events dropped as stale after a stall are not made up for: an enemy that
   started a lasting state during the stall, such as a bleedout, shows it only
   once a later event or state brings it.

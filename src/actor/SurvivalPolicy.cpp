@@ -4,6 +4,7 @@
 #include "actor/ActorRegistry.h"
 #include "actor/HeldActors.h"
 #include "actor/HitCapture.h"
+#include "runtime/CodeDetour.h"
 #include "runtime/Profiling.h"
 
 #include <atomic>
@@ -236,6 +237,25 @@ namespace SurvivalPolicy
             static inline REL::Relocation<decltype(Thunk)> _original;
         };
 
+        // A held actor's hits and harmful magic are dropped before they land; this keeps anything
+        // that reaches its health some other way out too.
+        bool BlockHeldActorDamage(RE::Actor* a_actor, RE::TESObjectREFR* a_attacker, float a_damage,
+            std::string_view a_path)
+        {
+            if (!HeldActors::IsHeld(a_actor))
+            {
+                return false;
+            }
+            static std::atomic_uint32_t heldCount{ 0 };
+            if (const auto count = ++heldCount; ShouldLogOccurrence(count))
+            {
+                logs::debug("Blocked health damage to held actor: actor={:08X} attacker={:08X} path={} "
+                            "damage={:.3f} count={}",
+                    a_actor->GetFormID(), a_attacker ? a_attacker->GetFormID() : 0, a_path, a_damage, count);
+            }
+            return true;
+        }
+
         struct HealthDamageHook
         {
             static void Thunk(RE::Actor* a_actor, RE::Actor* a_attacker, float a_damage)
@@ -247,21 +267,43 @@ namespace SurvivalPolicy
                     LogBlockedHealthDamage(actorHandle, blockedDamageCount, "HandleHealthDamage", a_damage);
                     return;
                 }
-                // A held actor's hits and harmful magic are dropped before they land; this keeps
-                // anything that reaches its health some other way out too.
-                if (HeldActors::IsHeld(a_actor))
+                if (BlockHeldActorDamage(a_actor, a_attacker, a_damage, "HandleHealthDamage"))
                 {
-                    static std::atomic_uint32_t heldCount{ 0 };
-                    if (const auto count = ++heldCount; ShouldLogOccurrence(count))
-                    {
-                        logs::debug("Blocked health damage to held actor: actor={:08X} attacker={:08X} damage={:.3f} "
-                                    "count={}",
-                            a_actor->GetFormID(), a_attacker ? a_attacker->GetFormID() : 0, a_damage, count);
-                    }
                     return;
                 }
 
                 PROFILE_HOOK_ORIGINAL(_original(a_actor, a_attacker, a_damage));
+            }
+
+            static inline REL::Relocation<decltype(Thunk)> _original;
+        };
+
+        // Actor::DoDamage (ID 37335, SE 36345), which every hit's health damage goes through, writes
+        // it with a direct call to the actor value modifier write (ID 38468, SE 37523: the actor,
+        // modifier, value, delta, attacker), past the ActorValueOwner vtable; HandleHealthDamage
+        // only follows the write.
+        struct DoDamageWriteHook
+        {
+            static void Thunk(RE::Actor* a_actor, RE::ACTOR_VALUE_MODIFIER a_modifier, RE::ActorValue a_actorValue,
+                float a_delta, RE::TESObjectREFR* a_attacker)
+            {
+                PROFILE_HOOK(s_healthDamageProfile);
+                if (a_modifier == RE::ACTOR_VALUE_MODIFIER::kDamage && a_actorValue == RE::ActorValue::kHealth
+                    && a_delta < 0.0F)
+                {
+                    const auto [actorHandle, blockedDamageCount] = ActorRegistry::BlockHealthDamage(a_actor);
+                    if (blockedDamageCount != 0)
+                    {
+                        LogBlockedHealthDamage(actorHandle, blockedDamageCount, "DoDamage", -a_delta);
+                        return;
+                    }
+                    if (BlockHeldActorDamage(a_actor, a_attacker, -a_delta, "DoDamage"))
+                    {
+                        return;
+                    }
+                }
+
+                PROFILE_HOOK_ORIGINAL(_original(a_actor, a_modifier, a_actorValue, a_delta, a_attacker));
             }
 
             static inline REL::Relocation<decltype(Thunk)> _original;
@@ -490,10 +532,15 @@ namespace SurvivalPolicy
         REL::Relocation<std::uintptr_t> characterActorValueOwnerVTable{ RE::VTABLE_Character[5] };
         ActorValueHook::_original = characterActorValueOwnerVTable.write_vfunc(0x6, ActorValueHook::Thunk);
 
+        DoDamageWriteHook::_original = CodeDetour::WriteCalleeDetour(REL::ID(RELOCATION_ID(36345, 37335)),
+            REL::ID(RELOCATION_ID(37523, 38468)), reinterpret_cast<std::uintptr_t>(&DoDamageWriteHook::Thunk),
+            "remote actor damage write");
+
         // Actor::CheckForCurrentAliasPackage. Its index is below the first entry
         // VR shifts, so it is the same on every runtime.
         AliasPackageHook::_original = characterVTable.write_vfunc(0x49, AliasPackageHook::Thunk);
-        logs::debug("Remote actor package suppression hook: aliasPackage=true");
+        logs::debug("Remote actor survival hooks: damageWrite={} aliasPackage=true",
+            DoDamageWriteHook::_original.address() != 0);
     }
 
     void RegisterEventSinks()

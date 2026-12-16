@@ -168,6 +168,7 @@ the saved graph function directly.
 | `SwimStart`, `swimStop` | Skyrim manages swimming locally | [Locomotion](locomotion.md#swimming) |
 | `WeapOutRightReplaceForceEquip`, `WeapOutLeftReplaceForceEquip` | Equipping over a drawn weapon | [Combat presentation](combat-presentation.md#weapon-stance) |
 | `torchEquip`, `torchUnequip` | A carried torch's arm | [Appearance and equipment](appearance-and-equipment.md#equipment) |
+| `combatStanceStart`, `combatStanceStop` | A creature stand-in's native draw and sheathe | [Shared enemy stand-ins](#shared-enemy-stand-ins) |
 | every event | While furniture, a mount, or death owns the actor | [Native interactions](native-interactions.md) |
 
 - Names compare case-insensitively, as graph events do: the string pool keeps
@@ -236,9 +237,16 @@ graph would refuse every later attack.
   stops alarms, resets a fear emotion, takes back any engine-selected package
   ([Package takeover](#package-takeover)), and clears the do-nothing
   procedure's target ([Do-nothing procedure target](#do-nothing-procedure-target)).
-- Guards on `KillImpl`, `KillDying`, `HandleHealthDamage`, and health
-  `ModActorValue` keep the actor alive. Each update also holds its health at
-  `RemoteActor::health` through `ActorHealth::HoldTarget`: full health of the
+- Guards on `KillImpl`, `KillDying`, `HandleHealthDamage`, health
+  `ModActorValue`, and `DoDamage`'s health write keep the actor alive.
+  `Actor::DoDamage` (ID 37335, SE 36345), which a hit's health damage goes
+  through, writes it with a direct call to the actor value modifier write
+  (ID 38468, SE 37523) that the `ActorValueOwner` vtable hook never sees, and
+  `HandleHealthDamage` only follows that write; a call detour there drops a
+  health loss of a living registered actor or a held actor, so a local hit
+  never lowers a stand-in's health, not even for a moment. Each update also
+  holds its health at `RemoteActor::health` through
+  `ActorHealth::HoldTarget`: full health of the
   base record's maximum, or a party member's own health and maximum
   ([Damage](damage.md#member-health)).
   Raising it back counts as an intervention; a drop to the share, such as
@@ -697,7 +705,12 @@ survival, collision placement, and `ActorMovement`. It differs in that:
   `AnimationFirewall::NotifyNetworkAnimationGraph`
   ([Shared enemies](shared-enemies.md#replay));
 - a stand-in of a race that is not playable is marked `creature`, so its
-  weapon transitions complete as a [beast's](locomotion.md#beast-graphs) do.
+  weapon transitions complete as a
+  [beast's](locomotion.md#beast-graphs) do, and the firewall admits the
+  `combatStanceStart` and `combatStanceStop` its native draw and sheathe send
+  before `weaponDraw` and `weaponSheathe`: the frostbite spider's graph leaves
+  its `NonCombatState` only on `combatStanceStart`, and its attacks need the
+  `iCombatStance` it sets.
 
 ## Light budget
 
@@ -1043,8 +1056,10 @@ around it.
     movement would drive; `kSupport` set outside `Move` is not overwritten while
     `Move` is skipped; trigger volumes detect actors only through the character
     body.
-12. The death items path (ID 37198) needs no guard; damage (ID 37335) is
-    covered by the `HandleHealthDamage` guard.
+12. The death items path (ID 37198) needs no guard. `Actor::DoDamage` (ID
+    37335, SE 36345) changes health only through its one call to ID 38468 (SE
+    37523), with the modifier, actor value, negated damage, and attacker
+    (checked by disassembly on 1.7.104 and 1.5.97).
 13. Precision (read from its source): `RequestPluginAPI` returns the same
     `IVPrecision4` object for V3; its interfaces declare no virtual destructor,
     so `AddPreHitCallback` is slot 0 and `ToggleDisableActor` slot 23; a

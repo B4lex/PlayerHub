@@ -221,7 +221,15 @@ namespace DamageSync
                 }
                 hit.sequence = ++s_sequence;
                 Network::PublishHit(hit);
-                if (hit.kind != Multiplayer::HitKind::kHeal && !enemyTarget && hit.attackerEnemy == 0)
+                if (hit.kind == Multiplayer::HitKind::kHeal || hit.attackerEnemy != 0)
+                {
+                    continue;
+                }
+                if (enemyTarget)
+                {
+                    EnemyMirror::OnHitSent(hit.targetEnemy);
+                }
+                else
                 {
                     RememberMeterHit(hit.session);
                 }
