@@ -116,6 +116,8 @@ namespace EnemyCopy
     void Sync(State& a_state, const Multiplayer::EnemyInfo& a_info, std::optional<std::uint32_t> a_leaderTime,
         float a_delta);
     void Remove(State& a_state);
+    // At a save load, whose world teardown destroys the stand-in.
+    void Forget(State& a_state);
     void SetExcludedFromSaves(const State& a_state, bool a_excluded);
     // Since the last call, over every stand-in.
     [[nodiscard]] ReplayCounts ConsumeReplayCounts();

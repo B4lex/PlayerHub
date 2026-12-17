@@ -123,11 +123,24 @@ namespace EnemyMirror
             s_followed = 0;
         }
 
-        void RemoveCopies()
+        enum class CopyRemoval
+        {
+            kRemove,
+            kForget,
+        };
+
+        void RemoveCopies(CopyRemoval a_removal = CopyRemoval::kRemove)
         {
             for (auto& [id, enemy] : s_enemies)
             {
-                EnemyCopy::Remove(enemy.copy);
+                if (a_removal == CopyRemoval::kForget)
+                {
+                    EnemyCopy::Forget(enemy.copy);
+                }
+                else
+                {
+                    EnemyCopy::Remove(enemy.copy);
+                }
             }
             EnemyHUD::SetFighting({});
         }
@@ -491,11 +504,11 @@ namespace EnemyMirror
 
         // The held actors' frozen AI is part of what Skyrim keeps for a cell it unloads, so they
         // are released before a loading screen and held again after it.
-        void ReleaseForLoad(std::string_view a_reason)
+        void ReleaseForLoad(std::string_view a_reason, CopyRemoval a_removal)
         {
             DropKillWaits();
             HeldActors::ReleaseAll(a_reason);
-            RemoveCopies();
+            RemoveCopies(a_removal);
             s_holdScanElapsed = kHoldScanIntervalSeconds;
         }
 
@@ -516,7 +529,7 @@ namespace EnemyMirror
                     && std::string_view{ a_event->menuName.c_str() } == RE::LoadingMenu::MENU_NAME
                     && GameThread::IsAuthoritative())
                 {
-                    ReleaseForLoad("loading screen");
+                    ReleaseForLoad("loading screen", CopyRemoval::kRemove);
                 }
                 return RE::BSEventNotifyControl::kContinue;
             }
@@ -764,7 +777,7 @@ namespace EnemyMirror
         }
         if (!a_player || !a_inWorld)
         {
-            ReleaseForLoad("out of the world");
+            ReleaseForLoad("out of the world", CopyRemoval::kRemove);
             return;
         }
 
@@ -814,15 +827,18 @@ namespace EnemyMirror
         auto* ui = RE::UI::GetSingleton();
         if (ui && ui->IsMenuOpen(RE::LoadingMenu::MENU_NAME) && GameThread::Require("EnemyMirror::SyncPaused"))
         {
-            ReleaseForLoad("loading screen");
+            ReleaseForLoad("loading screen", CopyRemoval::kRemove);
         }
     }
 
     void OnGameLoadStarted()
     {
+        // The load destroys the stand-ins. Disabling one here queues a task that the load runs after
+        // releasing the stand-in's form ID: the disable rebuilds its movement controller from form
+        // ID 0, which resolves no actor, and the game crashes (41702 from 19801 via task 0x50).
         if (GameThread::IsAuthoritative())
         {
-            ReleaseForLoad("save load");
+            ReleaseForLoad("save load", CopyRemoval::kForget);
         }
     }
 

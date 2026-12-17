@@ -439,8 +439,13 @@ Each roster enemy with a state gets an `EnemyCopy`:
   stand-ins stand still, and replay stops.
 - A new scope removes every stand-in; `EnemyRemove` removes one; leaving the
   world, a save load, or a loading screen removes them all and later states
-  spawn them again. Around a save, the stand-ins are excluded from it as
-  remote players are.
+  spawn them again. At a save load (`kPreLoadGame`) the stand-ins are only
+  forgotten (`EnemyCopy::Forget`, `ActorSpawner::Forget`) and the load
+  destroys them, as it does remote players: `Disable` queues a task that the
+  load runs after it has released the stand-in's form ID, and that disable
+  rebuilds the actor's movement controller from form ID 0 and crashes
+  ([assumption 18](#engine-assumptions)). Around a save, the stand-ins are
+  excluded from it as remote players are.
 
 ### Local kills
 
@@ -676,6 +681,11 @@ All hits judge in the attacker's world and apply in the victim's, through
     `ExtraActivateRef`, and `Actor::GetFactionReaction` toward the player
     answers Neutral for an actor whose factions have no relation to
     `PlayerFaction` and that has no relationship with the player.
+18. `TESObjectREFR::Disable` (virtual slot 0x89, ID 37267) only queues packed
+    task 0x50, and a save load runs its queued tasks (ID 36890) after it has
+    torn down the world, so a created reference disabled at `kPreLoadGame` is
+    disabled (ID 19801) with form ID 0. Its new movement controller then finds
+    no actor (ID 41702).
 
 ## Acceptance criteria
 

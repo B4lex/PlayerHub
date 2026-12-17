@@ -414,7 +414,7 @@ vanilla hit frame, which the hooks drop:
   module nothing else runs; without V3 a warning is logged and the actor hit
   hook is the only guard.
 - `ActorSpawner::Spawn` excludes each remote actor and mount, and `Remove`
-  releases it; a disabled actor is never added to Precision's world, so it gets
+  or `Forget` releases it; a disabled actor is never added to Precision's world, so it gets
   neither attack collisions nor bodies Precision's weapons can hit.
 - Party hit targets are the exception: while a member's stand-in is one of
   [`HitCapture`'s damage targets](damage.md#capture), `DamageSync` passes it to

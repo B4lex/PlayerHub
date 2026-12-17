@@ -724,6 +724,17 @@ namespace EnemyCopy
         }
     }
 
+    void Forget(State& a_state)
+    {
+        a_state.events.clear();
+        a_state.headRefusedSeconds = 0.0F;
+        if (a_state.actor)
+        {
+            ActorSpawner::Forget(*a_state.actor);
+            a_state.actor.reset();
+        }
+    }
+
     void SetExcludedFromSaves(const State& a_state, bool a_excluded)
     {
         if (a_state.actor)

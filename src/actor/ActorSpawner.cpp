@@ -42,6 +42,14 @@ namespace ActorSpawner
                 a_reference.inGameFormFlags.reset(kPermanentlyDeleted);
             }
         }
+
+        void Unbind(RemoteActor& a_remote, RE::Actor* a_actor)
+        {
+            ActorRegistry::Unregister(a_remote);
+            PrecisionIsolation::Release(a_remote.handle);
+            RaceMenuOverlays::Release(a_remote.handle, a_actor);
+            RaceMenuBodyMorphs::Release(a_remote.handle, a_actor);
+        }
     }
 
     std::optional<RemoteActor> Spawn(RE::TESNPC* a_npcBase, const RE::NiPoint3& a_targetPosition, float a_targetHeading,
@@ -123,6 +131,14 @@ namespace ActorSpawner
         return std::optional<RemoteActor>{ std::move(remoteActor) };
     }
 
+    void Forget(RemoteActor& a_remote)
+    {
+        if (GameThread::Require("ForgetControlledNPC"))
+        {
+            Unbind(a_remote, nullptr);
+        }
+    }
+
     void Remove(RemoteActor& a_remote)
     {
         if (!GameThread::Require("RemoveControlledNPC"))
@@ -135,10 +151,7 @@ namespace ActorSpawner
         {
             ActorFurniture::ReleaseFurniture(*actorPtr, a_remote);
         }
-        ActorRegistry::Unregister(a_remote);
-        PrecisionIsolation::Release(a_remote.handle);
-        RaceMenuOverlays::Release(a_remote.handle, actorPtr.get());
-        RaceMenuBodyMorphs::Release(a_remote.handle, actorPtr.get());
+        Unbind(a_remote, actorPtr.get());
         if (!actorPtr)
         {
             return;
