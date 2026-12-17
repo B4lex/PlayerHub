@@ -571,11 +571,16 @@ namespace EnemyMirror
                 a_reason = "hostile";
                 return true;
             }
+            if (EnemyRules::IsDormantEnemy(a_actor, a_player))
+            {
+                a_reason = "dormant";
+                return true;
+            }
             return false;
         }
 
-        // The member's own hostile actors and followers wherever it is, and the references the
-        // leader's roster names, alive or dead.
+        // The member's own hostile and dormant enemies and followers wherever it is, and the
+        // references the leader's roster names, alive or dead.
         void HoldLocalActors(RE::PlayerCharacter& a_player)
         {
             PROFILE_FUNCTION();

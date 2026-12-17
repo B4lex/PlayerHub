@@ -11,12 +11,12 @@ an enemy shout's effects on a member, and an enemy's effects shared from
 Solid stand-ins, the wisp fallback, the release of held actors whose cell
 detaches, held actors' isolation from hits, and creature stand-ins wearing
 the leader's equipment have not run in game. Engine assumptions 2 to 7, 9,
-and 11 to 15 are unchecked. Enemies noticing members by their movement has
+11 to 15, and 17 are unchecked. Enemies noticing members by their movement has
 not run in game. Scripted ability effects on stand-ins, such as the
 atronachs' storm and flame trail, and the flame atronach's death explosion in
 a member's world, have not run in game. Sharing fought actors that are not
 hostile, such as Arvel, and moving a local copy without a stand-in have not
-run in game.
+run in game. Holding dormant enemies has not run in game.
 
 ## Scope
 
@@ -74,7 +74,7 @@ Non-goals:
 | `src/protocol/EnemyState.h` | Plain enemy values: IDs, epochs, flags, info, states, actions, scope |
 | `sync/enemies/EnemyPublisher` | Leader: the audience, the scan, infos and removals, states and actions, the paused path, the attackers `HitCapture` captures |
 | `actor/EnemyGraphCapture` | Leader: accepted graph input events of watched enemies, queued from the `AnimationFirewall` Character hook on any thread |
-| `actor/EnemyRules` | The hostility rule the leader shares by and the member holds by, and who counts as the player's side in a fight |
+| `actor/EnemyRules` | The hostility rule the leader shares by and the member holds by, the dormant enemy rule the member also holds by, and who counts as the player's side in a fight |
 | `sync/enemies/EnemyMirror` | Member: scope, roster, states and actions to stand-ins, the hold scan, releases around loads and saves, hit targets and attackers for `DamageSync` and the hits it sent, local kills |
 | `sync/enemies/EnemyCopy` | Member: one stand-in: spawn, motion, health, death, graph event replay |
 | `actor/HeldActors` | Member: its own actors taken out of play and restored as they were |
@@ -206,11 +206,32 @@ and that it does not lead.
 `HeldActors` takes the member's own actors out of play while it is a member of
 a party that shares enemies, wherever it is, not only near the leader:
 
-- Held: living actors that `EnemyRules::IsEnemy` names, living teammates that
-  are not commanded (followers; the member's own summons stay), and the
-  references the leader's roster names, alive or dead, which the leader's
-  enemy stands in for, except one killed for its enemy
-  ([Local kills](#local-kills)).
+- Held: living actors that `EnemyRules::IsEnemy` names, living dormant enemies
+  (below), living teammates that are not commanded (followers; the member's
+  own summons stay), and the references the leader's roster names, alive or
+  dead, which the leader's enemy stands in for, except one killed for its
+  enemy ([Local kills](#local-kills)).
+- A dormant enemy (`EnemyRules::IsDormantEnemy`) passes `MayShare`, has
+  aggression 0 (Unaggressive), has an activate parent (`ExtraActivateRef`),
+  and its reaction to the player (`Actor::GetFactionReaction`, ID 37666) is
+  Neutral or Enemy. Ambushers wait this way: `masterAmbushScript` and similar
+  scripts keep them at aggression 0 in a coffin, alcove, or post until a hit,
+  combat, getting up, or an activation wakes them to aggression 2, which
+  attacks a Neutral target too. The activation usually comes from a trigger
+  box that is the actor's activate parent and that fires for the player only
+  (`defaultActivateSelf`). Draugr are Neutral to the player, since their
+  factions have no relation to `PlayerFaction`, so the reaction alone would
+  also take in townspeople. Among the enabled actors placed in `Skyrim.esm`
+  that are Unaggressive and not Cowardly, the 785 with an activate parent
+  are all ambushers (760 with `masterAmbushScript`, the rest ambush ghosts,
+  bandits, and sailors); a missing crime faction would not have separated
+  them from wildlife and horses. Ambushers without an activate parent, woken
+  by detection or by another ambusher's script, about 130 placed, are held
+  once hostile as before. A copy left in play would wake on the member's own
+  box and then be held once hostile, out of step with the leader's actor.
+  Held from the start, the copy is out of sight until the leader's actor
+  wakes and is shared, and the stand-in takes its place; a dormant actor the
+  leader kills before it wakes is shared as fought ([Leader](#leader)).
 - Scanned every 0.5 s over the high and middle-high process lists, and on the
   next pass after a `TESCombatEvent` that puts an actor in combat with the
   player.
@@ -651,14 +672,18 @@ All hits judge in the attacker's world and apply in the victim's, through
 16. The compass and HUD place a quest marker on an actor from its reference's
     position or its 3D, both of which `LocalPlacement::Move` updates while the
     3D is culled and the AI disabled.
+17. A loaded reference keeps its plugin activate parents (XAPR) in its
+    `ExtraActivateRef`, and `Actor::GetFactionReaction` toward the player
+    answers Neutral for an actor whose factions have no relation to
+    `PlayerFaction` and that has no relationship with the player.
 
 ## Acceptance criteria
 
 1. A member near the leader sees each of the leader's loaded hostile
    humanoids and ground creatures where the leader's game has them, with the
-   same look and gear; a member sees none of its own hostile actors or
-   followers anywhere while in a party, and its crosshair, hits, arrows, and
-   spells pass through them without damage or an enemy meter.
+   same look and gear; a member sees none of its own hostile actors, dormant
+   enemies, or followers anywhere while in a party, and its crosshair, hits,
+   arrows, and spells pass through them without damage or an enemy meter.
 2. A base from a plugin the member lacks shows as a wisp that moves, takes
    hits, and dies.
 3. Enemy movement, attacks, blocks, bow draws, casts, and shouts play on the
@@ -689,7 +714,8 @@ All hits judge in the attacker's world and apply in the victim's, through
     local enemy does ([Remote actor](remote-actor.md#solid-remote-actors)).
 11. Leaving the party, the party ending, or a disconnect returns the member's
     own actors as they were, except that its copies of the leader's enemies
-    stand where those enemies last were; a save made in a party and loaded
+    stand where those enemies last were and a dormant copy its own wake box
+    activated is awake; a save made in a party and loaded
     outside it has no held or spawned actor in a changed state other than
     that position.
 12. A quest marker on a member's own copy of a shared enemy points within
@@ -735,6 +761,17 @@ All hits judge in the attacker's world and apply in the victim's, through
   differ from the stand-in's, and whose kill is counted as the local
   player's, which may count as a crime where the copy was not hostile.
 - A copy killed for its enemy stays dead when the leader's enemy revives.
+- A member sees empty coffins and alcoves where its dormant enemies wait,
+  until the leader's actors wake; an Unaggressive actor of an enemy faction
+  that never wakes, ambusher or not, stays out of sight for the member until
+  the party ends.
+- A member's stand-in does not wake the leader's dormant ambushers: their
+  wake boxes compare the entering actor with `Game.GetPlayer()`
+  ([Remote actor](remote-actor.md#known-limitations)), so they wake only for
+  the leader or once something else, such as a hit, starts their combat.
+- A member's own wake box still activates its held copy, whose script then
+  raises its aggression or wakes it, so the copy returns awake after the
+  party.
 - An actor that is not hostile is shared only from the player's side's first
   hit on it; until then, a member sees its own copy where its own world has
   it, such as Arvel still in his web after the leader cut him free.

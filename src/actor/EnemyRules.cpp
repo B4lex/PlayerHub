@@ -31,6 +31,26 @@ namespace EnemyRules
         return target && target.get() == &a_player;
     }
 
+    bool IsDormantEnemy(RE::Actor& a_actor, RE::PlayerCharacter& a_player)
+    {
+        // Ambush scripts such as masterAmbushScript keep aggression 0 until a hit, combat, or an
+        // activation, typically from a trigger box the actor has as activate parent, wakes them to
+        // aggression 2. At 2 the hostility decision (ID 37534) counts a Neutral reaction, which
+        // draugr have toward the player through their factions' missing relation.
+        if (!MayShare(a_actor, a_player)
+            || a_actor.AsActorValueOwner()->GetActorValue(RE::ActorValue::kAggression) >= 1.0F)
+        {
+            return false;
+        }
+        const auto* activateRef = a_actor.extraList.GetByType<RE::ExtraActivateRef>();
+        if (!activateRef || activateRef->parents.empty())
+        {
+            return false;
+        }
+        const auto reaction = a_actor.GetFactionReaction(&a_player);
+        return reaction == RE::FIGHT_REACTION::kNeutral || reaction == RE::FIGHT_REACTION::kEnemy;
+    }
+
     bool IsPlayerSide(const RE::TESObjectREFR* a_reference)
     {
         if (!a_reference)
