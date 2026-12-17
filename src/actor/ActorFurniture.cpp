@@ -517,29 +517,21 @@ namespace ActorFurniture
         return a_remote.furniture.targetHeldByOtherActor;
     }
 
-    RE::FormID LeaveLocalFurniture(RE::Actor& a_actor)
+    bool OccupiesLocalFurniture(RE::Actor& a_actor)
+    {
+        return static_cast<bool>(a_actor.GetOccupiedFurniture().get())
+            || GetActorSitSleepState(a_actor) != RE::SIT_SLEEP_STATE::kNormal;
+    }
+
+    bool LeaveLocalFurniture(RE::Actor& a_actor)
     {
         if (!GameThread::Require("LeaveLocalFurniture"))
         {
-            return 0;
+            return false;
         }
-        auto furniture = a_actor.GetOccupiedFurniture().get();
-        if (!furniture && GetActorSitSleepState(a_actor) == RE::SIT_SLEEP_STATE::kNormal)
-        {
-            return 0;
-        }
-        if (furniture)
-        {
-            (void)ReleaseFurnitureMarkerReservations(a_actor, *furniture);
-        }
-        if (auto* process = a_actor.GetActorRuntimeData().currentProcess)
-        {
-            process->ClearFurniture(std::addressof(a_actor));
-        }
-        (void)SetActorSitSleepState(a_actor, RE::SIT_SLEEP_STATE::kNormal);
-        // The sit or lie idle would otherwise hold the pose where the furniture was.
-        a_actor.NotifyAnimationGraph("IdleForceDefaultState");
-        return furniture ? furniture->GetFormID() : 0;
+        // The exit TESObjectREFR::MoveTo (ID 56626) runs on an actor before it moves it.
+        a_actor.StopInteractingQuick(true);
+        return !OccupiesLocalFurniture(a_actor);
     }
 
     void ReleaseFurniture(RE::Actor& a_actor, RemoteActor& a_remote)

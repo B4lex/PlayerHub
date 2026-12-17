@@ -54,9 +54,11 @@ namespace ActorFurniture
     // every entry point on that furniture to a replacement actor until it expires.
     void ReleaseFurniture(RE::Actor& a_actor, RemoteActor& a_remote);
 
-    // A local actor taken out of its furniture at once, without an exit idle, so it can be moved.
-    // Returns the furniture it occupied, 0 for none.
-    RE::FormID LeaveLocalFurniture(RE::Actor& a_actor);
+    [[nodiscard]] bool OccupiesLocalFurniture(RE::Actor& a_actor);
+
+    // Game thread: a local actor taken out of its furniture with the engine's instant exit, whose
+    // graph must be active. True when it no longer occupies any.
+    bool LeaveLocalFurniture(RE::Actor& a_actor);
 
     [[nodiscard]] bool HoldsFurniture(RE::Actor& a_actor, const RemoteActor& a_remote, RE::TESObjectREFR& a_furniture);
 

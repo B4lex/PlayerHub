@@ -1,5 +1,6 @@
 #include "sync/enemies/EnemyMirror.h"
 #include "actor/ActorDeath.h"
+#include "actor/ActorFurniture.h"
 #include "actor/ActorRegistry.h"
 #include "actor/EnemyHUD.h"
 #include "actor/EnemyRules.h"
@@ -40,6 +41,13 @@ namespace EnemyMirror
         // is released where the enemy was.
         constexpr float kFollowIntervalSeconds = 0.25F;
         constexpr float kFollowDistance = 128.0F;
+        // A released copy whose graph is still inactive this long dies anyway.
+        constexpr float kKillGraphWaitSeconds = 1.0F;
+        // Engine update passes, not time: StopInteractingQuick queues the rest of the exit, which
+        // runs on the actor's next updates and puts a living actor's bodies back on the biped
+        // layer; run after a death, it took the ragdoll off the dead layer, and the corpse was
+        // thrown by character controllers.
+        constexpr std::uint32_t kExitUpdatePasses = 2;
 
         // The member's own copy of a leader's enemy, which dies with it under [Gameplay] CountPartyKills.
         enum class LocalDeath : std::uint8_t
@@ -59,6 +67,9 @@ namespace EnemyMirror
             bool deathSeen{ false };
             // The member's own reference of the enemy while the hold has it; set by hold scans.
             RE::ActorHandle heldCopy;
+            // Its copy was released to die, and the stand-in waits, alive and unsynced, to be
+            // replaced by it.
+            bool killWaiting{ false };
         };
 
         std::uint64_t s_connectionGeneration = 0;
@@ -67,6 +78,22 @@ namespace EnemyMirror
         // Copies of enemies that died while their copy was not loaded and that left the roster; they
         // die once loaded, while the member still holds.
         std::vector<Multiplayer::FormReference> s_pendingKills;
+
+        // A copy released from the hold to die once its graph, inactive while held, takes events
+        // again, so it can leave its furniture and play its death.
+        struct KillWait
+        {
+            RE::ActorHandle copy;
+            Multiplayer::FormReference reference;
+            // 0 for a copy without an enemy in the roster.
+            EnemyID enemy{ 0 };
+            Multiplayer::EnemyEpoch epoch{ 0 };
+            float elapsed{ 0.0F };
+            // Out of its furniture and in the stand-in's place, alive until the exit has run.
+            bool leftFurniture{ false };
+            std::uint32_t exitPasses{ 0 };
+        };
+        std::vector<KillWait> s_killWaits;
         float s_holdScanElapsed = kHoldScanIntervalSeconds;
         float s_followElapsed = 0.0F;
         std::atomic<bool> s_holdScanRequested{ false };
@@ -147,17 +174,15 @@ namespace EnemyMirror
 
         enum class KillResult : std::uint8_t
         {
-            kKilled,
+            kStarted,
             kKept,
             kNotLoaded
         };
 
         // The member's own reference of a leader's enemy that died is killed by the local player, so
-        // its quests and locations count the kill; moved first to where the enemy's stand-in shows,
-        // which is removed, or else to the enemy's latest position, so the member's corpse with its
-        // own inventory lies where the enemy fell.
-        KillResult KillLocalCopy(const Multiplayer::FormReference& a_reference, EnemyCopy::State* a_copy,
-            RE::PlayerCharacter& a_player, EnemyID a_id)
+        // its quests and locations count the kill; released here, and killed by FinishKills.
+        KillResult StartLocalKill(
+            const Multiplayer::FormReference& a_reference, EnemyID a_id, Multiplayer::EnemyEpoch a_epoch)
         {
             auto* actor = FormLookup::ResolveForm<RE::Actor>(a_reference);
             if (actor && (actor->IsDeleted() || ActorRegistry::IsRegistered(actor) || actor->IsDead()))
@@ -177,28 +202,107 @@ namespace EnemyMirror
                     a_id, actor->GetFormID(), actor->IsEssential(), actor->IsProtected());
                 return KillResult::kKept;
             }
-            RE::NiPointer<RE::Actor> standIn;
-            const auto place = a_copy ? FindEnemyPlace(*a_copy, standIn) : LocalPlacement::Place{};
             HeldActors::Release(*actor, "leader enemy died");
-            bool moved = false;
-            const bool killed = ActorDeath::KillLocal(*actor, place, &a_player, moved);
-            if (a_copy)
+            s_killWaits.push_back(
+                KillWait{ .copy = actor->GetHandle(), .reference = a_reference, .enemy = a_id, .epoch = a_epoch });
+            return KillResult::kStarted;
+        }
+
+        // A copy moves onto the enemy's stand-in, which is removed, or else to the enemy's latest
+        // position, so the member's corpse with its own inventory lies where the enemy fell.
+        bool FinishKill(KillWait& a_wait, RE::PlayerCharacter& a_player, float a_delta)
+        {
+            a_wait.elapsed += FrameTime::Clamp(a_delta);
+            const auto enemy = a_wait.enemy != 0 && a_wait.epoch == s_scope.epoch ? s_enemies.find(a_wait.enemy)
+                                                                                     : s_enemies.end();
+            const auto actor = a_wait.copy.get();
+            if (!actor || actor->IsDead() || !actor->Is3DLoaded())
             {
-                EnemyCopy::Remove(*a_copy);
+                logs::debug("Local copy of a dead leader enemy left before its kill: enemy={:08X} actor={:08X}",
+                    a_wait.enemy, a_wait.copy.native_handle());
+                if (enemy != s_enemies.end())
+                {
+                    enemy->second.killWaiting = false;
+                }
+                return true;
             }
-            // Apart from its reference when the corpse lies elsewhere than it was moved.
-            const auto* root = actor->Get3D();
-            const float rootOffset = root ? root->world.translate.GetDistance(actor->GetPosition()) : -1.0F;
+            const bool active = ActorDeath::IsGraphActive(*actor);
+            if (!a_wait.leftFurniture && !active && a_wait.elapsed < kKillGraphWaitSeconds)
+            {
+                return false;
+            }
+            RE::NiPointer<RE::Actor> standIn;
+            auto place = enemy != s_enemies.end() ? FindEnemyPlace(enemy->second.copy, standIn)
+                                                  : LocalPlacement::Place{};
+            if (!a_wait.leftFurniture && ActorFurniture::OccupiesLocalFurniture(*actor))
+            {
+                // The living copy takes the stand-in's place until its exit has run.
+                const bool left = ActorFurniture::LeaveLocalFurniture(*actor);
+                const bool moved = left && LocalPlacement::Move(*actor, place);
+                if (enemy != s_enemies.end())
+                {
+                    EnemyCopy::Remove(enemy->second.copy);
+                }
+                a_wait.leftFurniture = true;
+                logs::debug(
+                    "Local copy of a dead leader enemy left its furniture: enemy={:08X} actor={:08X} standIn={} "
+                    "graphActive={} waited={:.2f} left={} moved={}",
+                    a_wait.enemy, actor->GetFormID(), standIn != nullptr, active, a_wait.elapsed, left, moved);
+                return false;
+            }
+            if (a_wait.leftFurniture)
+            {
+                if (++a_wait.exitPasses < kExitUpdatePasses)
+                {
+                    return false;
+                }
+                // Dies where it was moved.
+                place = {};
+            }
+            const auto kill = ActorDeath::KillLocal(*actor, place, &a_player);
+            if (enemy != s_enemies.end())
+            {
+                EnemyCopy::Remove(enemy->second.copy);
+                enemy->second.killWaiting = false;
+            }
             logs::debug(
-                "Killed local copy of a leader enemy: enemy={:08X} actor={:08X} standIn={} moved={} "
-                "killed={} rootOffset={:.0f}",
-                a_id, actor->GetFormID(), standIn != nullptr, moved, killed, rootOffset);
-            return KillResult::kKilled;
+                "Killed local copy of a leader enemy: enemy={:08X} actor={:08X} standIn={} graphActive={} "
+                "waited={:.2f} leftFurniture={} moved={} killed={}",
+                a_wait.enemy, actor->GetFormID(), standIn != nullptr, active, a_wait.elapsed, a_wait.leftFurniture,
+                kill.moved, kill.killed);
+            return true;
+        }
+
+        void FinishKills(RE::PlayerCharacter& a_player, float a_delta)
+        {
+            std::erase_if(s_killWaits,
+                [&a_player, a_delta](KillWait& a_wait) { return FinishKill(a_wait, a_player, a_delta); });
+        }
+
+        // Before a load or when the member stops holding: the copies stay alive, and a copy still in
+        // the roster or pending is tried again later.
+        void DropKillWaits()
+        {
+            for (const auto& wait : s_killWaits)
+            {
+                const auto enemy = wait.enemy != 0 && wait.epoch == s_scope.epoch ? s_enemies.find(wait.enemy)
+                                                                                   : s_enemies.end();
+                if (enemy != s_enemies.end())
+                {
+                    enemy->second.killWaiting = false;
+                    enemy->second.localDeath = LocalDeath::kWaiting;
+                }
+                else if (!std::ranges::contains(s_pendingKills, wait.reference))
+                {
+                    s_pendingKills.push_back(wait.reference);
+                }
+            }
+            s_killWaits.clear();
         }
 
         // At the first pass that finds the leader's enemy dead, and again on each hold scan while its
         // copy is not loaded.
-        void TakeDeath(EnemyID a_id, Enemy& a_enemy, RE::PlayerCharacter& a_player, bool a_counts, bool a_retry)
+        void TakeDeath(EnemyID a_id, Enemy& a_enemy, bool a_counts, bool a_retry)
         {
             if (!IsDeadForLeader(a_enemy.copy))
             {
@@ -224,10 +328,11 @@ namespace EnemyMirror
             {
                 return;
             }
-            switch (KillLocalCopy(a_enemy.info.reference, &a_enemy.copy, a_player, a_id))
+            switch (StartLocalKill(a_enemy.info.reference, a_id, s_scope.epoch))
             {
-                case KillResult::kKilled:
+                case KillResult::kStarted:
                     a_enemy.localDeath = LocalDeath::kKilled;
+                    a_enemy.killWaiting = true;
                     break;
                 case KillResult::kKept:
                     a_enemy.localDeath = LocalDeath::kKept;
@@ -388,6 +493,7 @@ namespace EnemyMirror
         // are released before a loading screen and held again after it.
         void ReleaseForLoad(std::string_view a_reason)
         {
+            DropKillWaits();
             HeldActors::ReleaseAll(a_reason);
             RemoveCopies();
             s_holdScanElapsed = kHoldScanIntervalSeconds;
@@ -449,7 +555,8 @@ namespace EnemyMirror
         bool ShouldHold(RE::Actor& a_actor, RE::PlayerCharacter& a_player, const char*& a_reason)
         {
             if (a_actor.IsDisabled() || a_actor.IsDeleted() || a_actor.IsDead()
-                || ActorRegistry::IsRegistered(&a_actor))
+                || ActorRegistry::IsRegistered(&a_actor)
+                || std::ranges::contains(s_killWaits, a_actor.GetHandle(), &KillWait::copy))
             {
                 return false;
             }
@@ -476,12 +583,12 @@ namespace EnemyMirror
             HeldActors::Refresh();
             if (CountsPartyKills())
             {
-                std::erase_if(s_pendingKills, [&a_player](const Multiplayer::FormReference& a_reference) {
-                    return KillLocalCopy(a_reference, nullptr, a_player, 0) != KillResult::kNotLoaded;
+                std::erase_if(s_pendingKills, [](const Multiplayer::FormReference& a_reference) {
+                    return StartLocalKill(a_reference, 0, 0) != KillResult::kNotLoaded;
                 });
                 for (auto& [id, enemy] : s_enemies)
                 {
-                    TakeDeath(id, enemy, a_player, true, true);
+                    TakeDeath(id, enemy, true, true);
                 }
             }
             if (auto* lists = RE::ProcessLists::GetSingleton())
@@ -644,6 +751,7 @@ namespace EnemyMirror
         const bool member = IsHoldingMember();
         if (!member)
         {
+            DropKillWaits();
             HeldActors::ReleaseAll("not sharing a party's enemies");
             SetScope({}, "not sharing a party's enemies");
             s_pendingKills.clear();
@@ -661,6 +769,8 @@ namespace EnemyMirror
             s_holdScanElapsed = 0.0F;
             HoldLocalActors(*a_player);
         }
+        // Also once the scope ended, for copies whose enemies it removed.
+        FinishKills(*a_player, a_delta);
         if (s_scope.epoch == 0)
         {
             return;
@@ -676,9 +786,12 @@ namespace EnemyMirror
                 {
                     counts = CountsPartyKills();
                 }
-                TakeDeath(id, enemy, *a_player, *counts, false);
+                TakeDeath(id, enemy, *counts, false);
             }
-            EnemyCopy::Sync(enemy.copy, enemy.info, s_leaderTime, a_delta);
+            if (!enemy.killWaiting)
+            {
+                EnemyCopy::Sync(enemy.copy, enemy.info, s_leaderTime, a_delta);
+            }
         }
         // After the stand-ins moved this pass.
         s_followElapsed += FrameTime::Clamp(a_delta);

@@ -1,6 +1,7 @@
 #include "actor/ActorDeath.h"
 #include "actor/ActorFurniture.h"
 #include "actor/ActorRegistry.h"
+#include "actor/BehaviorGraphLayout.h"
 #include "actor/RemoteActor.h"
 #include "runtime/GameThread.h"
 
@@ -45,25 +46,38 @@ namespace ActorDeath
         return killed;
     }
 
-    bool KillLocal(RE::Actor& a_actor, const LocalPlacement::Place& a_place, RE::Actor* a_killer, bool& a_moved)
+    LocalKill KillLocal(RE::Actor& a_actor, const LocalPlacement::Place& a_place, RE::Actor* a_killer)
     {
-        a_moved = false;
+        LocalKill result;
         if (!GameThread::Require("KillLocalActor"))
         {
-            return false;
+            return result;
         }
-        a_moved = LocalPlacement::Move(a_actor, a_place);
+        result.moved = LocalPlacement::Move(a_actor, a_place);
         // With the death event, which the actor's and its quest aliases' OnDeath scripts count kills by.
         a_actor.KillImpl(a_killer, 0.0F, true, false);
 
         const auto* actorState = a_actor.AsActorState();
         const auto lifeState = actorState ? actorState->GetLifeState() : RE::ACTOR_LIFE_STATE::kAlive;
-        const bool killed = lifeState == RE::ACTOR_LIFE_STATE::kDying || lifeState == RE::ACTOR_LIFE_STATE::kDead;
-        if (!killed)
+        result.killed = lifeState == RE::ACTOR_LIFE_STATE::kDying || lifeState == RE::ACTOR_LIFE_STATE::kDead;
+        if (!result.killed)
         {
             logs::warn("Skyrim did not kill local actor: actor={:08X} lifeState={} loaded3D={}", a_actor.GetFormID(),
                 static_cast<std::underlying_type_t<RE::ACTOR_LIFE_STATE>>(lifeState), a_actor.Is3DLoaded());
         }
-        return killed;
+        return result;
+    }
+
+    bool IsGraphActive(RE::Actor& a_actor)
+    {
+        RE::BSTSmartPointer<RE::BSAnimationGraphManager> manager;
+        if (!GameThread::Require("IsGraphActive") || !a_actor.GetAnimationGraphManager(manager) || !manager)
+        {
+            return false;
+        }
+        RE::BSSpinLockGuard lock{ manager->GetRuntimeData().updateLock };
+        const auto* behavior = BehaviorGraphLayout::GetActiveBehavior(*manager);
+        // The per-graph notify (ID 63591) refuses every event while isActive is clear.
+        return behavior && behavior->isActive;
     }
 }

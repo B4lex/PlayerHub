@@ -16,7 +16,6 @@ namespace LocalPlacement
         float heading{ 0.0F };
     };
 
-    // Game thread: false when a_place names nowhere the actor may go. A moved actor leaves its
-    // furniture first.
+    // Game thread: false when a_place names nowhere the actor may go, or the actor is in furniture.
     bool Move(RE::Actor& a_actor, const Place& a_place);
 }

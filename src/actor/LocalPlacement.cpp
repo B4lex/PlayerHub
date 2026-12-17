@@ -22,11 +22,11 @@ namespace LocalPlacement
         {
             return false;
         }
-        // A seated or lying actor would return to its furniture.
-        if (const auto furniture = ActorFurniture::LeaveLocalFurniture(a_actor); furniture != 0)
+        // A seated or lying actor's graph holds that state, which only an exit with the graph
+        // active leaves; moved without one, the actor kept the pose and died frozen in it.
+        if (ActorFurniture::OccupiesLocalFurniture(a_actor))
         {
-            logs::debug("Local actor left its furniture to move: actor={:08X} furniture={:08X}", a_actor.GetFormID(),
-                furniture);
+            return false;
         }
         if (a_place.placeOf && a_place.placeOf->GetParentCell() == cell)
         {
