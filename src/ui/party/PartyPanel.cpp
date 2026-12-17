@@ -36,9 +36,9 @@ namespace UI
     {
         constexpr float kBarWidthFonts = 13.0F;
         constexpr float kBarHeightFonts = 0.5F;
-        constexpr float kLevelTextFonts = 0.7F;
-        constexpr float kLevelStarFonts = 0.8F;
-        constexpr float kLevelStarGapFonts = 0.12F;
+        constexpr float kLevelTextFonts = 0.8F;
+        constexpr float kLevelArrowFonts = 0.8F;
+        constexpr float kLevelArrowGapFonts = 0.18F;
         constexpr float kLineGapFonts = 0.2F;
         constexpr float kRowGapFonts = 0.35F;
         constexpr float kGlyphGapFonts = 0.3F;
@@ -58,7 +58,7 @@ namespace UI
         // U+E021 of the logo font.
         constexpr const char* kLeaderGlyph = "\xEE\x80\xA1";
         // U+E02F of the logo font.
-        constexpr const char* kStarGlyph = "\xEE\x80\xAF";
+        constexpr const char* kArrowGlyph = "\xEE\x80\xAF";
 
         constexpr ImGuiWindowFlags kWindowFlags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoSavedSettings
             | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoNav
@@ -347,8 +347,8 @@ namespace UI
                     .shadowRight = barMin.x + size.x * kShadowBarShare };
             }
 
-            // The star and the number end at a_right unless that would start them before a_left;
-            // the number on the name's baseline, since the name's face and size differ, and the star
+            // The arrow and the number end at a_right unless that would start them before a_left;
+            // the number on the name's baseline, since the name's face and size differ, and the arrow
             // centered on its digits. Without the logo font, the number alone. Returns their end.
             static float DrawLevel(
                 std::uint16_t a_level, float a_right, float a_left, float a_nameTop, float a_nameAscent)
@@ -356,14 +356,14 @@ namespace UI
                 std::array<char, 8> text{};
                 std::to_chars(text.data(), text.data() + text.size() - 1, a_level);
                 const auto fontSize = ImGui::GetFontSize();
-                auto* const starFont = Fonts::GetLogo();
-                const auto starSize = std::round(kLevelStarFonts * fontSize);
-                const auto starWidth =
-                    starFont ? std::round(starFont->CalcTextSizeA(starSize, FLT_MAX, 0.0F, kStarGlyph).x) : 0.0F;
-                const auto starGap = starFont ? std::round(kLevelStarGapFonts * fontSize) : 0.0F;
+                auto* const arrowFont = Fonts::GetLogo();
+                const auto arrowSize = std::round(kLevelArrowFonts * fontSize);
+                const auto arrowWidth =
+                    arrowFont ? std::round(arrowFont->CalcTextSizeA(arrowSize, FLT_MAX, 0.0F, kArrowGlyph).x) : 0.0F;
+                const auto arrowGap = arrowFont ? std::round(kLevelArrowGapFonts * fontSize) : 0.0F;
                 ImGui::PushFont(nullptr, fontSize * kLevelTextFonts);
                 const auto textSize = ImGui::CalcTextSize(text.data());
-                const auto width = starWidth + starGap + std::round(textSize.x);
+                const auto width = arrowWidth + arrowGap + std::round(textSize.x);
                 const auto x = std::round((std::max)(a_right - width, a_left));
                 const auto textTop = a_nameTop + std::round(a_nameAscent - ImGui::GetFontBaked()->Ascent);
                 const auto* const digit = ImGui::GetFontBaked()->FindGlyphNoFallback('0');
@@ -372,13 +372,13 @@ namespace UI
                 ImGui::SetCursorScreenPos(ImVec2{ x, a_nameTop });
                 ImGui::Dummy(ImVec2{ width, textSize.y });
                 auto* const drawList = ImGui::GetWindowDrawList();
-                if (starFont)
+                if (arrowFont)
                 {
-                    // The logo font's em spans the star's height from the top of the line.
-                    drawList->AddText(starFont, starSize, ImVec2{ x, std::round(digitsMiddle - starSize * 0.5F) },
-                        ImGui::GetColorU32(Theme::GetAccent()), kStarGlyph);
+                    // The logo font's em spans the arrow's height from the top of the line.
+                    drawList->AddText(arrowFont, arrowSize, ImVec2{ x, std::round(digitsMiddle - arrowSize * 0.5F) },
+                        ImGui::GetColorU32(Theme::GetAccent()), kArrowGlyph);
                 }
-                drawList->AddText(ImVec2{ x + starWidth + starGap, textTop }, ImGui::GetColorU32(kNameColor),
+                drawList->AddText(ImVec2{ x + arrowWidth + arrowGap, textTop }, ImGui::GetColorU32(kNameColor),
                     text.data());
                 ImGui::PopFont();
                 return x + width;

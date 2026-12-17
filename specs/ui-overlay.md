@@ -310,7 +310,7 @@ any size with the other glyphs and they stay sharp at every scale:
 | U+E022 | The offline mark of the [party panel](#party-panel)'s portrait |
 | U+E023 | The down mark of the [party panel](#party-panel)'s portrait |
 | U+E024 to U+E02E | The race marks of the [party panel](#party-panel), the last for an unknown race |
-| U+E02F | The star before a member's level on the [party panel](#party-panel) |
+| U+E02F | The upward chevron before a member's level on the [party panel](#party-panel) |
 
 - `assets/logo/generate.py`, run with `uv run --script`, builds the font with
   skia-pathops and fixed timestamps from `assets/logo/logo.svg`,
@@ -1954,7 +1954,7 @@ the game thread. The [player menu](#party-items) and the
   the roster's revision changes. A disconnected member's name, crown, and
   role mark look as a connected member's; only the portrait's offline mark
   and the empty bar set the row apart. The member's [level](party.md#level-and-race) (none at level
-  zero) ends the name line as the logo font's star in the [accent](#theme)
+  zero) ends the name line as the logo font's upward chevron in the [accent](#theme)
   followed by the number on the name's baseline, without the label the
   [player menu](#player-menu)'s heading uses; without the logo font the
   number stands alone. It is right-aligned to the health bar's end; a name line that would reach it pushes it right. It is not part of the name's
