@@ -1,6 +1,7 @@
 #include "sync/chat/ChatComposer.h"
 #include "protocol/Session.h"
 #include "sync/chat/ChatRoster.h"
+#include "sync/party/PartySync.h"
 
 #include <algorithm>
 #include <optional>
@@ -33,10 +34,22 @@ namespace ChatSync
         target = a_target;
     }
 
+    void Composer::DropStaleTarget()
+    {
+        if (target.channel == Multiplayer::ChatChannel::kParty && !PartySync::IsInParty())
+        {
+            SetTarget(ChatTarget{ .channel = Multiplayer::ChatChannel::kNearby });
+        }
+    }
+
     void Composer::CycleTarget(int a_direction)
     {
         std::vector<ChatTarget> targets{ ChatTarget{ .channel = Multiplayer::ChatChannel::kGlobal },
             ChatTarget{ .channel = Multiplayer::ChatChannel::kNearby } };
+        if (PartySync::IsInParty())
+        {
+            targets.push_back(ChatTarget{ .channel = Multiplayer::ChatChannel::kParty });
+        }
         players.clear();
         ChatRoster::GetRecentPartners(players, kMaximumCycledPartners);
         // A player picked from the list is not a partner before the first whisper.

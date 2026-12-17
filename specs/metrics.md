@@ -57,6 +57,10 @@ recorder and gives the admin API the store.
   sends no hello before `limits.hello_timeout_seconds` or closes first is
   `no_hello`; an upgrade refused by the pending hello caps (429/503) is
   `joining_busy`.
+- **Hit rejections** are counted the same way (`Recorder.HitRejected`): the
+  hub's reasons from `hub.Hit*` through `Options.OnHitRejected`, and `invalid`
+  (`metrics.HitInvalid`) for a `Hit` that fails validation
+  ([Hits](network.md#hits)). They show inflated hits before open PvP exists.
 - **Samples:** at each whole minute the recorder reads `Gauges` through a probe
   that counts `KindClient` players in the hub and those in the world (one
   `Loop.Call`), `session.Server.Traffic`, and `Loop.Load`. A row keeps the
@@ -70,8 +74,9 @@ recorder and gives the admin API the store.
 ## Storage
 
 `[metrics] database` (default `metrics.db` in the working directory; empty
-keeps it in memory), SQLite in WAL mode with one connection, `user_version` 1;
-`meta.created_at` records when it was made.
+keeps it in memory), SQLite in WAL mode with one connection, `user_version` 2;
+`meta.created_at` records when it was made. A version 1 database gains
+`hit_rejections` when opened.
 
 | Table | Rows |
 | --- | --- |
@@ -80,9 +85,10 @@ keeps it in memory), SQLite in WAL mode with one connection, `user_version` 1;
 | `samples` | One per minute, keyed by the minute it starts |
 | `hourly` | Each hour's sums and maxima over its samples, rewritten with every sample |
 | `refusals` | Count per hour and reason |
+| `hit_rejections` | Count per hour and reason |
 
 Times are Unix milliseconds. Every hour the recorder deletes samples older
-than 14 days, and hourly rows, refusals, and ended connections older than
+than 14 days, and hourly rows, refusals, hit rejections, and ended connections older than
 `[metrics] retention_days` (default 365, at least 1). Players are kept, so a
 returning session is never counted as new.
 
@@ -127,8 +133,9 @@ midnights.
   the range's sample or hourly rows.
 - **Top players:** the 10 longest play times in the range with the latest
   display name and connection count. **Disconnects:** connections that ended
-  in the range by reason. **Refusals:** per reason, a total and counts per
-  coarse bucket.
+  in the range by reason. **Refusals** and **hit rejections**
+  (`hitRejections`): per reason, a total and counts per coarse bucket. The
+  Statistics page does not show hit rejections yet.
 
 The report reads the range's connections into memory (two indexed halves,
 ended after the start and still open) and walks them once in Go, so its cost

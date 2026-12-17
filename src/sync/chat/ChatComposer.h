@@ -23,6 +23,8 @@ namespace ChatSync
 
         [[nodiscard]] const ChatTarget& GetTarget() const { return target; }
         void SetTarget(const ChatTarget& a_target);
+        // The party channel falls back to Nearby once the local player is in no party.
+        void DropStaleTarget();
         void CycleTarget(int a_direction);
 
         void OnEdited();

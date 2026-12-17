@@ -4,6 +4,8 @@
 #include "protocol/ChatMessage.h"
 #include "protocol/EffectState.h"
 #include "protocol/EquipmentState.h"
+#include "protocol/HitState.h"
+#include "protocol/PartyState.h"
 #include "protocol/PeerSlot.h"
 #include "protocol/PlayerInspection.h"
 #include "protocol/PlayerState.h"
@@ -56,6 +58,14 @@ namespace Network::Wire
     [[nodiscard]] std::string EncodeTradePluginReply(const Multiplayer::TradePluginReply& a_reply);
     [[nodiscard]] std::string EncodeTradeAccept(const Multiplayer::TradeAcceptance& a_acceptance);
     [[nodiscard]] std::string EncodeTradeCancel(Multiplayer::TradeID a_trade, Multiplayer::TradeCloseReason a_reason);
+    [[nodiscard]] std::string EncodePartyRequest(Multiplayer::PeerSlot a_slot);
+    [[nodiscard]] std::string EncodePartyAnswer(Multiplayer::PartyInviteID a_invite, bool a_accept);
+    [[nodiscard]] std::string EncodePartyLeave();
+    [[nodiscard]] std::string EncodePartyKick(Multiplayer::SessionID a_session);
+    [[nodiscard]] std::string EncodePartyVitals(std::uint16_t a_health, std::uint32_t a_maximumHealth);
+    [[nodiscard]] std::string EncodePartySettings(bool a_friendlyFire, bool a_sharedWeatherTime);
+    [[nodiscard]] std::string EncodePartyEnvironment(const Multiplayer::PartyEnvironment& a_environment);
+    [[nodiscard]] std::string EncodeHit(const Multiplayer::Hit& a_hit);
 
     struct Welcome
     {
@@ -173,7 +183,8 @@ namespace Network::Wire
 
     using ServerMessage = std::variant<Welcome, ChatResult, Pong, PeerStates, PeerEnter, PeerContext, PeerLeave,
         AnimationAction, PeerAppearance, PeerEquipment, PeerEffects, Multiplayer::ChatMessage, RosterChange, RoleList,
-        NearbyPlayersChange, Multiplayer::PlayerInspection, Multiplayer::TradeEvent>;
+        NearbyPlayersChange, Multiplayer::PlayerInspection, Multiplayer::TradeEvent, Multiplayer::PartyEvent,
+        Multiplayer::Hit>;
 
     class Decoder
     {

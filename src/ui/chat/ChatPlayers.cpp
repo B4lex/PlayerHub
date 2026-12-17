@@ -254,7 +254,7 @@ namespace UI
                     drawList->AddText(nullptr, 0.0F, nameMin, nameColor, name, nameEnd, 0.0F, &nameClip);
                     if (isSpeaking)
                     {
-                        // Ahead of the marks, where the player looks for who is talking.
+                        // Ahead of the filter marks, where the player looks for who is talking.
                         const ImVec2 speakingMin{ marksLeft + style.ItemSpacing.x,
                             std::floor((min.y + max.y - markSize) * 0.5F) };
                         drawList->AddText(markFont, markSize, speakingMin, ImGui::GetColorU32(Theme::GetAccent()),
@@ -263,8 +263,8 @@ namespace UI
                     if (isMuted || isVanished)
                     {
                         const auto markColor = ImGui::GetColorU32(mutedColor);
-                        ImVec2 markMin{ marksLeft + style.ItemSpacing.x + (isSpeaking ? markSpace : 0.0F),
-                            std::floor((min.y + max.y - markSize) * 0.5F) };
+                        const auto filtersLeft = marksLeft + (isSpeaking ? markSpace : 0.0F);
+                        ImVec2 markMin{ filtersLeft + style.ItemSpacing.x, std::floor((min.y + max.y - markSize) * 0.5F) };
                         if (isMuted)
                         {
                             drawList->AddText(markFont, markSize, markMin, markColor, kMutedGlyph);
@@ -274,7 +274,7 @@ namespace UI
                         {
                             drawList->AddText(markFont, markSize, markMin, markColor, kVanishedGlyph);
                         }
-                        if (hovered && ImGui::IsMouseHoveringRect(ImVec2{ marksLeft + (isSpeaking ? markSpace : 0.0F), min.y }, max))
+                        if (hovered && ImGui::IsMouseHoveringRect(ImVec2{ filtersLeft, min.y }, max))
                         {
                             const auto marks = isMuted && isVanished ? Text::ID::kChatMutedAndVanished
                                 : isMuted                            ? Text::ID::kPlayersMuted

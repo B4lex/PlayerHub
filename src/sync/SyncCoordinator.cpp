@@ -1,9 +1,11 @@
 #include "sync/SyncCoordinator.h"
 #include "actor/ActorMovement.h"
+#include "actor/ActorRegistry.h"
 #include "actor/ActorRuntime.h"
 #include "actor/AttackDispatch.h"
 #include "actor/GameplayPolicy.h"
 #include "actor/PrecisionIsolation.h"
+#include "actor/RemoteCollision.h"
 #include "actor/RemoteLights.h"
 #include "network/ServerClient.h"
 #include "runtime/GameThread.h"
@@ -22,6 +24,7 @@
 #include "sync/customanimation/GraphTrace.h"
 #include "sync/death/DeathSync.h"
 #include "sync/effects/EffectSync.h"
+#include "sync/environment/EnvironmentSync.h"
 #include "sync/equipment/EquipmentSync.h"
 #include "sync/furniture/FurnitureSync.h"
 #include "sync/idle/IdleSync.h"
@@ -34,6 +37,8 @@
 #include "sync/skeleton/PoseWindow.h"
 #include "sync/skeleton/SkeletonSync.h"
 #include "sync/voice/VoiceSync.h"
+#include "sync/damage/DamageSync.h"
+#include "sync/party/PartySync.h"
 #include "sync/trade/TradeSync.h"
 #include "sync/unsynced/UnsyncedCells.h"
 #include "sync/voicechat/VoiceChatSync.h"
@@ -217,6 +222,8 @@ namespace SyncCoordinator
 
             PlayerDetails::Accept(changes.inspections);
             TradeSync::QueueNetworkChanges(changes);
+            PartySync::QueueNetworkChanges(changes);
+            DamageSync::QueueNetworkChanges(changes);
         }
 
         void PlayCheckpoints(Peers& a_peers)
@@ -406,6 +413,16 @@ namespace SyncCoordinator
             const auto remote = GetRemoteFrame(a_playerID, a_peer);
             PROFILE_ALLOCATIONS("SyncPeer");
             auto& lifecycle = a_peer.lifecycle;
+            const bool partyMember = PartySync::IsMember(a_playerID);
+            if (lifecycle.actor)
+            {
+                ActorRegistry::SetPartyMember(*lifecycle.actor, partyMember);
+                RemoteCollision::SetSolid(*lifecycle.actor, partyMember);
+            }
+            if (lifecycle.mount)
+            {
+                RemoteCollision::SetSolid(lifecycle.mount->actor, partyMember);
+            }
 
             // An unsynced cell holds nobody else, so its peers are treated as elsewhere.
             const bool isInLocalSpace
@@ -585,8 +602,11 @@ namespace SyncCoordinator
         ServePlayerDetails(s_peers);
         PlayCheckpoints(s_peers);
         ActorLifecycle::RefillSpawnAllowance(a_delta);
+        PartySync::Sync(a_player, a_delta);
+        EnvironmentSync::Sync(a_player, a_delta);
         if (!a_player)
         {
+            DamageSync::Sync(s_peers, nullptr, false, a_delta);
             (void)UnsyncedCells::UpdateLocal(nullptr);
             VoiceChatSync::UpdateLocal(nullptr, false);
             return;
@@ -596,6 +616,7 @@ namespace SyncCoordinator
         OpenActivatedPlayerMenu(s_peers);
         const bool inWorld = PresenceSync::SyncPresence(LocalFrame{ .player = *a_player });
         VoiceChatSync::UpdateLocal(a_player, inWorld);
+        DamageSync::Sync(s_peers, a_player, inWorld, a_delta);
         if (inWorld)
         {
             SyncLocalPlayer(*a_player, a_delta);

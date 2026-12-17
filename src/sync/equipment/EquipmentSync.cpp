@@ -469,7 +469,7 @@ namespace EquipmentSync
                 = !a_entry->enchantment.IsEmpty() || !a_entry->castingArt.IsEmpty() || !a_entry->castingLight.IsEmpty();
             if (weapon && weapon->IsStaff() && castingStaff)
             {
-                const auto staffResolution = SpellStandIn::ResolveStaff(*a_entry);
+                const auto staffResolution = SpellStandIn::ResolveStaff(*a_entry, a_nativeSpell);
                 logCastDrop(a_entry->enchantment, std::format("{}Staff", a_slot), staffResolution);
                 hand.staffSpell = staffResolution.spell;
             }
@@ -489,10 +489,10 @@ namespace EquipmentSync
             a_remote.handsDeferred = false;
         }
 
-        void EnsureResolved(RemoteState& a_remote, Multiplayer::PeerSlot a_playerID)
+        void EnsureResolved(RemoteState& a_remote, Multiplayer::PeerSlot a_playerID, bool a_partyMember)
         {
             const auto revision = a_remote.latest ? a_remote.latest->revision : 0;
-            const bool nativeSpells = GameplayPolicy::ShowsSpellEffects();
+            const bool nativeSpells = GameplayPolicy::ShowsSpellEffects(a_partyMember);
             if (a_remote.resolved && a_remote.resolvedRevision == revision
                 && a_remote.resolvedNativeSpells == nativeSpells)
             {
@@ -569,10 +569,10 @@ namespace EquipmentSync
                     a_remote.sentNonPlayableArmor.push_back(armor);
                 }
             }
-            a_remote.rightHand
-                = ResolveHandEntry(a_playerID, revision, "rightHand", equipment.rightHand, equipment.defaultOutfit);
-            a_remote.leftHand
-                = ResolveHandEntry(a_playerID, revision, "leftHand", equipment.leftHand, equipment.defaultOutfit);
+            a_remote.rightHand = ResolveHandEntry(
+                a_playerID, revision, "rightHand", equipment.rightHand, equipment.defaultOutfit, nativeSpells);
+            a_remote.leftHand = ResolveHandEntry(
+                a_playerID, revision, "leftHand", equipment.leftHand, equipment.defaultOutfit, nativeSpells);
             if (a_remote.rightHand.twoHanded && a_remote.leftHand.object)
             {
                 logs::warn(
@@ -1008,7 +1008,7 @@ namespace EquipmentSync
         PLUGIN_TIME_STAGE("Equipment");
         PROFILE_ALLOCATIONS("remote equipment");
         const float delta = FrameTime::Clamp(a_delta);
-        EnsureResolved(a_remote, a_playerID);
+        EnsureResolved(a_remote, a_playerID, a_remoteActor.partyMember);
         if (a_remote.handsMatch || a_remote.exhausted)
         {
             a_remote.handsUnsettledElapsed = 0.0F;
@@ -1311,7 +1311,7 @@ namespace EquipmentSync
         {
             return;
         }
-        EnsureResolved(a_remote, a_playerID);
+        EnsureResolved(a_remote, a_playerID, a_remoteActor.partyMember);
         auto actorPtr = a_remoteActor.handle.get();
         auto* actor = actorPtr.get();
         if (!actor || !a_remoteActor.ready || !actor->Is3DLoaded())

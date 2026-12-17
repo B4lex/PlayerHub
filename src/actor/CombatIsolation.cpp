@@ -2,6 +2,9 @@
 #include "actor/ActorConstants.h"
 #include "actor/ActorRegistry.h"
 #include "actor/GameplayPolicy.h"
+#include "actor/HitApplication.h"
+#include "actor/HitCapture.h"
+#include "actor/SpellIsolation.h"
 #include "runtime/CodeDetour.h"
 #include "runtime/Profiling.h"
 
@@ -66,8 +69,8 @@ namespace CombatIsolation
 
         // A hit on a remote actor never lands, since its health is a replica, and
         // neither does a remote actor's weapon hit. Its spell's hit lands only where
-        // the [Gameplay] isolation of its source allows.
-        bool IsIsolatedHit(const RE::Actor* a_aggressor, const RE::TESObjectREFR* a_target,
+        // GameplayPolicy lets its source reach the local world and the target.
+        bool IsIsolatedHit(const RE::Actor* a_aggressor, RE::TESObjectREFR* a_target,
             const RE::Projectile* a_projectile, std::string_view a_path)
         {
             PROFILE_HOOK(s_hitProfile);
@@ -78,7 +81,8 @@ namespace CombatIsolation
             }
             using GameplayPolicy::Source;
             const auto source = a_projectile ? GameplayPolicy::Classify(*a_projectile) : Source::kAttack;
-            if (!remoteTarget && GameplayPolicy::MayAffectWorld(source))
+            if (!remoteTarget && GameplayPolicy::MayAffectWorld(source, a_aggressor)
+                && GameplayPolicy::MayReach(source, a_target))
             {
                 return false;
             }
@@ -255,12 +259,24 @@ namespace CombatIsolation
         // The actor hit (ID 38627): builds HitData for the aggressor and applies
         // damage, stagger, hit effects, and the target's hit event. The melee hit frame
         // (+0x40A sweep, +0x45A primary target) and the projectile impact
-        // (ID 44218 + 0x90) call it, and Precision calls it directly.
+        // (ID 44218 + 0x90) call it, and Precision calls it directly. A party hit and a
+        // party member's hit on the local player run natively.
         struct ActorHitHook
         {
             static void Thunk(
                 RE::Actor* a_aggressor, RE::TESObjectREFR* a_target, RE::Projectile* a_projectile, bool a_leftHand)
             {
+                if (HitApplication::IsNetworkHit(a_aggressor, a_target))
+                {
+                    _original(a_aggressor, a_target, a_projectile, a_leftHand);
+                    return;
+                }
+                if (HitCapture::Begin(a_aggressor, a_target, a_projectile))
+                {
+                    _original(a_aggressor, a_target, a_projectile, a_leftHand);
+                    HitCapture::End();
+                    return;
+                }
                 if (IsIsolatedHit(a_aggressor, a_target, a_projectile, a_projectile ? "ProjectileHit" : "ActorHit"))
                 {
                     return;
@@ -291,6 +307,10 @@ namespace CombatIsolation
                         logs::debug("Suppressed knock of remote actor: actor={:08X} magnitude={:.2f} count={}",
                             a_actor->GetFormID(), a_magnitude, count);
                     }
+                    return;
+                }
+                if (a_actor && !SpellIsolation::MayKnock(*a_actor))
+                {
                     return;
                 }
                 PROFILE_HOOK_ORIGINAL(_original(a_process, a_actor, a_location, a_magnitude));

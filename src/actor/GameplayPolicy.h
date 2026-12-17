@@ -7,10 +7,12 @@
 namespace GameplayPolicy
 {
     // What a remote actor's effect or hit comes from, which picks the [Gameplay]
-    // setting that governs it.
+    // setting that governs it and whether it may reach the local world.
     enum class Source : std::uint8_t
     {
         kSpell,
+        // A spell that restores health and does no harm (IsHeal).
+        kHeal,
         kShout,
         kAttack,
     };
@@ -18,9 +20,16 @@ namespace GameplayPolicy
     // Main loop only. The queries below are safe from any thread.
     void Update();
 
-    [[nodiscard]] bool ShowsSpellEffects();
-    [[nodiscard]] bool ShowsShoutEffects();
-    [[nodiscard]] bool DisablesCollision();
+    // Whether a remote player's spells, or shouts and powers, cast natively. A party member's
+    // always do; the [Gameplay] settings choose for everyone else.
+    [[nodiscard]] bool ShowsSpellEffects(bool a_partyMember);
+    [[nodiscard]] bool ShowsSpellEffects(const RE::Actor* a_actor);
+    [[nodiscard]] bool ShowsShoutEffects(const RE::Actor* a_actor);
+
+    // An effect that restores health: a beneficial value modifier on health.
+    [[nodiscard]] bool IsHealEffect(const RE::EffectSetting& a_effect);
+    // A spell, staff, or scroll with a heal effect and no hostile or detrimental one.
+    [[nodiscard]] bool IsHeal(const RE::MagicItem* a_item);
 
     [[nodiscard]] Source Classify(const RE::MagicItem* a_item);
     [[nodiscard]] Source Classify(const RE::Projectile& a_projectile);
@@ -29,8 +38,13 @@ namespace GameplayPolicy
     // explosion, or hazard.
     [[nodiscard]] Source Classify(RE::TESObjectREFR& a_source);
 
-    // Whether a remote source may act on the local world, the player included.
-    [[nodiscard]] bool MayAffectWorld(Source a_source);
+    // Whether a remote actor's source may act on the local world, the player included:
+    // a party member's spell or shout while friendly fire is on, and its heal always.
+    [[nodiscard]] bool MayAffectWorld(Source a_source, const RE::Actor* a_actor);
+    // Whether a source that may act on the local world may act on this target: a heal only
+    // the local player and remote actors, anything else all but a local actor that is not
+    // hostile to the player.
+    [[nodiscard]] bool MayReach(Source a_source, RE::TESObjectREFR* a_target);
     // Whether a native spell fire of a remote actor shows what the spell does.
-    [[nodiscard]] bool ShowsNativeFire(const RE::MagicItem* a_spell);
+    [[nodiscard]] bool ShowsNativeFire(const RE::MagicItem* a_spell, const RE::Actor* a_actor);
 }

@@ -1,10 +1,11 @@
 #include "actor/SurvivalPolicy.h"
 #include "actor/ActorConstants.h"
+#include "actor/ActorHealth.h"
 #include "actor/ActorRegistry.h"
+#include "actor/HitCapture.h"
 #include "runtime/Profiling.h"
 
 #include <atomic>
-#include <cmath>
 #include <memory>
 #include <string_view>
 #include <utility>
@@ -129,6 +130,10 @@ namespace SurvivalPolicy
                 }
 
                 auto* actor = a_event->target->As<RE::Actor>();
+                if (ActorRegistry::ConsumePartyHitMark(actor))
+                {
+                    return RE::BSEventNotifyControl::kContinue;
+                }
                 const auto [actorHandle, requestCount] = ActorRegistry::RequestHitObservation(actor);
                 if (requestCount != 0 && ShouldLogOccurrence(requestCount))
                 {
@@ -196,8 +201,14 @@ namespace SurvivalPolicy
                 const auto [actorHandle, blockedEffectCount] = BlockMagicEffect(a_target, a_targetData);
                 if (blockedEffectCount == 0)
                 {
-                    return PROFILE_HOOK_ORIGINAL(_original(a_target, a_targetData));
+                    const bool added = PROFILE_HOOK_ORIGINAL(_original(a_target, a_targetData));
+                    if (added && a_target)
+                    {
+                        HitCapture::CaptureHealEffect(*a_target, a_targetData);
+                    }
+                    return added;
                 }
+                HitCapture::CaptureSpellEffect(*a_target, a_targetData);
 
                 if (ShouldLogOccurrence(blockedEffectCount))
                 {
@@ -341,7 +352,7 @@ namespace SurvivalPolicy
             }
         }
 
-        void EnforceRemoteActorSurvival(RE::Actor& a_actor)
+        void EnforceRemoteActorSurvival(RE::Actor& a_actor, const ActorHealth::Target& a_health)
         {
             auto& runtimeData = a_actor.GetActorRuntimeData();
             runtimeData.boolFlags.set(RE::Actor::BOOL_FLAGS::kEssential, RE::Actor::BOOL_FLAGS::kProtected);
@@ -367,16 +378,9 @@ namespace SurvivalPolicy
                     break;
             }
 
-            auto* actorValueOwner = a_actor.AsActorValueOwner();
-            const float currentHealth
-                = actorValueOwner ? actorValueOwner->GetActorValue(RE::ActorValue::kHealth) : 0.0F;
-            const float maximumHealth = a_actor.GetActorValueMax(RE::ActorValue::kHealth);
-            const float missingHealth = maximumHealth - currentHealth;
-            const bool restoredHealth = actorValueOwner && std::isfinite(missingHealth) && missingHealth > 0.0F;
-            if (restoredHealth)
-            {
-                actorValueOwner->RestoreActorValue(RE::ActorValue::kHealth, missingHealth);
-            }
+            // A drop back to the share undoes regeneration and is not an intervention.
+            const auto health = ActorHealth::HoldTarget(a_actor, a_health);
+            const bool restoredHealth = health.change > 0.0F;
 
             if (recoveredLifeState || restoredHealth)
             {
@@ -394,7 +398,7 @@ namespace SurvivalPolicy
                         "Reasserted remote actor survival state: actor={:08X} previousLifeState={} "
                         "health={:.3f}/{:.3f} resurrected={} observationRequest={}",
                         actorHandle, static_cast<std::underlying_type_t<RE::ACTOR_LIFE_STATE>>(previousLifeState),
-                        currentHealth, maximumHealth, recoveredLifeState, observationRequestCount);
+                        health.before, health.maximum, recoveredLifeState, observationRequestCount);
                 }
             }
         }
@@ -494,7 +498,7 @@ namespace SurvivalPolicy
         logs::debug("Registered remote-replica hit and magic observation event sinks");
     }
 
-    void ApplyRemoteReplicaPolicy(RE::Actor& a_actor)
+    void ApplyRemoteReplicaPolicy(RE::Actor& a_actor, const ActorHealth::Target& a_health)
     {
         PROFILE_FUNCTION();
         // This reference-local flag reduces normal friendly-hit presentation.
@@ -504,7 +508,7 @@ namespace SurvivalPolicy
         // The hostility decision treats a player teammate as the player, so every
         // enemy of the local player would also attack the remote actor.
         a_actor.GetActorRuntimeData().boolBits.reset(RE::Actor::BOOL_BITS::kPlayerTeammate);
-        EnforceRemoteActorSurvival(a_actor);
+        EnforceRemoteActorSurvival(a_actor, a_health);
         const auto dispelledEffects = DispelSuppressedMagicEffects(a_actor);
         if (dispelledEffects != 0)
         {

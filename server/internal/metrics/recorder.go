@@ -37,6 +37,9 @@ const (
 	RefusedServerError        = "server_error"
 )
 
+// A hit that failed validation; the hub's reasons are hub.Hit*.
+const HitInvalid = "invalid"
+
 // Gauges are read once a sample. Counters are totals since the server started.
 type Gauges struct {
 	Players, InWorld  int
@@ -72,8 +75,9 @@ type Recorder struct {
 	events  chan event
 	dropped atomic.Uint64
 
-	mu       sync.Mutex
-	refusals map[string]int
+	mu            sync.Mutex
+	refusals      map[string]int
+	hitRejections map[string]int
 }
 
 func NewRecorder(store *Store, log *slog.Logger) (*Recorder, error) {
@@ -88,7 +92,8 @@ func NewRecorder(store *Store, log *slog.Logger) (*Recorder, error) {
 	if err != nil {
 		return nil, err
 	}
-	r := &Recorder{store: store, log: log, events: make(chan event, eventQueue), refusals: make(map[string]int)}
+	r := &Recorder{store: store, log: log, events: make(chan event, eventQueue), refusals: make(map[string]int),
+		hitRejections: make(map[string]int)}
 	r.nextID.Store(last)
 	return r, nil
 }
@@ -119,6 +124,16 @@ func (r *Recorder) Refused(reason string) {
 	r.mu.Unlock()
 }
 
+// HitRejected counts a hit the server dropped, so inflated hits show before open PvP exists.
+func (r *Recorder) HitRejected(reason string) {
+	if r == nil {
+		return
+	}
+	r.mu.Lock()
+	r.hitRejections[reason]++
+	r.mu.Unlock()
+}
+
 func (r *Recorder) queue(e event) {
 	select {
 	case r.events <- e:
@@ -146,8 +161,8 @@ func (r *Recorder) Run(ctx context.Context, probe func() (Gauges, bool)) {
 			now := time.Now()
 			if current, ok := probe(); ok && now.Sub(windowStart) >= minimumSampleWidth {
 				r.sample(windowStart, now, baseline, current)
-			} else if err := r.store.addRefusals(now, r.takeRefusals()); err != nil {
-				r.log.Error("cannot write the refusals", "error", err)
+			} else if err := r.store.addTallies(now, r.takeTallies()); err != nil {
+				r.log.Error("cannot write the refusals and hit rejections", "error", err)
 			}
 			if err := r.store.closeOpen(time.Now(), ReasonServerStopped); err != nil {
 				r.log.Error("cannot end the open connections in the metrics database", "error", err)
@@ -203,16 +218,16 @@ func (r *Recorder) write(pending []event) []event {
 	return pending[:0]
 }
 
-func (r *Recorder) takeRefusals() map[string]int {
+func (r *Recorder) takeTallies() tallies {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	refusals := r.refusals
-	r.refusals = make(map[string]int)
-	return refusals
+	t := tallies{refusals: r.refusals, hitRejections: r.hitRejections}
+	r.refusals, r.hitRejections = make(map[string]int), make(map[string]int)
+	return t
 }
 
 func (r *Recorder) sample(from, to time.Time, previous, current Gauges) {
-	refusals := r.takeRefusals()
+	counts := r.takeTallies()
 	v := sample{
 		// The window starts at most a few milliseconds after its minute.
 		at:       from.Truncate(sampleInterval),
@@ -224,7 +239,7 @@ func (r *Recorder) sample(from, to time.Time, previous, current Gauges) {
 		busyMs:   float64(current.LoopBusy-previous.LoopBusy) / float64(time.Millisecond),
 		worstMs:  float64(current.LoopWorst) / float64(time.Millisecond),
 	}
-	if err := r.store.writeSample(v, refusals); err != nil {
+	if err := r.store.writeSample(v, counts); err != nil {
 		r.log.Error("cannot write the metrics sample", "error", err)
 	}
 }

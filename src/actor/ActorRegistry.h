@@ -57,6 +57,12 @@ namespace ActorRegistry
     [[nodiscard]] std::optional<FlightChannels> GetFlightChannels(const RE::Actor* a_actor);
     void SetNetworkPlaced(const RemoteActor& a_remote, bool a_networkPlaced);
     [[nodiscard]] bool IsNetworkPlaced(const RE::Actor* a_actor);
+    // Also stores it on the remote actor for its next registration.
+    void SetPartyMember(RemoteActor& a_remote, bool a_member);
+    [[nodiscard]] bool IsPartyMember(const RE::Actor* a_actor);
+    void SetSolid(const RemoteActor& a_remote, bool a_solid);
+    // A remote actor the local player and other characters pass through.
+    [[nodiscard]] bool IsPassable(const RE::Actor* a_actor);
     // Scales the actor's polled weapon speeds while its attacks catch up with the
     // source; 1 leaves them to Skyrim.
     void SetAttackSpeedScale(const RemoteActor& a_remote, float a_scale);
@@ -65,6 +71,9 @@ namespace ActorRegistry
     [[nodiscard]] std::optional<float> GetAuthoritativeSpeed(const RE::Actor* a_actor);
     void SetLookPitch(const RemoteActor& a_remote, float a_pitch);
     [[nodiscard]] std::optional<float> GetLookPitch(const RE::Actor* a_actor);
+    // The actor the source's Target Actor spell targets: the local player or another remote actor.
+    void SetCastTarget(const RemoteActor& a_remote, RE::ObjectRefHandle a_target);
+    [[nodiscard]] RE::ObjectRefHandle GetCastTarget(const RE::Actor* a_actor);
 
     struct GraphInput
     {
@@ -107,6 +116,9 @@ namespace ActorRegistry
     [[nodiscard]] std::pair<std::uint32_t, std::uint32_t> BlockHealthActorValueDamage(
         const RE::ActorValueOwner* a_actorValueOwner);
     std::pair<std::uint32_t, std::uint32_t> RequestHitObservation(const RE::Actor* a_actor);
+    // A party hit's TESHitEvent on the stand-in, which its own reaction does not follow.
+    void MarkPartyHit(const RE::Actor* a_actor);
+    [[nodiscard]] bool ConsumePartyHitMark(const RE::Actor* a_actor);
     [[nodiscard]] std::pair<std::uint32_t, std::uint32_t> RecordCombatSanitization(const RE::Actor& a_actor);
 
     [[nodiscard]] std::uint32_t ConsumeHitObservations(const RemoteActor& a_remote);

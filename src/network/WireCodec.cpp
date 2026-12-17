@@ -11,6 +11,7 @@
 #include <limits>
 #include <memory>
 #include <numeric>
+#include <span>
 #include <type_traits>
 
 namespace Network::Wire
@@ -65,8 +66,30 @@ namespace Network::Wire
         static_assert(static_cast<int>(Multiplayer::FlyState::kHovering) == playerhub_v1_FlyState_FLY_STATE_HOVERING);
         static_assert(static_cast<int>(Multiplayer::kMaximumWingState) == playerhub_v1_WingState_WING_STATE_FEATHERING);
         static_assert(static_cast<int>(Multiplayer::WingState::kGliding) == playerhub_v1_WingState_WING_STATE_GLIDING);
-        static_assert(static_cast<int>(Multiplayer::ChatRejection::kUnknownRecipient)
-            == playerhub_v1_ChatRejection_CHAT_REJECTION_UNKNOWN_RECIPIENT);
+        static_assert(static_cast<int>(Multiplayer::ChatRejection::kNotInParty)
+            == playerhub_v1_ChatRejection_CHAT_REJECTION_NOT_IN_PARTY);
+        static_assert(static_cast<int>(Multiplayer::PartyInviteCloseReason::kDisconnected)
+            == playerhub_v1_PartyInviteCloseReason_PARTY_INVITE_CLOSE_REASON_DISCONNECTED);
+        static_assert(static_cast<int>(Multiplayer::PartyChange::kDisbanded)
+            == playerhub_v1_PartyChange_PARTY_CHANGE_DISBANDED);
+        static_assert(Multiplayer::kMaximumPartyMembers
+            == sizeof(playerhub_v1_PartyState::members) / sizeof(playerhub_v1_PartyMember));
+        static_assert(static_cast<int>(Multiplayer::FriendlyFire::kOn) == playerhub_v1_FriendlyFire_FRIENDLY_FIRE_ON);
+        static_assert(static_cast<int>(Multiplayer::HitKind::kHeal) == playerhub_v1_HitKind_HIT_KIND_HEAL);
+        static_assert(static_cast<int>(Multiplayer::HitBasis::kAttackerBaseHit)
+            == playerhub_v1_HitBasis_HIT_BASIS_ATTACKER_BASE_HIT);
+        static_assert(static_cast<int>(Multiplayer::HitEffectType::kHealth)
+            == playerhub_v1_HitEffectType_HIT_EFFECT_TYPE_HEALTH);
+        static_assert(Multiplayer::HitFlags::kPowerAttack == playerhub_v1_HitFlag_HIT_FLAG_POWER_ATTACK);
+        static_assert(Multiplayer::HitFlags::kLeftHand == playerhub_v1_HitFlag_HIT_FLAG_LEFT_HAND);
+        static_assert(Multiplayer::HitFlags::kTimedBash == playerhub_v1_HitFlag_HIT_FLAG_TIMED_BASH);
+        static_assert(Multiplayer::HitFlags::kCritical == playerhub_v1_HitFlag_HIT_FLAG_CRITICAL);
+        static_assert(Multiplayer::HitFlags::kSneak == playerhub_v1_HitFlag_HIT_FLAG_SNEAK);
+        static_assert(Multiplayer::kMaximumHitEffects
+            == sizeof(playerhub_v1_Hit::effects) / sizeof(playerhub_v1_HitEffect));
+        static_assert(Multiplayer::kMaximumHitItems == sizeof(playerhub_v1_Hit::items) / sizeof(playerhub_v1_HitItem));
+        static_assert(Multiplayer::kMaximumItemEffects
+            == sizeof(playerhub_v1_HitItem::effects) / sizeof(playerhub_v1_ItemEffect));
 
         // The generated ClientMessage union is large, so the envelope is written by hand.
         std::string EncodeClientMessage(pb_size_t a_tag, const pb_msgdesc_t* a_fields, const void* a_value)
@@ -128,6 +151,33 @@ namespace Network::Wire
             }
         }
 
+        template <std::size_t N>
+        bool WriteItemEffects(std::span<const Multiplayer::ItemEffect> a_effects, pb_size_t& a_count,
+            playerhub_v1_ItemEffect (&a_result)[N])
+        {
+            if (a_effects.size() > N)
+            {
+                return false;
+            }
+            a_count = static_cast<pb_size_t>(a_effects.size());
+            for (std::size_t i = 0; i < a_effects.size(); ++i)
+            {
+                const auto& effect = a_effects[i];
+                auto& result = a_result[i];
+                result = playerhub_v1_ItemEffect_init_zero;
+                result.has_effect = true;
+                result.magnitude = effect.magnitude;
+                result.area = effect.area;
+                result.duration = effect.duration;
+                result.cost = effect.cost;
+                if (!WriteFormReference(effect.effect, result.effect))
+                {
+                    return false;
+                }
+            }
+            return true;
+        }
+
         bool WriteHand(const Multiplayer::EquipmentHand& a_hand, playerhub_v1_Hand& a_result)
         {
             a_result.kind = WriteHandKind(a_hand.kind);
@@ -157,6 +207,25 @@ namespace Network::Wire
         {
             a_result = {};
             return !a_has || ReadFormReference(a_reference, a_result);
+        }
+
+        bool ReadItemEffects(
+            const playerhub_v1_ItemEffect* a_effects, pb_size_t a_count, std::vector<Multiplayer::ItemEffect>& a_result)
+        {
+            a_result.clear();
+            for (pb_size_t i = 0; i < a_count; ++i)
+            {
+                const auto& effect = a_effects[i];
+                auto& read = a_result.emplace_back(Multiplayer::ItemEffect{ .magnitude = effect.magnitude,
+                    .area = effect.area,
+                    .duration = effect.duration,
+                    .cost = effect.cost });
+                if (!effect.has_effect || !ReadFormReference(effect.effect, read.effect))
+                {
+                    return false;
+                }
+            }
+            return true;
         }
 
         bool ReadColor(const playerhub_v1_Color& a_color, Multiplayer::AppearanceColor& a_result)
@@ -205,6 +274,7 @@ namespace Network::Wire
                 .heading = a_checkpoint.heading,
                 .pitch = a_checkpoint.pitch,
                 .lookPitch = a_checkpoint.look_pitch,
+                .castTarget = a_checkpoint.cast_target,
                 .speed = a_checkpoint.speed,
                 .direction = a_checkpoint.direction,
                 .flags = a_checkpoint.flags,
@@ -685,6 +755,165 @@ namespace Network::Wire
                 && Multiplayer::IsValidAppearanceName(a_result.name);
         }
 
+        // A member's identity, whose slot is 0 while it is disconnected.
+        bool ReadPartyMember(const playerhub_v1_PartyMember& a_member, Multiplayer::PartyMember& a_result)
+        {
+            const auto& identity = a_member.player;
+            a_result = Multiplayer::PartyMember{ .player = Multiplayer::PlayerIdentity{ .playerID = identity.slot,
+                                                     .name = identity.name,
+                                                     .session = identity.session_id,
+                                                     .role = identity.role },
+                .health = static_cast<std::uint16_t>(
+                    (std::min)(a_member.health, static_cast<std::uint32_t>(Multiplayer::kMaximumPartyHealth))),
+                .maximumHealth = a_member.maximum_health,
+                .level = static_cast<std::uint16_t>(a_member.level) };
+            return a_member.has_player && identity.session_id != 0 && !a_result.player.name.empty()
+                && ReadOptionalFormReference(a_member.has_race, a_member.race, a_result.race)
+                && Multiplayer::IsValidAppearanceName(a_result.player.name)
+                && a_member.health <= Multiplayer::kMaximumPartyHealth
+                && a_member.maximum_health <= Multiplayer::kMaximumHealthPoints
+                && a_member.level <= (std::numeric_limits<std::uint16_t>::max)();
+        }
+
+        std::expected<ServerMessage, std::string> ReadPartyState(const playerhub_v1_PartyState& a_state)
+        {
+            if (a_state.change > playerhub_v1_PartyChange_PARTY_CHANGE_DISBANDED
+                || a_state.change < playerhub_v1_PartyChange_PARTY_CHANGE_NONE)
+            {
+                return std::unexpected("party state change");
+            }
+            if (a_state.friendly_fire < playerhub_v1_FriendlyFire_FRIENDLY_FIRE_UNAVAILABLE
+                || a_state.friendly_fire > playerhub_v1_FriendlyFire_FRIENDLY_FIRE_ON)
+            {
+                return std::unexpected("party state friendly fire");
+            }
+            Multiplayer::PartyState result{ .id = a_state.party_id,
+                .leader = a_state.leader,
+                .change = static_cast<Multiplayer::PartyChange>(a_state.change),
+                .subject = a_state.subject,
+                .friendlyFire = static_cast<Multiplayer::FriendlyFire>(a_state.friendly_fire),
+                .sharedWeatherTime = a_state.shared_weather_time };
+            if (result.id == 0)
+            {
+                if (a_state.members_count != 0 || a_state.leader != 0)
+                {
+                    return std::unexpected("party state without a party");
+                }
+                return Multiplayer::PartyEvent{ std::move(result) };
+            }
+            if (a_state.members_count < 2 || a_state.members_count > Multiplayer::kMaximumPartyMembers)
+            {
+                return std::unexpected("party state member count");
+            }
+            result.members.resize(a_state.members_count);
+            for (pb_size_t i = 0; i < a_state.members_count; ++i)
+            {
+                if (!ReadPartyMember(a_state.members[i], result.members[i]))
+                {
+                    return std::unexpected("party state member");
+                }
+                for (pb_size_t j = 0; j < i; ++j)
+                {
+                    if (result.members[j].player.session == result.members[i].player.session)
+                    {
+                        return std::unexpected("party state repeated member");
+                    }
+                }
+            }
+            if (result.members.front().player.session != result.leader)
+            {
+                return std::unexpected("party state leader");
+            }
+            return Multiplayer::PartyEvent{ std::move(result) };
+        }
+
+        // A received hit: the attacker's session and the server's age.
+        std::expected<ServerMessage, std::string> ReadHit(const playerhub_v1_Hit& a_hit)
+        {
+            const auto maximumShare = Multiplayer::QuantizeHitShare(Multiplayer::kMaximumHitShare);
+            if (a_hit.sequence == 0 || a_hit.which_target != playerhub_v1_Hit_session_id_tag
+                || a_hit.target.session_id == 0 || a_hit.kind < playerhub_v1_HitKind_HIT_KIND_MELEE
+                || a_hit.kind > playerhub_v1_HitKind_HIT_KIND_HEAL
+                || a_hit.basis < playerhub_v1_HitBasis_HIT_BASIS_REFERENCE_HEALTH
+                || a_hit.basis > playerhub_v1_HitBasis_HIT_BASIS_ATTACKER_BASE_HIT
+                || (a_hit.flags & ~Multiplayer::HitFlags::kKnown) != 0 || a_hit.physical > maximumShare
+                || a_hit.stagger > Multiplayer::QuantizeHitStagger(Multiplayer::kMaximumHitStagger)
+                || a_hit.weapon_type > Multiplayer::kMaximumHitWeaponType)
+            {
+                return std::unexpected("hit");
+            }
+            Multiplayer::Hit result{ .sequence = a_hit.sequence,
+                .session = a_hit.target.session_id,
+                .kind = static_cast<Multiplayer::HitKind>(a_hit.kind),
+                .flags = a_hit.flags,
+                .basis = static_cast<Multiplayer::HitBasis>(a_hit.basis),
+                .physical = Multiplayer::DequantizeHitShare(a_hit.physical),
+                .effectCount = static_cast<std::uint8_t>(a_hit.effects_count),
+                .stagger = Multiplayer::DequantizeHitStagger(a_hit.stagger),
+                .weaponType = static_cast<std::uint8_t>(a_hit.weapon_type),
+                .ageSeconds = static_cast<float>(a_hit.age_ms) / 1000.0F };
+            for (pb_size_t i = 0; i < a_hit.effects_count; ++i)
+            {
+                const auto& effect = a_hit.effects[i];
+                if (effect.type < playerhub_v1_HitEffectType_HIT_EFFECT_TYPE_FIRE
+                    || effect.type > playerhub_v1_HitEffectType_HIT_EFFECT_TYPE_HEALTH || effect.amount == 0
+                    || effect.amount > maximumShare
+                    || effect.duration_ms > static_cast<std::uint32_t>(Multiplayer::kMaximumHitEffectSeconds * 1000.0F)
+                    || (a_hit.kind == playerhub_v1_HitKind_HIT_KIND_HEAL
+                        && effect.type != playerhub_v1_HitEffectType_HIT_EFFECT_TYPE_HEALTH))
+                {
+                    return std::unexpected("hit effect");
+                }
+                result.effects[i] = Multiplayer::HitEffect{ .type = static_cast<Multiplayer::HitEffectType>(effect.type),
+                    .share = Multiplayer::DequantizeHitShare(effect.amount),
+                    .durationSeconds = static_cast<float>(effect.duration_ms) / 1000.0F };
+            }
+            if (a_hit.has_weapon)
+            {
+                Multiplayer::FormReference weapon;
+                if (!ReadFormReference(a_hit.weapon, weapon))
+                {
+                    return std::unexpected("hit weapon");
+                }
+                result.weapon = std::move(weapon);
+            }
+            if (a_hit.items_count != 0
+                && a_hit.kind != playerhub_v1_HitKind_HIT_KIND_MELEE && a_hit.kind != playerhub_v1_HitKind_HIT_KIND_ARROW)
+            {
+                return std::unexpected("hit items");
+            }
+            for (pb_size_t i = 0; i < a_hit.items_count; ++i)
+            {
+                const auto& item = a_hit.items[i];
+                auto& read = result.items.emplace_back(Multiplayer::HitItem{ .poison = item.poison });
+                if (!ReadOptionalFormReference(item.has_item, item.item, read.item))
+                {
+                    return std::unexpected("hit item");
+                }
+                if (!ReadItemEffects(item.effects, item.effects_count, read.effects))
+                {
+                    return std::unexpected("hit item effect");
+                }
+                if (!Multiplayer::IsValidHitItem(read))
+                {
+                    return std::unexpected("hit item");
+                }
+            }
+            return result;
+        }
+
+        bool WriteHitItem(const Multiplayer::HitItem& a_item, playerhub_v1_HitItem& a_result)
+        {
+            if (!Multiplayer::IsValidHitItem(a_item))
+            {
+                return false;
+            }
+            a_result = playerhub_v1_HitItem_init_zero;
+            a_result.poison = a_item.poison;
+            return WriteOptionalFormReference(a_item.item, a_result.has_item, a_result.item)
+                && WriteItemEffects(a_item.effects, a_result.effects_count, a_result.effects);
+        }
+
         std::optional<Multiplayer::ChatChannel> ReadChatChannel(playerhub_v1_ChatChannel a_channel)
         {
             switch (a_channel)
@@ -695,6 +924,8 @@ namespace Network::Wire
                     return Multiplayer::ChatChannel::kNearby;
                 case playerhub_v1_ChatChannel_CHAT_CHANNEL_WHISPER:
                     return Multiplayer::ChatChannel::kWhisper;
+                case playerhub_v1_ChatChannel_CHAT_CHANNEL_PARTY:
+                    return Multiplayer::ChatChannel::kParty;
             }
             return std::nullopt;
         }
@@ -707,6 +938,8 @@ namespace Network::Wire
                     return playerhub_v1_ChatChannel_CHAT_CHANNEL_NEARBY;
                 case Multiplayer::ChatChannel::kWhisper:
                     return playerhub_v1_ChatChannel_CHAT_CHANNEL_WHISPER;
+                case Multiplayer::ChatChannel::kParty:
+                    return playerhub_v1_ChatChannel_CHAT_CHANNEL_PARTY;
                 case Multiplayer::ChatChannel::kGlobal:
                     break;
             }
@@ -1211,7 +1444,8 @@ namespace Network::Wire
             .direction = a_checkpoint.direction,
             .flags = a_checkpoint.flags,
             .time = a_checkpoint.time,
-            .look_pitch = a_checkpoint.lookPitch };
+            .look_pitch = a_checkpoint.lookPitch,
+            .cast_target = a_checkpoint.castTarget };
         checkpoint.skeleton.size = a_checkpoint.skeleton.size;
         std::copy_n(a_checkpoint.skeleton.bytes.begin(), a_checkpoint.skeleton.size, checkpoint.skeleton.bytes);
         checkpoint.face.size = a_checkpoint.face.size;
@@ -1529,6 +1763,106 @@ namespace Network::Wire
     {
         playerhub_v1_Inspect inspect{ a_slot };
         return EncodeClientMessage(playerhub_v1_ClientMessage_inspect_tag, playerhub_v1_Inspect_fields, &inspect);
+    }
+
+    std::string EncodePartyRequest(Multiplayer::PeerSlot a_slot)
+    {
+        playerhub_v1_PartyRequest request{ a_slot };
+        return EncodeClientMessage(playerhub_v1_ClientMessage_party_request_tag, playerhub_v1_PartyRequest_fields, &request);
+    }
+
+    std::string EncodePartyAnswer(Multiplayer::PartyInviteID a_invite, bool a_accept)
+    {
+        playerhub_v1_PartyAnswer answer{ a_invite, a_accept };
+        return EncodeClientMessage(playerhub_v1_ClientMessage_party_answer_tag, playerhub_v1_PartyAnswer_fields, &answer);
+    }
+
+    std::string EncodePartyLeave()
+    {
+        playerhub_v1_PartyLeave leave = playerhub_v1_PartyLeave_init_zero;
+        return EncodeClientMessage(playerhub_v1_ClientMessage_party_leave_tag, playerhub_v1_PartyLeave_fields, &leave);
+    }
+
+    std::string EncodePartyKick(Multiplayer::SessionID a_session)
+    {
+        playerhub_v1_PartyKick kick{ a_session };
+        return EncodeClientMessage(playerhub_v1_ClientMessage_party_kick_tag, playerhub_v1_PartyKick_fields, &kick);
+    }
+
+    std::string EncodePartyVitals(std::uint16_t a_health, std::uint32_t a_maximumHealth)
+    {
+        playerhub_v1_PartyVitals vitals = playerhub_v1_PartyVitals_init_zero;
+        vitals.health = (std::min)(a_health, Multiplayer::kMaximumPartyHealth);
+        vitals.maximum_health = (std::min)(a_maximumHealth, Multiplayer::kMaximumHealthPoints);
+        return EncodeClientMessage(playerhub_v1_ClientMessage_party_vitals_tag, playerhub_v1_PartyVitals_fields, &vitals);
+    }
+
+    std::string EncodePartySettings(bool a_friendlyFire, bool a_sharedWeatherTime)
+    {
+        playerhub_v1_PartySettings settings{ a_friendlyFire, a_sharedWeatherTime };
+        return EncodeClientMessage(
+            playerhub_v1_ClientMessage_party_settings_tag, playerhub_v1_PartySettings_fields, &settings);
+    }
+
+    std::string EncodePartyEnvironment(const Multiplayer::PartyEnvironment& a_environment)
+    {
+        if (!Multiplayer::IsValidPartyEnvironment(a_environment))
+        {
+            return {};
+        }
+        playerhub_v1_PartyEnvironment environment = playerhub_v1_PartyEnvironment_init_zero;
+        environment.hour = a_environment.hour;
+        environment.weather_class = static_cast<playerhub_v1_WeatherClass>(a_environment.weatherClass);
+        if (!WriteOptionalFormReference(a_environment.worldspace, environment.has_worldspace, environment.worldspace)
+            || !WriteOptionalFormReference(a_environment.weather, environment.has_weather, environment.weather))
+        {
+            return {};
+        }
+        return EncodeClientMessage(
+            playerhub_v1_ClientMessage_party_environment_tag, playerhub_v1_PartyEnvironment_fields, &environment);
+    }
+
+    std::string EncodeHit(const Multiplayer::Hit& a_hit)
+    {
+        playerhub_v1_Hit hit = playerhub_v1_Hit_init_zero;
+        hit.sequence = a_hit.sequence;
+        hit.which_target = playerhub_v1_Hit_session_id_tag;
+        hit.target.session_id = a_hit.session;
+        hit.kind = static_cast<playerhub_v1_HitKind>(a_hit.kind);
+        hit.flags = a_hit.flags & Multiplayer::HitFlags::kKnown;
+        hit.basis = static_cast<playerhub_v1_HitBasis>(a_hit.basis);
+        hit.physical = Multiplayer::QuantizeHitShare(a_hit.physical);
+        for (std::size_t i = 0; i < (std::min)(static_cast<std::size_t>(a_hit.effectCount), Multiplayer::kMaximumHitEffects);
+             ++i)
+        {
+            const auto& effect = a_hit.effects[i];
+            const auto amount = Multiplayer::QuantizeHitShare(effect.share);
+            if (amount == 0)
+            {
+                continue;
+            }
+            auto& written = hit.effects[hit.effects_count++];
+            written.type = static_cast<playerhub_v1_HitEffectType>(effect.type);
+            written.amount = amount;
+            written.duration_ms = static_cast<std::uint32_t>(std::lround(
+                std::clamp(std::isfinite(effect.durationSeconds) ? effect.durationSeconds : 0.0F, 0.0F,
+                    Multiplayer::kMaximumHitEffectSeconds)
+                * 1000.0F));
+        }
+        hit.stagger = Multiplayer::QuantizeHitStagger(a_hit.stagger);
+        if (a_hit.weapon && !a_hit.weapon->IsEmpty())
+        {
+            hit.has_weapon = WriteFormReference(*a_hit.weapon, hit.weapon);
+        }
+        hit.weapon_type = (std::min)(a_hit.weaponType, Multiplayer::kMaximumHitWeaponType);
+        for (const auto& item : a_hit.items)
+        {
+            if (hit.items_count < Multiplayer::kMaximumHitItems && WriteHitItem(item, hit.items[hit.items_count]))
+            {
+                ++hit.items_count;
+            }
+        }
+        return EncodeClientMessage(playerhub_v1_ClientMessage_hit_tag, playerhub_v1_Hit_fields, &hit);
     }
 
     std::string EncodeTradeRequest(Multiplayer::PeerSlot a_slot)
@@ -1898,7 +2232,7 @@ namespace Network::Wire
             {
                 const auto& result = message.message.chat_result;
                 if (result.rejection < playerhub_v1_ChatRejection_CHAT_REJECTION_NONE
-                    || result.rejection > playerhub_v1_ChatRejection_CHAT_REJECTION_UNKNOWN_RECIPIENT)
+                    || result.rejection > playerhub_v1_ChatRejection_CHAT_REJECTION_NOT_IN_PARTY)
                 {
                     return std::unexpected("chat result rejection");
                 }
@@ -2169,6 +2503,62 @@ namespace Network::Wire
                 }
                 return Multiplayer::TradeEvent{ Multiplayer::TradeClose{ .id = close.trade_id, .reason = *reason } };
             }
+            case playerhub_v1_ServerMessage_party_invite_tag:
+            {
+                const auto& invite = message.message.party_invite;
+                Multiplayer::PartyInvite result{ .id = invite.invite_id };
+                if (invite.invite_id == 0 || !invite.has_sender || !ReadPlayerIdentity(invite.sender, result.sender)
+                    || !invite.has_recipient || !ReadPlayerIdentity(invite.recipient, result.recipient))
+                {
+                    return std::unexpected("party invite");
+                }
+                return Multiplayer::PartyEvent{ std::move(result) };
+            }
+            case playerhub_v1_ServerMessage_party_invite_close_tag:
+            {
+                const auto& close = message.message.party_invite_close;
+                if (close.reason < playerhub_v1_PartyInviteCloseReason_PARTY_INVITE_CLOSE_REASON_ACCEPTED
+                    || close.reason > playerhub_v1_PartyInviteCloseReason_PARTY_INVITE_CLOSE_REASON_DISCONNECTED)
+                {
+                    return std::unexpected("party invite close reason");
+                }
+                return Multiplayer::PartyEvent{ Multiplayer::PartyInviteClose{
+                    .id = close.invite_id, .reason = static_cast<Multiplayer::PartyInviteCloseReason>(close.reason) } };
+            }
+            case playerhub_v1_ServerMessage_party_state_tag:
+                return ReadPartyState(message.message.party_state);
+            case playerhub_v1_ServerMessage_party_vitals_tag:
+            {
+                const auto& vitals = message.message.party_vitals;
+                if (vitals.session_id == 0 || vitals.health > Multiplayer::kMaximumPartyHealth
+                    || vitals.maximum_health > Multiplayer::kMaximumHealthPoints)
+                {
+                    return std::unexpected("party vitals");
+                }
+                return Multiplayer::PartyEvent{ Multiplayer::PartyVitals{ .session = vitals.session_id,
+                    .health = static_cast<std::uint16_t>(vitals.health),
+                    .maximumHealth = vitals.maximum_health } };
+            }
+            case playerhub_v1_ServerMessage_party_environment_tag:
+            {
+                const auto& environment = message.message.party_environment;
+                Multiplayer::PartyEnvironment result{ .hour = environment.hour };
+                if (environment.weather_class < playerhub_v1_WeatherClass_WEATHER_CLASS_NONE
+                    || environment.weather_class > playerhub_v1_WeatherClass_WEATHER_CLASS_SNOW
+                    || !ReadOptionalFormReference(environment.has_worldspace, environment.worldspace, result.worldspace)
+                    || !ReadOptionalFormReference(environment.has_weather, environment.weather, result.weather))
+                {
+                    return std::unexpected("party environment");
+                }
+                result.weatherClass = static_cast<Multiplayer::WeatherClass>(environment.weather_class);
+                if (!Multiplayer::IsValidPartyEnvironment(result))
+                {
+                    return std::unexpected("party environment");
+                }
+                return Multiplayer::PartyEvent{ std::move(result) };
+            }
+            case playerhub_v1_ServerMessage_hit_tag:
+                return ReadHit(message.message.hit);
             default:
                 return std::unexpected("unknown message");
         }
