@@ -60,7 +60,7 @@ ICONS = {
     0xE02C: "race-orc.svg",
     0xE02D: "race-redguard.svg",
     0xE02E: "race-unknown.svg",
-    0xE02F: "star.svg",
+    0xE02F: "level.svg",
     0xE030: "submenu.svg",
 }
 CURSOR_DIRECTORY = HERE.parent / "cursor"

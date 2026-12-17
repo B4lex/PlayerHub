@@ -22,8 +22,8 @@ namespace UI::HealthBar
         // kEndShadeFonts.
         constexpr float kBandTopShare = 0.15F;
         constexpr float kBandShare = 0.14F;
-        constexpr float kEndShadeShare = 0.9F;
-        constexpr float kEndShadeFonts = 0.21F;
+        constexpr float kEndShadeShare = 1.3F;
+        constexpr float kEndShadeFonts = 0.31F;
         // The grain's rows, whose streaks run about four rows long.
         constexpr float kGrainCellFonts = 0.07F;
         // As the shader's, for the plain bar drawn while it is unavailable.
@@ -72,11 +72,11 @@ static const float3 kRim = float3(255.0, 170.0, 150.0) / 255.0;
 static const float kDropAlpha = 0.1;
 static const float kBackAlpha = 0.925;
 static const float kTrailAlpha = 0.95;
-static const float kGrainAlpha = 0.12;
+static const float kGrainAlpha = 0.16;
 static const float kTopShade = 0.45;
 static const float kBottomShade = 0.3825;
 static const float kShadeReach = 0.38;
-static const float kEndAlpha = 0.5;
+static const float kEndAlpha = 0.6;
 static const float kGlowAlpha = 0.1;
 static const float kSpecularAlpha = 0.125;
 static const float kGlassAlpha = 0.05;
