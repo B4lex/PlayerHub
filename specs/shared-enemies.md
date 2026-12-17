@@ -16,7 +16,8 @@ not run in game. Scripted ability effects on stand-ins, such as the
 atronachs' storm and flame trail, and the flame atronach's death explosion in
 a member's world, have not run in game. Sharing fought actors that are not
 hostile, such as Arvel, and moving a local copy without a stand-in, or out of
-its furniture, have not run in game.
+its furniture, have not run in game. Held copies following their enemies have
+not run in game.
 
 ## Scope
 
@@ -46,9 +47,10 @@ enemies only while its leader turns it on ([Sharing](#sharing)).
 
 Goal: party members near their leader see and fight the same enemies as the
 leader, each hit counting once in the leader's world, while each member's own
-world stays as it was once the party ends, except that, while the member
-counts party kills, its own copies of the enemies the leader's world killed
-are dead there too ([Local kills](#local-kills)).
+world stays as it was once the party ends, except that its own copies of the
+leader's enemies stand where those enemies last were ([Follow](#follow)) and,
+while the member counts party kills, the copies of the enemies the leader's
+world killed are dead there too ([Local kills](#local-kills)).
 
 Non-goals:
 
@@ -77,7 +79,8 @@ Non-goals:
 | `sync/enemies/EnemyMirror` | Member: scope, roster, states and actions to stand-ins, the hold scan, releases around loads and saves, hit targets and attackers for `DamageSync` and the hits it sent, local kills |
 | `sync/enemies/EnemyCopy` | Member: one stand-in: spawn, motion, health, death, graph event replay |
 | `actor/HeldActors` | Member: its own actors taken out of play and restored as they were |
-| `actor/ActorDeath` | `KillLocal`: a member's own actor moved where its stand-in shows and killed by the local player |
+| `actor/LocalPlacement` | A member's own actor moved where its enemy shows: onto the stand-in, into its cell if needed, or to a position in its own cell, out of its furniture first |
+| `actor/ActorDeath` | `KillLocal`: a member's own actor moved through `LocalPlacement` and killed by the local player |
 | `actor/EnemyHUD` | Member: the fighting stand-ins on the enemy meter and the compass |
 | `equipment/EquipmentSync` | `CaptureActorEquipment`, an enemy's items in a player's equipment shape |
 
@@ -249,6 +252,32 @@ a party that shares enemies, wherever it is, not only near the leader:
 - Around a save, `OnGameSave` restores AI and activation for the save writer
   and the first pass after the save freezes them again.
 
+### Follow
+
+A held copy of a roster enemy, the reference `EnemyInfo.reference` names,
+follows its enemy, so the member's quest markers on it point where the enemy
+shows, and the copy is released, saved, or killed where its enemy was:
+
+- Each hold scan records the copy's handle while the hold has it.
+- Every 0.25 s (`kFollowIntervalSeconds`), after the stand-ins moved in that
+  pass, a living copy more than 128 units (`kFollowDistance`) from where its
+  enemy shows is moved there through `HeldActors::Move`: onto the ready
+  stand-in, else to the leader's latest position when it lies in the copy's
+  own cell, by `LocalPlacement::Move`, as a [local kill](#local-kills) moves
+  it. `SetPosition` moves only the reference and its character controller
+  (IDs 19790 and 37309), and the 3D follows on the actor's own update, which
+  a held copy with AI disabled never runs, so `LocalPlacement::Move` then
+  warps the 3D there with `Update3DPosition` (ID 37315): markers and a
+  ragdoll at death start from the 3D. A standing enemy costs nothing, and a moving one a move per interval
+  rather than per frame.
+- A copy leaves its furniture when it first moves, so a seated bandit or a
+  dormant draugr whose stand-in stands within the distance stays seated until
+  its enemy walks away.
+- `HeldActors::Move` hides and isolates the copy again at once, since a move
+  into another cell may load its 3D again.
+- A dead copy, one the hold no longer has, and copies of enemies not in the
+  roster stay where they are. The 5 s summary counts the moves (`followed`).
+
 ### Stand-ins
 
 Each roster enemy with a state gets an `EnemyCopy`:
@@ -403,9 +432,10 @@ quests that need it dead and its locations to clear count the kill:
 - `EnemyMirror` tries the copy in the first pass whose newest state has
   `DEAD`, before `EnemyCopy` would kill the stand-in. A copy that is loaded in
   an attached cell, enabled, and alive is released from the hold, moved where
-  the stand-in shows (`SetPosition` and heading in the same cell, `MoveTo`
-  into the stand-in's cell otherwise, so the corpse is saved with the cell it
-  lies in), and killed with the local player as its killer and the death
+  the stand-in shows (`LocalPlacement::Move`: `SetPosition` and heading in the
+  same cell, `MoveTo` into the stand-in's cell otherwise, so the corpse is
+  saved with the cell it lies in, then the 3D warped there, where the ragdoll
+  starts), and killed with the local player as its killer and the death
   event sent (`ActorDeath::KillLocal`); the stand-in is removed in the same
   pass. The member's corpse plays its own death and holds its own
   inventory, which the member can loot. Without a ready stand-in, such as for
@@ -596,11 +626,17 @@ All hits judge in the attacker's world and apply in the victim's, through
     as Papyrus `Kill` does: the death event reaches its and its aliases'
     `OnDeath` with the killer, and the engine's location clearing and kill
     statistics count it.
-15. `TESObjectREFR::MoveTo` of a loaded, AI-enabled actor into another
-    attached exterior cell moves it there at once, before the kill.
+15. `TESObjectREFR::MoveTo` of a loaded actor into another attached exterior
+    cell moves it there at once, with its AI enabled before a kill or disabled
+    while it is held, and `SetPosition` of a held actor within its cell keeps
+    its parent cell right.
 16. `IdleForceDefaultState` after `ClearFurniture` and a normal sit state ends
     a local actor's furniture pose, so it dies where it was moved rather than
-    in the furniture.
+    in the furniture; for a held copy, whose AI is disabled, the graph takes
+    the event no later than when the release enables its AI again.
+17. The compass and HUD place a quest marker on an actor from its reference's
+    position or its 3D, both of which `LocalPlacement::Move` updates while the
+    3D is culled and the AI disabled.
 
 ## Acceptance criteria
 
@@ -638,16 +674,20 @@ All hits judge in the attacker's world and apply in the victim's, through
 10. A living stand-in blocks the member and stops the member's arrows as a
     local enemy does ([Remote actor](remote-actor.md#solid-remote-actors)).
 11. Leaving the party, the party ending, or a disconnect returns the member's
-    own actors exactly as they were; a save made in a party and loaded outside
-    it has no held or spawned actor in a changed state.
-12. 64 shared enemies add no measurable frame time on the leader or a member
+    own actors as they were, except that its copies of the leader's enemies
+    stand where those enemies last were; a save made in a party and loaded
+    outside it has no held or spawned actor in a changed state other than
+    that position.
+12. A quest marker on a member's own copy of a shared enemy points within
+    128 units of the enemy's stand-in while the copy is held.
+13. 64 shared enemies add no measurable frame time on the leader or a member
     beyond the stand-ins' own rendering.
-13. The leader's party manager has a shared enemies switch, off for a new
+14. The leader's party manager has a shared enemies switch, off for a new
     party. With it off, a member sees none of the leader's enemies and plays
     with its own actors as outside a party; turning it off during a fight
     removes the stand-ins and returns the member's own actors at once, and
     turning it on again shares the leader's enemies anew.
-14. With `[Gameplay] CountPartyKills` on, an enemy that dies in the leader's
+15. With `[Gameplay] CountPartyKills` on, an enemy that dies in the leader's
     world, by anyone's hand, or an actor the leader's side killed that was
     never hostile, such as Arvel the Swift with the Golden Claw, also dies in the member's world where its
     stand-in fell: the member's own corpse lies there with its own inventory
@@ -660,7 +700,10 @@ All hits judge in the attacker's world and apply in the victim's, through
 
 - A member far from the leader has an enemy-free world it can loot.
 - An enemy the leader's roster removes stays held on the member until the
-  party ends.
+  party ends, where its enemy was last shown.
+- A held copy follows in steps, up to 128 units and 0.25 s behind its enemy,
+  and turns only when it moves, so its quest marker trails a running enemy
+  and a copy released while its enemy stood still keeps its last heading.
 - Quest-scripted enemy behavior runs only in the leader's world; a member's
   quest target held by `HeldActors` stays alive there unless it dies with its
   enemy ([Local kills](#local-kills)).

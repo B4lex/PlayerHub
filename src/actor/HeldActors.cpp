@@ -150,6 +150,18 @@ namespace HeldActors
         });
     }
 
+    bool Move(RE::Actor& a_actor, const LocalPlacement::Place& a_place)
+    {
+        if (!GameThread::Require("HeldActors::Move") || !IsHeldHandle(a_actor.GetHandle())
+            || !LocalPlacement::Move(a_actor, a_place))
+        {
+            return false;
+        }
+        // A move into another cell may load its 3D and character controller again.
+        Hide(a_actor);
+        return true;
+    }
+
     void Release(RE::Actor& a_actor, std::string_view a_reason)
     {
         if (!GameThread::Require("HeldActors::Release"))
