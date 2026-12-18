@@ -483,6 +483,51 @@ namespace CombatIsolation
             static inline REL::Relocation<decltype(Thunk)> _original;
         };
 
+        std::atomic_bool s_inParty{ false };
+
+        // The ShouldAttackKill condition (ID 21744 on 1.7.104) asks ID 38559 whether the subject's
+        // attack would kill its Actor parameter. Every vanilla kill move root idle requires it on the
+        // attacker (KillMoveFrontSideRoot and KillMoveBackSideRoot, Skyrim.esm 0x024CD4 and
+        // 0x0E8458, and the dragon, werewolf, vampire lord, and Dragonborn ones). Runs on any
+        // thread: TESConditionItem::IsTrue (ID 29924) reads the function from the script command
+        // table on each call.
+        struct ShouldAttackKillCondition
+        {
+            static bool Thunk(RE::TESObjectREFR* a_subject, void* a_param1, void* a_param2, double& a_result)
+            {
+                const bool evaluated = _original(a_subject, a_param1, a_param2, a_result);
+                if (a_result != 0.0 && s_inParty.load(std::memory_order_relaxed))
+                {
+                    a_result = 0.0;
+                    static std::atomic_uint32_t count{ 0 };
+                    if (const auto occurrence = ++count; ShouldLogOccurrence(occurrence))
+                    {
+                        const auto* target = static_cast<const RE::TESForm*>(a_param1);
+                        logs::debug("Refused kill move in a party: attacker={:08X} target={:08X} count={}",
+                            a_subject ? a_subject->GetFormID() : 0, target ? target->GetFormID() : 0, occurrence);
+                    }
+                }
+                return evaluated;
+            }
+
+            static inline RE::SCRIPT_FUNCTION::Condition_t* _original{ nullptr };
+        };
+
+        bool InstallKillMoveCondition()
+        {
+            // Replacing the table's pointer keeps whatever another plugin put there as the original.
+            auto* command = RE::SCRIPT_FUNCTION::LocateScriptCommand("ShouldAttackKill");
+            if (!command || !command->conditionFunction)
+            {
+                logs::warn("Combat isolation could not find the ShouldAttackKill condition; kill moves stay "
+                           "possible in a party");
+                return false;
+            }
+            ShouldAttackKillCondition::_original = command->conditionFunction;
+            command->conditionFunction = ShouldAttackKillCondition::Thunk;
+            return true;
+        }
+
         void InstallReleaseHooks()
         {
             // IHandlerFunctor vfunc 1 is ExecuteHandler.
@@ -497,6 +542,7 @@ namespace CombatIsolation
     void InstallHooks()
     {
         InstallReleaseHooks();
+        const bool killMoveCondition = InstallKillMoveCondition();
 
         HostilityHook::_original = WriteEntryDetour(REL::ID(RELOCATION_ID(36534, 37534)), kHostilityPrologue,
             reinterpret_cast<std::uintptr_t>(&HostilityHook::Thunk), "hostility decision");
@@ -519,10 +565,15 @@ namespace CombatIsolation
             reinterpret_cast<std::uintptr_t>(&KnockExplosionHook::Thunk), "knock explosion");
         logs::debug(
             "Remote actor combat isolation hooks: hostility={} isHostileToActor={} startCombat={} weaponSwingHit={} "
-            "swingHitTarget={} actorHit={} knockExplosion={}",
+            "swingHitTarget={} actorHit={} knockExplosion={} killMoveCondition={}",
             HostilityHook::_original.address() != 0, IsHostileToActorHook::_original.address() != 0,
             StartCombatHook::_original.address() != 0, WeaponSwingHitHook::_original.address() != 0,
             SwingHitTargetHook::_original.address() != 0, ActorHitHook::_original.address() != 0,
-            KnockExplosionHook::_original.address() != 0);
+            KnockExplosionHook::_original.address() != 0, killMoveCondition);
+    }
+
+    void SetInParty(bool a_inParty)
+    {
+        s_inParty.store(a_inParty, std::memory_order_relaxed);
     }
 }

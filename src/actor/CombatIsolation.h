@@ -10,4 +10,7 @@ namespace CombatIsolation
     inline constexpr std::size_t kTrampolineSize = 4 * (5 + 2 * 14) + (6 + 2 * 14) + 2 * (7 + 2 * 14);
 
     void InstallHooks();
+
+    // Any thread.
+    void SetInParty(bool a_inParty);
 }

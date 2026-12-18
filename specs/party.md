@@ -35,7 +35,7 @@ while the leader turns it on, holds a member's own hostile actors and followers
 out of play and shows it the leader's enemies near the leader, and members'
 swings and spells, which damage objects in each other's worlds so object
 scripts advance quests there ([Object damage](remote-actor.md#object-damage)),
-it changes nothing in a player's world.
+and no [kill moves](#kill-moves), it changes nothing in a player's world.
 
 Goal: a player can form a party with up to four other connected players, see
 who is in it, who leads it, and who is away, see each member's health, talk
@@ -72,6 +72,7 @@ Non-goals:
 | `server/internal/hub/environment.go` | The leader's `PartyEnvironment` relayed to the other members ([Shared weather and time](#shared-weather-and-time)) |
 | `sync/environment/EnvironmentSync` | The leader's weather and hour sent, a member's clock and weather following them ([Shared weather and time](#shared-weather-and-time)) |
 | `sync/environment/SkyControl` | The engine side: the game hour read and moved, the sky's weather read, classified, and held as its override, and the held override kept in the SKSE co-save |
+| `actor/CombatIsolation` | The kill move condition, refused in a party ([Kill moves](#kill-moves)) |
 | `server/cmd/partybot` | Scripted party members ([Party bot](#party-bot)) |
 
 ## Invitation
@@ -345,6 +346,23 @@ actor's next network placement
 ([Remote actor](remote-actor.md#solid-remote-actors)). Joining, leaving, a
 removal, and the party ending change it on the next pass.
 
+## Kill moves
+
+Goal: a lethal attack lands as a hit in every member's world, so the members
+see the same fight. Non-goal: showing a kill move on peers. A peer cannot
+replay one: the paired idle needs both actors' graphs, a stand-in's graph
+refuses the engine's events ([Animation firewall](remote-actor.md#animation-firewall)),
+and enemy replay drops paired events ([Shared enemies](shared-enemies.md#replay)).
+A leader's kill move on its enemy showed on members as a lone attack and a
+death, and a member's kill move on a stand-in spent the swing on a pair the
+stand-in refused, so the lethal swing landed nothing.
+
+While the local player is in a party, no kill move starts in its world, on or
+by any actor; the attack runs as a plain swing. `PartySync` hands the
+membership to `CombatIsolation::SetInParty` whenever it publishes the party
+view, and the `ShouldAttackKill` condition answers 0 while it holds
+([Remote actor](remote-actor.md#kill-moves)).
+
 ## Party bot
 
 `cmd/partybot` lets one player test parties against scripted members. Each
@@ -487,9 +505,16 @@ server's `max_players_per_address` need it raised.
     Either switch works without the other.
 18. A member who saves while holding the leader's weather and loads that save
     outside a party gets its own weather back.
+19. In a party, a lethal melee attack by the local player or by a local
+    actor, on any actor, lands as a hit and never starts a kill move; outside
+    a party kill moves play as in vanilla.
 
 ## Known limitations
 
+- A bleedout kill move (`KillMoveBleedOutRoot`), which needs no
+  `ShouldAttackKill`, can still finish an actor in bleedout that is not
+  essential, which in vanilla only a protected NPC is
+  ([Remote actor](remote-actor.md#kill-moves)).
 - A member's solid actor sets off local traps, pressure plates, and trigger
   volumes and pushes clutter, so it can change the other members' worlds
   ([Remote actor](remote-actor.md#known-limitations)).

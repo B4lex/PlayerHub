@@ -45,7 +45,7 @@ is decided by the [sync pipeline](sync-pipeline.md#actor-lifecycle).
 | `actor/AnimationFirewall` | Rejects locally injected graph events; network dispatch bypasses it |
 | `actor/GraphRecovery` | Detects a local hit reaction and reverts the graph or resets 3D |
 | `actor/SurvivalPolicy` | Actor flags, combat sanitization, package takeover, damage, kill, and magic guards |
-| `actor/CombatIsolation` | Hostility, combat start, melee and actor hit, knock, and arrow release hooks |
+| `actor/CombatIsolation` | Hostility, combat start, melee and actor hit, knock, and arrow release hooks, and the kill move condition in a party |
 | `actor/SpellIsolation` | Spell fire and cast hooks ([Combat presentation](combat-presentation.md#isolation)) |
 | `actor/PrecisionIsolation` | Excludes remote actors from Precision through its interface |
 | `actor/RaceMenuOverlays` | Applies and releases a peer's RaceMenu overlays ([Appearance and equipment](appearance-and-equipment.md#overlays)) |
@@ -331,7 +331,7 @@ local hit pipeline. Three more hooks drop hits:
 
 | ID | Function | Hook | Drops when |
 | --- | --- | --- | --- |
-| 38603 | Melee hit frame `(attacker, leftHand, hitsTarget)`: the power attack's stamina, then with `hitsTarget` the swing's target (38628), the actor hit (38627) for each actor the sweep perk reaches and for the target, or 38620 when there is no target | entry, `mov rax, rsp; mov [rax+10h], dl` | the attacker is remote; returns without sweeping. A party member's swing with `hitsTarget` runs 38628's original alone ([Object damage](#object-damage)) |
+| 38603 | Melee hit frame `(attacker, leftHand, hitsTarget)`: the power attack's stamina, then with `hitsTarget` the swing's target, the actor hit (38627) for each actor the sweep perk reaches and for the target, or 38620 when there is no target. The target is 38608's (one the attacker's extra data names, else the closest loaded actor within reach and angle, ID 47272, whatever its collision), or 38628's when 38608 finds none or ID 37275 holds for its find | entry, `mov rax, rsp; mov [rax+10h], dl` | the attacker is remote; returns without sweeping. A party member's swing with `hitsTarget` runs 38628's original alone ([Object damage](#object-damage)) |
 | 38628 | Swing hit target `(attacker)` (Precision's `CalculateCurrentHitTargetForWeaponSwing`): casts the weapon's reach, returns an actor it strikes, and handles any other reference itself | entry, `mov rax, rsp; mov [rax+8], rcx` | the same; returns null |
 | 38627 | Actor hit `(aggressor, target, projectile, leftHand)`: damage, stagger, hit effects, `TESHitEvent` | at +9, `mov rax, rsp; mov [rax+8], rcx` | the target is remote, or the aggressor is and the hit has no projectile, `GameplayPolicy::MayAffectWorld` refuses its source, or `GameplayPolicy::MayReach` refuses the target ([Reach](combat-presentation.md#reach)); never for `HitApplication::IsNetworkHit` or a hit `HitCapture::Begin` takes, which run the original ([Damage](damage.md)) |
 
@@ -343,6 +343,31 @@ are 38603 and the projectile impact (ID 44218 + 0x90), so a local arrow
 striking a remote actor is dropped too. 38627 opens with a `test rdx, rdx; je`
 guard whose relative jump cannot move into a gateway, so the detour sits after
 it.
+
+### Kill moves
+
+While the local player is in a party, no kill move starts in the local world
+([Party](party.md#kill-moves)). `CombatIsolation::SetInParty` holds the
+membership in an atomic, which `PartySync` sets.
+
+- Every vanilla kill move root idle (`KillMoveFrontSideRoot`,
+  `KillMoveBackSideRoot`, and the dragon, werewolf, vampire lord, and
+  Dragonborn ones) requires the `ShouldAttackKill` condition on the attacker,
+  with the victim as its parameter; the condition (ID 21744 on 1.7.104) asks
+  ID 38559 whether the attack would kill. `CombatIsolation` replaces the
+  condition's function in the script command table
+  (`SCRIPT_FUNCTION::LocateScriptCommand`), keeping the previous one as the
+  original, and answers 0 in a party. It runs on any thread, as condition
+  evaluation does. ID 38559's other callers (IDs 44284 and 48846) are left
+  alone.
+- The front and back roots do not check the victim's `IsEssential`, so the
+  essential flag the survival policy keeps on a remote actor did not keep it
+  out. The bleedout kill moves (`KillMoveBleedOutRoot`) have no
+  `ShouldAttackKill` and require a victim that is not essential, and a
+  remote actor and the local player in a party are.
+- The [animation firewall](#animation-firewall) still rejects the engine's
+  events to a remote actor's graph, a kill move's pair among them, outside a
+  party too.
 
 ### Object damage
 

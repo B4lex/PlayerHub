@@ -1,5 +1,6 @@
 #include "sync/party/PartySync.h"
 #include "actor/ActorHealth.h"
+#include "actor/CombatIsolation.h"
 #include "actor/PlayerDown.h"
 #include "runtime/FrameTime.h"
 #include "runtime/GameThread.h"
@@ -167,6 +168,7 @@ namespace PartySync
                 view.invited.push_back(sent.recipient);
             }
             s_inParty.store(s_party.id != 0, std::memory_order_release);
+            CombatIsolation::SetInParty(s_party.id != 0);
             s_hasInvitation.store(view.invitation.has_value(), std::memory_order_release);
             const std::scoped_lock lock{ s_viewLock };
             s_view = std::move(view);
