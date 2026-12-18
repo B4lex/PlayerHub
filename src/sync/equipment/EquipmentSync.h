@@ -76,6 +76,8 @@ namespace EquipmentSync
         RemoteState& a_remote, Multiplayer::PeerSlot a_playerID, RemoteActor& a_remoteActor, float a_delta);
 
     [[nodiscard]] bool AreHandsSettled(const RemoteState& a_remote);
+    // Hands, worn armor, and inventory match the latest equipment, or reconciliation gave up.
+    [[nodiscard]] bool IsSettled(const RemoteState& a_remote);
 
     // The resolved shout of the latest equipment, or its stand-in; null for none or
     // while the latest revision is unresolved.

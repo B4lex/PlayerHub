@@ -1526,6 +1526,11 @@ namespace EquipmentSync
             && (a_remote.handsMatch || a_remote.exhausted);
     }
 
+    bool IsSettled(const RemoteState& a_remote)
+    {
+        return AreHandsSettled(a_remote) && (a_remote.armorMatches || a_remote.exhausted);
+    }
+
     bool IsReadyForWeaponDraw(const RemoteState& a_remote)
     {
         return AreHandsSettled(a_remote) || a_remote.handsUnsettledElapsed >= kMaximumWeaponDrawWaitSeconds;

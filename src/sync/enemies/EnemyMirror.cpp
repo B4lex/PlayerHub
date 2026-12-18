@@ -6,6 +6,7 @@
 #include "actor/EnemyRules.h"
 #include "actor/HeldActors.h"
 #include "actor/LocalPlacement.h"
+#include "actor/SharedActorList.h"
 #include "config/PluginConfig.h"
 #include "forms/FormLookup.h"
 #include "protocol/EnemyState.h"
@@ -43,16 +44,23 @@ namespace EnemyMirror
         // is released where the enemy was.
         constexpr float kFollowIntervalSeconds = 0.5F;
         constexpr float kFollowDistance = 256.0F;
-        // A released copy whose graph is still inactive this long dies anyway, or goes back into
-        // the hold in its furniture.
+        // A woken copy whose graph is still inactive this long dies anyway, or is frozen again in
+        // its furniture.
         constexpr float kGraphWaitSeconds = 1.0F;
-        // Engine update passes, not time, that a released copy lives where it was moved. A held
+        // A hidden stand-in takes the place of the member's own copy that still shows by then, ready
+        // or not.
+        constexpr float kHandoffMaximumSeconds = 2.0F;
+        // A listed copy the member's own rules hold shows, frozen, this long for its enemy's
+        // stand-in, which the leader's scan and the spawn bring a fraction of a second later, before
+        // it is hidden.
+        constexpr float kOwnHoldShownSeconds = 1.0F;
+        // Engine update passes, not time, that a woken copy lives where it was moved. A held
         // copy's graph does not drive its bone bodies, so they stay where it was last in play, and
         // a copy killed in the pass it moved started its ragdoll there. StopInteractingQuick queues
         // the rest of a furniture exit, which runs on the actor's next updates and puts its bodies
         // back on the biped layer; run after a death, it took the ragdoll off the dead layer, and
-        // the corpse was thrown by character controllers. A copy held again before that would keep
-        // the unfinished exit frozen.
+        // the corpse was thrown by character controllers. A copy frozen again before that would
+        // keep the unfinished exit frozen.
         constexpr std::uint32_t kPlacementPasses = 2;
 
         // The member's own copy of a leader's enemy, which dies with it under [Gameplay] CountPartyKills.
@@ -73,9 +81,12 @@ namespace EnemyMirror
             bool deathSeen{ false };
             // The member's own reference of the enemy while the hold has it; set by hold scans.
             RE::ActorHandle heldCopy;
-            // Its copy was released to die, and the stand-in waits, alive and unsynced, to be
-            // replaced by it.
+            // Its copy was woken to die, and the stand-in lives on until the copy takes its place.
             bool killWaiting{ false };
+            // The member's own copy, still in play when the stand-in spawned, shows until the
+            // hidden stand-in is ready to take its place.
+            RE::ActorHandle shownCopy;
+            float handoffElapsed{ 0.0F };
             // Its copy's furniture exit failed; the copy stays held in its furniture.
             bool furnitureExitFailed{ false };
         };
@@ -87,8 +98,8 @@ namespace EnemyMirror
         // die once loaded, while the member still holds.
         std::vector<Multiplayer::FormReference> s_pendingKills;
 
-        // A copy released from the hold to die once its graph, inactive while held, takes events
-        // again, so it can leave its furniture and play its death.
+        // A copy woken in the hold to die once its graph, inactive while frozen, takes events again,
+        // so it can leave its furniture and play its death; shown once it is in the stand-in's place.
         struct KillWait
         {
             RE::ActorHandle copy;
@@ -103,8 +114,8 @@ namespace EnemyMirror
         };
         std::vector<KillWait> s_killWaits;
 
-        // A living held copy in furniture whose enemy is elsewhere, released so its graph takes the
-        // furniture exit, and held again once the exit has run.
+        // A living held copy in furniture whose enemy is elsewhere, woken in the hold so its graph
+        // takes the furniture exit, and frozen again once the exit has run.
         struct FurnitureExit
         {
             RE::ActorHandle copy;
@@ -118,6 +129,14 @@ namespace EnemyMirror
             bool leftAgain{ false };
         };
         std::vector<FurnitureExit> s_furnitureExits;
+
+        // Copies the member's own rules hold that still show, waiting for a stand-in.
+        struct ShownHold
+        {
+            RE::ActorHandle copy;
+            float elapsed{ 0.0F };
+        };
+        std::vector<ShownHold> s_shownHolds;
 
         float s_holdScanElapsed = kHoldScanIntervalSeconds;
         float s_followElapsed = 0.0F;
@@ -166,6 +185,7 @@ namespace EnemyMirror
                 {
                     EnemyCopy::Remove(enemy.copy);
                 }
+                enemy.shownCopy = {};
             }
             EnemyHUD::SetFighting({});
         }
@@ -218,15 +238,20 @@ namespace EnemyMirror
             bool moved{ false };
         };
 
-        // A released copy leaves any furniture and moves where its enemy shows, or else stays.
-        Placement PlaceReleasedCopy(RE::Actor& a_actor, const Enemy* a_enemy)
+        // A woken copy leaves any furniture and moves where its enemy shows, or else stays; one
+        // still held stays hidden.
+        Placement PlaceWokenCopy(RE::Actor& a_actor, const Enemy* a_enemy)
         {
             RE::NiPointer<RE::Actor> standIn;
             const auto place = a_enemy ? FindEnemyPlace(a_enemy->copy, standIn) : LocalPlacement::Place{};
             Placement result{ .standIn = standIn != nullptr,
                 .inFurniture = ActorFurniture::OccupiesLocalFurniture(a_actor) };
             result.left = !result.inFurniture || ActorFurniture::LeaveLocalFurniture(a_actor);
-            result.moved = result.left && LocalPlacement::Move(a_actor, place);
+            if (result.left)
+            {
+                result.moved = HeldActors::IsHeldHandle(a_actor.GetHandle()) ? HeldActors::Move(a_actor, place)
+                                                                               : LocalPlacement::Move(a_actor, place);
+            }
             return result;
         }
 
@@ -238,7 +263,7 @@ namespace EnemyMirror
         };
 
         // The member's own reference of a leader's enemy that died is killed by the local player, so
-        // its quests and locations count the kill; released here, and killed by FinishKills.
+        // its quests and locations count the kill; woken here, and shown and killed by FinishKills.
         KillResult StartLocalKill(
             const Multiplayer::FormReference& a_reference, EnemyID a_id, Multiplayer::EnemyEpoch a_epoch)
         {
@@ -260,7 +285,10 @@ namespace EnemyMirror
                     a_id, actor->GetFormID(), actor->IsEssential(), actor->IsProtected());
                 return KillResult::kKept;
             }
-            HeldActors::Release(*actor, "leader enemy died");
+            // A held copy stays hidden while its graph wakes, and the stand-in shows until the copy
+            // is in its place; one in play, such as a copy whose enemy left the roster, stays so.
+            HeldActors::Conceal(*actor, "leader enemy died");
+            HeldActors::SetAwake(*actor, true, "leader enemy died");
             KillWait wait{ .copy = actor->GetHandle(), .reference = a_reference, .enemy = a_id, .epoch = a_epoch };
             // A copy in its furniture exit continues it and dies once the exit has run.
             const auto exit = std::ranges::find(s_furnitureExits, wait.copy, &FurnitureExit::copy);
@@ -288,6 +316,10 @@ namespace EnemyMirror
             {
                 logs::debug("Local copy of a dead leader enemy left before its kill: enemy={:08X} actor={:08X}",
                     a_wait.enemy, a_wait.copy.native_handle());
+                if (actor)
+                {
+                    HeldActors::SetAwake(*actor, false, "kill dropped");
+                }
                 if (enemy != s_enemies.end())
                 {
                     enemy->second.killWaiting = false;
@@ -301,9 +333,11 @@ namespace EnemyMirror
                 {
                     return false;
                 }
-                // The living copy takes the stand-in's place until its graph has run there.
+                // The living copy takes the stand-in's place until its graph has run there: shown in
+                // the pass the stand-in goes.
                 const auto placement =
-                    PlaceReleasedCopy(*actor, enemy != s_enemies.end() ? &enemy->second : nullptr);
+                    PlaceWokenCopy(*actor, enemy != s_enemies.end() ? &enemy->second : nullptr);
+                HeldActors::Release(*actor, "leader enemy died");
                 if (enemy != s_enemies.end())
                 {
                     EnemyCopy::Remove(enemy->second.copy);
@@ -338,8 +372,8 @@ namespace EnemyMirror
                 [&a_player, a_delta](KillWait& a_wait) { return FinishKill(a_wait, a_player, a_delta); });
         }
 
-        // Before a load or when the member stops holding: the copies stay alive, and a copy still in
-        // the roster or pending is tried again later.
+        // Before a load or when the member stops holding, which releases the held copies: the copies
+        // stay alive, and a copy still in the roster or pending is tried again later.
         void DropKillWaits()
         {
             for (const auto& wait : s_killWaits)
@@ -359,7 +393,8 @@ namespace EnemyMirror
             s_killWaits.clear();
         }
 
-        bool IsReleasedCopy(RE::ActorHandle a_handle)
+        // Woken in the hold, or shown, for a kill or a furniture exit.
+        bool IsWokenCopy(RE::ActorHandle a_handle)
         {
             return std::ranges::contains(s_killWaits, a_handle, &KillWait::copy)
                 || std::ranges::contains(s_furnitureExits, a_handle, &FurnitureExit::copy);
@@ -386,7 +421,7 @@ namespace EnemyMirror
         void StartFurnitureExit(EnemyID a_id, Enemy& a_enemy, RE::Actor& a_actor, float a_distance)
         {
             const auto trace = TraceFurniture(a_actor);
-            HeldActors::Release(a_actor, "furniture exit");
+            HeldActors::SetAwake(a_actor, true, "furniture exit");
             s_furnitureExits.push_back(
                 FurnitureExit{ .copy = a_actor.GetHandle(), .enemy = a_id, .epoch = s_scope.epoch });
             a_enemy.heldCopy = {};
@@ -395,8 +430,8 @@ namespace EnemyMirror
                 a_id, a_actor.GetFormID(), a_distance, trace.furniture, trace.sitSleepState, trace.package);
         }
 
-        // The copy leaves its furniture once its graph is active, moves where its enemy shows, and
-        // is held again after the exit has run; one whose exit fails is held again in its furniture.
+        // The hidden copy leaves its furniture once its graph is active, moves where its enemy shows,
+        // and is frozen again after the exit has run; one whose exit fails is frozen in its furniture.
         bool FinishFurnitureExit(FurnitureExit& a_exit, float a_delta)
         {
             a_exit.elapsed += FrameTime::Clamp(a_delta);
@@ -408,8 +443,12 @@ namespace EnemyMirror
                     a_exit.enemy, a_exit.copy.native_handle());
                 return true;
             }
+            // A copy whose cell detached was released meanwhile.
             const auto hold = [&](const char* a_reason) {
-                HeldActors::Hold(*actor, a_reason);
+                if (!HeldActors::SetAwake(*actor, false, a_reason))
+                {
+                    HeldActors::Hold(*actor, a_reason);
+                }
                 if (enemy != s_enemies.end() && HeldActors::IsHeldHandle(a_exit.copy))
                 {
                     enemy->second.heldCopy = a_exit.copy;
@@ -449,7 +488,7 @@ namespace EnemyMirror
             }
             // Without an active graph the copy would keep its seated pose.
             const auto placement =
-                active ? PlaceReleasedCopy(*actor, &enemy->second) : Placement{ .inFurniture = true };
+                active ? PlaceWokenCopy(*actor, &enemy->second) : Placement{ .inFurniture = true };
             logs::debug(
                 "Local copy of a leader enemy left its furniture: enemy={:08X} actor={:08X} standIn={} "
                 "graphActive={} waited={:.2f} left={} moved={}",
@@ -471,11 +510,39 @@ namespace EnemyMirror
                 s_furnitureExits, [a_delta](FurnitureExit& a_exit) { return FinishFurnitureExit(a_exit, a_delta); });
         }
 
-        // Before a load or when the member stops holding: the copies stay where the exit left them,
-        // and a later hold scan holds them again.
+        // Before a load or when the member stops holding, which releases the held copies: the copies
+        // stay where the exit left them, and a later hold scan holds them again.
         void DropFurnitureExits()
         {
             s_furnitureExits.clear();
+            s_shownHolds.clear();
+        }
+
+        // A copy that a stand-in's handoff waits for ages only once that handoff ends. One in its
+        // furniture does not age: the leader shares a listed actor only once out of furniture, which
+        // can be seconds after the member's own copy turned hostile there.
+        void ConcealShownHolds(float a_delta)
+        {
+            std::erase_if(s_shownHolds, [a_delta](ShownHold& a_hold) {
+                const auto actor = a_hold.copy.get();
+                if (!actor || !HeldActors::IsShownHandle(a_hold.copy))
+                {
+                    return true;
+                }
+                const auto waitedFor = std::ranges::any_of(
+                    s_enemies, [&a_hold](const auto& a_entry) { return a_entry.second.shownCopy == a_hold.copy; });
+                if (waitedFor || ActorFurniture::OccupiesLocalFurniture(*actor))
+                {
+                    return false;
+                }
+                a_hold.elapsed += FrameTime::Clamp(a_delta);
+                if (a_hold.elapsed < kOwnHoldShownSeconds)
+                {
+                    return false;
+                }
+                HeldActors::Conceal(*actor, "no stand-in came");
+                return true;
+            });
         }
 
         // At the first pass that finds the leader's enemy dead, and again on each hold scan while its
@@ -511,6 +578,8 @@ namespace EnemyMirror
                 case KillResult::kStarted:
                     a_enemy.localDeath = LocalDeath::kKilled;
                     a_enemy.killWaiting = true;
+                    // Still held while it wakes, but no longer the hold's to follow.
+                    a_enemy.heldCopy = {};
                     break;
                 case KillResult::kKept:
                     a_enemy.localDeath = LocalDeath::kKept;
@@ -522,6 +591,75 @@ namespace EnemyMirror
                             a_id, a_enemy.info.reference.plugin, a_enemy.info.reference.localFormID);
                     }
                     break;
+            }
+        }
+
+        // A stand-in spawned while the member's own copy still shows, in play or just held by the
+        // member's own rules, stays hidden until it can take the copy's place, so neither a gap nor
+        // both show.
+        void StartHandoff(EnemyID a_id, Enemy& a_enemy)
+        {
+            if (a_enemy.info.reference.IsEmpty() || a_enemy.localDeath == LocalDeath::kKilled
+                || IsDeadForLeader(a_enemy.copy))
+            {
+                return;
+            }
+            auto* actor = FormLookup::ResolveForm<RE::Actor>(a_enemy.info.reference);
+            if (!actor || actor->IsDisabled() || actor->IsDeleted() || ActorRegistry::IsRegistered(actor)
+                || !actor->Is3DLoaded() || !IsInAttachedCell(*actor))
+            {
+                return;
+            }
+            const auto handle = actor->GetHandle();
+            if ((HeldActors::IsHeldHandle(handle) && !HeldActors::IsShownHandle(handle)) || IsWokenCopy(handle))
+            {
+                return;
+            }
+            a_enemy.shownCopy = handle;
+            a_enemy.handoffElapsed = 0.0F;
+            EnemyCopy::SetHidden(a_enemy.copy, true);
+            logs::debug("Enemy stand-in waits hidden for its copy's place: enemy={:08X} actor={:08X}", a_id,
+                actor->GetFormID());
+        }
+
+        // The copy is held and the stand-in shown in the same pass.
+        void CompleteHandoff(EnemyID a_id, Enemy& a_enemy, const char* a_reason)
+        {
+            const auto handle = std::exchange(a_enemy.shownCopy, {});
+            const auto actor = handle.get();
+            if (actor && !IsWokenCopy(handle))
+            {
+                HeldActors::Hold(*actor, "leader roster");
+                HeldActors::Conceal(*actor, "stand-in shown");
+                if (HeldActors::IsHeldHandle(handle))
+                {
+                    a_enemy.heldCopy = handle;
+                }
+            }
+            EnemyCopy::SetHidden(a_enemy.copy, false);
+            logs::debug("Enemy stand-in took its copy's place: enemy={:08X} actor={:08X} waited={:.2f} reason={}",
+                a_id, actor ? actor->GetFormID() : 0, a_enemy.handoffElapsed, a_reason);
+        }
+
+        // After the stand-in's sync this pass.
+        void AdvanceHandoff(EnemyID a_id, Enemy& a_enemy, float a_delta)
+        {
+            if (!a_enemy.copy.actor)
+            {
+                // A stand-in lost before it showed: the copy stays in play until a hold scan or the
+                // next stand-in takes it.
+                a_enemy.shownCopy = {};
+                EnemyCopy::SetHidden(a_enemy.copy, false);
+                return;
+            }
+            a_enemy.handoffElapsed += FrameTime::Clamp(a_delta);
+            if (EnemyCopy::IsReadyToShow(a_enemy.copy))
+            {
+                CompleteHandoff(a_id, a_enemy, "ready");
+            }
+            else if (a_enemy.handoffElapsed >= kHandoffMaximumSeconds)
+            {
+                CompleteHandoff(a_id, a_enemy, "timeout");
             }
         }
 
@@ -540,7 +678,8 @@ namespace EnemyMirror
             {
                 const auto& actor = enemy.copy.actor;
                 const auto flags = enemy.copy.to.flags;
-                if (actor && actor->ready && !actor->dead && (flags & Multiplayer::EnemyFlags::kInCombat) != 0
+                if (actor && actor->ready && !actor->dead && !enemy.copy.hidden
+                    && (flags & Multiplayer::EnemyFlags::kInCombat) != 0
                     && (flags & Multiplayer::EnemyFlags::kDead) == 0)
                 {
                     fighting.push_back(actor->handle);
@@ -731,11 +870,13 @@ namespace EnemyMirror
             return party.id != 0 && party.sharedEnemies && party.leader != ChatRoster::GetLocalSession();
         }
 
-        bool ShouldHold(RE::Actor& a_actor, RE::PlayerCharacter& a_player, const char*& a_reason)
+        // a_shown: a listed actor, which shows frozen while its stand-in comes.
+        bool ShouldHold(RE::Actor& a_actor, RE::PlayerCharacter& a_player, const char*& a_reason, bool& a_shown)
         {
+            a_shown = false;
             if (a_actor.IsDisabled() || a_actor.IsDeleted() || a_actor.IsDead()
                 || ActorRegistry::IsRegistered(&a_actor)
-                || IsReleasedCopy(a_actor.GetHandle()))
+                || IsWokenCopy(a_actor.GetHandle()))
             {
                 return false;
             }
@@ -748,19 +889,21 @@ namespace EnemyMirror
             if (EnemyRules::IsEnemy(a_actor, a_player))
             {
                 a_reason = "hostile";
-                return true;
             }
-            if (EnemyRules::IsDormantEnemy(a_actor, a_player))
+            else if (EnemyRules::IsDormantEnemy(a_actor, a_player))
             {
                 a_reason = "dormant";
-                return true;
             }
-            if (EnemyRules::IsListedEnemy(a_actor, a_player))
+            else if (EnemyRules::IsListedEnemy(a_actor, a_player))
             {
                 a_reason = "listed";
-                return true;
             }
-            return false;
+            else
+            {
+                return false;
+            }
+            a_shown = SharedActorList::Contains(a_actor);
+            return true;
         }
 
         // The member's own hostile, dormant, and listed enemies and followers wherever it is, and the
@@ -788,9 +931,14 @@ namespace EnemyMirror
                     {
                         const auto actor = handle.get();
                         const char* reason = nullptr;
-                        if (actor && !HeldActors::IsHeldHandle(handle) && ShouldHold(*actor, a_player, reason))
+                        bool shown = false;
+                        if (actor && !HeldActors::IsHeldHandle(handle) && ShouldHold(*actor, a_player, reason, shown))
                         {
-                            HeldActors::Hold(*actor, reason);
+                            HeldActors::Hold(*actor, reason, shown);
+                            if (HeldActors::IsShownHandle(handle))
+                            {
+                                s_shownHolds.push_back({ .copy = handle });
+                            }
                         }
                     }
                 }
@@ -808,11 +956,21 @@ namespace EnemyMirror
                     continue;
                 }
                 const auto handle = actor->GetHandle();
-                if (!HeldActors::IsHeldHandle(handle) && actor->Is3DLoaded() && !IsReleasedCopy(handle))
+                if (IsWokenCopy(handle))
+                {
+                    continue;
+                }
+                if (!HeldActors::IsHeldHandle(handle) && actor->Is3DLoaded() && handle != enemy.shownCopy)
                 {
                     HeldActors::Hold(*actor, "leader roster");
                 }
-                if (HeldActors::IsHeldHandle(handle))
+                // A copy held showing waits only for a stand-in still to come.
+                if (HeldActors::IsShownHandle(handle) && handle != enemy.shownCopy
+                    && (enemy.copy.actor || IsDeadForLeader(enemy.copy)))
+                {
+                    HeldActors::Conceal(*actor, "leader roster");
+                }
+                if (HeldActors::IsHeldHandle(handle) && !HeldActors::IsShownHandle(handle))
                 {
                     enemy.heldCopy = handle;
                 }
@@ -975,6 +1133,7 @@ namespace EnemyMirror
         FinishFurnitureExits(a_delta);
         if (s_scope.epoch == 0)
         {
+            ConcealShownHolds(a_delta);
             return;
         }
         // Read only when an enemy dies or revives.
@@ -984,17 +1143,31 @@ namespace EnemyMirror
             // Before the stand-in's own sync, which would kill the stand-in this pass.
             if (enemy.deathSeen != IsDeadForLeader(enemy.copy))
             {
+                // The copy dies from the hold, so a stand-in still hidden shows until it takes over.
+                if (enemy.shownCopy)
+                {
+                    CompleteHandoff(id, enemy, "enemy died");
+                }
                 if (!counts)
                 {
                     counts = CountsPartyKills();
                 }
                 TakeDeath(id, enemy, *counts, false);
             }
-            if (!enemy.killWaiting)
+            const bool hadStandIn = enemy.copy.actor.has_value();
+            enemy.copy.deathDeferred = enemy.killWaiting;
+            EnemyCopy::Sync(enemy.copy, enemy.info, s_leaderTime, a_delta);
+            if (!hadStandIn && enemy.copy.actor)
             {
-                EnemyCopy::Sync(enemy.copy, enemy.info, s_leaderTime, a_delta);
+                StartHandoff(id, enemy);
+            }
+            if (enemy.shownCopy)
+            {
+                AdvanceHandoff(id, enemy, a_delta);
             }
         }
+        // After this pass's handoffs took the copies their new stand-ins wait for.
+        ConcealShownHolds(a_delta);
         // After the stand-ins moved this pass.
         s_followElapsed += FrameTime::Clamp(a_delta);
         if (s_followElapsed >= kFollowIntervalSeconds)
@@ -1068,7 +1241,7 @@ namespace EnemyMirror
         for (const auto& [id, enemy] : s_enemies)
         {
             const auto& actor = enemy.copy.actor;
-            if (!actor || !actor->ready || actor->dead || enemy.copy.maximumHealth <= 0.0F)
+            if (!actor || !actor->ready || actor->dead || enemy.copy.hidden || enemy.copy.maximumHealth <= 0.0F)
             {
                 continue;
             }

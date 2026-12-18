@@ -35,6 +35,9 @@ namespace EnemyCopy
         constexpr float kSpawnSpeed = 550.0F;
         constexpr float kSpawnStoppingDistance = 1.0F;
         constexpr float kSpawnRetrySeconds = 1.0F;
+        // Readiness counts once the 3D, controller, and graph exist; this much later the stand-in
+        // has been placed and its graph has posed it.
+        constexpr float kShowSettleSeconds = 0.1F;
         // How long a sent hit waits for the leader's lower health, which returns through the server.
         constexpr float kMeterHitSeconds = 2.0F;
         // A sample is played over the time since the enemy's previous one, within these bounds.
@@ -370,7 +373,7 @@ namespace EnemyCopy
                 return;
             }
             ActorRegistry::SetEnemy(*a_state.actor, !a_state.humanoid);
-            RemoteCollision::SetSolid(*a_state.actor, true);
+            RemoteCollision::SetSolid(*a_state.actor, !a_state.hidden);
             a_state.wearsEquipment = false;
             a_state.spellsPending = !a_state.wisp;
             a_state.spellAttempts = 0;
@@ -411,6 +414,17 @@ namespace EnemyCopy
                 }
             }
             a_state.meterHitSeconds = (std::max)(a_state.meterHitSeconds - FrameTime::Clamp(a_delta), 0.0F);
+        }
+
+        // The 3D loads after the spawn, and may load again, so a hidden stand-in is culled each pass.
+        void KeepHidden(const RemoteActor& a_remote)
+        {
+            const auto actor = a_remote.handle.get();
+            auto* root = actor ? actor->Get3D() : nullptr;
+            if (root && !root->GetAppCulled())
+            {
+                root->SetAppCulled(true);
+            }
         }
 
         void Lose(State& a_state, const Multiplayer::EnemyInfo& a_info)
@@ -624,6 +638,10 @@ namespace EnemyCopy
         UpdateGait(a_state, a_delta);
         const auto shown = Shown(a_state);
         auto& remote = *a_state.actor;
+        if (a_state.hidden)
+        {
+            KeepHidden(remote);
+        }
         const bool dead = (shown.flags & Multiplayer::EnemyFlags::kDead) != 0;
         if (remote.dead)
         {
@@ -635,7 +653,7 @@ namespace EnemyCopy
             }
             return;
         }
-        if (dead && remote.ready)
+        if (dead && remote.ready && !a_state.deathDeferred)
         {
             a_state.events.clear();
             VoicePresentation::Release(remote);
@@ -712,8 +730,42 @@ namespace EnemyCopy
         return std::exchange(s_counts, {});
     }
 
+    void SetHidden(State& a_state, bool a_hidden)
+    {
+        if (a_state.hidden == a_hidden)
+        {
+            return;
+        }
+        a_state.hidden = a_hidden;
+        if (!a_state.actor)
+        {
+            return;
+        }
+        RemoteCollision::SetSolid(*a_state.actor, !a_hidden);
+        if (a_hidden)
+        {
+            KeepHidden(*a_state.actor);
+        }
+        else if (const auto actor = a_state.actor->handle.get())
+        {
+            if (auto* root = actor->Get3D())
+            {
+                root->SetAppCulled(false);
+            }
+        }
+    }
+
+    bool IsReadyToShow(const State& a_state)
+    {
+        const auto& actor = a_state.actor;
+        return actor && actor->ready && actor->readyElapsed >= kShowSettleSeconds
+            && ActorAnimation::IsAnimationStateSettledExceptLanding(*actor)
+            && (!a_state.wearsEquipment || EquipmentSync::IsSettled(a_state.equipment));
+    }
+
     void Remove(State& a_state)
     {
+        a_state.hidden = false;
         a_state.events.clear();
         a_state.headRefusedSeconds = 0.0F;
         if (a_state.actor)
@@ -726,6 +778,7 @@ namespace EnemyCopy
 
     void Forget(State& a_state)
     {
+        a_state.hidden = false;
         a_state.events.clear();
         a_state.headRefusedSeconds = 0.0F;
         if (a_state.actor)

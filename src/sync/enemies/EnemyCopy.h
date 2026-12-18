@@ -94,6 +94,12 @@ namespace EnemyCopy
         // Left of the wait for a lower health after the local player's hit, which points the enemy
         // meter at the stand-in.
         float meterHitSeconds{ 0.0F };
+        // Culled, without collision, and out of hits and the HUD while the member's own copy still
+        // shows in its place; cleared by Remove.
+        bool hidden{ false };
+        // Lives on through the leader's death while the member's own copy gets ready to die in its
+        // place; set by the mirror.
+        bool deathDeferred{ false };
     };
 
     struct ReplayCounts
@@ -115,6 +121,11 @@ namespace EnemyCopy
     // Spawns the stand-in when due and drives it; a_leaderTime is the leader's newest batch's.
     void Sync(State& a_state, const Multiplayer::EnemyInfo& a_info, std::optional<std::uint32_t> a_leaderTime,
         float a_delta);
+    // Game thread.
+    void SetHidden(State& a_state, bool a_hidden);
+    // Ready, placed, given its graph state, and wearing and holding its equipment, so it can take
+    // the place of the member's own copy.
+    [[nodiscard]] bool IsReadyToShow(const State& a_state);
     void Remove(State& a_state);
     // At a save load, whose world teardown destroys the stand-in.
     void Forget(State& a_state);

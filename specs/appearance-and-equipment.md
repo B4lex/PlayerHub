@@ -685,6 +685,9 @@ Hand timing:
   bow draw nocks the right arrow and a staff casts its own spell.
   `AreHandsSettled` gates attack dispatch and hand presentation, and
   `IsReadyForWeaponDraw` holds a first draw, at most 1 s.
+  `IsSettled` also requires `armorMatches`, the worn armor and the inventory,
+  and gates when a hidden enemy stand-in may show
+  ([Stand-ins](shared-enemies.md#stand-ins)).
 - Retiring an actor keeps the equipment state; the new reference reconciles
   from it. Equipment never triggers a respawn.
 
