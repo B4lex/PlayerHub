@@ -19,7 +19,9 @@ game. Sharing fought actors that are not hostile, such as Arvel, and moving a
 local copy without a stand-in have not run in game. Holding dormant enemies
 and sharing listed actors have not run in game. A listed copy held showing
 in its furniture for its stand-in, and a hidden stand-in waiting for its
-reconciled equipment before it shows, have not run in game.
+reconciled equipment before it shows, have not run in game. Stand-ins
+made from a copy of another base than the leader's enemy's
+([Look](#stand-ins)) have not run in game.
 
 ## Scope
 
@@ -81,6 +83,7 @@ Non-goals:
 | `actor/SharedActorList` | The actor bases listed in `PlayerHub/shared-actors/`, read at `kDataLoaded` |
 | `sync/enemies/EnemyMirror` | Member: scope, roster, states and actions to stand-ins, the hold scan, releases around loads and saves, hit targets and attackers for `DamageSync` and the hits it sent, local kills |
 | `sync/enemies/EnemyCopy` | Member: one stand-in: spawn, hiding until it takes its copy's place, motion, health, death, graph event replay |
+| `sync/enemies/EnemyLook` | Member: a stand-in's base, scale, and gear taken from the member's own copy of its enemy, the gear merged with the leader's hands |
 | `actor/HeldActors` | Member: its own actors taken out of play, shown frozen or hidden, woken while hidden, and restored as they were |
 | `actor/LocalPlacement` | A member's own actor moved where its enemy shows: onto the stand-in, into its cell if needed, or to a position in its own cell; never one in furniture |
 | `actor/ActorDeath` | `KillLocal`: a member's own actor killed where it stands by the local player; `IsGraphActive`: whether the actor's graph takes events |
@@ -162,7 +165,8 @@ setting, or a member changes space or leaves the world):
   identifier only. `reference` is its form reference, unset for a reference
   created at run time (`0xFF` FormIDs: random encounters, ambushes). `base`
   is the actor base, or for a leveled actor the leveled list's pick
-  (`GetTemplateBase`), so a leveled bandit is the same bandit for everyone.
+  (`GetTemplateBase`), so a member without its own copy of the reference
+  sees the leader's pick ([Look](#stand-ins)).
   An actor whose base or race cannot be referenced, or whose race flies, is
   rejected for the rest of the audience.
 - **Info:** race, sex, level, `refScale` / 100, and equipment from
@@ -382,13 +386,15 @@ shows, and the copy is released, saved, or killed where its enemy was:
 
 Each roster enemy with a state gets an `EnemyCopy`:
 
-- **Spawn:** through `ActorSpawner` from the resolved base, at the latest
+- **Spawn:** through `ActorSpawner` from the member's own copy's base
+  ([Look](#stand-ins)), else the leader's resolved base, at the latest
   state's position once its cell is loaded, taking a share of
   `[Advanced] SpawnsPerSecond` (`ActorLifecycle::TakeSpawnAllowance`); a failed
-  spawn retries after 1 s. A base this game does not have becomes a wisp
-  (`EncWisp`, Skyrim.esm `0x2C3C7`). The stand-in is registered with
-  `ActorRegistry::SetEnemy`, its Papyrus scripts are unbound once it is ready
-  (`ActorSpawner::DetachScripts`), and the leader's scale is applied once.
+  spawn retries after 1 s. Without a copy to make it from, a base this game
+  does not have becomes a wisp (`EncWisp`, Skyrim.esm `0x2C3C7`). The
+  stand-in is registered with `ActorRegistry::SetEnemy`, its Papyrus scripts
+  are unbound once it is ready (`ActorSpawner::DetachScripts`), and the
+  copy's scale, else the leader's, is applied once.
   A base of a playable race wears the leader's equipment through
   `EquipmentSync`, and so does a creature once an `EnemyInfo` carries a
   weapon hand or armor (`EnemyCopy::UpdateWearsEquipment`), since draugr,
@@ -398,6 +404,47 @@ Each roster enemy with a state gets an `EnemyCopy`:
   wisps use their own. A wearer's own inventory is removed once the equips it
   queued at spawn have run
   ([Reconciliation](appearance-and-equipment.md#reconciliation)).
+- **Look:** a stand-in whose enemy's copy, the reference
+  `EnemyInfo.reference` names, is loaded, enabled, alive, and of the leader's
+  enemy's race (`EnemyInfo.race`) at spawn is made from that copy
+  (`EnemyLook::FindSource`, once per spawn attempt): its base, its scale, and
+  its gear. The reference is the same placed actor in both worlds, which a
+  [local kill](#local-kills) also finds it by, while each world decides who
+  stands there: a modpack may give the reference another base or leveled
+  list, and each world rolls a leveled actor's pick by its own player's
+  level. Made from the copy, the stand-in looks as the copy does, so the
+  handoff and the local kill swap between actors that look alike, and the
+  loot is what the stand-in wore. The race check keeps the leader's graph
+  events playable, since the stand-in's graph is its race's; a dead copy,
+  whose gear may be looted, is left out too.
+  - base: the copy's own (`GetActorBase`) when it comes from a plugin. A
+    leveled actor's own base is a temporary form that the engine deletes
+    when it levels the actor again (ID 36460, called from IDs 37292 and
+    37323, checked by disassembly), so a stand-in of a leveled copy is made
+    from its leveled list's pick (`GetTemplateBase`) instead
+    ([assumption 3](#engine-assumptions)).
+  - The stand-in's maximum health, which measures the member's hits
+    ([Hits](#hits)), is that base's in the member's world.
+
+  A stand-in made from a copy wears the copy's gear merged with the leader's
+  hands (`EnemyLook::Merge`, on every `EnemyInfo`):
+  - armor: the copy's worn armor, but a shield only while the leader's
+    enemy wears one (the copy's, else the leader's), since the leader's left
+    hand may hold a torch, a spell, or a second weapon instead;
+  - each weapon hand of the leader's, but a staff: the copy's weapon of the
+    same `weaponType`, its equipped hands first, then what it carries, the
+    exact form with its enchantment, and for a second hand another item than
+    the first when the copy has one; the leader's weapon when the copy has
+    none of the type. Torches, spells, and staves stay the leader's, which
+    the leader's combat AI picks during the fight and a frozen copy never
+    does, and the replayed attacks and casts need;
+  - ammunition: the copy's worn ammunition when the leader's enemy wears
+    some and the kind fits its bow or crossbow.
+
+  The copy's base and look are kept until the stand-in respawns, so a copy
+  that loads later does not change a stand-in that shows. The enemy's hits
+  on the member still come from the leader's world, with the leader's
+  weapon's enchantments and poisons ([Hits](#hits)).
 - **Handoff:** a stand-in spawned while the member's own copy shows, loaded
   in an attached cell and in play or [held showing](#hold) (an actor the
   leader's side first hits that neither world finds hostile, a listed copy
@@ -724,7 +771,7 @@ All hits judge in the attacker's world and apply in the victim's, through
 2. A creature stand-in moved by `ActorMovement` and driven with the player
    locomotion events plays its own locomotion.
 3. A leveled pick that still uses templates may roll a new look at spawn; the
-   stand-in may differ from the leader's actor.
+   stand-in may differ from the leader's actor or the member's copy.
 4. A spawned base's own default outfit stays beside the leader's equipment on
    a stand-in that wears it.
 5. A held actor's culled 3D and isolated bodies keep it out of sight and play
@@ -802,8 +849,10 @@ All hits judge in the attacker's world and apply in the victim's, through
 ## Acceptance criteria
 
 1. A member near the leader sees each of the leader's loaded hostile
-   humanoids and ground creatures where the leader's game has them, with the
-   same look and gear; a member sees none of its own hostile actors, dormant
+   humanoids and ground creatures where the leader's game has them, as the
+   member's own copy looks when it is loaded, alive, and of the same race,
+   wearing the copy's armor and its weapons of the leader's enemy's weapon
+   types, else with the leader's enemy's base and gear; a member sees none of its own hostile actors, dormant
    enemies, or followers anywhere while in a party, but for a listed actor
    frozen while its stand-in comes, and its crosshair, hits,
    arrows, and spells pass through them without damage or an enemy meter.
@@ -898,8 +947,8 @@ All hits judge in the attacker's world and apply in the victim's, through
   created at run time, such as a random encounter, has no copy to kill. An
   enemy that was already dead when the leader's audience began was never
   shared, so it is not counted either.
-- A local kill shows the member's copy, whose look, gear, and death may
-  differ from the stand-in's, and whose kill is counted as the local
+- A local kill shows the member's copy, whose look and gear differ from a
+  stand-in that was not made from it, whose death may differ, and whose kill is counted as the local
   player's, which may count as a crime where the copy was not hostile.
 - A copy killed for its enemy stays dead when the leader's enemy revives.
 - A member sees empty coffins and alcoves where its dormant enemies wait,
@@ -932,6 +981,12 @@ All hits judge in the attacker's world and apply in the victim's, through
   may count as a crime there.
 - An enemy whose base the member has, but changed by its own mods, looks as
   the member's version.
+- A stand-in made from its copy keeps the copy's armor when the leader's
+  enemy changes its own, and shows the copy's weapon while hits carry the
+  leader's weapon's enchantment or poison, so a plain blade may burn the
+  member. The leader and the members may see another NPC, with other gear,
+  in the same enemy. A copy of a leveled actor whose pick takes its traits
+  from a leveled list may still show another face than its stand-in.
 - A refused or lost `EnemyInfo` leaves that enemy without a stand-in until the
   next audience; the client warns when its enemy queue overflowed
   ([Network](network.md#shared-enemies)).

@@ -17,6 +17,7 @@
 #include "runtime/FrameTime.h"
 #include "runtime/Profiling.h"
 #include "sync/ActorLifecycle.h"
+#include "sync/enemies/EnemyLook.h"
 #include "text/ASCIICase.h"
 
 #include <algorithm>
@@ -309,9 +310,10 @@ namespace EnemyCopy
             }
         }
 
-        RE::TESNPC* ResolveBase(State& a_state, const Multiplayer::EnemyInfo& a_info)
+        // a_copyBase: the member's own copy's, when the stand-in is made from it.
+        RE::TESNPC* ResolveBase(State& a_state, const Multiplayer::EnemyInfo& a_info, RE::TESNPC* a_copyBase)
         {
-            auto* base = FormLookup::ResolveForm<RE::TESNPC>(a_info.base);
+            auto* base = a_copyBase ? a_copyBase : FormLookup::ResolveForm<RE::TESNPC>(a_info.base);
             a_state.wisp = !base || base->IsPlayer();
             if (a_state.wisp)
             {
@@ -339,11 +341,15 @@ namespace EnemyCopy
             return a_state.wearsEquipment;
         }
 
-        void StartWearingEquipment(State& a_state, const Multiplayer::EnemyInfo& a_info)
+        Multiplayer::PlayerEquipment GetWornEquipment(const State& a_state, const Multiplayer::EnemyInfo& a_info)
+        {
+            return a_state.look ? EnemyLook::Merge(a_info.equipment, *a_state.look) : a_info.equipment;
+        }
+
+        void StartWearingEquipment(State& a_state, Multiplayer::PlayerEquipment&& a_equipment)
         {
             a_state.spellsPending = false;
-            EquipmentSync::AcceptRemoteEquipment(
-                a_state.equipment, 0, Multiplayer::PlayerEquipment{ a_info.equipment });
+            EquipmentSync::AcceptRemoteEquipment(a_state.equipment, 0, std::move(a_equipment));
             EquipmentSync::OnActorSpawned(a_state.equipment);
         }
 
@@ -360,7 +366,8 @@ namespace EnemyCopy
                 return;
             }
             a_state.spawnWaitSeconds = 0.0F;
-            auto* base = ResolveBase(a_state, a_info);
+            auto source = EnemyLook::FindSource(a_info);
+            auto* base = ResolveBase(a_state, a_info, source ? source->base : nullptr);
             const auto& at = a_state.to;
             a_state.actor = base
                 ? ActorSpawner::Spawn(base, at.position, at.heading, kSpawnSpeed, kSpawnStoppingDistance)
@@ -383,16 +390,19 @@ namespace EnemyCopy
             a_state.maximumHealth = 0.0F;
             a_state.sampleApplied = false;
             a_state.equipment = {};
+            a_state.look = source ? std::optional{ std::move(source->look) } : std::nullopt;
+            a_state.scale = source ? source->scale : a_info.scale;
             EffectSync::OnActorSpawned(a_state.effects);
-            if (UpdateWearsEquipment(a_state, a_info.equipment))
+            if (auto equipment = GetWornEquipment(a_state, a_info); UpdateWearsEquipment(a_state, equipment))
             {
-                StartWearingEquipment(a_state, a_info);
+                StartWearingEquipment(a_state, std::move(equipment));
             }
             logs::debug(
                 "Spawned enemy stand-in: enemy={:08X} base={}|{:06X} resolved={:08X} wisp={} humanoid={} "
-                "wearsEquipment={} actor={:08X}",
+                "wearsEquipment={} copyLook={} actor={:08X}",
                 a_info.id, a_info.base.plugin, a_info.base.localFormID, base->GetFormID(), a_state.wisp,
-                a_state.humanoid, a_state.wearsEquipment, a_state.actor->handle.native_handle());
+                a_state.humanoid, a_state.wearsEquipment, a_state.look.has_value(),
+                a_state.actor->handle.native_handle());
         }
 
         // The local player's hit never lowers the stand-in's own health, so the engine's health
@@ -544,15 +554,15 @@ namespace EnemyCopy
         {
             return;
         }
+        auto equipment = GetWornEquipment(a_state, a_info);
         if (a_state.wearsEquipment)
         {
-            EquipmentSync::AcceptRemoteEquipment(
-                a_state.equipment, 0, Multiplayer::PlayerEquipment{ a_info.equipment });
+            EquipmentSync::AcceptRemoteEquipment(a_state.equipment, 0, std::move(equipment));
         }
-        else if (UpdateWearsEquipment(a_state, a_info.equipment))
+        else if (UpdateWearsEquipment(a_state, equipment))
         {
             logs::debug("Enemy stand-in started wearing its enemy's equipment: enemy={:08X}", a_info.id);
-            StartWearingEquipment(a_state, a_info);
+            StartWearingEquipment(a_state, std::move(equipment));
         }
         else if (!a_state.wisp)
         {
@@ -718,9 +728,9 @@ namespace EnemyCopy
             {
                 a_state.maximumHealth = ActorHealth::ReadMaximum(*actor);
             }
-            if (const auto actor = remote.handle.get(); actor && std::abs(a_info.scale - 1.0F) > 0.001F)
+            if (const auto actor = remote.handle.get(); actor && std::abs(a_state.scale - 1.0F) > 0.001F)
             {
-                actor->SetScale(a_info.scale);
+                actor->SetScale(a_state.scale);
             }
         }
     }

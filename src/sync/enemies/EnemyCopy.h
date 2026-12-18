@@ -3,6 +3,7 @@
 #include "actor/RemoteActor.h"
 #include "protocol/EnemyState.h"
 #include "sync/effects/EffectSync.h"
+#include "sync/enemies/EnemyLook.h"
 #include "sync/equipment/EquipmentSync.h"
 
 #include <RE/Skyrim.h>
@@ -16,7 +17,8 @@
 #include <vector>
 
 // One of the party leader's enemies shown in a member's world: a stand-in spawned from the
-// leader's resolved base, or a wisp when the member's game lacks it.
+// member's own copy's base, else the leader's resolved base, or a wisp when the member's game
+// lacks it.
 namespace EnemyCopy
 {
     struct Sample
@@ -55,8 +57,14 @@ namespace EnemyCopy
         // Of the resolved base: a playable race.
         bool humanoid{ false };
         bool wisp{ false };
-        // Wears the leader's equipment through EquipmentSync; once set, kept until respawn.
+        // Wears the leader's equipment, merged with look, through EquipmentSync; once set, kept
+        // until respawn.
         bool wearsEquipment{ false };
+        // The member's own copy's gear, taken at spawn with its base and scale; none wears the
+        // leader's as it is.
+        std::optional<EnemyLook::Look> look;
+        // The copy's or else the leader's, applied once the stand-in is ready.
+        float scale{ 1.0F };
         // The motion from what was shown when the newest sample arrived to that sample.
         Sample from;
         Sample to;
