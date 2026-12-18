@@ -449,7 +449,8 @@ namespace EnemyPublisher
                     {
                         const auto actor = handle.get();
                         if (!actor || actor->IsDead() || s_fought.contains(actor->GetFormID()) || !isNew(*actor)
-                            || !EnemyRules::IsEnemy(*actor, a_player))
+                            || (!EnemyRules::IsEnemy(*actor, a_player)
+                                && !EnemyRules::IsListedEnemy(*actor, a_player)))
                         {
                             continue;
                         }

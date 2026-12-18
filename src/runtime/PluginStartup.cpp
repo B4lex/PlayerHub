@@ -17,6 +17,7 @@
 #include "actor/ReactionSuppression.h"
 #include "actor/RemoteCollision.h"
 #include "actor/ScenePackageSuppression.h"
+#include "actor/SharedActorList.h"
 #include "actor/SKEEInterfaces.h"
 #include "actor/SpellIsolation.h"
 #include "actor/SurvivalPolicy.h"
@@ -86,6 +87,7 @@ namespace PluginStartup
             SurvivalPolicy::RegisterEventSinks();
             PrecisionIsolation::Initialize();
             DamageScale::Initialize();
+            SharedActorList::Initialize();
             Forms::BuildItemCatalog();
             Forms::ResolveBeastForms();
             DefaultLook::Initialize();

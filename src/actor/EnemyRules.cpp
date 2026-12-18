@@ -1,5 +1,7 @@
 #include "actor/EnemyRules.h"
+#include "actor/ActorFurniture.h"
 #include "actor/ActorRegistry.h"
+#include "actor/SharedActorList.h"
 
 #include <memory>
 
@@ -29,6 +31,12 @@ namespace EnemyRules
         }
         const auto target = a_actor.GetActorRuntimeData().currentCombatTarget.get();
         return target && target.get() == &a_player;
+    }
+
+    bool IsListedEnemy(RE::Actor& a_actor, RE::PlayerCharacter& a_player)
+    {
+        return SharedActorList::Contains(a_actor) && MayShare(a_actor, a_player)
+            && !ActorFurniture::OccupiesLocalFurniture(a_actor);
     }
 
     bool IsDormantEnemy(RE::Actor& a_actor, RE::PlayerCharacter& a_player)

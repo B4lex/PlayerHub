@@ -425,9 +425,10 @@ on its edges ([UI overlay](ui-overlay.md#size)) or one that moves it
 
 `Config::GetDirectory` is the directory of `PlayerHub.ini`, which also holds
 `PlayerHub.session` ([Network](network.md#session)), `PlayerHub.players`
-([Network](network.md#player-filters)), and the `PlayerHub/fonts/`,
+([Network](network.md#player-filters)), the `PlayerHub/fonts/`,
 `PlayerHub/frame/`, and `PlayerHub/locale/` assets
-([UI overlay](ui-overlay.md#themed-faces)).
+([UI overlay](ui-overlay.md#themed-faces)), and the `PlayerHub/shared-actors/`
+lists ([Shared enemies](shared-enemies.md#shared-actor-list)).
 
 ## Acceptance criteria
 
