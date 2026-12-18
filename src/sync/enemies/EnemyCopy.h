@@ -108,6 +108,9 @@ namespace EnemyCopy
         // Lives on through the leader's death while the member's own copy gets ready to die in its
         // place; set by the mirror.
         bool deathDeferred{ false };
+        // Neither solid nor hit by bodies or rays while the member's own copy's ragdoll takes its
+        // bodies' place; cleared by Remove.
+        bool passable{ false };
     };
 
     struct ReplayCounts
@@ -131,6 +134,7 @@ namespace EnemyCopy
         float a_delta);
     // Game thread.
     void SetHidden(State& a_state, bool a_hidden);
+    void SetPassable(State& a_state, bool a_passable);
     // Ready, placed, given its graph state, and wearing and holding its equipment, so it can take
     // the place of the member's own copy.
     [[nodiscard]] bool IsReadyToShow(const State& a_state);

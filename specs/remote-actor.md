@@ -688,8 +688,8 @@ at each of the collision comparison's seven callers and a per-group registry.
   network-placed actor's body and sets it on a passable one's. A rider stays
   isolated; furniture and dead actors are Skyrim's.
 - The body still does not place the actor (`kNoSim`), and `SetPosition` warps
-  it to the network position every pass, so a push moves only the body until
-  the next pass.
+  it to the network position on each pass that moves the actor, so a push
+  moves only the body until the actor moves again.
 - The player's arrows stop on the actor through that body (`L_PROJECTILE`
   collides with `L_CHARCONTROLLER`, not a live actor's `L_BIPED` bones), and
   the actor hit hook drops their hit ([Hooks](#hooks)).
@@ -732,7 +732,10 @@ survival, collision placement, and `ActorMovement`. It differs in that:
   `ActorHealth::Target` holds the leader's health share;
 - it is [solid](#solid-remote-actors) from its spawn
   (`RemoteCollision::SetSolid`), so the member bumps into it and its arrows
-  stop on it as on a local enemy;
+  stop on it as on a local enemy, except while it is hidden or while the
+  member's own copy's corpse takes its ragdoll, when it is passable and its
+  bone bodies lose collision (`RemoteCollision::SetSkeletonIsolated`,
+  [Ragdoll transfer](shared-enemies.md#ragdoll-transfer));
 - its base's Papyrus scripts are unbound once it is ready
   (`ActorSpawner::DetachScripts`, `RemoveAllBoundObjects` on its handle, as the
   engine does for a deleted reference), since a vanilla enemy base may carry

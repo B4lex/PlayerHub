@@ -409,6 +409,20 @@ namespace RemoteCollision
         }
     }
 
+    void SetSkeletonIsolated(RE::Actor& a_actor, RemoteActor& a_remote, bool a_isolated, std::string_view a_owner)
+    {
+        auto& collision = a_remote.collision;
+        if (collision.skeletonIsolated == a_isolated)
+        {
+            return;
+        }
+        collision.skeletonIsolated = a_isolated;
+        collision.skeletonRecheckElapsed = 0.0F;
+        const auto changed = SetSkeletonIsolated(a_actor, a_isolated);
+        logs::debug("Remote actor skeleton collision {}: actor={:08X} owner={} bodies={}",
+            a_isolated ? "disabled" : "restored", a_remote.handle.native_handle(), a_owner, changed);
+    }
+
     void IsolateCarriedSkeleton(RE::Actor& a_actor, RemoteActor& a_remote, float a_deltaTime)
     {
         auto& collision = a_remote.collision;

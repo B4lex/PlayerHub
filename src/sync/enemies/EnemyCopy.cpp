@@ -380,7 +380,7 @@ namespace EnemyCopy
                 return;
             }
             ActorRegistry::SetEnemy(*a_state.actor, !a_state.humanoid);
-            RemoteCollision::SetSolid(*a_state.actor, !a_state.hidden);
+            RemoteCollision::SetSolid(*a_state.actor, !a_state.hidden && !a_state.passable);
             a_state.wearsEquipment = false;
             a_state.spellsPending = !a_state.wisp;
             a_state.spellAttempts = 0;
@@ -751,7 +751,7 @@ namespace EnemyCopy
         {
             return;
         }
-        RemoteCollision::SetSolid(*a_state.actor, !a_hidden);
+        RemoteCollision::SetSolid(*a_state.actor, !a_hidden && !a_state.passable);
         if (a_hidden)
         {
             KeepHidden(*a_state.actor);
@@ -762,6 +762,24 @@ namespace EnemyCopy
             {
                 root->SetAppCulled(false);
             }
+        }
+    }
+
+    void SetPassable(State& a_state, bool a_passable)
+    {
+        if (a_state.passable == a_passable)
+        {
+            return;
+        }
+        a_state.passable = a_passable;
+        if (!a_state.actor)
+        {
+            return;
+        }
+        RemoteCollision::SetSolid(*a_state.actor, !a_state.hidden && !a_passable);
+        if (const auto actor = a_state.actor->handle.get())
+        {
+            RemoteCollision::SetSkeletonIsolated(*actor, *a_state.actor, a_passable, "ragdoll transfer");
         }
     }
 
@@ -776,6 +794,7 @@ namespace EnemyCopy
     void Remove(State& a_state)
     {
         a_state.hidden = false;
+        a_state.passable = false;
         a_state.events.clear();
         a_state.headRefusedSeconds = 0.0F;
         if (a_state.actor)
@@ -789,6 +808,7 @@ namespace EnemyCopy
     void Forget(State& a_state)
     {
         a_state.hidden = false;
+        a_state.passable = false;
         a_state.events.clear();
         a_state.headRefusedSeconds = 0.0F;
         if (a_state.actor)

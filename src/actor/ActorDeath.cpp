@@ -46,14 +46,16 @@ namespace ActorDeath
         return killed;
     }
 
-    bool KillLocal(RE::Actor& a_actor, RE::Actor* a_killer)
+    bool KillLocal(RE::Actor& a_actor, RE::Actor* a_killer, bool a_ragdollInstant)
     {
         if (!GameThread::Require("KillLocalActor"))
         {
             return false;
         }
         // With the death event, which the actor's and its quest aliases' OnDeath scripts count kills by.
-        a_actor.KillImpl(a_killer, 0.0F, true, false);
+        // The death starts on a later graph update: KillImpl (ID 37896) only queues
+        // ActionRagdollInstant or else ActionDeathWait.
+        a_actor.KillImpl(a_killer, 0.0F, true, a_ragdollInstant);
 
         const auto* actorState = a_actor.AsActorState();
         const auto lifeState = actorState ? actorState->GetLifeState() : RE::ACTOR_LIFE_STATE::kAlive;

@@ -6,6 +6,7 @@
 #include "actor/EnemyRules.h"
 #include "actor/HeldActors.h"
 #include "actor/LocalPlacement.h"
+#include "actor/RagdollTransfer.h"
 #include "actor/SharedActorList.h"
 #include "config/PluginConfig.h"
 #include "forms/FormLookup.h"
@@ -111,6 +112,12 @@ namespace EnemyMirror
             // Out of any furniture and in the stand-in's place, alive until its graph has run there.
             bool placed{ false };
             std::uint32_t placedPasses{ 0 };
+            // Of the stand-in's skeleton: stays hidden through its placement and death, and its
+            // ragdoll takes the stand-in's bodies once simulated.
+            bool takesRagdoll{ false };
+            // Dead and hidden, waiting for its ragdoll to be simulated.
+            bool killedHidden{ false };
+            float ragdollWaitElapsed{ 0.0F };
         };
         std::vector<KillWait> s_killWaits;
 
@@ -303,15 +310,118 @@ namespace EnemyMirror
             return KillResult::kStarted;
         }
 
-        // A copy moves alive onto the enemy's stand-in, which is removed, or else to the enemy's
-        // latest position, and dies there, so the member's corpse with its own inventory lies where
-        // the enemy fell.
+        // A shown, living stand-in other than a wisp, whose bodies a copy's ragdoll may take.
+        RE::NiPointer<RE::Actor> GetRagdollSource(const EnemyCopy::State& a_copy)
+        {
+            if (!a_copy.actor || !a_copy.actor->ready || a_copy.hidden || a_copy.wisp)
+            {
+                return nullptr;
+            }
+            auto standIn = a_copy.actor->handle.get();
+            return standIn && !standIn->IsDead() && standIn->Is3DLoaded() ? standIn : nullptr;
+        }
+
+        void ShowCopy(RE::Actor& a_actor)
+        {
+            if (auto* root = a_actor.Get3D())
+            {
+                root->SetAppCulled(false);
+            }
+        }
+
+        void EndKillWait(std::unordered_map<EnemyID, Enemy>::iterator a_enemy)
+        {
+            if (a_enemy != s_enemies.end())
+            {
+                EnemyCopy::Remove(a_enemy->second.copy);
+                a_enemy->second.killWaiting = false;
+            }
+        }
+
+        // Dead and hidden, the copy shows once its ragdoll is simulated, which the death action
+        // starts on a later graph update; before then its graph keyframes the bodies to its own
+        // pose and would overwrite them. Its bodies then take the stand-in's, which is removed in
+        // that pass, so the corpse continues from where and how the stand-in's body was.
+        bool FinishRagdollTransfer(KillWait& a_wait, std::unordered_map<EnemyID, Enemy>::iterator a_enemy,
+            RE::Actor* a_actor, float a_delta)
+        {
+            a_wait.ragdollWaitElapsed += FrameTime::Clamp(a_delta);
+            const auto standIn = a_enemy != s_enemies.end() ? GetRagdollSource(a_enemy->second.copy) : nullptr;
+            if (!a_actor || !a_actor->Is3DLoaded())
+            {
+                // Without the corpse to show, the stand-in dies in its place.
+                if (a_enemy != s_enemies.end())
+                {
+                    EnemyCopy::SetPassable(a_enemy->second.copy, false);
+                    a_enemy->second.killWaiting = false;
+                }
+                logs::debug("Local corpse of a leader enemy unloaded before its ragdoll: enemy={:08X} actor={:08X}",
+                    a_wait.enemy, a_wait.copy.native_handle());
+                return true;
+            }
+            const bool simulated = RagdollTransfer::IsSimulated(*a_actor);
+            if (standIn && !simulated && a_wait.ragdollWaitElapsed < kGraphWaitSeconds)
+            {
+                return false;
+            }
+            const auto match = standIn && simulated ? RagdollTransfer::Transfer(*standIn, *a_actor)
+                                                    : RagdollTransfer::Match{};
+            ShowCopy(*a_actor);
+            EndKillWait(a_enemy);
+            logs::debug(
+                "Local corpse of a leader enemy took its stand-in's ragdoll: enemy={:08X} actor={:08X} standIn={} "
+                "simulated={} waited={:.2f} bodies={}/{} matched={} written={}",
+                a_wait.enemy, a_actor->GetFormID(), standIn != nullptr, simulated, a_wait.ragdollWaitElapsed,
+                match.sourceBodies, match.targetBodies, match.matched, match.Complete());
+            return true;
+        }
+
+        // The copy dies hidden behind its stand-in, which can no longer push its ragdoll; false
+        // leaves the copy alive for a shown kill.
+        bool StartHiddenKill(KillWait& a_wait, std::unordered_map<EnemyID, Enemy>::iterator a_enemy, RE::Actor& a_actor,
+            RE::PlayerCharacter& a_player)
+        {
+            if (a_enemy == s_enemies.end() || !GetRagdollSource(a_enemy->second.copy))
+            {
+                logs::debug("Local copy of a dead leader enemy lost its ragdoll source: enemy={:08X} actor={:08X}",
+                    a_wait.enemy, a_actor.GetFormID());
+                return false;
+            }
+            HeldActors::Release(a_actor, "leader enemy died");
+            // Released before it dies, so the corpse has its activation and collision back; culled
+            // again in the same pass.
+            if (auto* root = a_actor.Get3D())
+            {
+                root->SetAppCulled(true);
+            }
+            EnemyCopy::SetPassable(a_enemy->second.copy, true);
+            const bool killed = ActorDeath::KillLocal(a_actor, &a_player, true);
+            logs::debug("Killed local copy of a leader enemy hidden: enemy={:08X} actor={:08X} waited={:.2f} killed={}",
+                a_wait.enemy, a_actor.GetFormID(), a_wait.elapsed, killed);
+            if (!killed)
+            {
+                ShowCopy(a_actor);
+                EndKillWait(a_enemy);
+                return true;
+            }
+            a_wait.killedHidden = true;
+            return true;
+        }
+
+        // A copy moves alive onto the enemy's stand-in, or else to the enemy's latest position, and
+        // dies there, so the member's corpse with its own inventory lies where the enemy fell. One
+        // of the stand-in's skeleton stays hidden and takes the stand-in's ragdoll; any other shows
+        // in the stand-in's place, which is removed, before it dies.
         bool FinishKill(KillWait& a_wait, RE::PlayerCharacter& a_player, float a_delta)
         {
             a_wait.elapsed += FrameTime::Clamp(a_delta);
             const auto enemy = a_wait.enemy != 0 && a_wait.epoch == s_scope.epoch ? s_enemies.find(a_wait.enemy)
                                                                                      : s_enemies.end();
             const auto actor = a_wait.copy.get();
+            if (a_wait.killedHidden)
+            {
+                return FinishRagdollTransfer(a_wait, enemy, actor.get(), a_delta);
+            }
             if (!actor || actor->IsDead() || !actor->Is3DLoaded())
             {
                 logs::debug("Local copy of a dead leader enemy left before its kill: enemy={:08X} actor={:08X}",
@@ -333,34 +443,45 @@ namespace EnemyMirror
                 {
                     return false;
                 }
-                // The living copy takes the stand-in's place until its graph has run there: shown in
-                // the pass the stand-in goes.
                 const auto placement =
                     PlaceWokenCopy(*actor, enemy != s_enemies.end() ? &enemy->second : nullptr);
-                HeldActors::Release(*actor, "leader enemy died");
-                if (enemy != s_enemies.end())
+                const auto source = enemy != s_enemies.end() && placement.moved
+                    ? GetRagdollSource(enemy->second.copy)
+                    : nullptr;
+                const auto match = source ? RagdollTransfer::MatchBodies(*source, *actor) : RagdollTransfer::Match{};
+                a_wait.takesRagdoll = match.Complete() && HeldActors::IsHeldHandle(actor->GetHandle());
+                // The living copy takes the stand-in's place until its graph has run there: shown in
+                // the pass the stand-in goes, unless it stays hidden to take the stand-in's ragdoll.
+                if (!a_wait.takesRagdoll)
                 {
-                    EnemyCopy::Remove(enemy->second.copy);
+                    HeldActors::Release(*actor, "leader enemy died");
+                    if (enemy != s_enemies.end())
+                    {
+                        EnemyCopy::Remove(enemy->second.copy);
+                    }
                 }
                 a_wait.placed = true;
                 logs::debug(
                     "Local copy of a dead leader enemy took its place: enemy={:08X} actor={:08X} standIn={} "
-                    "graphActive={} waited={:.2f} furniture={} left={} moved={}",
+                    "graphActive={} waited={:.2f} furniture={} left={} moved={} takesRagdoll={} bodies={}/{} "
+                    "matched={} scaleMatches={}",
                     a_wait.enemy, actor->GetFormID(), placement.standIn, active, a_wait.elapsed,
-                    placement.inFurniture, placement.left, placement.moved);
+                    placement.inFurniture, placement.left, placement.moved, a_wait.takesRagdoll, match.sourceBodies,
+                    match.targetBodies, match.matched, match.scaleMatches);
                 return false;
             }
             if (++a_wait.placedPasses < kPlacementPasses)
             {
                 return false;
             }
-            // Dies where it was moved.
-            const bool killed = ActorDeath::KillLocal(*actor, &a_player);
-            if (enemy != s_enemies.end())
+            if (a_wait.takesRagdoll && StartHiddenKill(a_wait, enemy, *actor, a_player))
             {
-                EnemyCopy::Remove(enemy->second.copy);
-                enemy->second.killWaiting = false;
+                return !a_wait.killedHidden;
             }
+            // Dies where it was moved, shown.
+            HeldActors::Release(*actor, "leader enemy died");
+            const bool killed = ActorDeath::KillLocal(*actor, &a_player);
+            EndKillWait(enemy);
             logs::debug("Killed local copy of a leader enemy: enemy={:08X} actor={:08X} waited={:.2f} killed={}",
                 a_wait.enemy, actor->GetFormID(), a_wait.elapsed, killed);
             return true;
@@ -372,8 +493,9 @@ namespace EnemyMirror
                 [&a_player, a_delta](KillWait& a_wait) { return FinishKill(a_wait, a_player, a_delta); });
         }
 
-        // Before a load or when the member stops holding, which releases the held copies: the copies
-        // stay alive, and a copy still in the roster or pending is tried again later.
+        // Before a load or when the member stops holding, which releases the held copies: the living
+        // copies stay alive, and one still in the roster or pending is tried again later; one already
+        // dead and hidden for its ragdoll shows as it lies.
         void DropKillWaits()
         {
             for (const auto& wait : s_killWaits)
@@ -382,7 +504,19 @@ namespace EnemyMirror
                                                                                    : s_enemies.end();
                 if (enemy != s_enemies.end())
                 {
+                    EnemyCopy::SetPassable(enemy->second.copy, false);
                     enemy->second.killWaiting = false;
+                }
+                if (wait.killedHidden)
+                {
+                    if (const auto actor = wait.copy.get())
+                    {
+                        ShowCopy(*actor);
+                    }
+                    continue;
+                }
+                if (enemy != s_enemies.end())
+                {
                     enemy->second.localDeath = LocalDeath::kWaiting;
                 }
                 else if (!std::ranges::contains(s_pendingKills, wait.reference))

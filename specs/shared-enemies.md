@@ -86,7 +86,8 @@ Non-goals:
 | `sync/enemies/EnemyLook` | Member: a stand-in's base, scale, and gear taken from the member's own copy of its enemy, the gear merged with the leader's hands |
 | `actor/HeldActors` | Member: its own actors taken out of play, shown frozen or hidden, woken while hidden, and restored as they were |
 | `actor/LocalPlacement` | A member's own actor moved where its enemy shows: onto the stand-in, into its cell if needed, or to a position in its own cell; never one in furniture |
-| `actor/ActorDeath` | `KillLocal`: a member's own actor killed where it stands by the local player; `IsGraphActive`: whether the actor's graph takes events |
+| `actor/ActorDeath` | `KillLocal`: a member's own actor killed where it stands by the local player, with its death animation or as an instant ragdoll; `IsGraphActive`: whether the actor's graph takes events |
+| `actor/RagdollTransfer` | Pairs two actors' ragdoll bodies by bone, tells whether a ragdoll is simulated, and writes one actor's body positions, rotations, and velocities into the other's |
 | `actor/EnemyHUD` | Member: the fighting stand-ins on the enemy meter and the compass |
 | `equipment/EquipmentSync` | `CaptureActorEquipment`, an enemy's items in a player's equipment shape |
 
@@ -611,9 +612,10 @@ quests that need it dead and its locations to clear count the kill:
 - The kill (`FinishKill`) first moves the living copy where the stand-in
   shows (`LocalPlacement::Move`: `SetPosition` and heading in the same cell,
   `MoveTo` into the stand-in's cell otherwise, so the corpse is saved with the
-  cell it lies in, then the 3D warped there), releases it from the hold, and
-  removes the stand-in in that pass, so the copy shows only in the stand-in's
-  place. Without a ready stand-in, such as for an enemy shared already
+  cell it lies in, then the 3D warped there). A copy that
+  [takes the stand-in's ragdoll](#ragdoll-transfer) stays hidden in the hold;
+  any other is released from the hold and the stand-in removed in that pass,
+  so the copy shows only in the stand-in's place. Without a ready stand-in, such as for an enemy shared already
   dead, a state that arrives dead at scope start, or an enemy the roster or a
   new scope removed while the kill waited, the copy is moved to the leader's
   latest state's position and heading when that position lies in the copy's
@@ -625,7 +627,8 @@ quests that need it dead and its locations to clear count the kill:
   whose exit fails dies in its furniture.
 - The copy dies where it stands 2 engine update passes later
   (`kPlacementPasses`), with the local player as its killer and the death
-  event sent (`ActorDeath::KillLocal`). A held copy's graph does not drive
+  event sent (`ActorDeath::KillLocal`), so the kill counts then whether or not
+  its corpse shows yet. A held copy's graph does not drive
   its bone bodies, so they stay where the copy was last in play, such as
   where a [furniture exit](#follow) left it, and a copy killed in the pass it
   moved started its ragdoll there: its corpse lay at that old place while
@@ -633,13 +636,14 @@ quests that need it dead and its locations to clear count the kill:
   also queues work that runs on the actor's next updates and puts its bodies
   back on the biped layer, and a copy killed in the same pass as its exit had
   its ragdoll taken off the dead layer, so character controllers threw the
-  corpse, sometimes through the floor. The member's corpse plays its own
-  death and holds its own inventory, which the member can loot.
+  corpse, sometimes through the floor. The member's corpse holds its own
+  inventory, which the member can loot; one that does not take its stand-in's
+  ragdoll plays its own death.
 - A copy whose [furniture exit](#follow) is running when its enemy dies
   continues it as its kill, without moving again.
 - A loading screen or the member no longer holding drops the waiting kills:
-  their copies stay alive, and one whose enemy is still in the roster, or
-  that is pending, is tried again later.
+  their living copies stay alive, and one whose enemy is still in the roster,
+  or that is pending, is tried again later.
 - An essential or protected copy is kept alive and held: the member's world
   may still need it. A dead, deleted, or registered one is left as it is.
 - A copy that is not loaded is retried on each hold scan while its enemy is
@@ -650,6 +654,58 @@ quests that need it dead and its locations to clear count the kill:
 - The setting is read when an enemy dies and on each hold scan, so turning it
   on kills the copies of the roster's dead enemies on the next scan; turning
   it off brings back no copy.
+
+#### Ragdoll transfer
+
+Goal: at a local kill the member's corpse continues from where and how the
+stand-in's body was, rather than jumping to the copy's own pose and death.
+Non-goal: playing the leader's death animation or kill move, which replay
+leaves out ([Replay](#replay)).
+
+- A held copy moved onto a shown, living stand-in that is not a wisp takes
+  its ragdoll when `RagdollTransfer::MatchBodies` pairs every body of each
+  actor's ragdoll with one of the other's and their scales match within 0.01
+  (`KillWait::takesRagdoll`). The ragdoll is the bodies the active graph's
+  `hkbCharacter::ragdollDriver` lists (`hkbRagdollDriver::ragdoll`, `+0x88`),
+  which are the `bhkRigidBody` objects of the bone nodes in the actor's
+  third-person 3D, paired by the node whose collision object holds each one; a
+  name two bodies of one actor share pairs neither. A stand-in made from the
+  copy ([Look](#stand-ins)) has its race, sex, and scale, so its skeleton is
+  the copy's; one made from the leader's base at another scale, or whose
+  skeleton differs, and a wisp do not match.
+- Such a copy stays held, woken and hidden, through its placement passes; the
+  stand-in keeps playing. Then the copy is released from the hold, so the
+  corpse has its activation and collision back, culled again in that pass, and
+  killed as an instant ragdoll (`ActorDeath::KillLocal` with
+  `a_ragdollInstant`), so no death animation pulls its bodies toward another
+  pose. The stand-in turns passable (`EnemyCopy::SetPassable`: not solid, its
+  bone bodies without collision through `RemoteCollision::SetSkeletonIsolated`),
+  so the copy's ragdoll, which lies in the same place, does not push it.
+- `KillImpl` (ID 37896) only queues the death's action,
+  `ActionRagdollInstant` (default object 110) or else `ActionDeathWait` (95),
+  and until the ragdoll takes over on a later graph update its graph keyframes
+  the bodies to the copy's own pose: the graph manager's update (ID 63358)
+  drives the ragdoll in its pre-physics step (ID 63587) before it copies the
+  generated pose into the bone nodes (ID 63589), so a pose written to the
+  nodes would never reach the bodies (checked by disassembly on 1.7.104).
+  Once every body of the copy's ragdoll is simulated
+  (`RagdollTransfer::IsSimulated`: motion type dynamic or an inertia type,
+  none keyframed or fixed), `RagdollTransfer::Transfer` gives each body the
+  stand-in's paired body's position, rotation, and linear and angular
+  velocity: the stand-in's bodies follow its animation and movement, so their
+  velocities are its body's motion. The ragdoll is simulated in the pass after
+  the kill, its graph no longer moves the written bodies, and its nodes follow
+  them before the frame it first shows. In that pass the copy shows and the
+  stand-in is removed.
+- A copy whose ragdoll is not simulated after 1 s (`kGraphWaitSeconds`), or
+  whose stand-in is gone or no longer qualifies, shows as it lies, and the
+  stand-in is removed. A stand-in lost before the hidden kill leaves the copy
+  to the shown kill. A loading screen or the member no longer holding shows a
+  hidden corpse as it lies.
+- Logs: `Local copy of a dead leader enemy took its place` carries
+  `takesRagdoll` and the body counts; `Killed local copy of a leader enemy
+  hidden`; `Local corpse of a leader enemy took its stand-in's ragdoll` with
+  `simulated`, the wait, and whether the bodies were written.
 
 ### Replay
 
@@ -913,7 +969,9 @@ All hits judge in the attacker's world and apply in the victim's, through
     while it stays in furniture, the copy shows until
     its stand-in appears, at most 2 s, and both never show together; at a local kill, the copy shows only once it stands in the
     stand-in's place, never where it was held, and the stand-in keeps playing
-    until then.
+    until then; a copy of the stand-in's skeleton shows already dead, its
+    corpse continuing from the stand-in's body's pose and motion without a
+    jump.
 17. Once the leader cuts Arvel the Swift free of his web, a member near the
     leader sees his stand-in where the leader's Arvel runs, whether or not
     anyone has hit him, and not its own Arvel; while he hangs in the
@@ -931,11 +989,14 @@ All hits judge in the attacker's world and apply in the victim's, through
   passes, or 4 when the exit runs again, before it is frozen again; a copy
   whose exit failed stays in its furniture, with its quest marker there, until
   it dies. At its kill, the stand-in plays on without dying until the copy's
-  graph is active, up to 1 s; the copy then stands alive in the stand-in's
-  place, in its own pose, for 2 update passes before it dies its own death.
+  graph is active, up to 1 s, and for 2 update passes more; a copy that takes
+  its ragdoll then shows once its ragdoll is simulated, up to 1 s later. A
+  copy of another skeleton stands alive in the stand-in's place, in its own
+  pose, for those 2 passes and dies its own death.
 - A handoff matches only who shows, not where or how: the stand-in appears
-  at the leader's enemy's position in its own graph's pose, and a copy at its
-  kill in its own pose, so differing positions or poses still jump.
+  at the leader's enemy's position in its own graph's pose, and a copy of
+  another skeleton at its kill in its own pose, so differing positions or
+  poses still jump.
 - A hidden stand-in still makes the sounds of what it casts or shouts.
 - A held copy follows in steps, up to 256 units and 0.5 s behind its enemy,
   and turns only when it moves, so its quest marker trails a running enemy
