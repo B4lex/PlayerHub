@@ -22,6 +22,7 @@ namespace VoiceChatSync
 {
     namespace
     {
+        using PlayerFilters::kDefaultVolume;
         using Network::VoiceTransport::State;
 
         // Full volume within about four metres, then an inverse-distance fall that is gentler than
@@ -84,8 +85,12 @@ namespace VoiceChatSync
             }
             a_state.filterRevision = a_revision;
             const auto player = ChatRoster::Find(a_playerID);
-            a_state.silenced
-                = player && (PlayerFilters::IsMuted(player->session) || PlayerFilters::IsVanished(player->session));
+            const auto volume = player ? PlayerFilters::GetVolume(player->session) : kDefaultVolume;
+            a_state.volume = static_cast<float>(volume) / static_cast<float>(kDefaultVolume);
+            // At zero the voice is dropped as for mute, so its indicators and lip sync stop too.
+            a_state.silenced = player
+                && (volume == 0 || PlayerFilters::IsMuted(player->session)
+                    || PlayerFilters::IsVanished(player->session));
         }
 
         void CloseMouth(RemoteState& a_state, RE::Actor* a_actor)
@@ -209,7 +214,9 @@ namespace VoiceChatSync
             forward = RE::NiPoint3{ rotate.entry[0][0], rotate.entry[1][0], rotate.entry[2][0] };
         }
         const RE::NiPoint3 listenerHead{ playerPosition.x, playerPosition.y, playerPosition.z + kListenerHeadHeight };
-        const FilterRevision revision{ .roster = ChatRoster::GetRevision(), .filters = PlayerFilters::GetRevision() };
+        const FilterRevision revision{ .roster = ChatRoster::GetRevision(),
+            .filters = PlayerFilters::GetRevision(),
+            .volumes = PlayerFilters::GetVolumeRevision() };
         std::uint32_t rays = 0;
 
         const auto localCellID = a_cell.GetFormID();
@@ -244,7 +251,7 @@ namespace VoiceChatSync
             RefreshFilter(state, playerID, revision);
             const auto distance = playerPosition.GetDistance(position);
             const auto loudness = state.silenced ? Loudness{} : Attenuate(distance, radius);
-            const auto gain = loudness.direct;
+            const auto gain = loudness.direct * state.volume;
             const auto level = gain > 0.0F ? FindLevel(playerID) : 0.0F;
             if (gain > 0.0F)
             {
@@ -267,7 +274,7 @@ namespace VoiceChatSync
                     .gain = gain,
                     .pan = pan,
                     .occlusion = state.occluded ? 1.0F : 0.0F,
-                    .reverbSend = loudness.reverbSend,
+                    .reverbSend = loudness.reverbSend * state.volume,
                     .air = air,
                     .rear = rear });
             }

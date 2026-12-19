@@ -53,7 +53,7 @@ src/ui/
   chat/ChatPosition           # the open chat's corner, the drag that moves it, saving it
   chat/ChatPlayers            # the players online: the button on the filters' row, the list beside the chat
   chat/ChatStyle.h            # channel and failure colors, the chips' frame, the rule under the filters
-  chat/ChatPlayerMenu         # a player's menu: heading, whisper, trade, friend, mute and vanish items or their undoing
+  chat/ChatPlayerMenu         # a player's menu: heading, whisper, trade, friend, and a manage submenu with voice volume, mute, and vanish
   chat/ChatPlayerManager      # player manager: friends, muted, and vanished tabs, over the chat or alone
   chat/WorldPlayerMenu        # a player's menu at the crosshair, opened by activating its character
   trade/TradePrompt           # a trade invitation waiting for an answer, answered by its keys
@@ -77,7 +77,7 @@ src/sync/chat/ChatComposer    # send target, the mention at the caret, name list
 src/sync/notices/Notices      # the notices queue any feature posts to
 src/sync/nameplates/NameplateSync # per peer: head node, line of sight, fade, label, voice level; the pass's plates
 src/sync/voicechat/VoiceChatSync # speaking levels, the local microphone's state, audio devices (voice-chat.md)
-src/sync/filters/PlayerFilters # friends, muted and vanished players of the current server, publishing, friends coming online
+src/sync/filters/PlayerFilters # friends, muted and vanished players and voice volumes of the current server, publishing, friends coming online
 src/sync/chat/PlayerActivation # the activated player, and a whisper picked in its menu
 src/runtime/PluginTime        # plugin time per pass; with the time_breakdown option its breakdown
 src/text/Text                 # the languages, the game's language, text lookup, formatting, plural forms, field splitting
@@ -292,6 +292,7 @@ any size with the other glyphs and they stay sharp at every scale:
 | U+E00D | The location pin of the [player menu](#player-menu) |
 | U+E00E, U+E00F | The Ko-fi cup and its heart, of the [community links](#community-links) |
 | U+E010 to U+E020 | The move, resize, and text [cursors](#cursor) |
+| U+E030 | The submenu chevron of the [player menu](#player-menu) |
 
 - `assets/logo/generate.py`, run with `uv run --script`, builds the font with
   skia-pathops and fixed timestamps from `assets/logo/logo.svg`,
@@ -1389,12 +1390,15 @@ chat (mute covers chat), and admin moderation.
 
 - `PlayerFilters` (`sync/filters/`) holds the current server's entries by
   session ID: a name, `friended` ([Friends](#friends)), `muted`, and
-  `vanished`, each independent of the others. It reads them from
+  `vanished`, each independent of the others, and the
+  [voice volume](#player-voice-volume). It reads them from
   `Network::PlayerFilterStore` for `Network::GetServerKey` and again
   whenever the connection generation changes, so a session is never looked
   up on another server's list ([Network](network.md#player-filters)). A
   revision, the sum of its own change count and the generation, tells
-  readers when to copy again; it is two atomic loads.
+  readers when to copy again; it is two atomic loads. Volume changes count
+  apart (`GetVolumeRevision`), so a dragged volume does not make the chat's
+  lines, the player list, the manager, or the nameplates copy every frame.
 - `SetMuted` and `SetVanished` change one flag and save the entry, without a
   [notice](#notices), since the menu item, the list's marks, and the hidden
   lines or character already show the change. `SetVanished` then publishes
@@ -1402,10 +1406,10 @@ chat (mute covers chat), and admin moderation.
   either. At 1024 vanished players on a server another vanish is refused
   with a notice giving the limit. A failed save posts a notice that the
   change lasts until the game exits.
-- The [player menu](#player-menu) ends with a mute or unmute item and a
-  vanish or unvanish item, each with a tooltip saying what it does and that
-  the player is not told. The local player (`ChatRoster::GetLocalSession`)
-  and a player without a session get none.
+- The [player menu](#player-menu)'s manage submenu ends with a mute or
+  unmute item and a vanish or unvanish item, each with a tooltip saying what
+  it does. The local player (`ChatRoster::GetLocalSession`) and a player
+  without a session get no submenu.
 - Muting hides the player's lines on every channel, whispers included, in
   the open chat and the closed chat's recent lines, and what it said before
   the mute too; unmuting shows every line still held. `ChatHistory` keeps a
@@ -1551,8 +1555,9 @@ Goal: wherever another player's menu opens, a right click on its name in
 the chat's lines or the [player list](#player-list) or Activate on its
 character ([below](#player-menu-in-the-world)), it looks the same and says
 who the player is and where: its name, level, and place, then whisper,
-[trade](#trade-window), [friend](#friends), and
-[mute and vanish](#mute-and-vanish) items. Non-goals: the player's race
+[trade](#trade-window), and [friend](#friends) items, and a manage submenu
+with the player's [voice volume](#player-voice-volume) and
+[mute and vanish](#mute-and-vanish). Non-goals: the player's race
 (its character shows it, and a modded race the local game lacks could only
 be named by its local fallback), the name of a place whose plugin the local
 game lacks (names are not on the wire), and following a level-up or a move
@@ -1568,9 +1573,20 @@ while the menu is open.
   player's [role](#roles) badge when it has one and a line naming the
   player's place after the [logo](#logo) font's location pin, or that the
   place is unknown when it does not resolve locally, or that the player is
-  out of the world (`kPlayerMenuOutOfWorld`). The items follow. Whisper is
-  disabled for a player without a slot, which only an offline row in the
-  [player manager](#player-manager) opens the menu for.
+  out of the world (`kPlayerMenuOutOfWorld`). The items follow: whisper,
+  trade, friend, a rule, and the manage submenu (`ImGui::BeginMenu`,
+  `ChatPlayerMenu::DrawManageItems`), which opens beside the menu on hover.
+  Its item marks the submenu with the [logo](#logo) font's rounded chevron
+  instead of Dear ImGui's triangle: `BeginSubmenu` hides `BeginMenu`'s label
+  and triangle, which share the text color, draws the label again where
+  `BeginMenu` put it, and draws the chevron where the triangle was centered
+  (`kSubmenuMarkInsetFonts` back from the right edge), `kSubmenuMarkScale`
+  times the digits' height and centered on them. Without the font the
+  triangle stays. The items, the submenu's included, round their hover fill
+  by the style's `FrameRounding` through `ImGuiStyleVar_MenuItemRounding`.
+  Whisper is disabled for a player without a slot, which only an offline row
+  in the [player manager](#player-manager) opens the menu for; the submenu
+  works for such a player too, since its settings are kept by session.
 - `Open` asks `PlayerDetails` (`sync/chat/`) for the player's slot,
   replacing any earlier request. The next pass serves it on the game thread
   ([Sync pipeline](sync-pipeline.md#frame-sequence)): a peer with an actor,
@@ -1904,6 +1920,34 @@ carried, and played is in [Voice chat](voice-chat.md).
   line at the top of the page, from its left edge, tells the player in
   `Theme::kNegative` that voice chat is disabled because the voice relay
   cannot be reached.
+
+### Player voice volume
+
+Goal: a player can set how loud it hears each other player's voice, from
+that player's [player menu](#player-menu), wherever it opens, and the
+setting lasts across games on the same server. Non-goals: telling the other
+player, a list of changed volumes (the [player manager](#player-manager)
+shows none; the menu is where a volume is seen and set back), and a volume
+for the local player.
+
+- The manage submenu starts with a line naming the setting, then a slider
+  (`##VoiceVolume`, `kVolumeSliderFonts` font sizes wide) from 0 to
+  `PlayerFilters::kMaximumVolume` (200) percent in steps of `kVolumeStep`
+  (5), at `kDefaultVolume` (100) until set, with a tooltip saying what it
+  does. A rule separates it from mute and vanish.
+- A drag applies each step at once with `PlayerFilters::SetVolume` without
+  saving, so the voice follows the slider; the release
+  (`ImGui::IsItemDeactivated`) saves it once (`SaveVolume`), rather than
+  writing the file every frame. A drag that a closing menu cuts short is
+  saved by the next `ChatPlayerMenu::Open`, or with the next saved change of
+  the same player, whose entry carries it.
+- `PlayerFilters` keeps it with the player's flags, by session per server,
+  without a notice; an entry with no flag and the default volume is dropped
+  ([Network](network.md#player-filters)).
+- `VoiceChatSync` reads it with the mute and vanish flags whenever the
+  roster, filter, or volume revision changes, and scales the speaker's gain
+  and reverb send by it; at 0 the voice is left out as a muted one is
+  ([Voice chat](voice-chat.md#playback)).
 
 ## Settings window
 
@@ -2908,7 +2952,8 @@ IDs matched against 1.5.97 where given.
     edge the list is still on screen. With hundreds of players online the
     frame rate with the list open is the same as with it closed.
 20. A right click on another player's name in the list or its line offers
-    mute and vanish; on the local player's line, neither. After a mute no
+    mute and vanish in the menu's manage submenu; on the local player's
+    line, no submenu. After a mute no
     notice shows, the player's lines leave the open and closed chat, earlier
     ones included, its new lines and whispers do not show, and its whispers do
     not move it in the Tab order. After a vanish its character disappears at
@@ -3088,6 +3133,13 @@ IDs matched against 1.5.97 where given.
 44. In an open trade, the microphone shows over the blurred backdrop while
     the player is heard, and the trade's windows draw over it where they
     overlap.
+45. Hovering manage in another player's menu, from the chat, the player
+    list, the player manager, or the world, opens a submenu with that
+    player's voice volume, mute, and vanish. Dragging the slider changes how
+    loud the player is heard while dragging; at 0 the player is silent and
+    shows no speaking glyph, at 200% louder than at 100%. The volume stays
+    after either game restarts and only for that server, and the other
+    player is told nothing.
 
 ## Known limitations
 

@@ -8,6 +8,7 @@
 #include <chrono>
 #include <cmath>
 #include <iterator>
+#include <limits>
 #include <numbers>
 #include <utility>
 
@@ -383,7 +384,11 @@ namespace Audio
                 // The quietest silent channel makes room, so a nearer speaker is heard over a farther one.
                 const auto quietest = std::ranges::min_element(channels, {}, [this](const auto& a_channel) {
                     const auto* other = FindSpeakerLocked(a_channel->slot);
-                    return a_channel->playing ? 2.0F : (other ? other->gain : 0.0F);
+                    if (a_channel->playing)
+                    {
+                        return std::numeric_limits<float>::infinity();
+                    }
+                    return other ? other->gain : 0.0F;
                 });
                 const auto* other = FindSpeakerLocked((*quietest)->slot);
                 if ((*quietest)->playing || (other && other->gain >= speaker->gain))

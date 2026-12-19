@@ -20,9 +20,9 @@ namespace Network::PlayerFilterStore
 
         constexpr std::string_view kFileName = "PlayerHub.players";
         constexpr std::string_view kFileHeader
-            = "; Pl: your friends (f) and the players you muted (m) or vanished (v), per server.\n"
-              "; Each line: any of f, m, and v, the player's session, the server, and its name when last seen,\n"
-              "; separated by tabs.\n";
+            = "; Pl: your friends (f), the players you muted (m) or vanished (v), and the voice volumes you set,\n"
+              "; per server. Each line: any of f, m, and v, the player's session, the server, its name when last\n"
+              "; seen, and its voice volume in percent unless 100, separated by tabs.\n";
         constexpr char kSeparator = '\t';
 
         struct StoredEntry
@@ -36,36 +36,48 @@ namespace Network::PlayerFilterStore
         bool s_loaded = false;
         std::vector<StoredEntry> s_entries;
 
-        bool IsKept(const Entry& a_entry)
-        {
-            return a_entry.friended || a_entry.muted || a_entry.vanished;
-        }
-
         std::filesystem::path GetPath()
         {
             const auto directory = Config::GetDirectory();
             return directory.empty() ? directory : directory / kFileName;
         }
 
+        template <class T>
+        bool ParseNumber(std::string_view a_text, T& a_value)
+        {
+            const auto parsed = std::from_chars(a_text.data(), a_text.data() + a_text.size(), a_value);
+            return parsed.ec == std::errc{} && parsed.ptr == a_text.data() + a_text.size();
+        }
+
         std::optional<StoredEntry> ParseLine(std::string_view a_line)
         {
-            std::array<std::string_view, 4> fields;
-            for (std::size_t index = 0; index < fields.size(); ++index)
+            std::array<std::string_view, 5> fields;
+            std::size_t count = 0;
+            for (auto end = std::string_view::size_type{ 0 }; end != std::string_view::npos;)
             {
-                const auto end = index + 1 == fields.size() ? a_line.size() : a_line.find(kSeparator);
-                if (end == std::string_view::npos)
+                if (count == fields.size())
                 {
                     return std::nullopt;
                 }
-                fields[index] = a_line.substr(0, end);
-                a_line.remove_prefix((std::min)(end + 1, a_line.size()));
+                end = a_line.find(kSeparator);
+                fields[count++] = a_line.substr(0, end);
+                a_line.remove_prefix(end == std::string_view::npos ? a_line.size() : end + 1);
             }
-            const auto& [flags, session, server, name] = fields;
+            // The volume is left out at the default.
+            if (count < fields.size() - 1)
+            {
+                return std::nullopt;
+            }
+            const auto& [flags, session, server, name, volume] = fields;
 
             StoredEntry result{ .server = std::string{ server }, .entry = { .name = std::string{ name } } };
-            const auto parsed = std::from_chars(session.data(), session.data() + session.size(), result.entry.session);
-            if (parsed.ec != std::errc{} || parsed.ptr != session.data() + session.size() || result.entry.session == 0
-                || server.empty() || name.empty())
+            if (!ParseNumber(session, result.entry.session) || result.entry.session == 0 || server.empty()
+                || name.empty())
+            {
+                return std::nullopt;
+            }
+            if (count == fields.size()
+                && (!ParseNumber(volume, result.entry.volume) || result.entry.volume > kMaximumVolume))
             {
                 return std::nullopt;
             }
@@ -82,7 +94,7 @@ namespace Network::PlayerFilterStore
         bool WriteLocked();
 
         // A player found under both the key and a legacy URL, or under several URLs from development
-        // builds, keeps one line with every flag and the latest line's name.
+        // builds, keeps one line with every flag, the latest line's name, and the latest volume set.
         void MigrateOfficialLocked()
         {
             std::size_t moved = 0;
@@ -106,6 +118,10 @@ namespace Network::PlayerFilterStore
                 kept->entry.friended = kept->entry.friended || stored->entry.friended;
                 kept->entry.muted = kept->entry.muted || stored->entry.muted;
                 kept->entry.vanished = kept->entry.vanished || stored->entry.vanished;
+                if (stored->entry.volume != kDefaultVolume && (kept < stored || kept->entry.volume == kDefaultVolume))
+                {
+                    kept->entry.volume = stored->entry.volume;
+                }
                 if (kept < stored)
                 {
                     kept->entry.name = std::move(stored->entry.name);
@@ -184,10 +200,20 @@ namespace Network::PlayerFilterStore
                 text.append(server);
                 text.push_back(kSeparator);
                 text.append(entry.name);
+                if (entry.volume != kDefaultVolume)
+                {
+                    text.push_back(kSeparator);
+                    text.append(std::to_string(entry.volume));
+                }
                 text.push_back('\n');
             }
             return PluginFiles::ReplaceFile(path, text);
         }
+    }
+
+    bool IsKept(const Entry& a_entry)
+    {
+        return a_entry.friended || a_entry.muted || a_entry.vanished || a_entry.volume != kDefaultVolume;
     }
 
     void Copy(std::string_view a_server, std::vector<Entry>& a_entries)

@@ -18,6 +18,7 @@ namespace VoiceChatSync
     {
         std::uint64_t roster{ 0 };
         std::uint64_t filters{ 0 };
+        std::uint64_t volumes{ 0 };
 
         bool operator==(const FilterRevision&) const = default;
     };
@@ -26,6 +27,8 @@ namespace VoiceChatSync
     {
         std::optional<FilterRevision> filterRevision;
         bool silenced{ false };
+        // The player's volume setting as a linear factor.
+        float volume{ 1.0F };
         bool occluded{ false };
         float occlusionCheckRemaining{ 0.0F };
         bool mouthOpen{ false };

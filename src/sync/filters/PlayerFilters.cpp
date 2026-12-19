@@ -8,7 +8,9 @@
 #include <atomic>
 #include <limits>
 #include <mutex>
+#include <optional>
 #include <string>
+#include <type_traits>
 #include <utility>
 
 namespace PlayerFilters
@@ -20,6 +22,15 @@ namespace PlayerFilters
         std::string s_server;
         std::vector<Entry> s_entries;
         std::atomic_uint64_t s_changes{ 0 };
+        // Apart from s_changes, so a volume being dragged does not make every reader of the flags copy again.
+        std::atomic_uint64_t s_volumeChanges{ 0 };
+
+        struct UnsavedEntry
+        {
+            std::string server;
+            Entry entry;
+        };
+        std::optional<UnsavedEntry> s_unsavedVolume;
 
         std::mutex s_rosterLock;
         std::uint64_t s_rosterRevision = 0;
@@ -65,10 +76,12 @@ namespace PlayerFilters
             }
         }
 
-        Change Set(
-            const Multiplayer::PlayerIdentity& a_player, bool Entry::* a_flag, bool a_value, std::string& a_server)
+        template <class T>
+        Change Set(const Multiplayer::PlayerIdentity& a_player, T Entry::* a_field, T a_value, std::string& a_server,
+            bool a_save = true)
         {
             Entry saved;
+            std::optional<UnsavedEntry> displaced;
             {
                 const std::scoped_lock lock{ s_lock };
                 RefreshLocked();
@@ -78,31 +91,56 @@ namespace PlayerFilters
                 }
                 auto entry = std::ranges::lower_bound(s_entries, a_player.session, {}, &Entry::session);
                 const bool found = entry != s_entries.end() && entry->session == a_player.session;
-                if ((found ? (*entry).*a_flag : false) == a_value)
+                if ((found ? *entry : Entry{}).*a_field == a_value)
                 {
                     return Change::kNone;
                 }
-                if (a_flag == &Entry::vanished && a_value
-                    && std::cmp_greater_equal(
-                        std::ranges::count_if(s_entries, &Entry::vanished), Multiplayer::kMaximumVanishedSessions))
+                if constexpr (std::is_same_v<T, bool>)
                 {
-                    return Change::kFull;
+                    if (a_field == &Entry::vanished && a_value
+                        && std::cmp_greater_equal(
+                            std::ranges::count_if(s_entries, &Entry::vanished), Multiplayer::kMaximumVanishedSessions))
+                    {
+                        return Change::kFull;
+                    }
                 }
                 if (!found)
                 {
                     entry = s_entries.insert(entry, Entry{ .session = a_player.session });
                 }
-                (*entry).*a_flag = a_value;
+                (*entry).*a_field = a_value;
                 entry->name = a_player.name;
                 saved = *entry;
-                if (!entry->friended && !entry->muted && !entry->vanished)
+                if (!Network::PlayerFilterStore::IsKept(*entry))
                 {
                     s_entries.erase(entry);
                 }
                 a_server = s_server;
-                s_changes.fetch_add(1, std::memory_order_acq_rel);
+                (std::is_same_v<T, bool> ? s_changes : s_volumeChanges).fetch_add(1, std::memory_order_acq_rel);
+                const bool samePlayer = s_unsavedVolume && s_unsavedVolume->server == a_server
+                                     && s_unsavedVolume->entry.session == saved.session;
+                if (!a_save)
+                {
+                    if (!samePlayer)
+                    {
+                        displaced = std::move(s_unsavedVolume);
+                    }
+                    s_unsavedVolume = UnsavedEntry{ .server = a_server, .entry = saved };
+                }
+                else if (samePlayer)
+                {
+                    // The saved entry carries the unsaved volume too.
+                    s_unsavedVolume.reset();
+                }
             }
-            Save(a_server, saved);
+            if (displaced)
+            {
+                Save(displaced->server, displaced->entry);
+            }
+            if (a_save)
+            {
+                Save(a_server, saved);
+            }
             return Change::kChanged;
         }
     }
@@ -126,6 +164,13 @@ namespace PlayerFilters
         const std::scoped_lock lock{ s_lock };
         const auto* entry = FindLocked(a_session);
         return entry && entry->vanished;
+    }
+
+    std::uint8_t GetVolume(Multiplayer::SessionID a_session)
+    {
+        const std::scoped_lock lock{ s_lock };
+        const auto* entry = FindLocked(a_session);
+        return entry ? entry->volume : kDefaultVolume;
     }
 
     void SetFriend(const Multiplayer::PlayerIdentity& a_player, bool a_friend)
@@ -173,10 +218,50 @@ namespace PlayerFilters
             static_cast<unsigned long long>(a_player.session), Network::DescribeServer(server));
     }
 
+    void SetVolume(const Multiplayer::PlayerIdentity& a_player, std::uint8_t a_volume, bool a_save)
+    {
+        std::string server;
+        const auto volume = (std::min)(a_volume, kMaximumVolume);
+        if (a_player.session == 0 || Set(a_player, &Entry::volume, volume, server, a_save) == Change::kNone)
+        {
+            if (a_save)
+            {
+                SaveVolume();
+            }
+            return;
+        }
+        if (a_save)
+        {
+            logs::debug("Player filters: voice volume {}% for session {} on {}", volume,
+                static_cast<unsigned long long>(a_player.session), Network::DescribeServer(server));
+        }
+    }
+
+    void SaveVolume()
+    {
+        std::optional<UnsavedEntry> unsaved;
+        {
+            const std::scoped_lock lock{ s_lock };
+            unsaved = std::exchange(s_unsavedVolume, std::nullopt);
+        }
+        if (!unsaved)
+        {
+            return;
+        }
+        Save(unsaved->server, unsaved->entry);
+        logs::debug("Player filters: voice volume {}% for session {} on {}", unsaved->entry.volume,
+            static_cast<unsigned long long>(unsaved->entry.session), Network::DescribeServer(unsaved->server));
+    }
+
     std::uint64_t GetRevision()
     {
         // Both only rise, so their sum changes with either.
         return s_changes.load(std::memory_order_acquire) + Network::GetConnectionGeneration();
+    }
+
+    std::uint64_t GetVolumeRevision()
+    {
+        return s_volumeChanges.load(std::memory_order_acquire) + Network::GetConnectionGeneration();
     }
 
     void Copy(std::vector<Entry>& a_entries)

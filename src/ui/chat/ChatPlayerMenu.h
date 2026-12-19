@@ -20,6 +20,7 @@ namespace UI
         void DrawHeading();
         void DrawTradeItems() const;
         void DrawFilterItems() const;
+        void DrawManageItems() const;
 
         Multiplayer::PlayerIdentity player;
         std::optional<Multiplayer::Role> role;

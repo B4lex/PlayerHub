@@ -1081,6 +1081,18 @@ msgctxt "PlayerMenuRemoveFriendHint"
 msgid "Take them off your friends list."
 msgstr "將對方從好友清單中移除。"
 
+msgctxt "PlayerMenuManage"
+msgid "Manage"
+msgstr "管理"
+
+msgctxt "PlayerMenuVoiceVolume"
+msgid "Voice volume"
+msgstr "語音音量"
+
+msgctxt "PlayerMenuVoiceVolumeHint"
+msgid "How loud you hear their voice."
+msgstr "你聽到對方語音的音量。"
+
 msgctxt "PlayerMenuMute"
 msgid "Mute"
 msgstr "靜音"

@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <cfloat>
 #include <cmath>
+#include <cstdint>
 #include <utility>
 
 namespace UI
@@ -25,8 +26,16 @@ namespace UI
         constexpr float kDetailsWaitSeconds = 2.0F;
         constexpr float kMaximumFrameSeconds = 0.1F;
         constexpr float kSecondaryTextScale = 0.85F;
+        constexpr int kVolumeStep = 5;
+        constexpr float kVolumeSliderFonts = 10.0F;
         // U+E00D of the logo font.
         constexpr const char* kPlaceGlyph = "\xEE\x80\x8D";
+        // U+E030 of the logo font.
+        constexpr const char* kSubmenuGlyph = "\xEE\x80\xB0";
+        // Where Dear ImGui centers a submenu's triangle, back from the menu's right edge.
+        constexpr float kSubmenuMarkInsetFonts = 0.4F;
+        // The chevron's em against the digits' height.
+        constexpr float kSubmenuMarkScale = 0.9F;
 
         std::string FormatLevel(const PlayerDetails::Details& a_details)
         {
@@ -62,10 +71,42 @@ namespace UI
             ImGui::TextUnformatted(a_place.c_str());
             ImGui::PopStyleColor();
         }
+
+        // A submenu item with the logo font's chevron in place of Dear ImGui's triangle.
+        bool BeginSubmenu(const char* a_label)
+        {
+            auto* const iconFont = Fonts::GetLogo();
+            if (!iconFont)
+            {
+                return ImGui::BeginMenu(a_label);
+            }
+            auto* const drawList = ImGui::GetWindowDrawList();
+            const auto min = ImGui::GetCursorScreenPos();
+            const auto right = min.x + ImGui::GetContentRegionAvail().x;
+            const auto color = ImGui::GetColorU32(ImGuiCol_Text);
+            const auto digit = ChatStyle::FindDigitRows();
+            const auto inset = kSubmenuMarkInsetFonts * ImGui::GetFontSize();
+            // BeginMenu draws its label and triangle in the text color, so both are hidden and the label drawn
+            // again. The push may end inside the submenu's window: Dear ImGui allows a color pushed before a
+            // Begin to be popped before its End.
+            ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32_BLACK_TRANS);
+            const bool open = ImGui::BeginMenu(a_label);
+            ImGui::PopStyleColor();
+            drawList->AddText(min, color, a_label);
+            const auto markSize = std::round(digit.height * kSubmenuMarkScale);
+            const auto width = iconFont->CalcTextSizeA(markSize, FLT_MAX, 0.0F, kSubmenuGlyph).x;
+            // Centered on the digits' rows, as the label's text is.
+            const ImVec2 markPos{ std::round(right - inset - width * 0.5F),
+                std::round(min.y + digit.top + (digit.height - markSize) * 0.5F) };
+            drawList->AddText(iconFont, markSize, markPos, color, kSubmenuGlyph);
+            return open;
+        }
     }
 
     void ChatPlayerMenu::Open(const Multiplayer::PlayerIdentity& a_player)
     {
+        // A volume drag that a closing menu cut short never saw its release.
+        PlayerFilters::SaveVolume();
         player = a_player;
         // A chat line carries the role its player had then; a connected player shows the one held now.
         const auto listed = ChatRoster::Find(player.playerID);
@@ -85,10 +126,13 @@ namespace UI
     bool ChatPlayerMenu::Draw()
     {
         DrawHeading();
+        // The style stack carries into the manage submenu's window, so its items round too.
+        ImGui::PushStyleVar(ImGuiStyleVar_MenuItemRounding, ImGui::GetStyle().FrameRounding);
         // An offline player has no slot to whisper.
         const bool whisper = ImGui::MenuItem(Text::GetCString(ID::kPlayerMenuWhisper), nullptr, false, player.playerID != 0);
         DrawTradeItems();
         DrawFilterItems();
+        ImGui::PopStyleVar();
         return whisper;
     }
 
@@ -193,6 +237,32 @@ namespace UI
         }
         ImGui::SetItemTooltip(
             "%s", Text::GetCString(friended ? ID::kPlayerMenuRemoveFriendHint : ID::kPlayerMenuAddFriendHint));
+        ImGui::Separator();
+        if (BeginSubmenu(Text::GetCString(ID::kPlayerMenuManage)))
+        {
+            DrawManageItems();
+            ImGui::EndMenu();
+        }
+    }
+
+    void ChatPlayerMenu::DrawManageItems() const
+    {
+        ImGui::TextUnformatted(Text::GetCString(ID::kPlayerMenuVoiceVolume));
+        int volume = PlayerFilters::GetVolume(player.session);
+        ImGui::SetNextItemWidth(std::round(kVolumeSliderFonts * ImGui::GetFontSize()));
+        if (ImGui::SliderInt("##VoiceVolume", &volume, 0, PlayerFilters::kMaximumVolume, "%d%%",
+                ImGuiSliderFlags_AlwaysClamp))
+        {
+            volume = std::clamp((volume + kVolumeStep / 2) / kVolumeStep * kVolumeStep, 0,
+                static_cast<int>(PlayerFilters::kMaximumVolume));
+            // Heard at once while dragging; saved once on release.
+            PlayerFilters::SetVolume(player, static_cast<std::uint8_t>(volume), false);
+        }
+        if (ImGui::IsItemDeactivated())
+        {
+            PlayerFilters::SaveVolume();
+        }
+        ImGui::SetItemTooltip("%s", Text::GetCString(ID::kPlayerMenuVoiceVolumeHint));
         ImGui::Separator();
         const bool muted = PlayerFilters::IsMuted(player.session);
         if (ImGui::MenuItem(Text::GetCString(muted ? ID::kPlayersUnmute : ID::kPlayerMenuMute)))

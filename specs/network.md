@@ -1149,13 +1149,18 @@ Datagrams (`server/internal/voice/datagram.go`, `network/VoiceTransport`):
 
 ### Player filters
 
-- `PlayerFilterStore` keeps the local player's friends and the players it
-  muted or vanished in `PlayerHub.players`: a tab-separated line per player and
-  server with any of `f`, `m`, and `v` in that order, the session ID, the
-  [server key](#server-keys), and the name when last seen ([UI overlay](ui-overlay.md#friends));
+- `PlayerFilterStore` keeps the local player's friends, the players it
+  muted or vanished, and the [voice volumes](ui-overlay.md#player-voice-volume)
+  it set in `PlayerHub.players`: a tab-separated line per player and server
+  with any of `f`, `m`, and `v` in that order, the session ID, the
+  [server key](#server-keys), the name when last seen ([UI overlay](ui-overlay.md#friends)),
+  and the volume in percent (0 to `kMaximumVolume`, 200), left out at
+  `kDefaultVolume` (100).
   `;` starts a comment, and a malformed line is skipped with a warning. Read
   once on first use, written through `PlayerHub.players.tmp` on every change.
-  A player with no flag has no line.
+  A player with no flag and the default volume has no line (`IsKept`). Moving
+  legacy official-server lines to the `official` key keeps the latest line's
+  volume other than the default.
 - The hello carries the sessions vanished on the attempt's server key, at most 1024
   with a warning for the rest. `Network::PublishVanish` sends a change only
   when the current socket's hello went to the server the change belongs to,

@@ -132,7 +132,8 @@ as datagrams; `VoiceTransport::GetState` gives the link state.
 
 `VoiceChatSync::UpdatePeers` passes every speaker in reach to the mixer once
 per pass (`Audio::SetSpeakers`): a peer within the relay's radius, neither
-muted nor vanished ([UI overlay](ui-overlay.md#mute-and-vanish)), placed at its
+muted nor vanished ([UI overlay](ui-overlay.md#mute-and-vanish)) and not at
+zero [voice volume](ui-overlay.md#player-voice-volume), placed at its
 remote actor once ready. A peer in the local coordinate space without a ready
 actor, such as one waiting to spawn, being respawned, or hidden in
 [shared furniture](native-interactions.md#shared-furniture), is placed at its
@@ -146,9 +147,12 @@ and their buffers freed.
 
 - **Gain**: full within 300 units, then `(300 / distance)^0.7`, gentler than
   physical falloff so a voice carries across a camp, times a fade over the last
-  fifth of the radius. `[Voice] OutputVolume` scales the mix.
+  fifth of the radius, times the speaker's
+  [voice volume](ui-overlay.md#player-voice-volume) (0 to 2). A speaker at 0
+  is left out of the mixer as a muted one is, so it shows no speaking level
+  and moves no mouth. `[Voice] OutputVolume` scales the mix.
 - **Reverb send**: `0.2 × (300 / distance)^0.5` beyond 300 units, times the
-  same fade, into the [room reverb](#room-reverb). Vanilla's dialogue output
+  same fade and voice volume, into the [room reverb](#room-reverb). Vanilla's dialogue output
   models (`SOMDialogue3D*`) send 20 to 30% to the game's reverb. The send falls
   slower than the direct sound, so a farther voice is heard more through the
   room, the cue that places it at a distance.
@@ -182,7 +186,7 @@ and their buffers freed.
   otherwise concealed by deep PLC. After 5 concealed frames the speaker is
   silent; an `end` frame stops the spurt at once.
 - **Cap**: 16 speakers decode at once. A new speaker over the cap replaces the
-  quietest one not playing, or is left out.
+  quietest one not playing, by gain with the voice volume, or is left out.
 - The mix is soft-limited above 0.9 of full scale, after the reverb.
 
 ## Room reverb
@@ -296,7 +300,8 @@ otherwise. A listener receives about the same per speaker heard
    also with a menu open, and never after alt-tabbing with the key held.
 3. With voice activation, a player is heard when speaking above the activation
    level, first syllable included, and not otherwise.
-4. A muted or vanished player is not heard.
+4. A muted or vanished player is not heard, nor one whose voice volume is
+   0; one at 200% is heard louder than at 100% from the same place.
 5. A player in the same space is heard while its character is not shown:
    before it spawns, while it respawns, and while it is hidden in furniture.
 6. A player whose UDP is blocked is told in the settings window, holds no
