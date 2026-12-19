@@ -1031,8 +1031,8 @@ around it.
   source's clip, not a viewer's replacer. A window shows the source's variant
   of a modded animation without its props, sounds, or contrails.
 - Weapon hits between the local player and a remote actor show nothing, not
-  even impact sound or blood. A remote bow draws and releases but launches no
-  arrow.
+  even impact sound or blood. A remote bow or crossbow draws and releases but
+  launches no arrow or bolt.
 - [Solid remote actors](#solid-remote-actors) set off local traps, pressure
   plates, and trigger volumes, including quest and scene triggers, and push
   clutter, so with `DisableCollision` off a remote player can change the local

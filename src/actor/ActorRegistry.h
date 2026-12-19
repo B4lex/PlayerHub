@@ -116,6 +116,7 @@ namespace ActorRegistry
     [[nodiscard]] std::uint32_t ConsumeJumpLandEnds(const RemoteActor& a_remote);
     [[nodiscard]] std::uint32_t ConsumeCombatSanitizationRequests(const RE::Actor& a_actor);
     [[nodiscard]] std::uint32_t ConsumeBashExits(const RE::Actor& a_actor);
+    [[nodiscard]] std::uint32_t ConsumeArrowReleases(const RE::Actor& a_actor);
 
     void SetLandingCompletionObservation(const RE::Actor& a_actor, bool a_allowed);
     void ArmJumpLandEndObservation(const RE::Actor& a_actor);

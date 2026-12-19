@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <type_traits>
 
 namespace HandPresentation
 {
@@ -21,6 +22,10 @@ namespace HandPresentation
         // The release clip's length.
         constexpr float kBowShotSeconds = 0.5F;
         constexpr float kBowShotFallbackSeconds = 2.0F;
+        // The release clip's arrowRelease annotation comes 0.13 s into the clip, which
+        // starts once the 0.2 s aim is drawn (animationdatasinglefile.txt).
+        constexpr float kCrossbowReloadFallbackSeconds = 0.75F;
+        constexpr float kCrossbowReloadGiveUpSeconds = 1.5F;
         constexpr float kCastStopFallbackSeconds = 1.0F;
         // How long a source release waits for the receiver's own charge, which started
         // later by the start's delay.
@@ -58,11 +63,22 @@ namespace HandPresentation
             (void)a_actor.SetGraphVariableInt(wantBlockVariable, a_blocking ? 1 : 0);
         }
 
-        bool IsHoldingBow(const RE::Actor& a_actor)
+        enum class Launcher
+        {
+            kNone,
+            kBow,
+            kCrossbow
+        };
+
+        Launcher GetLauncher(const RE::Actor& a_actor)
         {
             const auto* rightHand = a_actor.GetEquippedObject(false);
             const auto* weapon = rightHand ? rightHand->As<RE::TESObjectWEAP>() : nullptr;
-            return weapon && weapon->IsBow();
+            if (!weapon)
+            {
+                return Launcher::kNone;
+            }
+            return weapon->IsBow() ? Launcher::kBow : (weapon->IsCrossbow() ? Launcher::kCrossbow : Launcher::kNone);
         }
 
         // A staff stays the hand's weapon and casts the hand's selected spell.
@@ -109,15 +125,52 @@ namespace HandPresentation
         }
 
         static const RE::BSFixedString bowAttackStartEvent{ "bowAttackStart" };
+        static const RE::BSFixedString crossbowAttackStartEvent{ "crossbowAttackStart" };
         static const RE::BSFixedString attackReleaseEvent{ "attackRelease" };
         static const RE::BSFixedString attackStopEvent{ "attackStop" };
         static const RE::BSFixedString bowResetEvent{ "bowReset" };
+        static const RE::BSFixedString reloadStartEvent{ "reloadStart" };
 
         auto& actor = *actorPtr;
         auto& state = a_remote.animation;
         auto& bow = state.hands.bow;
         const float deltaTime = FrameTime::Clamp(a_deltaTime);
         CoolDown(bow.eventCooldown, deltaTime);
+
+        if (bow.reloadPending)
+        {
+            bow.phaseElapsed += deltaTime;
+            // On the source, the engine sends attackStop and the reloadStart of
+            // Dawnguard's reload idle at the release clip's arrowRelease annotation.
+            // The firewall blocks any the engine sends a remote actor.
+            bow.reloadDue = bow.reloadDue || ActorRegistry::ConsumeArrowReleases(actor) != 0
+                || bow.phaseElapsed >= kCrossbowReloadFallbackSeconds;
+            if (!bow.reloadDue || bow.eventCooldown > 0.0F)
+            {
+                return;
+            }
+            bow.eventCooldown = kEventRetrySeconds;
+            const bool stopped = SendEvent(a_remote, actor, attackStopEvent);
+            const bool reloaded = SendEvent(a_remote, actor, reloadStartEvent);
+            const bool timedOut = !reloaded && bow.phaseElapsed >= kCrossbowReloadGiveUpSeconds;
+            if (!reloaded && !timedOut)
+            {
+                return;
+            }
+            const auto* actorState = actor.AsActorState();
+            logs::debug(
+                "Animation sync completed crossbow shot ownership: actor={:08X} reloaded={} stopped={} "
+                "elapsed={:.3f} timedOut={} attackState={}",
+                a_remote.handle.native_handle(), reloaded, stopped, bow.phaseElapsed, timedOut,
+                actorState ? static_cast<std::underlying_type_t<RE::ATTACK_STATE_ENUM>>(actorState->GetAttackState())
+                           : 0);
+            bow.reloadPending = false;
+            bow.reloadDue = false;
+            bow.releasePending = false;
+            bow.phaseElapsed = 0.0F;
+            state.dispatch.reassertReason = "bow-shot";
+            return;
+        }
 
         if (bow.releasePending)
         {
@@ -164,32 +217,44 @@ namespace HandPresentation
             const bool cancelled = !released
                 && (SendEvent(a_remote, actor, attackStopEvent) || SendEvent(a_remote, actor, bowResetEvent));
             logs::debug(
-                "Animation sync released bow draw: actor={:08X} released={} cancelled={} heldSeconds={:.3f} "
-                "releaseWaitSeconds={:.3f}",
-                a_remote.handle.native_handle(), released, cancelled, bow.phaseElapsed, bow.releaseRequestElapsed);
+                "Animation sync released bow draw: actor={:08X} crossbow={} released={} cancelled={} "
+                "heldSeconds={:.3f} releaseWaitSeconds={:.3f}",
+                a_remote.handle.native_handle(), bow.crossbow, released, cancelled, bow.phaseElapsed,
+                bow.releaseRequestElapsed);
             bow.drawHeld = false;
             bow.releasePending = true;
+            bow.reloadPending = bow.crossbow && released;
             bow.phaseElapsed = 0.0F;
+            bow.reloadDue = false;
+            if (bow.reloadPending)
+            {
+                // The reload clip has its own arrowRelease annotation.
+                (void)ActorRegistry::ConsumeArrowReleases(actor);
+            }
             return;
         }
 
-        if (!a_drawn || !a_mayStart || bow.eventCooldown > 0.0F || IsBlockPlaying(state.hands) || !IsHoldingBow(actor)
-            || !CanStart(a_remote, actor))
+        const auto launcher = GetLauncher(actor);
+        if (!a_drawn || !a_mayStart || bow.eventCooldown > 0.0F || IsBlockPlaying(state.hands)
+            || launcher == Launcher::kNone || !CanStart(a_remote, actor))
         {
             return;
         }
         bow.eventCooldown = kEventRetrySeconds;
-        if (!SendEvent(a_remote, actor, bowAttackStartEvent))
+        const bool crossbow = launcher == Launcher::kCrossbow;
+        if (!SendEvent(a_remote, actor, crossbow ? crossbowAttackStartEvent : bowAttackStartEvent))
         {
             return;
         }
 
+        bow.crossbow = crossbow;
         bow.drawHeld = true;
         bow.phaseElapsed = 0.0F;
         bow.releaseRequestElapsed = 0.0F;
         // A release that is already due goes out on the next pass.
         bow.eventCooldown = 0.0F;
-        logs::debug("Animation sync started bow draw: actor={:08X}", a_remote.handle.native_handle());
+        logs::debug("Animation sync started bow draw: actor={:08X} crossbow={}", a_remote.handle.native_handle(),
+            crossbow);
     }
 
     void ApplySpellCast(RemoteActor& a_remote, const CastRequest& a_request, bool a_mayStart, float a_deltaTime)

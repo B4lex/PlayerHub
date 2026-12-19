@@ -10,11 +10,12 @@ non-default values ([Isolation settings](#isolation-settings)).
 ## Scope
 
 A remote actor shows its source's weapon stance, melee and bow attacks,
-bashes, power attacks, blocking, bow draws, spell and staff casts, shouts, and
-powers, standing or moving. Only animations and hand effects play, except a
-spell or staff enchantment the receiver also has: it casts natively, so its
-projectiles and beams show in flight in the receiver's world, and its self
-effects apply to the remote actor ([Spells](#spells)). Shouts and powers
+bashes, power attacks, blocking, bow draws, crossbow shots and reloads, spell
+and staff casts, shouts, and powers, standing or moving. Only animations and
+hand effects play, except a spell or staff enchantment the receiver also has:
+it casts natively, so its projectiles and beams show in flight in the
+receiver's world, and its self effects apply to the remote actor
+([Spells](#spells)). Shouts and powers
 always cast natively ([Shouts and powers](#shouts-and-powers)). The lasting
 effects that show on the source's actor, such as invisibility, follow the
 source's active effects rather than the casts a peer sees
@@ -342,6 +343,11 @@ reads the player. Everything is false unless the weapon is drawn:
 
 - `bowDrawn`: a bow in the right hand and `ATTACK_STATE_ENUM` `kBowDraw`,
   `kBowAttached`, or `kBowDrawn`; `kBowReleasing` and later are a release.
+  With a crossbow, the graph variable `bBowDrawn`, which the crossbow aim
+  holds from `crossbowAttackStart` until the release. The attack state cannot
+  tell a crossbow's aim from its reload: `ArrowAttachHandler` (ID 42857)
+  writes `kBowAttached` for a crossbow loaded with bolts, and the release and
+  reload clips both attach the next bolt.
 - `castingLeft`/`castingRight`: a spell or scroll in that hand, or a staff
   that casts ([Staves](#staves)), and a `MagicCaster::state` from the cast
   request through release (`kUnk01` to `kUnk07`); `kNone` is a readied hand
@@ -392,16 +398,34 @@ attack cannot start and furniture entry waits.
   `blockStopInstant` drops it. A request left on the actor after a reset is
   cleared on the next pass.
 
-### Bow
+### Bow and crossbow
 
-`bowAttackStart` begins the draw, held while the desired state stays on; a held
-draw is never dropped without an exit event. When it clears, `attackRelease` is
-sent. An early release is rejected until the arrow is drawn and is retried;
-after 1.5 s of rejections, `attackStop` then `bowReset` cancel instead. The shot
-owns the graph for 0.5 s, and while the attack state still reports a bow attack,
-at most 2 s. A remote actor's `ATTACK_STATE_ENUM` does not follow its graph,
-so nothing depends on it entering the bow states.
-Crossbows (`crossbowAttackStart`) are not replicated.
+`bowDrawn` presents both; the receiver picks the start event by the weapon in
+its actor's right hand: `bowAttackStart` for a bow, `crossbowAttackStart` for a
+crossbow (`HandPresentation::GetLauncher`). The draw or aim is held while the
+desired state stays on; a held draw is never dropped without an exit event.
+When it clears, `attackRelease` is sent. An early release is rejected until
+the arrow is drawn and is retried; after 1.5 s of rejections, `attackStop`
+then `bowReset` cancel instead.
+
+- **Bow shot:** owns the graph for 0.5 s, and while the attack state still
+  reports a bow attack, at most 2 s. A remote actor's `ATTACK_STATE_ENUM` does
+  not follow its graph, so nothing depends on it entering the bow states.
+- **Crossbow shot and reload:** on the source, the engine sends `attackStop`
+  and `reloadStart` (the event of `Dawnguard.esm`'s reload idle) at the
+  release clip's `arrowRelease` annotation, 0.13 s into the clip, which moves
+  the graph from the release state to the reload state
+  (`CrossBow_ReloadState`, about 2.5 s). The firewall blocks any the engine
+  sends a remote actor, as it blocks the `reloadStart` sent when bolts are
+  equipped, so the receiver sends `attackStop` then `reloadStart` itself once
+  the actor's output sink sees the release clip's `arrowRelease`
+  (`ActorRegistry::ConsumeArrowReleases`, cleared at the release, since the
+  reload clip has its own), or 0.75 s after the release was accepted. A
+  rejected reload is retried every 0.1 s until 1.5 s after the release. The
+  shot owns the graph until the reload starts or that bound; the reload clip
+  then plays on under ordinary locomotion, as on the source, and the next aim
+  retries until the graph takes it. The log line
+  `completed crossbow shot ownership` shows the actor's attack state.
 
 ### Spells
 
@@ -1244,6 +1268,9 @@ Attacks and hand presentation:
 10. The graph takes `attackRelease` and locomotion events during a draw, the
     release clip ends within 0.5 s, `ArrowReleaseHandler` is the only launch path,
     and the release clip's own annotations still remove the nocked arrow.
+    A remote actor's attack state, `kBowReleasing` when a crossbow's reload
+    starts, returns to `kNone` before a later bash, which
+    `AttackDispatch::CanStart` requires.
 11. The hand art (ID 38784 via `GetAVEffect`), light
     (`ActorMagicCaster::CheckAttachCastingArt`), and sounds
     (`ActorMagicCaster::PrepareSound`, ID 34438) come only from the selected
@@ -1380,7 +1407,8 @@ Native hands ([Spells](#spells)):
    right after lowering plays after the block is lowered. A bow zoom is not a
    block.
 5. Drawing, holding, and releasing a bow plays the same on peers with the
-   source's arrows in the quiver; nothing is fired or spent.
+   source's arrows in the quiver, and aiming, holding, and shooting a
+   crossbow plays its aim, release, and reload; nothing is fired or spent.
 6. A spell or scroll hand shows the source spell's hand art and light while
    drawn and plays its draw, charge, and loop sounds; a peer without the spell
    shows its art and light if it has those, and Healing Hands' look otherwise.
@@ -1501,7 +1529,7 @@ Native hands ([Spells](#spells)):
   the hand idle or charging in between is not shown.
 - A spell whose casting type or delivery differs between the source's and the
   receiver's plugins plays the receiver's version's clips.
-- Crossbow attacks and bashes, shield charge (`BlockBashSprint`), block hit
+- Shield charge (`BlockBashSprint`), block hit
   reactions, bash failures, sprint power attacks as their own animation (they
   start from idle records with perk conditions,
   `AttackRightForwardSprinting_2hand` and its children, which the action stream
@@ -1518,7 +1546,9 @@ Native hands ([Spells](#spells)):
   fade the bat art attached to its 3D as well. Mist Form's start and end sounds,
   image space, and end shader, and the bats' reform shaders, come from the
   effects' scripts and are not shown.
-- A cancelled bow draw shows as a release.
+- A cancelled bow draw or crossbow aim shows as a release.
+- A crossbow shot always shows the reload, also the source's last bolt,
+  after which the source's graph stays in its release state.
 - A replacer clip that swings again after a hit in a plain attack is captured
   as a chained attack, and a chained replacer swing that writes `kSwing`
   without a hit in between, with no pass seeing `kDraw`, is not captured.

@@ -8,8 +8,11 @@ namespace HandPresentation
 {
     struct Bow
     {
+        bool crossbow{ false };
         bool drawHeld{ false };
         bool releasePending{ false };
+        bool reloadPending{ false };
+        bool reloadDue{ false };
         float phaseElapsed{ 0.0F };
         float releaseRequestElapsed{ 0.0F };
         float eventCooldown{ 0.0F };

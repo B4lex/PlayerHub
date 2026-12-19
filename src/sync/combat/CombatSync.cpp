@@ -125,6 +125,30 @@ namespace CombatSync
                 || a_state == RE::ATTACK_STATE_ENUM::kBowDrawn;
         }
 
+        bool IsLauncherDrawn(RE::PlayerCharacter& a_player, const RE::TESObjectWEAP* a_weapon,
+            RE::ATTACK_STATE_ENUM a_attackState)
+        {
+            if (!a_weapon)
+            {
+                return false;
+            }
+            if (a_weapon->IsBow())
+            {
+                return IsBowDrawState(a_attackState);
+            }
+            if (!a_weapon->IsCrossbow())
+            {
+                return false;
+            }
+            // ArrowAttachHandler (1.7.104 ID 42857) writes kBowAttached for a crossbow loaded with
+            // bolts, and the vanilla crossbow release and reload clips attach the next bolt,
+            // so the attack state reads as drawn while reloading. The graph holds bBowDrawn
+            // from crossbowAttackStart until the release.
+            static const RE::BSFixedString bowDrawnVariable{ "bBowDrawn" };
+            bool drawn = false;
+            return a_player.GetGraphVariableBool(bowDrawnVariable, drawn) && drawn;
+        }
+
         constexpr bool IsCastingState(RE::MagicCaster::State a_state)
         {
             // From the cast request through charging, a charged hold, and release.
@@ -226,7 +250,7 @@ namespace CombatSync
             const auto leftCast = GetHandCast(a_player, true);
             const auto rightCast = GetHandCast(a_player, false);
             return Multiplayer::HandPresentation{ .bowDrawn
-                = weapon && weapon->IsBow() && IsBowDrawState(actorState->GetAttackState()),
+                = IsLauncherDrawn(a_player, weapon, actorState->GetAttackState()),
                 .castingLeft = leftCast.casting,
                 .castingRight = rightCast.casting,
                 .castReleasedLeft = leftCast.released,

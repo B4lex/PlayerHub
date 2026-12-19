@@ -42,6 +42,7 @@ namespace ActorRegistry
             std::atomic<std::uint32_t> pendingSwimStops{ 0 };
             std::atomic<std::uint32_t> pendingWeaponTransitionEnds{ 0 };
             std::atomic<std::uint32_t> pendingBashExits{ 0 };
+            std::atomic<std::uint32_t> pendingArrowReleases{ 0 };
             std::atomic<std::uint32_t> pendingFurnitureExitClipEnds{ 0 };
             std::uint32_t hitObservationCount{ 0 };
             // Main-loop thread only.
@@ -687,6 +688,10 @@ namespace ActorRegistry
             observation.bashExitCount = ++registration->bashExitCount;
             observation.actorHandle = registration->actorHandle;
         }
+        if (ASCIICase::Equals(a_eventName, "arrowRelease"))
+        {
+            ++registration->pendingArrowReleases;
+        }
         return observation;
     }
 
@@ -868,6 +873,13 @@ namespace ActorRegistry
         const auto lock = LockUnlessMainThread();
         auto* registration = Find(a_actor);
         return registration ? registration->pendingBashExits.exchange(0) : 0;
+    }
+
+    std::uint32_t ConsumeArrowReleases(const RE::Actor& a_actor)
+    {
+        const auto lock = LockUnlessMainThread();
+        auto* registration = Find(a_actor);
+        return registration ? registration->pendingArrowReleases.exchange(0) : 0;
     }
 
     std::uint32_t ConsumeCombatSanitizationRequests(const RE::Actor& a_actor)

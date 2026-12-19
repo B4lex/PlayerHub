@@ -118,7 +118,9 @@ namespace AnimationFirewall
                     = IsWeaponTransitionEndEvent(eventView, true) || IsWeaponTransitionEndEvent(eventView, false);
                 const bool shouldTraceWeaponEvent = IsWeaponTransitionTraceEvent(eventView);
                 const bool isBashExit = ASCIICase::Equals(eventView, "bashExit");
-                if (!isJumpLandEnd && !isWeaponTransitionEnd && !shouldTraceWeaponEvent && !isBashExit)
+                const bool isArrowRelease = ASCIICase::Equals(eventView, "arrowRelease");
+                if (!isJumpLandEnd && !isWeaponTransitionEnd && !shouldTraceWeaponEvent && !isBashExit
+                    && !isArrowRelease)
                 {
                     return RE::BSEventNotifyControl::kContinue;
                 }
