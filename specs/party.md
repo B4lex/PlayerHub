@@ -353,9 +353,9 @@ see the same fight. Non-goal: showing a kill move on peers. A peer cannot
 replay one: the paired idle needs both actors' graphs, a stand-in's graph
 refuses the engine's events ([Animation firewall](remote-actor.md#animation-firewall)),
 and enemy replay drops paired events ([Shared enemies](shared-enemies.md#replay)).
-A leader's kill move on its enemy showed on members as a lone attack and a
-death, and a member's kill move on a stand-in spent the swing on a pair the
-stand-in refused, so the lethal swing landed nothing.
+A leader's kill move on its enemy would show on members as a lone attack and
+a death, and a member's kill move on a stand-in would spend the swing on a
+pair the stand-in refuses, landing nothing.
 
 While the local player is in a party, no kill move starts in its world, on or
 by any actor; the attack runs as a plain swing. `PartySync` hands the

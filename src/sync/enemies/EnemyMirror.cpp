@@ -502,7 +502,7 @@ namespace EnemyMirror
         }
 
         // A copy that a stand-in's handoff waits for ages only once that handoff ends. One in its
-        // furniture does not age: the leader shares a listed actor only once out of furniture, which
+        // furniture does not age: the leader shares an actor only once out of furniture, which
         // can be seconds after the member's own copy turned hostile there.
         void ConcealShownHolds(float a_delta)
         {

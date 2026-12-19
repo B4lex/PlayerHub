@@ -139,13 +139,19 @@ setting, or a member changes space or leaves the world):
   mudcrabs, sabre cats, and some wolves are Unaggressive and hostile through
   their factions. A dead actor is not added, so corpses from before the
   audience began are never shared.
+- **Furniture wait:** a living actor of any rule below is added only once it
+  is out of furniture (not `ActorFurniture::OccupiesLocalFurniture`, which
+  also counts a sit/sleep state other than Normal, so an exit counts until
+  its animation ends). A stand-in plays no furniture, so one shared from a
+  chair, a bed, or a coffin would stand beside it, such as a draugr waking
+  in its coffin while the stand-in stood there. A shared enemy that enters
+  furniture stays shared.
 - **Listed:** an actor whose base is listed ([Shared actor list](#shared-actor-list))
-  is shared without the hostility check once it is out of furniture
-  (`EnemyRules::IsListedEnemy`: listed, `MayShare`, and not
-  `ActorFurniture::OccupiesLocalFurniture`). Arvel the Swift neither turns
-  hostile nor is hit before he flees on an ignore-combat package, and the
-  wait for furniture keeps him out of the share while he hangs in his web,
-  a pose a stand-in would not show.
+  is shared without the hostility check (`EnemyRules::IsListedEnemy`:
+  listed, `MayShare`, and not `ActorFurniture::OccupiesLocalFurniture`).
+  Arvel the Swift neither turns hostile nor is hit before he flees on an
+  ignore-combat package; the furniture wait keeps him out of the share while
+  he hangs in his web.
 - **Fought:** an actor the player's side hits or kills during the audience
   is also shared, hostile or not, alive or dead, if it passes the same
   exclusions (`EnemyRules::MayShare`): the player's side is the player, its
@@ -272,7 +278,8 @@ a party that shares enemies, wherever it is, not only near the leader:
   once hostile as before. A copy left in play would wake on the member's own
   box and then be held once hostile, out of step with the leader's actor.
   Held from the start, the copy is out of sight until the leader's actor
-  wakes and is shared, and the stand-in takes its place; a dormant actor the
+  wakes, leaves its furniture, and is shared, and the stand-in takes its
+  place; a dormant actor the
   leader kills before it wakes is shared as fought ([Leader](#leader)).
 - Scanned every 0.5 s over the high and middle-high process lists, and on the
   next pass after a `TESCombatEvent` that puts an actor in combat with the
@@ -323,7 +330,7 @@ a party that shares enemies, wherever it is, not only near the leader:
   the next roster scan; with no stand-in, `HeldActors::Conceal` culls it
   after 1 s (`kOwnHoldShownSeconds`), counted from the scan that held it and
   paused while a handoff waits for it or while it occupies local furniture.
-  The leader shares a listed actor in furniture only once it leaves it,
+  The leader shares an actor in furniture only once it leaves it,
   which can be seconds after a member's own copy turns hostile there, such
   as Arvel burned in his web by a member's cloak spell. A local kill conceals
   a copy held showing before it wakes. Other holds are hidden at once.
@@ -924,8 +931,9 @@ land as hits; replay drops paired events ([Replay](#replay)).
     leader's web, the member sees its own Arvel in its own web. A line in a
     file of `PlayerHub/shared-actors/` naming another base shares that base's
     actors the same way once the game restarts.
-17. A member's lethal melee attack on a stand-in lands as a hit and is
-    captured for the leader.
+17. A draugr that wakes in the leader's world appears to a member only once
+    it has finished getting out of its coffin or alcove, never standing
+    inside it while the leader's draugr lies or rises there.
 
 ## Known limitations
 
@@ -962,7 +970,8 @@ land as hits; replay drops paired events ([Replay](#replay)).
   player's, which may count as a crime where the copy was not hostile.
 - A copy killed for its enemy stays dead when the leader's enemy revives.
 - A member sees empty coffins and alcoves where its dormant enemies wait,
-  until the leader's actors wake; an Unaggressive actor of an enemy faction
+  until the leader's actors wake and finish getting out, so a draugr appears
+  only standing beside its coffin; an Unaggressive actor of an enemy faction
   that never wakes, ambusher or not, stays out of sight for the member until
   the party ends.
 - A member's stand-in does not wake the leader's dormant ambushers: their
@@ -980,11 +989,15 @@ land as hits; replay drops paired events ([Replay](#replay)).
   where the leader's world has it.
 - A listed actor waits for furniture in each world on its own: a member that
   cuts its own Arvel free first sees him freeze for up to 1 s and vanish
-  until the leader cuts its Arvel free, and a listed actor that sits or
-  sleeps in the leader's world is not shared until it gets up. A member's
+  until the leader cuts its Arvel free. A member's
   listed copy held in its furniture, such as Arvel turned hostile in his web,
   stays frozen there until its stand-in comes, even once its own web breaks
   or if the leader's actor never leaves. The list is read once at startup.
+- An enemy that sits, sleeps, or works at furniture in the leader's world,
+  such as a hostile bandit on a chair, is not shared until it gets up; a
+  member's own hostile copy is held hidden meanwhile, so the member sees
+  neither. A shared enemy that later enters furniture shows standing beside
+  it.
 - A non-hostile actor the leader only hits, such as a brawl opponent, stays
   shared and its member copies held while it is loaded in the leader's
   space; if it dies, a member's copy dies as the local player's kill, which

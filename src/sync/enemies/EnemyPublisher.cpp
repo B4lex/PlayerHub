@@ -1,4 +1,5 @@
 #include "sync/enemies/EnemyPublisher.h"
+#include "actor/ActorFurniture.h"
 #include "actor/ActorHealth.h"
 #include "actor/EnemyGraphCapture.h"
 #include "actor/EnemyRules.h"
@@ -273,6 +274,13 @@ namespace EnemyPublisher
                 && IsInLeaderSpace(a_actor, a_player);
         }
 
+        // Stand-ins do not play furniture, so one spawned for an actor still seated, asleep, or
+        // getting up from a coffin would stand beside it while the leader's actor lies or sits.
+        bool IsOutOfFurniture(RE::Actor& a_actor)
+        {
+            return a_actor.IsDead() || !ActorFurniture::OccupiesLocalFurniture(a_actor);
+        }
+
         // A leveled actor's own base is created at run time; the leveled list's pick is not.
         std::optional<Multiplayer::FormReference> GetBaseReference(RE::Actor& a_actor)
         {
@@ -406,8 +414,9 @@ namespace EnemyPublisher
             }
         }
 
-        // Keeps every tracked enemy while it stays loaded in the leader's space, dead or no longer
-        // hostile, and adds the nearest new ones up to the limit.
+        // Keeps every tracked enemy while it stays loaded in the leader's space, dead, no longer
+        // hostile, or back in furniture, and adds the nearest new ones out of furniture up to the
+        // limit.
         void Scan(RE::PlayerCharacter& a_player)
         {
             PROFILE_FUNCTION();
@@ -450,7 +459,8 @@ namespace EnemyPublisher
                         const auto actor = handle.get();
                         if (!actor || actor->IsDead() || s_fought.contains(actor->GetFormID()) || !isNew(*actor)
                             || (!EnemyRules::IsEnemy(*actor, a_player)
-                                && !EnemyRules::IsListedEnemy(*actor, a_player)))
+                                && !EnemyRules::IsListedEnemy(*actor, a_player))
+                            || !IsOutOfFurniture(*actor))
                         {
                             continue;
                         }
@@ -463,7 +473,7 @@ namespace EnemyPublisher
             for (const auto id : s_fought)
             {
                 auto* actor = RE::TESForm::LookupByID<RE::Actor>(id);
-                if (actor && isNew(*actor) && EnemyRules::MayShare(*actor, a_player))
+                if (actor && isNew(*actor) && EnemyRules::MayShare(*actor, a_player) && IsOutOfFurniture(*actor))
                 {
                     s_candidates.push_back({ .handle = actor->GetHandle(),
                         .distanceSquared = actor->GetPosition().GetSquaredDistance(origin) });

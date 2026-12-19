@@ -361,13 +361,13 @@ membership in an atomic, which `PartySync` sets.
   evaluation does. ID 38559's other callers (IDs 44284 and 48846) are left
   alone.
 - The front and back roots do not check the victim's `IsEssential`, so the
-  essential flag the survival policy keeps on a remote actor did not keep it
+  essential flag the survival policy keeps on a remote actor does not keep it
   out. The bleedout kill moves (`KillMoveBleedOutRoot`) have no
   `ShouldAttackKill` and require a victim that is not essential, and a
   remote actor and the local player in a party are.
-- The [animation firewall](#animation-firewall) still rejects the engine's
-  events to a remote actor's graph, a kill move's pair among them, outside a
-  party too.
+- Outside a party, the [animation firewall](#animation-firewall) rejects a
+  kill move's pair on a remote actor's graph, as it rejects every event the
+  engine sends there, so that swing lands nothing.
 
 ### Object damage
 
