@@ -35,7 +35,7 @@ namespace DestructionStages
         constexpr auto kDamageMarkTime = std::chrono::seconds{ 5 };
         constexpr std::size_t kMaximumMarks = 32;
         constexpr std::size_t kMaximumChanged = 64;
-        // Steps of Apply; each crosses at least one stage unless a stage caps the damage.
+        // Damage calls of one Apply; each reaches the target unless a kCapDamage stage stops it.
         constexpr int kMaximumApplySteps = 16;
 
         struct Mark
@@ -85,25 +85,6 @@ namespace DestructionStages
             return EnemyRules::IsPlayerSide(&a_actor);
         }
 
-        void MarkDamage(const RE::TESObjectREFR* a_object, const RE::TESObjectREFR* a_cause)
-        {
-            if (!a_object || !s_watching.load(std::memory_order_acquire) || !ReadMaximum(*a_object)
-                || !SpellIsolation::FindSourceActor(a_cause, IsPlayerSideActor))
-            {
-                return;
-            }
-            const auto id = a_object->GetFormID();
-            const auto now = Clock::now();
-            const std::scoped_lock lock{ s_lock };
-            std::erase_if(s_marks,
-                [&](const Mark& a_mark) { return a_mark.object == id || now - a_mark.time > kDamageMarkTime; });
-            if (s_marks.size() >= kMaximumMarks)
-            {
-                s_marks.erase(s_marks.begin());
-            }
-            s_marks.push_back(Mark{ .object = id, .time = now });
-        }
-
         void QueueChange(const RE::TESObjectREFR* a_object, std::uint32_t a_oldStage, std::uint32_t a_newStage)
         {
             if (!a_object || t_applying || a_newStage <= a_oldStage || !s_watching.load(std::memory_order_acquire)
@@ -145,7 +126,7 @@ namespace DestructionStages
             {
                 if (a_event)
                 {
-                    MarkDamage(a_event->target.get(), a_event->cause.get());
+                    NoteDamage(a_event->target.get(), a_event->cause.get());
                 }
                 return RE::BSEventNotifyControl::kContinue;
             }
@@ -193,7 +174,21 @@ namespace DestructionStages
 
     void NoteDamage(const RE::TESObjectREFR* a_object, const RE::TESObjectREFR* a_cause)
     {
-        MarkDamage(a_object, a_cause);
+        if (!a_object || !s_watching.load(std::memory_order_acquire) || !ReadMaximum(*a_object)
+            || !SpellIsolation::FindSourceActor(a_cause, IsPlayerSideActor))
+        {
+            return;
+        }
+        const auto id = a_object->GetFormID();
+        const auto now = Clock::now();
+        const std::scoped_lock lock{ s_lock };
+        std::erase_if(
+            s_marks, [&](const Mark& a_mark) { return a_mark.object == id || now - a_mark.time > kDamageMarkTime; });
+        if (s_marks.size() >= kMaximumMarks)
+        {
+            s_marks.erase(s_marks.begin());
+        }
+        s_marks.push_back(Mark{ .object = id, .time = now });
     }
 
     void TakeChanged(std::vector<RE::FormID>& a_objects)

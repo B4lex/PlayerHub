@@ -614,7 +614,7 @@ namespace SyncCoordinator
         if (!a_player)
         {
             DamageSync::Sync(s_peers, nullptr, false, a_delta);
-            DestructionSync::Sync(nullptr, false);
+            DestructionSync::Sync(s_peers, nullptr, false, a_delta);
             EnemyPublisher::Sync(nullptr, false, a_delta);
             EnemyMirror::Sync(nullptr, false, a_delta);
             (void)UnsyncedCells::UpdateLocal(nullptr);
@@ -627,7 +627,7 @@ namespace SyncCoordinator
         const bool inWorld = PresenceSync::SyncPresence(LocalFrame{ .player = *a_player });
         VoiceChatSync::UpdateLocal(a_player, inWorld);
         DamageSync::Sync(s_peers, a_player, inWorld, a_delta);
-        DestructionSync::Sync(a_player, inWorld);
+        DestructionSync::Sync(s_peers, a_player, inWorld, a_delta);
         EnemyPublisher::Sync(a_player, inWorld, a_delta);
         if (inWorld)
         {

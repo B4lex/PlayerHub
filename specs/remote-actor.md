@@ -6,8 +6,8 @@ Not run in game: [face](#face) blinks; the server's
 [skeleton pose](#skeleton-pose) limit with more posed players than
 `interest.max_posed`; dropping edge probes before a window;
 [reaction windows](#source-window) for staggers and kill moves (a paralysis
-knockdown has run); [knock isolation](#knockdowns);
-[destruction stages](#destruction-stages);
+knockdown has run); [knock isolation](#knockdowns); sending
+[destruction stages](#destruction-stages) from 1.7.104;
 [solid remote actors](#solid-remote-actors); [detection](#detection) of a
 remote actor's movement and sneaking.
 
@@ -442,8 +442,18 @@ the message is `ObjectDestruction` ([Network](network.md#party)).
   `ExtraObjectHealth` as per mille of `DestructibleObjectData::health`, rounded
   down but 1 while any is left, so a receiver passes every stage the object
   passed (`DestructionStages::ReadHealth`, `Sent object destruction`).
-- **Apply.** On arrival, a destruction from a party member while the local
-  player is in the world and in a party resolves the reference. If it is
+- **Hold.** A received destruction waits while its sender's stand-in is
+  spawned, until the seconds since it arrived (the clamped frame delta) pass
+  that peer's playout delay (`CheckpointPlayout::GetDelay`) plus 0.3 s
+  (`kHoldMarginSeconds`), at most 64 waiting. The message arrives about one
+  playout delay before the stand-in replays the same moment, so applied at
+  once it would be counted again by the replay's own hit or projectile and
+  could push the object a stage past the member's world; held, the replay
+  lands first and the destruction adds only what it missed. Without a spawned
+  stand-in nothing replays, so it is due at once. One from a player who is no
+  longer a member, or while the local player is out of the party or the
+  world, is dropped.
+- **Apply.** A due destruction resolves the reference. If it is
   enabled, not deleted, has its 3D, and is above the health,
   `DestructionStages::Apply` damages it through `DamageObject` (vfunc 0x42)
   until its health is at most the target: half a per mille below the received
@@ -454,10 +464,10 @@ the message is `ObjectDestruction` ([Network](network.md#party)).
   the reference flag or a next stage's `kIgnoreExternalDamage`. A capping stage
   (`kCapDamage`) stops one call at its threshold, so the call repeats, at most
   16 times, and stops when one takes no health. The stage events it causes are
-  not queued. Each logs `Applied party object destruction` with the result
-  (`applied`, `reached`, `not destructible`, `not loaded`, `refused`); one from
-  a non-member, outside a party, or for a reference the local game lacks is
-  dropped with a debug line.
+  not queued. Each logs `Applied party object destruction` with the seconds it
+  was held and the result (`applied`, `reached`, `not destructible`,
+  `not loaded`, `refused`); a dropped one and one for a reference the local
+  game lacks log a debug line.
 - A share carries over modlists with other health values; with another stage
   table the object stops at the same share, which may be another stage.
 
@@ -1381,7 +1391,9 @@ around it.
   reach cast), so a stand-in's replay can damage an object more or less than
   the member did. A stage the member's world reaches follows on the others; a
   stage only the replay reached, and health lost short of a stage, stay in
-  that world.
+  that world. A replayed hit that trails its checkpoint by more than the 0.3 s
+  margin, such as a slow projectile's, lands after the destruction and counts
+  that hit's damage twice.
 - A destruction reaches only members whose copy of the object is loaded: one
   that loads it later, or another space, keeps it as it was, and no stage is
   sent again.
