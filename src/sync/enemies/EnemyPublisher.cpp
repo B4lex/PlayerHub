@@ -274,11 +274,49 @@ namespace EnemyPublisher
                 && IsInLeaderSpace(a_actor, a_player);
         }
 
-        // Stand-ins do not play furniture, so one spawned for an actor still seated, asleep, or
-        // getting up from a coffin would stand beside it while the leader's actor lies or sits.
-        bool IsOutOfFurniture(RE::Actor& a_actor)
+        // As a player's Context.furniture: set from the activation, and none once the actor stands up
+        // or wakes, so members start their stand-ins' exits with its own. A reference created at run
+        // time has no form reference and is none.
+        Multiplayer::FormReference ReadFurniture(RE::Actor& a_actor)
         {
-            return a_actor.IsDead() || !ActorFurniture::OccupiesLocalFurniture(a_actor);
+            const auto* actorState = a_actor.AsActorState();
+            const auto sitSleepState = actorState ? actorState->GetSitSleepState() : RE::SIT_SLEEP_STATE::kNormal;
+            if (a_actor.IsDead() || sitSleepState == RE::SIT_SLEEP_STATE::kWantToStand
+                || sitSleepState == RE::SIT_SLEEP_STATE::kWantToWake)
+            {
+                return {};
+            }
+            const auto furniture = a_actor.GetOccupiedFurniture().get();
+            return FormLookup::MakeFormReference(furniture.get()).value_or(Multiplayer::FormReference{});
+        }
+
+        // Members seat the stand-in of an actor in furniture only from the start, so one that is
+        // already getting up, or sits in furniture without a form reference, is shared once out of it.
+        bool MayShareFurniture(RE::Actor& a_actor)
+        {
+            return a_actor.IsDead() || !ActorFurniture::OccupiesLocalFurniture(a_actor)
+                || !ReadFurniture(a_actor).IsEmpty();
+        }
+
+        // Dormant ambushers only while they wait in furniture, such as a draugr in its coffin or a
+        // spider in its ceiling hole.
+        bool IsShared(RE::Actor& a_actor, RE::PlayerCharacter& a_player)
+        {
+            return EnemyRules::IsEnemy(a_actor, a_player) || EnemyRules::IsListedEnemy(a_actor, a_player)
+                || (EnemyRules::IsDormantEnemy(a_actor, a_player) && ActorFurniture::OccupiesLocalFurniture(a_actor));
+        }
+
+        void UpdateFurniture(Tracked& a_tracked, RE::Actor& a_actor)
+        {
+            auto furniture = ReadFurniture(a_actor);
+            if (furniture == a_tracked.info.furniture)
+            {
+                return;
+            }
+            a_tracked.info.furniture = std::move(furniture);
+            Network::PublishEnemyInfo(a_tracked.info);
+            logs::debug("Shared enemy furniture changed: enemy={:08X} furniture={}|{:06X}", a_tracked.info.id,
+                a_tracked.info.furniture.plugin, a_tracked.info.furniture.localFormID);
         }
 
         // A leveled actor's own base is created at run time; the leveled list's pick is not.
@@ -336,7 +374,8 @@ namespace EnemyPublisher
                 .level = a_actor.GetLevel(),
                 .scale = std::clamp(static_cast<float>(a_actor.GetReferenceRuntimeData().refScale) / 100.0F,
                     Multiplayer::kMinimumEnemyScale, Multiplayer::kMaximumEnemyScale),
-                .equipment = CaptureEquipment(a_actor, 1) };
+                .equipment = CaptureEquipment(a_actor, 1),
+                .furniture = ReadFurniture(a_actor) };
             if (!Multiplayer::IsValidEnemyInfo(info))
             {
                 s_rejected.insert(id);
@@ -415,8 +454,7 @@ namespace EnemyPublisher
         }
 
         // Keeps every tracked enemy while it stays loaded in the leader's space, dead, no longer
-        // hostile, or back in furniture, and adds the nearest new ones out of furniture up to the
-        // limit.
+        // hostile, or back in furniture, and adds the nearest new ones up to the limit.
         void Scan(RE::PlayerCharacter& a_player)
         {
             PROFILE_FUNCTION();
@@ -458,9 +496,7 @@ namespace EnemyPublisher
                     {
                         const auto actor = handle.get();
                         if (!actor || actor->IsDead() || s_fought.contains(actor->GetFormID()) || !isNew(*actor)
-                            || (!EnemyRules::IsEnemy(*actor, a_player)
-                                && !EnemyRules::IsListedEnemy(*actor, a_player))
-                            || !IsOutOfFurniture(*actor))
+                            || !IsShared(*actor, a_player) || !MayShareFurniture(*actor))
                         {
                             continue;
                         }
@@ -473,7 +509,7 @@ namespace EnemyPublisher
             for (const auto id : s_fought)
             {
                 auto* actor = RE::TESForm::LookupByID<RE::Actor>(id);
-                if (actor && isNew(*actor) && EnemyRules::MayShare(*actor, a_player) && IsOutOfFurniture(*actor))
+                if (actor && isNew(*actor) && EnemyRules::MayShare(*actor, a_player) && MayShareFurniture(*actor))
                 {
                     s_candidates.push_back({ .handle = actor->GetHandle(),
                         .distanceSquared = actor->GetPosition().GetSquaredDistance(origin) });
@@ -505,10 +541,11 @@ namespace EnemyPublisher
                 Network::PublishEnemyInfo(*info);
                 logs::debug(
                     "Sharing enemy: enemy={:08X} reference={}|{:06X} base={}|{:06X} race={}|{:06X} level={} "
-                    "distance={:.0f} fought={} dead={}",
+                    "furniture={}|{:06X} distance={:.0f} fought={} dead={}",
                     info->id, info->reference.plugin, info->reference.localFormID, info->base.plugin,
                     info->base.localFormID, info->race.plugin, info->race.localFormID, info->level,
-                    std::sqrt(candidate.distanceSquared), s_fought.contains(info->id), actor->IsDead());
+                    info->furniture.plugin, info->furniture.localFormID, std::sqrt(candidate.distanceSquared),
+                    s_fought.contains(info->id), actor->IsDead());
                 s_trackedIDs.insert(info->id);
                 s_tracked.push_back(Tracked{ .handle = candidate.handle, .info = std::move(*info) });
                 ++added;
@@ -584,6 +621,14 @@ namespace EnemyPublisher
             {
                 flags |= EnemyFlags::kSneaking;
             }
+            if (!a_actor.IsDead() && ActorFurniture::OccupiesLocalFurniture(a_actor))
+            {
+                flags |= EnemyFlags::kInFurniture;
+            }
+            if (a_actor.IsGhost())
+            {
+                flags |= EnemyFlags::kGhost;
+            }
             flags |= SampleCastFlags(a_actor);
             Multiplayer::FormReference shout;
             flags |= SampleShout(a_actor, shout);
@@ -653,6 +698,15 @@ namespace EnemyPublisher
                 a_state.shout.localFormID);
         }
 
+        void LogGhostChange(const Tracked& a_tracked, const Multiplayer::EnemyState& a_state)
+        {
+            const auto previous = a_tracked.sent ? a_tracked.sent->flags & EnemyFlags::kGhost : 0;
+            if ((a_state.flags & EnemyFlags::kGhost) != previous)
+            {
+                logs::debug("Shared enemy ghost changed: enemy={:08X} ghost={}", a_tracked.info.id, previous == 0);
+            }
+        }
+
         void BeginStates(bool a_paused)
         {
             s_states.epoch = s_epoch;
@@ -683,6 +737,8 @@ namespace EnemyPublisher
                 {
                     continue;
                 }
+                // Before the states, so a member has the furniture of the exit the batch's events start.
+                UpdateFurniture(tracked, *actor);
                 const auto state = SampleState(tracked, *actor, a_player, localSession);
                 if (!a_all && !IsDue(tracked, state, *actor))
                 {
@@ -690,6 +746,7 @@ namespace EnemyPublisher
                 }
                 LogCastChange(tracked, state, *actor);
                 LogShoutChange(tracked, state);
+                LogGhostChange(tracked, state);
                 tracked.sent = state;
                 tracked.sinceSent = 0.0F;
                 s_states.enemies.push_back(state);

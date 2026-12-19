@@ -18,7 +18,8 @@ func validEnemyInfo() *pb.EnemyInfo {
 func validEnemyStates() *pb.EnemyStates {
 	return &pb.EnemyStates{Epoch: 1, Sequence: 1, Time: MaximumTime, Paused: true, Enemies: []*pb.EnemyState{
 		{Id: 0x100, X: -4, Y: 8, Z: 12, Heading: MaximumHeading, Health: MaximumEnemyHealth,
-			Flags: uint32(pb.EnemyFlag_ENEMY_FLAG_DEAD | pb.EnemyFlag_ENEMY_FLAG_SNEAKING), Target: 3},
+			Flags: uint32(pb.EnemyFlag_ENEMY_FLAG_DEAD | pb.EnemyFlag_ENEMY_FLAG_SNEAKING |
+				pb.EnemyFlag_ENEMY_FLAG_IN_FURNITURE | pb.EnemyFlag_ENEMY_FLAG_GHOST), Target: 3},
 		{Id: 0x200, Flags: uint32(pb.EnemyFlag_ENEMY_FLAG_CASTING_LEFT | pb.EnemyFlag_ENEMY_FLAG_CAST_RELEASED_LEFT |
 			pb.EnemyFlag_ENEMY_FLAG_DUAL_CASTING | pb.EnemyFlag_ENEMY_FLAG_CASTING_RIGHT |
 			pb.EnemyFlag_ENEMY_FLAG_CAST_RELEASED_RIGHT)},
@@ -62,12 +63,18 @@ func TestEnemyInfo(t *testing.T) {
 	if err := Message(enemyMessage(effects)); err != nil {
 		t.Fatalf("effects rejected: %v", err)
 	}
+	furniture := validEnemyInfo()
+	furniture.Furniture = &pb.FormRef{Plugin: "Skyrim.esm", FormId: 0x3809A}
+	if err := Message(enemyMessage(furniture)); err != nil {
+		t.Fatalf("furniture rejected: %v", err)
+	}
 	for name, change := range map[string]func(*pb.EnemyInfo){
 		"no epoch":            func(i *pb.EnemyInfo) { i.Epoch = 0 },
 		"no id":               func(i *pb.EnemyInfo) { i.Id = 0 },
 		"bad reference":       func(i *pb.EnemyInfo) { i.Reference = &pb.FormRef{FormId: 1} },
 		"no base":             func(i *pb.EnemyInfo) { i.Base = nil },
 		"bad base":            func(i *pb.EnemyInfo) { i.Base = &pb.FormRef{Plugin: "Skyrim.esm", FormId: 0x1000000} },
+		"bad furniture":       func(i *pb.EnemyInfo) { i.Furniture = &pb.FormRef{FormId: 0x3809A} },
 		"no race":             func(i *pb.EnemyInfo) { i.Race = nil },
 		"level":               func(i *pb.EnemyInfo) { i.Level = MaximumLevel + 1 },
 		"zero scale":          func(i *pb.EnemyInfo) { i.Scale = 0 },
@@ -128,7 +135,7 @@ func TestEnemyStates(t *testing.T) {
 		"repeated id":  func(s *pb.EnemyStates) { s.Enemies[1].Id = s.Enemies[0].Id },
 		"heading":      func(s *pb.EnemyStates) { s.Enemies[0].Heading = MaximumHeading + 1 },
 		"health":       func(s *pb.EnemyStates) { s.Enemies[0].Health = MaximumEnemyHealth + 1 },
-		"unknown flag": func(s *pb.EnemyStates) { s.Enemies[0].Flags = 1 << 14 },
+		"unknown flag": func(s *pb.EnemyStates) { s.Enemies[0].Flags = 1 << 16 },
 		"lone release": func(s *pb.EnemyStates) {
 			s.Enemies[0].Flags = uint32(pb.EnemyFlag_ENEMY_FLAG_CAST_RELEASED_RIGHT | pb.EnemyFlag_ENEMY_FLAG_CASTING_LEFT)
 		},

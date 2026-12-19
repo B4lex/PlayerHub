@@ -10,6 +10,7 @@
 #include "runtime/Profiling.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
 #include <optional>
@@ -60,10 +61,24 @@ namespace ActorFurniture
             return actorState ? actorState->GetSitSleepState() : RE::SIT_SLEEP_STATE::kNormal;
         }
 
+        // ActorState's setter (ID 38395) writes only the state. Skyrim stops updating a sleeping
+        // actor's graph 5 s after it lies down (ID 39942) and resumes it in its own state change
+        // (ID 39912), when the actor leaves IsSleeping; without that every later event, the exit idle
+        // included, is accepted by a graph that never advances.
         bool SetActorSitSleepState(RE::Actor& a_actor, RE::SIT_SLEEP_STATE a_state)
         {
             auto* actorState = a_actor.AsActorState();
-            return actorState && actorState->DoSetSitSleepState(a_state);
+            if (!actorState)
+            {
+                return false;
+            }
+            const bool wasSleeping = actorState->GetSitSleepState() == RE::SIT_SLEEP_STATE::kIsSleeping;
+            const bool accepted = actorState->DoSetSitSleepState(a_state);
+            if (accepted && wasSleeping && a_state != RE::SIT_SLEEP_STATE::kIsSleeping)
+            {
+                a_actor.GetActorRuntimeData().boolFlags.set(RE::Actor::BOOL_FLAGS::kShouldAnimGraphUpdate);
+            }
+            return accepted;
         }
 
         constexpr bool IsFurnitureEntryComplete(RE::SIT_SLEEP_STATE a_state)
@@ -249,14 +264,44 @@ namespace ActorFurniture
                 && a_process.middleHigh->currentFurnitureMarkerID != static_cast<std::uint32_t>(-1);
         }
 
-        bool UseNativeFurnitureInstant(RE::Actor& a_actor, RE::TESObjectREFR& a_furniture, RE::AIProcess& a_process)
+        // The character graph leaves furniture without an exit clip on IdleFurnitureExit, which creature
+        // graphs lack: the draugr, troll, and dwarven graphs take forceFurnExit, and most others, the
+        // frostbite spider's included, only ReturnToDefault (vanilla behavior files' event lists).
+        // Returns the event the graph took, or null.
+        const char* ForceFurnitureExitGraph(RE::Actor& a_actor)
+        {
+            static const std::array<RE::BSFixedString, 3> exitEvents{ RE::BSFixedString{ "IdleFurnitureExit" },
+                RE::BSFixedString{ "forceFurnExit" }, RE::BSFixedString{ "ReturnToDefault" } };
+            for (const auto& event : exitEvents)
+            {
+                if (AnimationFirewall::NotifyNetworkAnimationGraph(a_actor, event))
+                {
+                    return event.c_str();
+                }
+            }
+            return nullptr;
+        }
+
+        // IdleForceDefaultState, else ReturnToDefault, the default state event of most creature graphs,
+        // which lack the character graph's.
+        bool ForceFurnitureDefaultGraph(RE::Actor& a_actor)
+        {
+            static const RE::BSFixedString creatureDefaultStateEvent{ "ReturnToDefault" };
+            return AnimationFirewall::ForceDefaultGraphState(a_actor)
+                || AnimationFirewall::NotifyNetworkAnimationGraph(a_actor, creatureDefaultStateEvent);
+        }
+
+        // a_quickMarker: the marker to pass when no entry point is chosen, or -1 to refuse then.
+        bool UseNativeFurnitureInstant(RE::Actor& a_actor, RE::TESObjectREFR& a_furniture, RE::AIProcess& a_process,
+            std::int32_t a_quickMarker)
         {
             // Mirrors how Skyrim reseats an actor whose 3D loads in furniture (ID
             // 40438): record the occupancy (ID 39955), choose an entry point (ID
             // 39923), and pass its marker to the quick entry (ID 37324). The quick
-            // entry reserves that marker, plays the Idle*EnterInstant record, sets
-            // IsSitting or IsSleeping, and reports whether it could snap the actor
-            // onto the marker.
+            // entry reserves that marker, sets WantToSit or WantToSleep with
+            // IsEnteringInteractionQuick (ID 39925), performs ActionActivate on the
+            // furniture, whose Idle*EnterInstant record then plays, sets IsSitting or
+            // IsSleeping, and reports whether it could snap the actor onto the marker.
             using SetOccupiedFurniture = void(RE::AIProcess*, RE::Actor*, const RE::ObjectRefHandle&);
             using ChooseFurnitureEntryPoint = bool(RE::AIProcess*, RE::Actor*);
             using UseFurnitureInstant = bool(RE::Actor*, RE::TESObjectREFR*, std::uint32_t);
@@ -264,17 +309,27 @@ namespace ActorFurniture
             static REL::Relocation<ChooseFurnitureEntryPoint> chooseFurnitureEntryPoint{ RELOCATION_ID(38882, 39923) };
             static REL::Relocation<UseFurnitureInstant> useFurnitureInstant{ RELOCATION_ID(36334, 37324) };
             setOccupiedFurniture(std::addressof(a_process), std::addressof(a_actor), a_furniture.GetHandle());
-            if (!chooseFurnitureEntryPoint(std::addressof(a_process), std::addressof(a_actor))
-                || !IsFurnitureEntryPointChosen(a_process))
+            if (chooseFurnitureEntryPoint(std::addressof(a_process), std::addressof(a_actor))
+                && IsFurnitureEntryPointChosen(a_process))
+            {
+                return useFurnitureInstant(std::addressof(a_actor), std::addressof(a_furniture),
+                    a_process.middleHigh->currentFurnitureMarkerID);
+            }
+            if (a_quickMarker < 0)
             {
                 return false;
             }
+            // ID 39923 offers only entry points whose entry idles pass their conditions,
+            // and an Idle*EnterInstant record needs IsEnteringInteractionQuick, which only
+            // the quick entry sets. A coffin, an alcove, or a ceiling hole has no other
+            // entry idle, so Skyrim's own reseat of an actor in such furniture (ID 29122)
+            // passes a probed marker to the quick entry without choosing an entry point.
             return useFurnitureInstant(
-                std::addressof(a_actor), std::addressof(a_furniture), a_process.middleHigh->currentFurnitureMarkerID);
+                std::addressof(a_actor), std::addressof(a_furniture), static_cast<std::uint32_t>(a_quickMarker));
         }
 
-        bool StartNativeFurnitureEntry(
-            RemoteActor& a_remote, RE::Actor& a_actor, RE::TESObjectREFR& a_furniture, float a_markerDistance)
+        bool StartNativeFurnitureEntry(RemoteActor& a_remote, RE::Actor& a_actor, RE::TESObjectREFR& a_furniture,
+            float a_markerDistance, std::int32_t a_quickMarker)
         {
             auto* process = a_actor.GetActorRuntimeData().currentProcess;
             if (!process || !process->middleHigh)
@@ -287,7 +342,7 @@ namespace ActorFurniture
             if (a_remote.furniture.resumeFurnitureRefID == a_furniture.GetFormID())
             {
                 // A seated pose whose snap onto the marker failed is still seated.
-                instant = UseNativeFurnitureInstant(a_actor, a_furniture, *process)
+                instant = UseNativeFurnitureInstant(a_actor, a_furniture, *process, a_quickMarker)
                     || IsFurnitureEntryComplete(GetActorSitSleepState(a_actor));
                 if (!instant)
                 {
@@ -515,6 +570,42 @@ namespace ActorFurniture
     bool IsTargetHeldByOtherActor(const RemoteActor& a_remote)
     {
         return a_remote.furniture.targetHeldByOtherActor;
+    }
+
+    bool IsSeated(RE::Actor& a_actor, const RemoteActor& a_remote)
+    {
+        const auto occupiedFurnitureRefID = GetOccupiedFurnitureRefID(a_actor);
+        const auto sitSleepState = GetActorSitSleepState(a_actor);
+        return a_remote.furniture.exitPhase == ExitPhase::kNone && occupiedFurnitureRefID != 0
+            && occupiedFurnitureRefID == a_remote.furniture.requestedFurnitureRefID
+            && (sitSleepState == RE::SIT_SLEEP_STATE::kIsSitting || sitSleepState == RE::SIT_SLEEP_STATE::kIsSleeping);
+    }
+
+    bool StartExitWithEvent(RE::Actor& a_actor, RemoteActor& a_remote, const RE::BSFixedString& a_event)
+    {
+        if (!GameThread::Require("StartExitWithEvent") || !IsSeated(a_actor, a_remote))
+        {
+            return false;
+        }
+        const auto sitSleepState = GetActorSitSleepState(a_actor);
+        (void)ActorRegistry::ConsumeFurnitureExitClipEnds(a_remote);
+        if (!AnimationFirewall::NotifyNetworkAnimationGraph(a_actor, a_event))
+        {
+            return false;
+        }
+        // What the get-up (ID 39865) sets once its ActionActivate is accepted; the exit
+        // handler at the end of the clip returns the actor to Normal.
+        const bool sleeping = sitSleepState == RE::SIT_SLEEP_STATE::kIsSleeping;
+        (void)SetActorSitSleepState(
+            a_actor, sleeping ? RE::SIT_SLEEP_STATE::kWantToWake : RE::SIT_SLEEP_STATE::kWantToStand);
+        a_remote.furniture.exitPhase = ExitPhase::kNative;
+        a_remote.furniture.furnitureTransitionElapsed = 0.0F;
+        ActorRegistry::SetNativeFurnitureExit(a_remote, true);
+        logs::debug("Animation sync started furniture exit from a graph event: actor={:08X} furniture={:08X} event={} "
+                    "previousSitSleepState={}",
+            a_remote.handle.native_handle(), GetOccupiedFurnitureRefID(a_actor), a_event.c_str(),
+            static_cast<std::underlying_type_t<RE::SIT_SLEEP_STATE>>(sitSleepState));
+        return true;
     }
 
     bool OccupiesLocalFurniture(RE::Actor& a_actor)
@@ -787,7 +878,7 @@ namespace ActorFurniture
                     // The engine may not have released the furniture yet; its exit
                     // handler ignores an actor that is already Normal.
                     (void)SetActorSitSleepState(a_actor, RE::SIT_SLEEP_STATE::kNormal);
-                    settleCutAccepted = AnimationFirewall::ForceDefaultGraphState(a_actor);
+                    settleCutAccepted = ForceFurnitureDefaultGraph(a_actor);
                 }
                 SurvivalPolicy::AssertDoNothingPackage(a_actor);
                 ResetFurnitureRequest(a_remote);
@@ -842,7 +933,7 @@ namespace ActorFurniture
                 // idle it is already playing. That idle then runs to its seated node
                 // and the engine sets IsSitting on an actor which occupies nothing,
                 // where no target or request is left for the exit path to notice.
-                const bool defaultStateAccepted = AnimationFirewall::ForceDefaultGraphState(a_actor);
+                const bool defaultStateAccepted = ForceFurnitureDefaultGraph(a_actor);
                 if (a_remote.furniture.furnitureRetryRemaining <= 0.0F)
                 {
                     a_remote.furniture.furnitureRetryRemaining = kFurnitureRetryIntervalSeconds;
@@ -930,14 +1021,14 @@ namespace ActorFurniture
             {
                 // No native exit idle is playing, so the graph node is left on the first forced pass.
                 a_remote.furniture.furnitureExitGraphForced = true;
-                static const RE::BSFixedString furnitureExitEvent{ "IdleFurnitureExit" };
-                const bool eventAccepted = AnimationFirewall::NotifyNetworkAnimationGraph(a_actor, furnitureExitEvent);
+                const auto* exitEvent = ForceFurnitureExitGraph(a_actor);
                 logs::debug(
                     "Animation sync forced furniture exit graph event: actor={:08X} occupied={:08X} sitSleepState={} "
-                    "furnitureIdle={:08X} eventAccepted={} elapsed={:.3f}",
+                    "furnitureIdle={:08X} acceptedEvent={} elapsed={:.3f}",
                     a_remote.handle.native_handle(), occupiedFurnitureRefID,
                     static_cast<std::underlying_type_t<RE::SIT_SLEEP_STATE>>(sitSleepState),
-                    GetFurnitureIdleFormID(a_actor), eventAccepted, a_remote.furniture.furnitureTransitionElapsed);
+                    GetFurnitureIdleFormID(a_actor), exitEvent ? exitEvent : "none",
+                    a_remote.furniture.furnitureTransitionElapsed);
             }
 
             if (a_remote.furniture.furnitureTransitionElapsed >= kFurnitureExitFallbackSeconds)
@@ -947,11 +1038,13 @@ namespace ActorFurniture
                     process->ClearFurniture(std::addressof(a_actor));
                 }
                 (void)SetActorSitSleepState(a_actor, RE::SIT_SLEEP_STATE::kNormal);
-                (void)AnimationFirewall::ForceDefaultGraphState(a_actor);
+                const bool defaultStateAccepted = ForceFurnitureDefaultGraph(a_actor);
                 SurvivalPolicy::AssertDoNothingPackage(a_actor);
                 a_remote.furniture.furnitureTransitionElapsed = 0.0F;
-                logs::warn("Animation sync forced stuck furniture exit: actor={:08X} occupied={:08X} target={:08X}",
-                    a_remote.handle.native_handle(), occupiedFurnitureRefID, targetFurnitureRefID);
+                logs::warn("Animation sync forced stuck furniture exit: actor={:08X} occupied={:08X} target={:08X} "
+                           "defaultStateAccepted={}",
+                    a_remote.handle.native_handle(), occupiedFurnitureRefID, targetFurnitureRefID,
+                    defaultStateAccepted);
             }
             return true;
         }
@@ -1038,8 +1131,14 @@ namespace ActorFurniture
             return false;
         }
         const auto marker = FindAvailableFurnitureMarker(a_actor, *furniture);
-        a_remote.furniture.targetHeldByOtherActor = marker < 0 && IsReservedByOtherActor(a_actor, *furniture);
-        if (marker < 0)
+        // The member's own copy of an enemy, held out of play, may still sit or lie where the enemy's
+        // stand-in resumes; the quick entry seats the stand-in whatever that copy holds.
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        const bool seatsOverCopy = marker < 0 && a_remote.enemy && resuming && player
+            && player->GetOccupiedFurniture().get().get() != furniture;
+        a_remote.furniture.targetHeldByOtherActor
+            = marker < 0 && !seatsOverCopy && IsReservedByOtherActor(a_actor, *furniture);
+        if (marker < 0 && !seatsOverCopy)
         {
             a_remote.furniture.furnitureRetryRemaining = kFurnitureRetryIntervalSeconds;
             logs::debug(
@@ -1080,7 +1179,9 @@ namespace ActorFurniture
         }
         SetFurnitureAnimationOwnership(a_remote, true);
         a_remote.furniture.furnitureRetryRemaining = kFurnitureRetryIntervalSeconds;
-        if (!StartNativeFurnitureEntry(a_remote, a_actor, *furniture, markerDistance))
+        // An enemy stand-in resumes on the marker its enemy uses, whose entry idles may all be instant.
+        const auto quickMarker = a_remote.enemy && resuming ? nearestMarker.marker : -1;
+        if (!StartNativeFurnitureEntry(a_remote, a_actor, *furniture, markerDistance, quickMarker))
         {
             // Do not freeze translation or leave the graph open to local events.
             SetFurnitureAnimationOwnership(a_remote, false);

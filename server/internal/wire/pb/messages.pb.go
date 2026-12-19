@@ -561,26 +561,32 @@ const (
 	EnemyFlag_ENEMY_FLAG_SHOUT_THREE_WORDS EnemyFlag = 4096
 	// Only with ENEMY_FLAG_SHOUT_RELEASED.
 	EnemyFlag_ENEMY_FLAG_SHOUT_FAILED EnemyFlag = 8192
+	// In furniture until its exit ends, while EnemyInfo.furniture is already unset.
+	EnemyFlag_ENEMY_FLAG_IN_FURNITURE EnemyFlag = 16384
+	// Swings and projectiles pass through it, as through one a script made a ghost.
+	EnemyFlag_ENEMY_FLAG_GHOST EnemyFlag = 32768
 )
 
 // Enum value maps for EnemyFlag.
 var (
 	EnemyFlag_name = map[int32]string{
-		0:    "ENEMY_FLAG_NONE",
-		1:    "ENEMY_FLAG_DEAD",
-		2:    "ENEMY_FLAG_WEAPON_DRAWN",
-		4:    "ENEMY_FLAG_IN_COMBAT",
-		8:    "ENEMY_FLAG_SNEAKING",
-		16:   "ENEMY_FLAG_CASTING_LEFT",
-		32:   "ENEMY_FLAG_CASTING_RIGHT",
-		64:   "ENEMY_FLAG_CAST_RELEASED_LEFT",
-		128:  "ENEMY_FLAG_CAST_RELEASED_RIGHT",
-		256:  "ENEMY_FLAG_DUAL_CASTING",
-		512:  "ENEMY_FLAG_SHOUTING",
-		1024: "ENEMY_FLAG_SHOUT_RELEASED",
-		2048: "ENEMY_FLAG_SHOUT_TWO_WORDS",
-		4096: "ENEMY_FLAG_SHOUT_THREE_WORDS",
-		8192: "ENEMY_FLAG_SHOUT_FAILED",
+		0:     "ENEMY_FLAG_NONE",
+		1:     "ENEMY_FLAG_DEAD",
+		2:     "ENEMY_FLAG_WEAPON_DRAWN",
+		4:     "ENEMY_FLAG_IN_COMBAT",
+		8:     "ENEMY_FLAG_SNEAKING",
+		16:    "ENEMY_FLAG_CASTING_LEFT",
+		32:    "ENEMY_FLAG_CASTING_RIGHT",
+		64:    "ENEMY_FLAG_CAST_RELEASED_LEFT",
+		128:   "ENEMY_FLAG_CAST_RELEASED_RIGHT",
+		256:   "ENEMY_FLAG_DUAL_CASTING",
+		512:   "ENEMY_FLAG_SHOUTING",
+		1024:  "ENEMY_FLAG_SHOUT_RELEASED",
+		2048:  "ENEMY_FLAG_SHOUT_TWO_WORDS",
+		4096:  "ENEMY_FLAG_SHOUT_THREE_WORDS",
+		8192:  "ENEMY_FLAG_SHOUT_FAILED",
+		16384: "ENEMY_FLAG_IN_FURNITURE",
+		32768: "ENEMY_FLAG_GHOST",
 	}
 	EnemyFlag_value = map[string]int32{
 		"ENEMY_FLAG_NONE":                0,
@@ -598,6 +604,8 @@ var (
 		"ENEMY_FLAG_SHOUT_TWO_WORDS":     2048,
 		"ENEMY_FLAG_SHOUT_THREE_WORDS":   4096,
 		"ENEMY_FLAG_SHOUT_FAILED":        8192,
+		"ENEMY_FLAG_IN_FURNITURE":        16384,
+		"ENEMY_FLAG_GHOST":               32768,
 	}
 )
 
@@ -2777,8 +2785,9 @@ func (x *ObjectDestruction) GetHealth() uint32 {
 	return 0
 }
 
-// From the party leader: one of its enemies, when first shared and when its equipment changes.
-// Relayed to the members in its enemy scope, and sent to a member entering the scope.
+// From the party leader: one of its enemies, when first shared and when its equipment, effects, or
+// furniture change. Relayed to the members in its enemy scope, and sent to a member entering the
+// scope.
 type EnemyInfo struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Epoch uint32                 `protobuf:"varint,1,opt,name=epoch,proto3" json:"epoch,omitempty"`
@@ -2795,7 +2804,10 @@ type EnemyInfo struct {
 	Scale     float32    `protobuf:"fixed32,8,opt,name=scale,proto3" json:"scale,omitempty"`
 	Equipment *Equipment `protobuf:"bytes,9,opt,name=equipment,proto3" json:"equipment,omitempty"`
 	// Its magic effects that show on it, as Effects.effects.
-	Effects       []*ActiveEffect `protobuf:"bytes,10,rep,name=effects,proto3" json:"effects,omitempty"`
+	Effects []*ActiveEffect `protobuf:"bytes,10,rep,name=effects,proto3" json:"effects,omitempty"`
+	// The placed furniture it sits or lies in, as Context.furniture: unset for none, from the stand-up
+	// or wake on, and for furniture created at run time.
+	Furniture     *FormRef `protobuf:"bytes,11,opt,name=furniture,proto3" json:"furniture,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2896,6 +2908,13 @@ func (x *EnemyInfo) GetEquipment() *Equipment {
 func (x *EnemyInfo) GetEffects() []*ActiveEffect {
 	if x != nil {
 		return x.Effects
+	}
+	return nil
+}
+
+func (x *EnemyInfo) GetFurniture() *FormRef {
+	if x != nil {
+		return x.Furniture
 	}
 	return nil
 }
@@ -6387,7 +6406,7 @@ const file_playerhub_v1_messages_proto_rawDesc = "" +
 	"\n" +
 	"session_id\x18\x01 \x01(\x04R\tsessionId\x12-\n" +
 	"\x06object\x18\x02 \x01(\v2\x15.playerhub.v1.FormRefR\x06object\x12\x16\n" +
-	"\x06health\x18\x03 \x01(\rR\x06health\"\xed\x02\n" +
+	"\x06health\x18\x03 \x01(\rR\x06health\"\xa2\x03\n" +
 	"\tEnemyInfo\x12\x14\n" +
 	"\x05epoch\x18\x01 \x01(\rR\x05epoch\x12\x0e\n" +
 	"\x02id\x18\x02 \x01(\rR\x02id\x123\n" +
@@ -6399,7 +6418,8 @@ const file_playerhub_v1_messages_proto_rawDesc = "" +
 	"\x05scale\x18\b \x01(\x02R\x05scale\x125\n" +
 	"\tequipment\x18\t \x01(\v2\x17.playerhub.v1.EquipmentR\tequipment\x124\n" +
 	"\aeffects\x18\n" +
-	" \x03(\v2\x1a.playerhub.v1.ActiveEffectR\aeffects\"3\n" +
+	" \x03(\v2\x1a.playerhub.v1.ActiveEffectR\aeffects\x123\n" +
+	"\tfurniture\x18\v \x01(\v2\x15.playerhub.v1.FormRefR\tfurniture\"3\n" +
 	"\vEnemyRemove\x12\x14\n" +
 	"\x05epoch\x18\x01 \x01(\rR\x05epoch\x12\x0e\n" +
 	"\x02id\x18\x02 \x01(\rR\x02id\"\xd3\x01\n" +
@@ -6715,7 +6735,7 @@ const file_playerhub_v1_messages_proto_rawDesc = "" +
 	"\x15HIT_EFFECT_TYPE_FROST\x10\x02\x12\x19\n" +
 	"\x15HIT_EFFECT_TYPE_SHOCK\x10\x03\x12\x1a\n" +
 	"\x16HIT_EFFECT_TYPE_POISON\x10\x04\x12\x1a\n" +
-	"\x16HIT_EFFECT_TYPE_HEALTH\x10\x05*\xc2\x03\n" +
+	"\x16HIT_EFFECT_TYPE_HEALTH\x10\x05*\xf9\x03\n" +
 	"\tEnemyFlag\x12\x13\n" +
 	"\x0fENEMY_FLAG_NONE\x10\x00\x12\x13\n" +
 	"\x0fENEMY_FLAG_DEAD\x10\x01\x12\x1b\n" +
@@ -6731,7 +6751,9 @@ const file_playerhub_v1_messages_proto_rawDesc = "" +
 	"\x19ENEMY_FLAG_SHOUT_RELEASED\x10\x80\b\x12\x1f\n" +
 	"\x1aENEMY_FLAG_SHOUT_TWO_WORDS\x10\x80\x10\x12!\n" +
 	"\x1cENEMY_FLAG_SHOUT_THREE_WORDS\x10\x80 \x12\x1c\n" +
-	"\x17ENEMY_FLAG_SHOUT_FAILED\x10\x80@*\xcd\x01\n" +
+	"\x17ENEMY_FLAG_SHOUT_FAILED\x10\x80@\x12\x1d\n" +
+	"\x17ENEMY_FLAG_IN_FURNITURE\x10\x80\x80\x01\x12\x16\n" +
+	"\x10ENEMY_FLAG_GHOST\x10\x80\x80\x02*\xcd\x01\n" +
 	"\rChatRejection\x12\x17\n" +
 	"\x13CHAT_REJECTION_NONE\x10\x00\x12\x1a\n" +
 	"\x16CHAT_REJECTION_INVALID\x10\x01\x12\x1f\n" +
@@ -6904,118 +6926,119 @@ var file_playerhub_v1_messages_proto_depIdxs = []int32{
 	82,  // 24: playerhub.v1.EnemyInfo.race:type_name -> playerhub.v1.FormRef
 	83,  // 25: playerhub.v1.EnemyInfo.equipment:type_name -> playerhub.v1.Equipment
 	84,  // 26: playerhub.v1.EnemyInfo.effects:type_name -> playerhub.v1.ActiveEffect
-	82,  // 27: playerhub.v1.EnemyState.shout:type_name -> playerhub.v1.FormRef
-	47,  // 28: playerhub.v1.EnemyStates.enemies:type_name -> playerhub.v1.EnemyState
-	49,  // 29: playerhub.v1.EnemyActions.enemies:type_name -> playerhub.v1.EnemyGraphEvents
-	15,  // 30: playerhub.v1.ClientMessage.hello:type_name -> playerhub.v1.Hello
-	16,  // 31: playerhub.v1.ClientMessage.enter:type_name -> playerhub.v1.Enter
-	17,  // 32: playerhub.v1.ClientMessage.exit:type_name -> playerhub.v1.Exit
-	85,  // 33: playerhub.v1.ClientMessage.checkpoint:type_name -> playerhub.v1.Checkpoint
-	86,  // 34: playerhub.v1.ClientMessage.context:type_name -> playerhub.v1.Context
-	87,  // 35: playerhub.v1.ClientMessage.action:type_name -> playerhub.v1.Action
-	88,  // 36: playerhub.v1.ClientMessage.appearance:type_name -> playerhub.v1.Appearance
-	83,  // 37: playerhub.v1.ClientMessage.equipment:type_name -> playerhub.v1.Equipment
-	18,  // 38: playerhub.v1.ClientMessage.chat:type_name -> playerhub.v1.ChatSend
-	19,  // 39: playerhub.v1.ClientMessage.ping:type_name -> playerhub.v1.Ping
-	20,  // 40: playerhub.v1.ClientMessage.vanish:type_name -> playerhub.v1.Vanish
-	21,  // 41: playerhub.v1.ClientMessage.inspect:type_name -> playerhub.v1.Inspect
-	22,  // 42: playerhub.v1.ClientMessage.trade_request:type_name -> playerhub.v1.TradeRequest
-	23,  // 43: playerhub.v1.ClientMessage.trade_answer:type_name -> playerhub.v1.TradeAnswer
-	26,  // 44: playerhub.v1.ClientMessage.trade_offer:type_name -> playerhub.v1.TradeOffer
-	28,  // 45: playerhub.v1.ClientMessage.trade_report:type_name -> playerhub.v1.TradeReport
-	29,  // 46: playerhub.v1.ClientMessage.trade_accept:type_name -> playerhub.v1.TradeAccept
-	30,  // 47: playerhub.v1.ClientMessage.trade_cancel:type_name -> playerhub.v1.TradeCancel
-	31,  // 48: playerhub.v1.ClientMessage.trade_plugin_query:type_name -> playerhub.v1.TradePluginQuery
-	32,  // 49: playerhub.v1.ClientMessage.trade_plugin_reply:type_name -> playerhub.v1.TradePluginReply
-	89,  // 50: playerhub.v1.ClientMessage.effects:type_name -> playerhub.v1.Effects
-	33,  // 51: playerhub.v1.ClientMessage.party_request:type_name -> playerhub.v1.PartyRequest
-	34,  // 52: playerhub.v1.ClientMessage.party_answer:type_name -> playerhub.v1.PartyAnswer
-	35,  // 53: playerhub.v1.ClientMessage.party_leave:type_name -> playerhub.v1.PartyLeave
-	36,  // 54: playerhub.v1.ClientMessage.party_kick:type_name -> playerhub.v1.PartyKick
-	37,  // 55: playerhub.v1.ClientMessage.party_vitals:type_name -> playerhub.v1.PartyVitals
-	38,  // 56: playerhub.v1.ClientMessage.party_settings:type_name -> playerhub.v1.PartySettings
-	43,  // 57: playerhub.v1.ClientMessage.hit:type_name -> playerhub.v1.Hit
-	39,  // 58: playerhub.v1.ClientMessage.party_environment:type_name -> playerhub.v1.PartyEnvironment
-	45,  // 59: playerhub.v1.ClientMessage.enemy_info:type_name -> playerhub.v1.EnemyInfo
-	46,  // 60: playerhub.v1.ClientMessage.enemy_remove:type_name -> playerhub.v1.EnemyRemove
-	48,  // 61: playerhub.v1.ClientMessage.enemy_states:type_name -> playerhub.v1.EnemyStates
-	50,  // 62: playerhub.v1.ClientMessage.enemy_actions:type_name -> playerhub.v1.EnemyActions
-	44,  // 63: playerhub.v1.ClientMessage.object_destruction:type_name -> playerhub.v1.ObjectDestruction
-	54,  // 64: playerhub.v1.Welcome.voice:type_name -> playerhub.v1.VoiceAccess
-	10,  // 65: playerhub.v1.ChatResult.rejection:type_name -> playerhub.v1.ChatRejection
-	85,  // 66: playerhub.v1.PeerStates.states:type_name -> playerhub.v1.Checkpoint
-	88,  // 67: playerhub.v1.PeerEnter.appearance:type_name -> playerhub.v1.Appearance
-	83,  // 68: playerhub.v1.PeerEnter.equipment:type_name -> playerhub.v1.Equipment
-	86,  // 69: playerhub.v1.PeerEnter.context:type_name -> playerhub.v1.Context
-	85,  // 70: playerhub.v1.PeerEnter.state:type_name -> playerhub.v1.Checkpoint
-	86,  // 71: playerhub.v1.PeerContext.context:type_name -> playerhub.v1.Context
-	11,  // 72: playerhub.v1.PeerLeave.reason:type_name -> playerhub.v1.LeaveReason
-	87,  // 73: playerhub.v1.PeerAction.action:type_name -> playerhub.v1.Action
-	88,  // 74: playerhub.v1.PeerAppearance.appearance:type_name -> playerhub.v1.Appearance
-	83,  // 75: playerhub.v1.PeerEquipment.equipment:type_name -> playerhub.v1.Equipment
-	89,  // 76: playerhub.v1.PeerEffects.effects:type_name -> playerhub.v1.Effects
-	67,  // 77: playerhub.v1.Roles.roles:type_name -> playerhub.v1.Role
-	1,   // 78: playerhub.v1.ChatMessage.channel:type_name -> playerhub.v1.ChatChannel
-	66,  // 79: playerhub.v1.ChatMessage.sender:type_name -> playerhub.v1.PlayerIdentity
-	66,  // 80: playerhub.v1.ChatMessage.recipient:type_name -> playerhub.v1.PlayerIdentity
-	66,  // 81: playerhub.v1.Roster.joined:type_name -> playerhub.v1.PlayerIdentity
-	82,  // 82: playerhub.v1.Inspection.interior_cell:type_name -> playerhub.v1.FormRef
-	82,  // 83: playerhub.v1.Inspection.worldspace:type_name -> playerhub.v1.FormRef
-	82,  // 84: playerhub.v1.Inspection.location:type_name -> playerhub.v1.FormRef
-	66,  // 85: playerhub.v1.TradeInvite.sender:type_name -> playerhub.v1.PlayerIdentity
-	66,  // 86: playerhub.v1.TradeInvite.recipient:type_name -> playerhub.v1.PlayerIdentity
-	3,   // 87: playerhub.v1.TradeClose.reason:type_name -> playerhub.v1.TradeCloseReason
-	66,  // 88: playerhub.v1.PartyInvite.sender:type_name -> playerhub.v1.PlayerIdentity
-	66,  // 89: playerhub.v1.PartyInvite.recipient:type_name -> playerhub.v1.PlayerIdentity
-	12,  // 90: playerhub.v1.PartyInviteClose.reason:type_name -> playerhub.v1.PartyInviteCloseReason
-	66,  // 91: playerhub.v1.PartyMember.player:type_name -> playerhub.v1.PlayerIdentity
-	82,  // 92: playerhub.v1.PartyMember.race:type_name -> playerhub.v1.FormRef
-	79,  // 93: playerhub.v1.PartyState.members:type_name -> playerhub.v1.PartyMember
-	14,  // 94: playerhub.v1.PartyState.change:type_name -> playerhub.v1.PartyChange
-	13,  // 95: playerhub.v1.PartyState.friendly_fire:type_name -> playerhub.v1.FriendlyFire
-	55,  // 96: playerhub.v1.ServerMessage.welcome:type_name -> playerhub.v1.Welcome
-	56,  // 97: playerhub.v1.ServerMessage.chat_result:type_name -> playerhub.v1.ChatResult
-	58,  // 98: playerhub.v1.ServerMessage.peer_states:type_name -> playerhub.v1.PeerStates
-	59,  // 99: playerhub.v1.ServerMessage.peer_enter:type_name -> playerhub.v1.PeerEnter
-	60,  // 100: playerhub.v1.ServerMessage.peer_context:type_name -> playerhub.v1.PeerContext
-	61,  // 101: playerhub.v1.ServerMessage.peer_leave:type_name -> playerhub.v1.PeerLeave
-	62,  // 102: playerhub.v1.ServerMessage.peer_action:type_name -> playerhub.v1.PeerAction
-	63,  // 103: playerhub.v1.ServerMessage.peer_appearance:type_name -> playerhub.v1.PeerAppearance
-	64,  // 104: playerhub.v1.ServerMessage.peer_equipment:type_name -> playerhub.v1.PeerEquipment
-	69,  // 105: playerhub.v1.ServerMessage.chat_message:type_name -> playerhub.v1.ChatMessage
-	70,  // 106: playerhub.v1.ServerMessage.roster:type_name -> playerhub.v1.Roster
-	72,  // 107: playerhub.v1.ServerMessage.inspection:type_name -> playerhub.v1.Inspection
-	73,  // 108: playerhub.v1.ServerMessage.trade_invite:type_name -> playerhub.v1.TradeInvite
-	74,  // 109: playerhub.v1.ServerMessage.trade_open:type_name -> playerhub.v1.TradeOpen
-	26,  // 110: playerhub.v1.ServerMessage.trade_offer:type_name -> playerhub.v1.TradeOffer
-	28,  // 111: playerhub.v1.ServerMessage.trade_report:type_name -> playerhub.v1.TradeReport
-	29,  // 112: playerhub.v1.ServerMessage.trade_accept:type_name -> playerhub.v1.TradeAccept
-	75,  // 113: playerhub.v1.ServerMessage.trade_commit:type_name -> playerhub.v1.TradeCommit
-	76,  // 114: playerhub.v1.ServerMessage.trade_close:type_name -> playerhub.v1.TradeClose
-	71,  // 115: playerhub.v1.ServerMessage.nearby_players:type_name -> playerhub.v1.NearbyPlayers
-	31,  // 116: playerhub.v1.ServerMessage.trade_plugin_query:type_name -> playerhub.v1.TradePluginQuery
-	32,  // 117: playerhub.v1.ServerMessage.trade_plugin_reply:type_name -> playerhub.v1.TradePluginReply
-	57,  // 118: playerhub.v1.ServerMessage.pong:type_name -> playerhub.v1.Pong
-	65,  // 119: playerhub.v1.ServerMessage.peer_effects:type_name -> playerhub.v1.PeerEffects
-	68,  // 120: playerhub.v1.ServerMessage.roles:type_name -> playerhub.v1.Roles
-	77,  // 121: playerhub.v1.ServerMessage.party_invite:type_name -> playerhub.v1.PartyInvite
-	78,  // 122: playerhub.v1.ServerMessage.party_invite_close:type_name -> playerhub.v1.PartyInviteClose
-	80,  // 123: playerhub.v1.ServerMessage.party_state:type_name -> playerhub.v1.PartyState
-	37,  // 124: playerhub.v1.ServerMessage.party_vitals:type_name -> playerhub.v1.PartyVitals
-	43,  // 125: playerhub.v1.ServerMessage.hit:type_name -> playerhub.v1.Hit
-	39,  // 126: playerhub.v1.ServerMessage.party_environment:type_name -> playerhub.v1.PartyEnvironment
-	51,  // 127: playerhub.v1.ServerMessage.enemy_audience:type_name -> playerhub.v1.EnemyAudience
-	52,  // 128: playerhub.v1.ServerMessage.enemy_scope:type_name -> playerhub.v1.EnemyScope
-	45,  // 129: playerhub.v1.ServerMessage.enemy_info:type_name -> playerhub.v1.EnemyInfo
-	46,  // 130: playerhub.v1.ServerMessage.enemy_remove:type_name -> playerhub.v1.EnemyRemove
-	48,  // 131: playerhub.v1.ServerMessage.enemy_states:type_name -> playerhub.v1.EnemyStates
-	50,  // 132: playerhub.v1.ServerMessage.enemy_actions:type_name -> playerhub.v1.EnemyActions
-	44,  // 133: playerhub.v1.ServerMessage.object_destruction:type_name -> playerhub.v1.ObjectDestruction
-	134, // [134:134] is the sub-list for method output_type
-	134, // [134:134] is the sub-list for method input_type
-	134, // [134:134] is the sub-list for extension type_name
-	134, // [134:134] is the sub-list for extension extendee
-	0,   // [0:134] is the sub-list for field type_name
+	82,  // 27: playerhub.v1.EnemyInfo.furniture:type_name -> playerhub.v1.FormRef
+	82,  // 28: playerhub.v1.EnemyState.shout:type_name -> playerhub.v1.FormRef
+	47,  // 29: playerhub.v1.EnemyStates.enemies:type_name -> playerhub.v1.EnemyState
+	49,  // 30: playerhub.v1.EnemyActions.enemies:type_name -> playerhub.v1.EnemyGraphEvents
+	15,  // 31: playerhub.v1.ClientMessage.hello:type_name -> playerhub.v1.Hello
+	16,  // 32: playerhub.v1.ClientMessage.enter:type_name -> playerhub.v1.Enter
+	17,  // 33: playerhub.v1.ClientMessage.exit:type_name -> playerhub.v1.Exit
+	85,  // 34: playerhub.v1.ClientMessage.checkpoint:type_name -> playerhub.v1.Checkpoint
+	86,  // 35: playerhub.v1.ClientMessage.context:type_name -> playerhub.v1.Context
+	87,  // 36: playerhub.v1.ClientMessage.action:type_name -> playerhub.v1.Action
+	88,  // 37: playerhub.v1.ClientMessage.appearance:type_name -> playerhub.v1.Appearance
+	83,  // 38: playerhub.v1.ClientMessage.equipment:type_name -> playerhub.v1.Equipment
+	18,  // 39: playerhub.v1.ClientMessage.chat:type_name -> playerhub.v1.ChatSend
+	19,  // 40: playerhub.v1.ClientMessage.ping:type_name -> playerhub.v1.Ping
+	20,  // 41: playerhub.v1.ClientMessage.vanish:type_name -> playerhub.v1.Vanish
+	21,  // 42: playerhub.v1.ClientMessage.inspect:type_name -> playerhub.v1.Inspect
+	22,  // 43: playerhub.v1.ClientMessage.trade_request:type_name -> playerhub.v1.TradeRequest
+	23,  // 44: playerhub.v1.ClientMessage.trade_answer:type_name -> playerhub.v1.TradeAnswer
+	26,  // 45: playerhub.v1.ClientMessage.trade_offer:type_name -> playerhub.v1.TradeOffer
+	28,  // 46: playerhub.v1.ClientMessage.trade_report:type_name -> playerhub.v1.TradeReport
+	29,  // 47: playerhub.v1.ClientMessage.trade_accept:type_name -> playerhub.v1.TradeAccept
+	30,  // 48: playerhub.v1.ClientMessage.trade_cancel:type_name -> playerhub.v1.TradeCancel
+	31,  // 49: playerhub.v1.ClientMessage.trade_plugin_query:type_name -> playerhub.v1.TradePluginQuery
+	32,  // 50: playerhub.v1.ClientMessage.trade_plugin_reply:type_name -> playerhub.v1.TradePluginReply
+	89,  // 51: playerhub.v1.ClientMessage.effects:type_name -> playerhub.v1.Effects
+	33,  // 52: playerhub.v1.ClientMessage.party_request:type_name -> playerhub.v1.PartyRequest
+	34,  // 53: playerhub.v1.ClientMessage.party_answer:type_name -> playerhub.v1.PartyAnswer
+	35,  // 54: playerhub.v1.ClientMessage.party_leave:type_name -> playerhub.v1.PartyLeave
+	36,  // 55: playerhub.v1.ClientMessage.party_kick:type_name -> playerhub.v1.PartyKick
+	37,  // 56: playerhub.v1.ClientMessage.party_vitals:type_name -> playerhub.v1.PartyVitals
+	38,  // 57: playerhub.v1.ClientMessage.party_settings:type_name -> playerhub.v1.PartySettings
+	43,  // 58: playerhub.v1.ClientMessage.hit:type_name -> playerhub.v1.Hit
+	39,  // 59: playerhub.v1.ClientMessage.party_environment:type_name -> playerhub.v1.PartyEnvironment
+	45,  // 60: playerhub.v1.ClientMessage.enemy_info:type_name -> playerhub.v1.EnemyInfo
+	46,  // 61: playerhub.v1.ClientMessage.enemy_remove:type_name -> playerhub.v1.EnemyRemove
+	48,  // 62: playerhub.v1.ClientMessage.enemy_states:type_name -> playerhub.v1.EnemyStates
+	50,  // 63: playerhub.v1.ClientMessage.enemy_actions:type_name -> playerhub.v1.EnemyActions
+	44,  // 64: playerhub.v1.ClientMessage.object_destruction:type_name -> playerhub.v1.ObjectDestruction
+	54,  // 65: playerhub.v1.Welcome.voice:type_name -> playerhub.v1.VoiceAccess
+	10,  // 66: playerhub.v1.ChatResult.rejection:type_name -> playerhub.v1.ChatRejection
+	85,  // 67: playerhub.v1.PeerStates.states:type_name -> playerhub.v1.Checkpoint
+	88,  // 68: playerhub.v1.PeerEnter.appearance:type_name -> playerhub.v1.Appearance
+	83,  // 69: playerhub.v1.PeerEnter.equipment:type_name -> playerhub.v1.Equipment
+	86,  // 70: playerhub.v1.PeerEnter.context:type_name -> playerhub.v1.Context
+	85,  // 71: playerhub.v1.PeerEnter.state:type_name -> playerhub.v1.Checkpoint
+	86,  // 72: playerhub.v1.PeerContext.context:type_name -> playerhub.v1.Context
+	11,  // 73: playerhub.v1.PeerLeave.reason:type_name -> playerhub.v1.LeaveReason
+	87,  // 74: playerhub.v1.PeerAction.action:type_name -> playerhub.v1.Action
+	88,  // 75: playerhub.v1.PeerAppearance.appearance:type_name -> playerhub.v1.Appearance
+	83,  // 76: playerhub.v1.PeerEquipment.equipment:type_name -> playerhub.v1.Equipment
+	89,  // 77: playerhub.v1.PeerEffects.effects:type_name -> playerhub.v1.Effects
+	67,  // 78: playerhub.v1.Roles.roles:type_name -> playerhub.v1.Role
+	1,   // 79: playerhub.v1.ChatMessage.channel:type_name -> playerhub.v1.ChatChannel
+	66,  // 80: playerhub.v1.ChatMessage.sender:type_name -> playerhub.v1.PlayerIdentity
+	66,  // 81: playerhub.v1.ChatMessage.recipient:type_name -> playerhub.v1.PlayerIdentity
+	66,  // 82: playerhub.v1.Roster.joined:type_name -> playerhub.v1.PlayerIdentity
+	82,  // 83: playerhub.v1.Inspection.interior_cell:type_name -> playerhub.v1.FormRef
+	82,  // 84: playerhub.v1.Inspection.worldspace:type_name -> playerhub.v1.FormRef
+	82,  // 85: playerhub.v1.Inspection.location:type_name -> playerhub.v1.FormRef
+	66,  // 86: playerhub.v1.TradeInvite.sender:type_name -> playerhub.v1.PlayerIdentity
+	66,  // 87: playerhub.v1.TradeInvite.recipient:type_name -> playerhub.v1.PlayerIdentity
+	3,   // 88: playerhub.v1.TradeClose.reason:type_name -> playerhub.v1.TradeCloseReason
+	66,  // 89: playerhub.v1.PartyInvite.sender:type_name -> playerhub.v1.PlayerIdentity
+	66,  // 90: playerhub.v1.PartyInvite.recipient:type_name -> playerhub.v1.PlayerIdentity
+	12,  // 91: playerhub.v1.PartyInviteClose.reason:type_name -> playerhub.v1.PartyInviteCloseReason
+	66,  // 92: playerhub.v1.PartyMember.player:type_name -> playerhub.v1.PlayerIdentity
+	82,  // 93: playerhub.v1.PartyMember.race:type_name -> playerhub.v1.FormRef
+	79,  // 94: playerhub.v1.PartyState.members:type_name -> playerhub.v1.PartyMember
+	14,  // 95: playerhub.v1.PartyState.change:type_name -> playerhub.v1.PartyChange
+	13,  // 96: playerhub.v1.PartyState.friendly_fire:type_name -> playerhub.v1.FriendlyFire
+	55,  // 97: playerhub.v1.ServerMessage.welcome:type_name -> playerhub.v1.Welcome
+	56,  // 98: playerhub.v1.ServerMessage.chat_result:type_name -> playerhub.v1.ChatResult
+	58,  // 99: playerhub.v1.ServerMessage.peer_states:type_name -> playerhub.v1.PeerStates
+	59,  // 100: playerhub.v1.ServerMessage.peer_enter:type_name -> playerhub.v1.PeerEnter
+	60,  // 101: playerhub.v1.ServerMessage.peer_context:type_name -> playerhub.v1.PeerContext
+	61,  // 102: playerhub.v1.ServerMessage.peer_leave:type_name -> playerhub.v1.PeerLeave
+	62,  // 103: playerhub.v1.ServerMessage.peer_action:type_name -> playerhub.v1.PeerAction
+	63,  // 104: playerhub.v1.ServerMessage.peer_appearance:type_name -> playerhub.v1.PeerAppearance
+	64,  // 105: playerhub.v1.ServerMessage.peer_equipment:type_name -> playerhub.v1.PeerEquipment
+	69,  // 106: playerhub.v1.ServerMessage.chat_message:type_name -> playerhub.v1.ChatMessage
+	70,  // 107: playerhub.v1.ServerMessage.roster:type_name -> playerhub.v1.Roster
+	72,  // 108: playerhub.v1.ServerMessage.inspection:type_name -> playerhub.v1.Inspection
+	73,  // 109: playerhub.v1.ServerMessage.trade_invite:type_name -> playerhub.v1.TradeInvite
+	74,  // 110: playerhub.v1.ServerMessage.trade_open:type_name -> playerhub.v1.TradeOpen
+	26,  // 111: playerhub.v1.ServerMessage.trade_offer:type_name -> playerhub.v1.TradeOffer
+	28,  // 112: playerhub.v1.ServerMessage.trade_report:type_name -> playerhub.v1.TradeReport
+	29,  // 113: playerhub.v1.ServerMessage.trade_accept:type_name -> playerhub.v1.TradeAccept
+	75,  // 114: playerhub.v1.ServerMessage.trade_commit:type_name -> playerhub.v1.TradeCommit
+	76,  // 115: playerhub.v1.ServerMessage.trade_close:type_name -> playerhub.v1.TradeClose
+	71,  // 116: playerhub.v1.ServerMessage.nearby_players:type_name -> playerhub.v1.NearbyPlayers
+	31,  // 117: playerhub.v1.ServerMessage.trade_plugin_query:type_name -> playerhub.v1.TradePluginQuery
+	32,  // 118: playerhub.v1.ServerMessage.trade_plugin_reply:type_name -> playerhub.v1.TradePluginReply
+	57,  // 119: playerhub.v1.ServerMessage.pong:type_name -> playerhub.v1.Pong
+	65,  // 120: playerhub.v1.ServerMessage.peer_effects:type_name -> playerhub.v1.PeerEffects
+	68,  // 121: playerhub.v1.ServerMessage.roles:type_name -> playerhub.v1.Roles
+	77,  // 122: playerhub.v1.ServerMessage.party_invite:type_name -> playerhub.v1.PartyInvite
+	78,  // 123: playerhub.v1.ServerMessage.party_invite_close:type_name -> playerhub.v1.PartyInviteClose
+	80,  // 124: playerhub.v1.ServerMessage.party_state:type_name -> playerhub.v1.PartyState
+	37,  // 125: playerhub.v1.ServerMessage.party_vitals:type_name -> playerhub.v1.PartyVitals
+	43,  // 126: playerhub.v1.ServerMessage.hit:type_name -> playerhub.v1.Hit
+	39,  // 127: playerhub.v1.ServerMessage.party_environment:type_name -> playerhub.v1.PartyEnvironment
+	51,  // 128: playerhub.v1.ServerMessage.enemy_audience:type_name -> playerhub.v1.EnemyAudience
+	52,  // 129: playerhub.v1.ServerMessage.enemy_scope:type_name -> playerhub.v1.EnemyScope
+	45,  // 130: playerhub.v1.ServerMessage.enemy_info:type_name -> playerhub.v1.EnemyInfo
+	46,  // 131: playerhub.v1.ServerMessage.enemy_remove:type_name -> playerhub.v1.EnemyRemove
+	48,  // 132: playerhub.v1.ServerMessage.enemy_states:type_name -> playerhub.v1.EnemyStates
+	50,  // 133: playerhub.v1.ServerMessage.enemy_actions:type_name -> playerhub.v1.EnemyActions
+	44,  // 134: playerhub.v1.ServerMessage.object_destruction:type_name -> playerhub.v1.ObjectDestruction
+	135, // [135:135] is the sub-list for method output_type
+	135, // [135:135] is the sub-list for method input_type
+	135, // [135:135] is the sub-list for extension type_name
+	135, // [135:135] is the sub-list for extension extendee
+	0,   // [0:135] is the sub-list for field type_name
 }
 
 func init() { file_playerhub_v1_messages_proto_init() }

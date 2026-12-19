@@ -111,6 +111,20 @@ namespace EnemyCopy
         // Neither solid nor hit by bodies or rays while the member's own copy's ragdoll takes its
         // bodies' place; cleared by Remove.
         bool passable{ false };
+        // The leader's enemy's furniture, and its reference in this game; 0 for none or one this game
+        // lacks.
+        Multiplayer::FormReference furnitureReference;
+        RE::FormID furniture{ 0 };
+        // The furniture its linked reference names, which the furniture's idle conditions read.
+        RE::FormID linkedFurniture{ 0 };
+        // Spawned while its enemy is in furniture: concealed as while hidden until seated there or
+        // until its enemy is out of furniture.
+        bool awaitingSeat{ false };
+        // Since its enemy stood up or woke while the stand-in is still seated: its exit waits for the
+        // enemy's own exit event.
+        float exitWaitSeconds{ 0.0F };
+        // What the stand-in was last made, read from it once it is ready.
+        std::optional<bool> ghost;
     };
 
     struct ReplayCounts
@@ -135,9 +149,11 @@ namespace EnemyCopy
     // Game thread.
     void SetHidden(State& a_state, bool a_hidden);
     void SetPassable(State& a_state, bool a_passable);
-    // Ready, placed, given its graph state, and wearing and holding its equipment, so it can take
-    // the place of the member's own copy.
+    // Ready, placed, given its graph state, seated where its enemy is, and wearing and holding its
+    // equipment, so it can take the place of the member's own copy.
     [[nodiscard]] bool IsReadyToShow(const State& a_state);
+    // Hidden, or waiting to be seated: out of sight, hits, and the HUD.
+    [[nodiscard]] bool IsConcealed(const State& a_state);
     void Remove(State& a_state);
     // At a save load, whose world teardown destroys the stand-in.
     void Forget(State& a_state);

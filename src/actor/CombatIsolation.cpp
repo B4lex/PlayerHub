@@ -7,6 +7,7 @@
 #include "actor/HitCapture.h"
 #include "actor/SpellIsolation.h"
 #include "runtime/CodeDetour.h"
+#include "runtime/GameThread.h"
 #include "runtime/Profiling.h"
 
 #include <array>
@@ -235,7 +236,7 @@ namespace CombatIsolation
                 + EntryDetourTrampolineSize(kStartCombatPrologue.size())
                 + EntryDetourTrampolineSize(kWeaponSwingHitPrologue.size())
                 + 2 * EntryDetourTrampolineSize(kHitPrologue.size())
-                + EntryDetourTrampolineSize(kKnockExplosionPrologue.size())
+                + EntryDetourTrampolineSize(kKnockExplosionPrologue.size()) + CodeDetour::kCallDetourTrampolineSize
             == kTrampolineSize);
         static_assert(kSEStartCombatPrologue.size() <= kStartCombatPrologue.size()
             && kSEWeaponSwingHitPrologue.size() <= kWeaponSwingHitPrologue.size()
@@ -373,6 +374,20 @@ namespace CombatIsolation
                     return nullptr;
                 }
                 return target;
+            }
+
+            static inline REL::Relocation<decltype(Thunk)> _original;
+        };
+
+        // Actor::IsGhost (ID 37275) as the melee hit frame first asks it, about the closest actor in
+        // reach and angle (ID 38608), a pick that ignores collision. For a ghost the frame takes what
+        // the weapon's reach cast strikes instead. A held copy may lie where its stand-in does, and
+        // would otherwise take the swing from it or from an object there.
+        struct SwingTargetGhostHook
+        {
+            static bool Thunk(RE::Actor* a_target)
+            {
+                return HeldActors::IsHeld(a_target) || _original(a_target);
             }
 
             static inline REL::Relocation<decltype(Thunk)> _original;
@@ -563,17 +578,34 @@ namespace CombatIsolation
         KnockExplosionHook::_original = WriteEntryDetour(REL::ID(RELOCATION_ID(38858, 39895)),
             REL::Relocate(Prologue{ kSEKnockExplosionPrologue }, Prologue{ kKnockExplosionPrologue }),
             reinterpret_cast<std::uintptr_t>(&KnockExplosionHook::Thunk), "knock explosion");
+        SwingTargetGhostHook::_original = CodeDetour::WriteCalleeDetour(REL::ID(RELOCATION_ID(37650, 38603)),
+            REL::ID(RELOCATION_ID(36286, 37275)), reinterpret_cast<std::uintptr_t>(&SwingTargetGhostHook::Thunk),
+            "swing target ghost check");
         logs::debug(
             "Remote actor combat isolation hooks: hostility={} isHostileToActor={} startCombat={} weaponSwingHit={} "
-            "swingHitTarget={} actorHit={} knockExplosion={} killMoveCondition={}",
+            "swingHitTarget={} actorHit={} knockExplosion={} swingTargetGhost={} killMoveCondition={}",
             HostilityHook::_original.address() != 0, IsHostileToActorHook::_original.address() != 0,
             StartCombatHook::_original.address() != 0, WeaponSwingHitHook::_original.address() != 0,
             SwingHitTargetHook::_original.address() != 0, ActorHitHook::_original.address() != 0,
-            KnockExplosionHook::_original.address() != 0, killMoveCondition);
+            KnockExplosionHook::_original.address() != 0, SwingTargetGhostHook::_original.address() != 0,
+            killMoveCondition);
     }
 
     void SetInParty(bool a_inParty)
     {
         s_inParty.store(a_inParty, std::memory_order_relaxed);
+    }
+
+    void SetGhost(RE::Actor& a_actor, bool a_ghost)
+    {
+        if (!GameThread::Require("CombatIsolation::SetGhost"))
+        {
+            return;
+        }
+        // Papyrus SetGhost's setter: the ExtraGhost and the process's cached flag, which
+        // Actor::IsGhost (ID 37275) reads while the actor has a process.
+        using func_t = void(RE::Actor*, bool);
+        static REL::Relocation<func_t> func{ RELOCATION_ID(36287, 37276) };
+        func(&a_actor, a_ghost);
     }
 }

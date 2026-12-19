@@ -1,6 +1,7 @@
 #include "sync/enemies/EnemyCopy.h"
 #include "actor/ActorAnimation.h"
 #include "actor/ActorDeath.h"
+#include "actor/ActorFurniture.h"
 #include "actor/ActorHealth.h"
 #include "actor/ActorMovement.h"
 #include "actor/ActorRegistry.h"
@@ -8,6 +9,7 @@
 #include "actor/ActorSpawner.h"
 #include "actor/AnimationEvents.h"
 #include "actor/AnimationFirewall.h"
+#include "actor/CombatIsolation.h"
 #include "actor/GraphProbe.h"
 #include "actor/HandPresentation.h"
 #include "actor/RemoteCollision.h"
@@ -22,8 +24,10 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 #include <numbers>
 #include <optional>
+#include <ranges>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -72,6 +76,9 @@ namespace EnemyCopy
         // A spell equip that has not reached the hand is tried again, a few times.
         constexpr float kSpellRetrySeconds = 0.5F;
         constexpr std::uint8_t kMaximumSpellAttempts = 4;
+        // The leader sends an enemy's exit event in the actions after the states batch whose info cleared
+        // its furniture, or the next one; this covers relay jitter between the two.
+        constexpr float kExitEventWaitSeconds = 0.5F;
 
         ReplayCounts s_counts;
 
@@ -104,6 +111,17 @@ namespace EnemyCopy
                 && !AnimationEvents::IsCombatStanceEvent(a_event) && !AnimationEvents::IsCastAnimationEvent(a_event)
                 && !AnimationEvents::IsVoiceAnimationEvent(a_event);
         }
+
+        // The exit idles of furniture name their events Idle…Exit…, such as Skyrim.esm's
+        // IdleSleepLayExitStart, idleSleepHoleExitStart, IdleWebExit, and IdleChairExitStart. Other
+        // events a seated graph accepts, such as IdleStop, leave it seated.
+        constexpr bool IsFurnitureExitEvent(std::string_view a_event)
+        {
+            return ASCIICase::StartsWith(a_event, "Idle") && ASCIICase::Contains(a_event, "Exit");
+        }
+
+        static_assert(IsFurnitureExitEvent("idleSleepHoleExitStart") && IsFurnitureExitEvent("IdleWebExit"));
+        static_assert(!IsFurnitureExitEvent("IdleStop") && !IsFurnitureExitEvent("bashExit"));
 
         // A refused stop finds the graph outside what it stops, so retrying it only holds back the
         // events behind it.
@@ -212,6 +230,28 @@ namespace EnemyCopy
                 a_state.events.pop_front();
                 a_state.headRefusedSeconds = 0.0F;
             }
+        }
+
+        // While the stand-in plays a furniture transition, its graph takes none of the leader's
+        // events, which wait for the exit, or until they are too old.
+        void DropStaleEvents(State& a_state, std::optional<std::uint32_t> a_leaderTime)
+        {
+            if (!a_leaderTime)
+            {
+                return;
+            }
+            const auto stale = [a_leaderTime](const QueuedEvent& a_event) {
+                return SecondsBetween(a_event.leaderTime, *a_leaderTime) > kMaximumEventAgeSeconds;
+            };
+            const auto before = a_state.events.size();
+            std::erase_if(a_state.events, stale);
+            s_counts.stale += static_cast<std::uint32_t>(before - a_state.events.size());
+        }
+
+        // Its exit included, while the info's furniture is already empty.
+        bool IsEnemyInFurniture(const State& a_state)
+        {
+            return a_state.furniture != 0 || (a_state.to.flags & Multiplayer::EnemyFlags::kInFurniture) != 0;
         }
 
         Sample Decode(const Multiplayer::EnemyState& a_enemy)
@@ -380,7 +420,16 @@ namespace EnemyCopy
                 return;
             }
             ActorRegistry::SetEnemy(*a_state.actor, !a_state.humanoid);
-            RemoteCollision::SetSolid(*a_state.actor, !a_state.hidden && !a_state.passable);
+            a_state.linkedFurniture = 0;
+            a_state.exitWaitSeconds = 0.0F;
+            a_state.ghost.reset();
+            a_state.awaitingSeat = IsEnemyInFurniture(a_state);
+            if (a_state.furniture != 0)
+            {
+                // Seated or lying as its enemy already is, without an entry idle.
+                ActorFurniture::ResumeFurniture(*a_state.actor, a_state.furniture);
+            }
+            RemoteCollision::SetSolid(*a_state.actor, !IsConcealed(a_state) && !a_state.passable);
             a_state.wearsEquipment = false;
             a_state.spellsPending = !a_state.wisp;
             a_state.spellAttempts = 0;
@@ -399,9 +448,9 @@ namespace EnemyCopy
             }
             logs::debug(
                 "Spawned enemy stand-in: enemy={:08X} base={}|{:06X} resolved={:08X} wisp={} humanoid={} "
-                "wearsEquipment={} copyLook={} actor={:08X}",
+                "wearsEquipment={} copyLook={} furniture={:08X} actor={:08X}",
                 a_info.id, a_info.base.plugin, a_info.base.localFormID, base->GetFormID(), a_state.wisp,
-                a_state.humanoid, a_state.wearsEquipment, a_state.look.has_value(),
+                a_state.humanoid, a_state.wearsEquipment, a_state.look.has_value(), a_state.furniture,
                 a_state.actor->handle.native_handle());
         }
 
@@ -434,6 +483,17 @@ namespace EnemyCopy
             if (root && !root->GetAppCulled())
             {
                 root->SetAppCulled(true);
+            }
+        }
+
+        void ApplyConcealment(State& a_state)
+        {
+            const bool concealed = IsConcealed(a_state);
+            RemoteCollision::SetSolid(*a_state.actor, !concealed && !a_state.passable);
+            const auto actor = a_state.actor->handle.get();
+            if (auto* root = actor ? actor->Get3D() : nullptr)
+            {
+                root->SetAppCulled(concealed);
             }
         }
 
@@ -545,11 +605,151 @@ namespace EnemyCopy
                     .words = GetShoutWords(flags) },
                 a_remote.ready, a_delta);
         }
+
+        // The idles of furniture an enemy waits in name it as the actor's linked reference, which every
+        // placed ambusher has and a spawned stand-in lacks: Skyrim.esm's coffin, alcove, ceiling hole, and
+        // web idles, the instant entries and the exits, compare its base with GetIsID run on the linked
+        // reference without a keyword. The last one stays for the exit.
+        void LinkFurniture(State& a_state, RE::Actor& a_actor)
+        {
+            if (a_state.furniture == 0 || a_state.furniture == a_state.linkedFurniture)
+            {
+                return;
+            }
+            auto* furniture = RE::TESForm::LookupByID<RE::TESObjectREFR>(a_state.furniture);
+            if (!furniture)
+            {
+                return;
+            }
+            a_actor.extraList.SetLinkedRef(furniture, nullptr);
+            a_state.linkedFurniture = a_state.furniture;
+        }
+
+        void StopAwaitingSeat(State& a_state, const Multiplayer::EnemyInfo& a_info, std::string_view a_reason)
+        {
+            if (!a_state.awaitingSeat)
+            {
+                return;
+            }
+            a_state.awaitingSeat = false;
+            ApplyConcealment(a_state);
+            const auto& remote = *a_state.actor;
+            logs::debug("Enemy stand-in stopped waiting for its seat: enemy={:08X} actor={:08X} furniture={:08X} "
+                        "reason={} readyElapsed={:.2f}",
+                a_info.id, remote.handle.native_handle(), ActorFurniture::GetTargetFurniture(remote), a_reason,
+                remote.readyElapsed);
+        }
+
+        // A stand-in spawned for an enemy in furniture shows once seated, or once the enemy is out.
+        void UpdateAwaitingSeat(State& a_state, const RemoteActor& a_remote, RE::Actor& a_actor,
+            const Multiplayer::EnemyInfo& a_info)
+        {
+            if (ActorFurniture::IsSeated(a_actor, a_remote) && ActorFurniture::GetTargetFurniture(a_remote) != 0)
+            {
+                StopAwaitingSeat(a_state, a_info, "seated");
+            }
+            else if (!IsEnemyInFurniture(a_state))
+            {
+                StopAwaitingSeat(a_state, a_info, "enemy out of furniture");
+            }
+        }
+
+        // Plays the exit idle the leader's enemy chose, whose event arrives with its stand-up or wake: a
+        // stand-in without its enemy's scripts may fail the exit idles' conditions, such as Arvel's web
+        // exit, which needs a variable his web's script sets. Without one the graph takes within
+        // kExitEventWaitSeconds, the stand-in's own get-up chooses.
+        void StartExit(State& a_state, RemoteActor& a_remote, RE::Actor& a_actor, const Multiplayer::EnemyInfo& a_info,
+            float a_delta)
+        {
+            a_state.exitWaitSeconds += FrameTime::Clamp(a_delta);
+            auto& events = a_state.events;
+            const auto exitEvent = std::ranges::find_if(
+                events, [](const QueuedEvent& a_event) { return IsFurnitureExitEvent(a_event.name); });
+            if (exitEvent != events.end())
+            {
+                // Events before the exit event were sent while the enemy still sat or lay; those after it,
+                // such as its first attack, wait for the exit to end.
+                const auto name = std::move(exitEvent->name);
+                s_counts.skipped += static_cast<std::uint32_t>(std::distance(events.begin(), exitEvent));
+                events.erase(events.begin(), std::next(exitEvent));
+                if (ActorFurniture::StartExitWithEvent(a_actor, a_remote, RE::BSFixedString{ name }))
+                {
+                    ActorFurniture::SetFurnitureState(a_remote, 0);
+                    ++s_counts.replayed;
+                    return;
+                }
+                ++s_counts.dropped;
+                logs::warn("Enemy stand-in graph refused its enemy's furniture exit: enemy={:08X} event={}",
+                    a_info.id, name);
+            }
+            if (a_state.exitWaitSeconds < kExitEventWaitSeconds)
+            {
+                return;
+            }
+            std::string queued;
+            for (const auto& event : events | std::views::take(8))
+            {
+                queued += queued.empty() ? event.name : "," + event.name;
+            }
+            logs::warn("Enemy stand-in got no furniture exit event from its enemy, using its own get-up: "
+                       "enemy={:08X} waitedSeconds={:.2f} queued={} events={}",
+                a_info.id, a_state.exitWaitSeconds, events.size(), queued);
+            ActorFurniture::SetFurnitureState(a_remote, 0);
+        }
+
+        // A script may make the leader's enemy a ghost, as Arvel's package does while his web holds
+        // him, so that swings aimed at both reach the web.
+        void SyncGhost(State& a_state, RE::Actor& a_actor, const Sample& a_shown, const Multiplayer::EnemyInfo& a_info)
+        {
+            const bool ghost = (a_shown.flags & Multiplayer::EnemyFlags::kGhost) != 0;
+            if (!a_state.ghost)
+            {
+                a_state.ghost = a_actor.IsGhost();
+            }
+            if (*a_state.ghost == ghost)
+            {
+                return;
+            }
+            a_state.ghost = ghost;
+            CombatIsolation::SetGhost(a_actor, ghost);
+            logs::debug("Enemy stand-in ghost changed: enemy={:08X} actor={:08X} ghost={} applied={}", a_info.id,
+                a_actor.GetFormID(), ghost, a_actor.IsGhost() == ghost);
+        }
+
+        // As a peer's furniture: an entry once the stand-in's locomotion has settled, and an exit with
+        // its enemy's. Returns whether the furniture owns the stand-in.
+        bool SyncFurniture(State& a_state, RemoteActor& a_remote, RE::Actor& a_actor,
+            const Multiplayer::EnemyInfo& a_info, float a_delta)
+        {
+            LinkFurniture(a_state, a_actor);
+            const auto target = ActorFurniture::GetTargetFurniture(a_remote);
+            if (target == a_state.furniture)
+            {
+                a_state.exitWaitSeconds = 0.0F;
+            }
+            else if (a_state.furniture == 0 && ActorFurniture::IsSeated(a_actor, a_remote))
+            {
+                StartExit(a_state, a_remote, a_actor, a_info, a_delta);
+            }
+            else if (a_state.furniture == 0 || ActorFurniture::IsFurnitureInteractionPlaying(a_remote)
+                     || ActorAnimation::IsAnimationStateSettled(a_remote))
+            {
+                ActorFurniture::SetFurnitureState(a_remote, a_state.furniture);
+            }
+            return ActorFurniture::IsFurnitureInteractionPlaying(a_remote);
+        }
     }
 
     void AcceptInfo(State& a_state, const Multiplayer::EnemyInfo& a_info)
     {
         EffectSync::AcceptEnemyEffects(a_state.effects, a_info.id, a_info.effects);
+        if (a_info.furniture != a_state.furnitureReference)
+        {
+            a_state.furnitureReference = a_info.furniture;
+            a_state.furniture = a_info.furniture.IsEmpty() ? 0 : FormLookup::ResolveFormID(a_info.furniture);
+            logs::debug("Leader enemy furniture changed: enemy={:08X} reference={}|{:06X} furniture={:08X}",
+                a_info.id, a_info.furniture.plugin, a_info.furniture.localFormID, a_state.furniture);
+        }
         if (!a_state.actor)
         {
             return;
@@ -648,7 +848,7 @@ namespace EnemyCopy
         UpdateGait(a_state, a_delta);
         const auto shown = Shown(a_state);
         auto& remote = *a_state.actor;
-        if (a_state.hidden)
+        if (IsConcealed(a_state))
         {
             KeepHidden(remote);
         }
@@ -665,6 +865,7 @@ namespace EnemyCopy
         }
         if (dead && remote.ready && !a_state.deathDeferred)
         {
+            StopAwaitingSeat(a_state, a_info, "enemy died");
             a_state.events.clear();
             VoicePresentation::Release(remote);
             const bool killed = ActorDeath::Kill(remote);
@@ -680,18 +881,32 @@ namespace EnemyCopy
         if (!a_state.sampleApplied)
         {
             a_state.sampleApplied = true;
-            ActorMovement::SetTargetMovement(remote, a_state.to.position, a_state.speed, false, true, false);
+            // An enemy in furniture lies or hangs where the ground probe would not put it, such as a
+            // spider in its ceiling hole.
+            ActorMovement::SetTargetMovement(
+                remote, a_state.to.position, a_state.speed, false, !IsEnemyInFurniture(a_state), false);
         }
         ActorMovement::SetAnimationSample(remote, a_state.speed, 0.0F);
         ActorMovement::SetTargetTransform(remote, shown.position, shown.heading, 0.0F, 0.0F, a_state.speed);
 
+        bool furniturePlaying = false;
+        if (const auto actor = remote.handle.get(); actor && remote.ready)
+        {
+            // A wisp's graph has no furniture: it waits concealed until its enemy is out.
+            if (!a_state.wisp)
+            {
+                furniturePlaying = SyncFurniture(a_state, remote, *actor, a_info, a_delta);
+            }
+            UpdateAwaitingSeat(a_state, remote, *actor, a_info);
+            SyncGhost(a_state, *actor, shown, a_info);
+        }
         const auto target = GetAnimationState(a_state, shown);
-        if (remote.ready && ActorAnimation::IsAnimationStateSettledExceptLanding(remote)
+        if (!furniturePlaying && remote.ready && ActorAnimation::IsAnimationStateSettledExceptLanding(remote)
             && ActorAnimation::GetTargetState(remote) != target)
         {
             ActorAnimation::SetAnimationState(remote, target);
         }
-        if (!ActorRuntime::Update(remote, a_delta, target))
+        if (!ActorRuntime::Update(remote, a_delta, furniturePlaying ? std::nullopt : std::optional{ target }))
         {
             Lose(a_state, a_info);
             return;
@@ -712,7 +927,18 @@ namespace EnemyCopy
         // After the movement update, which may send the step an attack waits for.
         if (remote.ready && !a_state.events.empty())
         {
-            if (const auto actor = remote.handle.get())
+            if (a_state.furniture != 0)
+            {
+                // Sent while the enemy stays in its furniture: its exit event comes only after the info
+                // that clears it.
+                s_counts.skipped += static_cast<std::uint32_t>(a_state.events.size());
+                a_state.events.clear();
+            }
+            else if (ActorFurniture::IsFurnitureInteractionPlaying(remote))
+            {
+                DropStaleEvents(a_state, a_leaderTime);
+            }
+            else if (const auto actor = remote.handle.get())
             {
                 Replay(a_state, *actor, a_leaderTime, a_delta);
             }
@@ -751,18 +977,7 @@ namespace EnemyCopy
         {
             return;
         }
-        RemoteCollision::SetSolid(*a_state.actor, !a_hidden && !a_state.passable);
-        if (a_hidden)
-        {
-            KeepHidden(*a_state.actor);
-        }
-        else if (const auto actor = a_state.actor->handle.get())
-        {
-            if (auto* root = actor->Get3D())
-            {
-                root->SetAppCulled(false);
-            }
-        }
+        ApplyConcealment(a_state);
     }
 
     void SetPassable(State& a_state, bool a_passable)
@@ -776,7 +991,7 @@ namespace EnemyCopy
         {
             return;
         }
-        RemoteCollision::SetSolid(*a_state.actor, !a_state.hidden && !a_passable);
+        RemoteCollision::SetSolid(*a_state.actor, !IsConcealed(a_state) && !a_passable);
         if (const auto actor = a_state.actor->handle.get())
         {
             RemoteCollision::SetSkeletonIsolated(*actor, *a_state.actor, a_passable, "ragdoll transfer");
@@ -786,14 +1001,20 @@ namespace EnemyCopy
     bool IsReadyToShow(const State& a_state)
     {
         const auto& actor = a_state.actor;
-        return actor && actor->ready && actor->readyElapsed >= kShowSettleSeconds
+        return actor && actor->ready && actor->readyElapsed >= kShowSettleSeconds && !a_state.awaitingSeat
             && ActorAnimation::IsAnimationStateSettledExceptLanding(*actor)
             && (!a_state.wearsEquipment || EquipmentSync::IsSettled(a_state.equipment));
+    }
+
+    bool IsConcealed(const State& a_state)
+    {
+        return a_state.hidden || a_state.awaitingSeat;
     }
 
     void Remove(State& a_state)
     {
         a_state.hidden = false;
+        a_state.awaitingSeat = false;
         a_state.passable = false;
         a_state.events.clear();
         a_state.headRefusedSeconds = 0.0F;
@@ -808,6 +1029,7 @@ namespace EnemyCopy
     void Forget(State& a_state)
     {
         a_state.hidden = false;
+        a_state.awaitingSeat = false;
         a_state.passable = false;
         a_state.events.clear();
         a_state.headRefusedSeconds = 0.0F;

@@ -274,7 +274,7 @@ namespace EnemyMirror
         // A shown, living stand-in other than a wisp, whose bodies a copy's ragdoll may take.
         RE::NiPointer<RE::Actor> GetRagdollSource(const EnemyCopy::State& a_copy)
         {
-            if (!a_copy.actor || !a_copy.actor->ready || a_copy.hidden || a_copy.wisp)
+            if (!a_copy.actor || !a_copy.actor->ready || EnemyCopy::IsConcealed(a_copy) || a_copy.wisp)
             {
                 return nullptr;
             }
@@ -655,7 +655,7 @@ namespace EnemyMirror
             {
                 const auto& actor = enemy.copy.actor;
                 const auto flags = enemy.copy.to.flags;
-                if (actor && actor->ready && !actor->dead && !enemy.copy.hidden
+                if (actor && actor->ready && !actor->dead && !EnemyCopy::IsConcealed(enemy.copy)
                     && (flags & Multiplayer::EnemyFlags::kInCombat) != 0
                     && (flags & Multiplayer::EnemyFlags::kDead) == 0)
                 {
@@ -871,7 +871,8 @@ namespace EnemyMirror
             {
                 a_reason = "dormant";
             }
-            else if (EnemyRules::IsListedEnemy(a_actor, a_player))
+            // The leader's share of a listed actor in furniture holds it through the roster.
+            else if (EnemyRules::IsListedEnemy(a_actor, a_player) && !ActorFurniture::OccupiesLocalFurniture(a_actor))
             {
                 a_reason = "listed";
             }
@@ -1165,7 +1166,8 @@ namespace EnemyMirror
         for (const auto& [id, enemy] : s_enemies)
         {
             const auto& actor = enemy.copy.actor;
-            if (!actor || !actor->ready || actor->dead || enemy.copy.hidden || enemy.copy.maximumHealth <= 0.0F)
+            if (!actor || !actor->ready || actor->dead || EnemyCopy::IsConcealed(enemy.copy)
+                || enemy.copy.maximumHealth <= 0.0F)
             {
                 continue;
             }

@@ -46,7 +46,11 @@ namespace Multiplayer
         inline constexpr std::uint32_t kShoutTwoWords = 1U << 11;
         inline constexpr std::uint32_t kShoutThreeWords = 1U << 12;
         inline constexpr std::uint32_t kShoutFailed = 1U << 13;
-        inline constexpr std::uint32_t kKnown = (1U << 14) - 1;
+        // In furniture until its exit ends, while EnemyInfo::furniture is already empty.
+        inline constexpr std::uint32_t kInFurniture = 1U << 14;
+        // Swings and projectiles pass through it (Actor::IsGhost).
+        inline constexpr std::uint32_t kGhost = 1U << 15;
+        inline constexpr std::uint32_t kKnown = (1U << 16) - 1;
 
         [[nodiscard]] constexpr bool IsValid(std::uint32_t a_flags) noexcept
         {
@@ -83,7 +87,8 @@ namespace Multiplayer
         static_assert(!IsValid(kShoutTwoWords));
         static_assert(!IsValid(kShouting | kShoutFailed));
         static_assert(!IsValid(kShouting | kShoutTwoWords | kShoutThreeWords));
-        static_assert(!IsValid(1U << 14));
+        static_assert(IsValid(kInFurniture | kGhost));
+        static_assert(!IsValid(1U << 16));
         static_assert(GetShoutWords(kShouting | MakeShoutWords(2)) == 2 && GetShoutWords(MakeShoutWords(3)) == 0);
     }
 
@@ -104,6 +109,8 @@ namespace Multiplayer
         PlayerEquipment equipment;
         // Its effects that show on it, as a player's.
         std::vector<ActiveEffect> effects;
+        // The placed furniture it sits or lies in; empty for none, from its stand-up or wake on.
+        FormReference furniture;
     };
 
     struct EnemyRemove
@@ -195,6 +202,7 @@ namespace Multiplayer
     {
         const auto& equipment = a_info.equipment;
         return a_info.epoch != 0 && a_info.id != 0 && IsValidFormReference(a_info.reference, true)
+            && IsValidFormReference(a_info.furniture, true)
             && IsValidFormReference(a_info.base, false) && IsValidFormReference(a_info.race, false)
             && std::isfinite(a_info.scale) && a_info.scale >= kMinimumEnemyScale && a_info.scale <= kMaximumEnemyScale
             && equipment.revision != 0 && equipment.defaultOutfit.armor.empty() && equipment.defaultOutfit.hands.empty()

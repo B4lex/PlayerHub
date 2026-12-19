@@ -12,9 +12,9 @@ namespace EnemyRules
     // hostile to the player or fighting it.
     [[nodiscard]] bool IsEnemy(RE::Actor& a_actor, RE::PlayerCharacter& a_player);
 
-    // Game thread: an actor a party leader shares, and a member holds out of play, without the
-    // hostility check: one that may be shared, whose base is in the shared actor list, and that is
-    // out of furniture.
+    // Game thread: an actor a party leader shares, and a member holds out of play once it is out of
+    // furniture, without the hostility check: one that may be shared and whose base is in the shared
+    // actor list.
     [[nodiscard]] bool IsListedEnemy(RE::Actor& a_actor, RE::PlayerCharacter& a_player);
 
     // An actor a member holds out of play before its own world wakes it: one that may be shared, is

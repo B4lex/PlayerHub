@@ -885,7 +885,8 @@ namespace Network::Wire
             if (!a_info.has_base || !a_info.has_race || !a_info.has_equipment
                 || !ReadOptionalFormReference(a_info.has_reference, a_info.reference, result.reference)
                 || !ReadFormReference(a_info.base, result.base) || !ReadFormReference(a_info.race, result.race)
-                || !ReadActiveEffects(a_info.effects, a_info.effects_count, result.effects))
+                || !ReadActiveEffects(a_info.effects, a_info.effects_count, result.effects)
+                || !ReadOptionalFormReference(a_info.has_furniture, a_info.furniture, result.furniture))
             {
                 return std::unexpected("enemy info");
             }
@@ -2013,7 +2014,8 @@ namespace Network::Wire
         if (!WriteOptionalFormReference(a_info.reference, info->has_reference, info->reference)
             || !WriteFormReference(a_info.base, info->base) || !WriteFormReference(a_info.race, info->race)
             || !WriteEquipment(a_info.equipment, info->equipment)
-            || !WriteActiveEffects(a_info.effects, info->effects, info->effects_count))
+            || !WriteActiveEffects(a_info.effects, info->effects, info->effects_count)
+            || !WriteOptionalFormReference(a_info.furniture, info->has_furniture, info->furniture))
         {
             return {};
         }

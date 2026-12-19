@@ -8,20 +8,18 @@ game; the spider's attacks have not been seen on its stand-in. A creature
 stand-in's casts, a humanoid stand-in's ward, a creature stand-in's shout, an
 enemy shout's effects on a member, and an enemy's effects shared from
 `EnemyInfo` have not been seen in game. Solid stand-ins, the wisp fallback,
-the release of held actors whose cell detaches, held actors' isolation from
-hits, and creature stand-ins wearing the leader's equipment have not run in
-game. Engine assumptions 2 to 7, 9, 11 to 15, 17, 21, and 22
-are unchecked.
+the release of held actors whose cell detaches, and creature stand-ins wearing
+the leader's equipment have not run in game. Engine assumptions 2 to 7, 9, 11
+to 15, 17, and 21 are unchecked.
 Enemies noticing members by their movement has not run in game. Scripted
 ability effects on stand-ins, such as the atronachs' storm and flame trail,
 and the flame atronach's death explosion in a member's world, have not run in
-game. Sharing fought actors that are not hostile, such as Arvel, and moving a
-local copy without a stand-in have not run in game. Holding dormant enemies
-and sharing listed actors have not run in game. A listed copy held showing
-in its furniture for its stand-in, and a hidden stand-in waiting for its
-reconciled equipment before it shows, have not run in game. Stand-ins
-made from a copy of another base than the leader's enemy's
-([Look](#stand-ins)) have not run in game.
+game. Sharing fought actors that are not hostile, moving a local copy without
+a stand-in, a listed copy held showing in its furniture for its stand-in,
+stand-ins made from a copy of another base than the leader's enemy's
+([Look](#stand-ins)), and an enemy that enters furniture while it is shared
+([Furniture](#furniture)) have not run in game. No run has shown a swing
+passing a held copy by ([Hold](#hold)).
 
 ## Scope
 
@@ -77,10 +75,10 @@ Non-goals:
 | `src/protocol/EnemyState.h` | Plain enemy values: IDs, epochs, flags, info, states, actions, scope |
 | `sync/enemies/EnemyPublisher` | Leader: the audience, the scan, infos and removals, states and actions, the paused path, the attackers `HitCapture` captures |
 | `actor/EnemyGraphCapture` | Leader: accepted graph input events of watched enemies, queued from the `AnimationFirewall` Character hook on any thread |
-| `actor/EnemyRules` | The hostility and listed actor rules the leader shares by and the member holds by, the dormant enemy rule the member also holds by, and who counts as the player's side in a fight |
+| `actor/EnemyRules` | The hostility, listed actor, and dormant enemy rules the leader shares by and the member holds by, and who counts as the player's side in a fight |
 | `actor/SharedActorList` | The actor bases listed in `PlayerHub/shared-actors/`, read at `kDataLoaded` |
 | `sync/enemies/EnemyMirror` | Member: scope, roster, states and actions to stand-ins, the hold scan, releases around loads and saves, hit targets and attackers for `DamageSync` and the hits it sent, local kills |
-| `sync/enemies/EnemyCopy` | Member: one stand-in: spawn, hiding until it takes its copy's place, motion, health, death, graph event replay |
+| `sync/enemies/EnemyCopy` | Member: one stand-in: spawn, hiding until it takes its copy's place or its seat, motion, furniture, health, death, graph event replay |
 | `sync/enemies/EnemyLook` | Member: a stand-in's base, scale, and gear taken from the member's own copy of its enemy, the gear merged with the leader's hands |
 | `actor/HeldActors` | Member: its own actors taken out of play, shown frozen or hidden, woken while hidden, and restored as they were |
 | `actor/LocalPlacement` | A member's own actor moved where its enemy shows: onto the stand-in, into its cell if needed, or to a position in its own cell; never one in furniture |
@@ -139,19 +137,23 @@ setting, or a member changes space or leaves the world):
   mudcrabs, sabre cats, and some wolves are Unaggressive and hostile through
   their factions. A dead actor is not added, so corpses from before the
   audience began are never shared.
-- **Furniture wait:** a living actor of any rule below is added only once it
-  is out of furniture (not `ActorFurniture::OccupiesLocalFurniture`, which
-  also counts a sit/sleep state other than Normal, so an exit counts until
-  its animation ends). A stand-in plays no furniture, so one shared from a
-  chair, a bed, or a coffin would stand beside it, such as a draugr waking
-  in its coffin while the stand-in stood there. A shared enemy that enters
-  furniture stays shared.
+- **Furniture:** a living actor in furniture
+  (`ActorFurniture::OccupiesLocalFurniture`, which also counts a sit/sleep
+  state other than Normal, so an exit counts until its animation ends) is
+  added only while its occupied furniture is a placed reference
+  (`EnemyPublisher::MayShareFurniture`), which its stand-in sits or lies in
+  ([Furniture](#furniture)), and not during its stand-up or wake, so its
+  stand-in starts in the furniture or out of it, never from an exit it would
+  have missed.
 - **Listed:** an actor whose base is listed ([Shared actor list](#shared-actor-list))
   is shared without the hostility check (`EnemyRules::IsListedEnemy`:
-  listed, `MayShare`, and not `ActorFurniture::OccupiesLocalFurniture`).
-  Arvel the Swift neither turns hostile nor is hit before he flees on an
-  ignore-combat package; the furniture wait keeps him out of the share while
-  he hangs in his web.
+  listed and `MayShare`). Arvel the Swift neither turns hostile nor is hit
+  before he flees on an ignore-combat package, and is shared while he hangs
+  in his web.
+- **Dormant:** a dormant ambusher (`EnemyRules::IsDormantEnemy`,
+  [Hold](#hold)) is shared while it is in furniture, such as a draugr in its
+  coffin or alcove or a spider in its ceiling hole, which a member would
+  otherwise see empty. One waiting at a post is not shared until it wakes.
 - **Fought:** an actor the player's side hits or kills during the audience
   is also shared, hostile or not, alive or dead, if it passes the same
   exclusions (`EnemyRules::MayShare`): the player's side is the player, its
@@ -179,6 +181,12 @@ setting, or a member changes space or leaves the world):
   default outfit, beast items, or shout). A `TESEquipEvent` on a shared
   enemy, from any thread, marks it; the next scan captures again and sends
   a new `EnemyInfo` when the items differ.
+- **Furniture info:** `furniture` is the placed furniture the enemy occupies
+  (`ReadFurniture`), unset for none, once it is dead, and from its stand-up or
+  wake on (WantToStand or WantToWake). Each states pass sends a new
+  `EnemyInfo` when it changes (`Shared enemy furniture changed` in the log),
+  before the batch, so a member has the furniture of an exit before the exit
+  event the batch's actions carry.
 - **Effects:** the enemy's presented effects, as a player's are captured
   (`EffectSync::CaptureEffects`,
   [Active effects](combat-presentation.md#active-effects)), every 0.1 s, sent
@@ -199,9 +207,10 @@ setting, or a member changes space or leaves the world):
   the word bits, `SHOUT_FAILED`, read by `VoiceSync::ReadVoice`,
   [Combat presentation](combat-presentation.md#shout-and-power-capture)) with
   the high process's `currentShout` in `shout`, none for a shout without a
-  form reference, and `target`: the leader's session when the enemy fights the
-  leader, a member's when it fights that member's stand-in
-  (`HitCapture::FindSession`).
+  form reference, `IN_FURNITURE` while a living enemy occupies furniture, its
+  exit included, and `GHOST` while `Actor::IsGhost` holds. `target` is the
+  leader's session when the enemy fights the leader, a member's when it fights
+  that member's stand-in (`HitCapture::FindSession`).
 - **Actions:** `EnemyGraphCapture` queues, from the `AnimationFirewall`
   Character hook (the base graph notify, ID 32901, behind the vfunc 1 thunk ID
   38048 that `Character` and `PlayerCharacter` share), each graph input event a
@@ -238,9 +247,9 @@ update does not overwrite.
   one check.
 - Listed: Arvel the Swift (`Skyrim.esm|0x039646`, `MS13Arvel`).
 
-The leader shares a listed actor and a member holds its own copy only once
-that actor is out of furniture in each one's own world; once the leader
-shares it, the member also holds its copy through the
+The leader shares a listed actor in furniture too. A member's own rules hold
+its copy only once that actor is out of furniture in the member's world; once
+the leader shares it, the member also holds its copy through the
 [roster](#hold) wherever it is.
 
 ## Member
@@ -277,9 +286,10 @@ a party that shares enemies, wherever it is, not only near the leader:
   by detection or by another ambusher's script, about 130 placed, are held
   once hostile as before. A copy left in play would wake on the member's own
   box and then be held once hostile, out of step with the leader's actor.
-  Held from the start, the copy is out of sight until the leader's actor
-  wakes, leaves its furniture, and is shared, and the stand-in takes its
-  place; a dormant actor the
+  Held from the start, the copy is out of sight; the leader shares its actor
+  while it waits in furniture, whose stand-in lies there in its place
+  ([Furniture](#furniture)), and once it wakes. A dormant actor waiting
+  elsewhere stays out of sight until it wakes, and one the
   leader kills before it wakes is shared as fought ([Leader](#leader)).
 - Scanned every 0.5 s over the high and middle-high process lists, and on the
   next pass after a `TESCombatEvent` that puts an actor in combat with the
@@ -298,7 +308,9 @@ a party that shares enemies, wherever it is, not only near the leader:
   `SpellIsolation` attaches no hostile or detrimental effect from another
   caster to it, and the `DoDamage` health write and `HandleHealthDamage`
   guards keep any other damage off its health, so it never shows on the enemy
-  meter.
+  meter. A swing that picks one goes on to the weapon's reach cast, as for a
+  ghost ([Combat isolation](remote-actor.md#combat-isolation)), so it still
+  reaches a stand-in or an object in the same place.
 - Each scan first runs `HeldActors::Refresh`: it culls 3D and isolates the
   bodies again, since a reloaded 3D is drawn and collides again, releases an
   actor whose cell is no longer attached, as at a party's end, and forgets one
@@ -324,16 +336,18 @@ a party that shares enemies, wherever it is, not only near the leader:
   hold, for any reason but a follower, is held showing (`HeldActors::Hold`
   with `a_shown`): frozen and isolated, with its 3D drawn. The leader's
   scan, the share, and the spawn bring its stand-in a fraction of a second
-  after the member's own world lets it out of furniture, and until then it
-  would vanish. A stand-in spawned meanwhile takes it over in a
+  after the member's own rules hold it, and until then it would vanish. The
+  member's listed rule (`listed` in the log) holds a copy only out of local
+  furniture, since the leader's share of one in furniture holds it through the
+  roster. A stand-in spawned meanwhile takes it over in a
   [handoff](#stand-ins); one that already shows, or a dead enemy, hides it on
   the next roster scan; with no stand-in, `HeldActors::Conceal` culls it
   after 1 s (`kOwnHoldShownSeconds`), counted from the scan that held it and
-  paused while a handoff waits for it or while it occupies local furniture.
-  The leader shares an actor in furniture only once it leaves it,
-  which can be seconds after a member's own copy turns hostile there, such
-  as Arvel burned in his web by a member's cloak spell. A local kill conceals
-  a copy held showing before it wakes. Other holds are hidden at once.
+  paused while a handoff waits for it or while it occupies local furniture,
+  where a member's own copy may turn hostile before the leader's actor is
+  shared, such as Arvel burned in his web by a member's cloak spell. A local
+  kill conceals a copy held showing before it wakes. Other holds are hidden at
+  once.
 - `HeldActors::SetAwake` gives a held actor its AI back while it stays
   hidden and isolated, so its graph takes events again for a
   [local kill](#local-kills). A woken actor is out of the hold scans, and a
@@ -417,7 +431,8 @@ Each roster enemy with a state gets an `EnemyCopy`:
   loads after the spawn, it is not solid, and it is left out of the member's
   hit targets and the fighting list. The roster's hold scan leaves the copy in
   play meanwhile. Once the stand-in is ready to show
-  (`EnemyCopy::IsReadyToShow`: ready for 0.1 s, its graph state applied, and a
+  (`EnemyCopy::IsReadyToShow`: ready for 0.1 s, its graph state applied, seated
+  if it [awaits a seat](#furniture), and a
   wearer's equipment reconciled, `EquipmentSync::IsSettled`, since the
   reconciliation that removes the base's own items ran after Arvel's stand-in
   showed), or after 2 s (`kHandoffMaximumSeconds`), or when
@@ -435,7 +450,10 @@ Each roster enemy with a state gets an `EnemyCopy`:
   it: moving from 30 units/s, standing only after 0.2 s under 15, running
   from 200 and walking again under 150; sneaking from `SNEAKING`. Placement goes
   through `ActorMovement` with the ground probe, after the peers in the pass
-  so the stand-ins share its probe budget.
+  so the stand-ins share its probe budget. While the enemy is in furniture
+  (`EnemyInfo.furniture` or `IN_FURNITURE`), a new placement keeps the
+  leader's height without the ground probe, so a spider in its ceiling hole
+  or a draugr in a raised coffin is not dropped to the floor.
 - **Stance:** a humanoid or creature stand-in draws and sheathes with the
   leader's `WEAPON_DRAWN` (a wearer once its hands are ready for a draw); a
   wisp never draws. A creature's graph leaves its non-combat behavior only on
@@ -522,6 +540,13 @@ Each roster enemy with a state gets an `EnemyCopy`:
   start. Waiting, sleeping, and fast travel are refused near a hostile actor
   through the hostility decision, which a stand-in passes
   ([assumption 9](#engine-assumptions)).
+- **Ghost:** a ready stand-in is a ghost exactly while its enemy is
+  (`GHOST`, `EnemyCopy::SyncGhost`, `CombatIsolation::SetGhost`): swings and
+  projectiles pass through it to what else they reach
+  ([assumption 24](#engine-assumptions)), and the member's hits on it neither
+  land nor are sent. Scripts make an actor a ghost to keep hits off it, as
+  Arvel's package does while his web holds him, so that a swing at both cuts
+  the web. The stand-in runs neither the scripts nor the package.
 - **Health:** the share from `health` is held on the stand-in
   (`ActorHealth::Target`), which the vanilla enemy meter shows. The member's
   own hits never lower it ([Remote actor](remote-actor.md#survival-and-ai-policy)),
@@ -541,6 +566,8 @@ Each roster enemy with a state gets an `EnemyCopy`:
   one, spawns it.
 - **Pause:** the leader's paused states repeat the last positions, so the
   stand-ins stand still, and replay stops.
+- **Furniture:** a stand-in other than a wisp sits or lies in its enemy's
+  furniture ([Furniture](#furniture)).
 - A new scope removes every stand-in; `EnemyRemove` removes one; leaving the
   world, a save load, or a loading screen removes them all and later states
   spawn them again. At a save load (`kPreLoadGame`) the stand-ins are only
@@ -550,6 +577,60 @@ Each roster enemy with a state gets an `EnemyCopy`:
   rebuilds the actor's movement controller from form ID 0 and crashes
   ([assumption 17](#engine-assumptions)). Around a save, the stand-ins are
   excluded from it as remote players are.
+
+### Furniture
+
+`EnemyCopy` keeps the leader's `EnemyInfo.furniture`, resolved in the member's
+game (`FormLookup::ResolveFormID`; 0 when it lacks the plugin), and drives
+`ActorFurniture` as `FurnitureSync` drives a remote player's
+([Furniture](native-interactions.md#furniture)):
+
+- **Linked reference:** each furniture is set as the stand-in's linked
+  reference without a keyword (`ExtraDataList::SetLinkedRef`), and the last
+  stays for the exit. Every placed ambusher links to its furniture this way,
+  and the coffin, alcove, ceiling hole, and web idles of `Skyrim.esm` check
+  that reference's base ([assumption 22](#engine-assumptions)), so a stand-in
+  without it has no entry idle.
+- **Seat:** a stand-in spawned while the enemy has furniture resumes in it
+  (`ActorFurniture::ResumeFurniture`): once ready, its native instant entry
+  snaps it onto the marker nearest the enemy. When the entry point choice
+  (ID 39923) offers none, as for furniture whose idles are all instant, the
+  quick entry (ID 37324) is called with that marker directly, as Skyrim's own
+  reseat (ID 29122) does ([Furniture](native-interactions.md#enemy-stand-in-seats)).
+  The member's held copy in the same furniture does not block it
+  ([assumption 23](#engine-assumptions)).
+- **Awaiting the seat:** a stand-in spawned while its enemy has furniture or
+  `IN_FURNITURE` stays concealed (`EnemyCopy::IsConcealed`), as a hidden
+  handoff stand-in is (culled, not solid, out of hit targets, the fighting
+  list, and ragdoll sources), until it is seated in its target furniture,
+  its enemy is out of furniture, or the enemy dies (`Enemy stand-in stopped
+  waiting for its seat` in the log, with the reason). A stand-in whose seat
+  fails thus shows only once its enemy stands, never standing beside the
+  furniture. A wisp waits concealed the same way.
+- **Later furniture:** a shared enemy that enters furniture is followed with
+  the transition entry once the stand-in's locomotion has settled, shown as
+  it walks in, as a remote player's.
+- **Events:** while the enemy has furniture, the leader's graph events are
+  skipped: the enemy's exit event comes only after the `EnemyInfo` that
+  clears it. While the stand-in plays a furniture transition after that, they
+  wait unplayed, and those older than the replay's 1 s limit are dropped
+  ([Replay](#replay)).
+- **Exit:** when `furniture` clears while the stand-in is still seated, the
+  first waiting event named as a furniture exit idle's (`Idle` prefix and
+  `Exit` in the name, as `IdleSleepLayExitStart`, `idleSleepHoleExitStart`,
+  and `IdleWebExit`; `IsFurnitureExitEvent`) is sent through
+  `ActorFurniture::StartExitWithEvent`, and the events before it are dropped:
+  a seated graph may also take other events, such as `IdleStop`, without
+  leaving its furniture. Taken, the exit idle plays as the enemy chose it and
+  the stand-in is set to WantToStand or WantToWake, and the clip's exit handler
+  ends the furniture. The stand-in's own get-up would pick by the exit idles'
+  conditions, which a stand-in without scripts may fail, such as Arvel's web
+  exits, which need the `Variable03` actor value his web's script sets. A
+  refused event is dropped (`Enemy stand-in graph refused its enemy's furniture
+  exit`). With none taken within 0.5 s (`kExitEventWaitSeconds`), the
+  stand-in's own get-up runs, then the forced exit, as for a remote player
+  (`Enemy stand-in got no furniture exit event from its enemy`, with the
+  waiting events).
 
 ### Local kills
 
@@ -699,7 +780,8 @@ Each event is sent with the stand-in's `kAttackingDisabled` and
 `kCastingDisabled` cleared for that call only, as `AttackDispatch` does for a
 remote player's attack: the flags keep its AI from fighting, but its graph
 also refuses a replayed attack while they are set. Events reach only a ready,
-living stand-in, not while the leader is paused, in arrival order, at most 48 waiting per stand-in (the oldest dropped).
+living stand-in, not while the leader is paused or while it is in furniture
+([Furniture](#furniture)), in arrival order, at most 48 waiting per stand-in (the oldest dropped).
 
 Each queued event keeps the sample time of the `EnemyStates` batch it
 followed. An event more than 1 s older than the leader's newest batch is
@@ -864,6 +946,30 @@ land as hits; replay drops paired events ([Replay](#replay)).
     first renders it, so a hidden one is culled before it is ever drawn.
 21. A held actor whose 3D is not culled, with its AI disabled, is drawn in
     its last pose and does not move.
+22. In `Skyrim.esm`, the instant entry and the exit idles of the coffin
+    (`SarcophagusEnterInstant` `07DCAB`), alcove (`AlcoveLayEnterInstant`
+    `049969`), ceiling hole (`AmbushIdleEnter` `05CFAB`), and web
+    (`EnterWebInstant` `045D9B`) furniture check `GetIsID` of the furniture's
+    base run on the actor's linked reference (run on 4, no keyword), and the
+    placed ambushers link to their furniture without a keyword, such as the
+    alcove draugr `0380B3` to `03809A`, the spider `03A1E1` to `046BEF`,
+    Arvel `039655` to `046E90`, and the coffin's dragon priest `09BCB9` to
+    `09BCBB`. Arvel's web exits (`WebIdleExit` `04A592`,
+    `WebIdleExitQuickTurn` `0EB579`) also need `Variable03` (actor value
+    `0x46`) at 5.
+23. The quick entry (ID 37324, through ID 37325) reserves its marker with
+    ID 20159 without the owner check and ignores the result, so it seats an
+    actor on a marker another actor's `ExtraUsedMarkers` entry holds.
+24. The melee hit frame (ID 38603) picks the closest loaded actor in reach and
+    angle (ID 38608), ghosts included, and takes the weapon's reach cast
+    (ID 38628), which strikes objects too, when that actor is a ghost
+    (`Actor::IsGhost`, ID 37275). Projectile impacts and the actor hit
+    (ID 38627) check it too. Papyrus `SetGhost` runs ID 37276, which writes
+    `ExtraGhost` and the process's cached flag; `IsGhost` reads the flag while
+    the actor has a process, and the base's flag without an `ExtraGhost`
+    (checked by disassembly on 1.7.104 and 1.5.97). Arvel's package in the web
+    (`MS13ArvelWebForcegreetPackage`, `02FFD1`) sets it on its start, and the
+    `MS13` quest and its `MS13ArvelRunsScene` clear it.
 
 ## Acceptance criteria
 
@@ -931,15 +1037,17 @@ land as hits; replay drops paired events ([Replay](#replay)).
     until then; a copy of the stand-in's skeleton shows already dead, its
     corpse continuing from the stand-in's body's pose and motion without a
     jump.
-16. Once the leader cuts Arvel the Swift free of his web, a member near the
-    leader sees his stand-in where the leader's Arvel runs, whether or not
-    anyone has hit him, and not its own Arvel; while he hangs in the
-    leader's web, the member sees its own Arvel in its own web. A line in a
-    file of `PlayerHub/shared-actors/` naming another base shares that base's
-    actors the same way once the game restarts.
-17. A draugr that wakes in the leader's world appears to a member only once
-    it has finished getting out of its coffin or alcove, never standing
-    inside it while the leader's draugr lies or rises there.
+16. A member near the leader sees Arvel the Swift's stand-in hanging in his
+    web while the leader's Arvel hangs there and where the leader's Arvel
+    runs once cut free, whether or not anyone has hit him, and not its own
+    Arvel. A line in a file of `PlayerHub/shared-actors/` naming another base
+    shares that base's actors the same way once the game restarts.
+17. A member sees the leader's draugr lying in their coffins and alcoves and
+    the frostbite spider in its ceiling hole where the leader's wait, and
+    sees each get out as the leader's does, also when the member hit the
+    stand-in first; a stand-in is never seen standing inside or beside the
+    furniture its enemy lies in. A member's swings and spells at Arvel in his
+    web break the web, and hit him once the leader's can.
 
 ## Known limitations
 
@@ -961,9 +1069,10 @@ land as hits; replay drops paired events ([Replay](#replay)).
   Moving held copies after their enemies was dropped: the melee hit frame
   picks its target by reach and angle among loaded actors (ID 38608 through
   ID 47272), not by collision, so a hidden copy kept next to its stand-in
-  took many of the member's swings, which the hold then dropped. A copy left
-  where it was held still takes a swing aimed near that spot, such as at a
-  draugr fighting beside its coffin.
+  took many of the member's swings. A copy left where it was held is still
+  picked by a swing near that spot, such as at a draugr fighting beside its
+  coffin; the swing then hits only what the weapon's reach cast strikes, which
+  is narrower than the pick.
 - Quest-scripted enemy behavior runs only in the leader's world; a member's
   quest target held by `HeldActors` stays alive there unless it dies with its
   enemy ([Local kills](#local-kills)).
@@ -975,11 +1084,15 @@ land as hits; replay drops paired events ([Replay](#replay)).
   stand-in that was not made from it, whose death may differ, and whose kill is counted as the local
   player's, which may count as a crime where the copy was not hostile.
 - A copy killed for its enemy stays dead when the leader's enemy revives.
-- A member sees empty coffins and alcoves where its dormant enemies wait,
-  until the leader's actors wake and finish getting out, so a draugr appears
-  only standing beside its coffin; an Unaggressive actor of an enemy faction
-  that never wakes, ambusher or not, stays out of sight for the member until
-  the party ends.
+- A stand-in whose seat fails stays out of sight until its enemy stands;
+  one whose furniture the member's game lacks, created at run time, or
+  occupied by the local player is never seated. A dormant ambusher waiting
+  outside furniture, or an Unaggressive actor of an enemy faction that never
+  wakes, ambusher or not, stays out of sight for the member until it wakes
+  or the party ends.
+- A stand-in's furniture exit plays its enemy's exit idle only when that
+  event reaches it within 0.5 s of the cleared furniture; otherwise its own
+  get-up chooses, which may differ, or a forced exit cuts the animation.
 - A member's stand-in does not wake the leader's dormant ambushers: their
   wake boxes compare the entering actor with `Game.GetPlayer()`
   ([Remote actor](remote-actor.md#known-limitations)), so they wake only for
@@ -993,17 +1106,13 @@ land as hits; replay drops paired events ([Replay](#replay)).
   own, so a member's copy that turns hostile first is held and vanishes, and
   the stand-in appears only once the leader's actor turns hostile or is hit,
   where the leader's world has it.
-- A listed actor waits for furniture in each world on its own: a member that
-  cuts its own Arvel free first sees him freeze for up to 1 s and vanish
-  until the leader cuts its Arvel free. A member's
-  listed copy held in its furniture, such as Arvel turned hostile in his web,
-  stays frozen there until its stand-in comes, even once its own web breaks
-  or if the leader's actor never leaves. The list is read once at startup.
-- An enemy that sits, sleeps, or works at furniture in the leader's world,
-  such as a hostile bandit on a chair, is not shared until it gets up; a
-  member's own hostile copy is held hidden meanwhile, so the member sees
-  neither. A shared enemy that later enters furniture shows standing beside
-  it.
+- A listed actor leaves furniture in each world on its own: a member that
+  cuts its own Arvel free before the leader shares him sees him freeze for
+  up to 1 s and vanish until the leader's Arvel is shared. The list is read
+  once at startup.
+- An enemy in furniture created at run time is not shared until it gets up;
+  a member's own hostile copy is held hidden meanwhile, so the member sees
+  neither.
 - A non-hostile actor the leader only hits, such as a brawl opponent, stays
   shared and its member copies held while it is loaded in the leader's
   space; if it dies, a member's copy dies as the local player's kill, which

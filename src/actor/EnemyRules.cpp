@@ -1,5 +1,4 @@
 #include "actor/EnemyRules.h"
-#include "actor/ActorFurniture.h"
 #include "actor/ActorRegistry.h"
 #include "actor/SharedActorList.h"
 
@@ -35,8 +34,7 @@ namespace EnemyRules
 
     bool IsListedEnemy(RE::Actor& a_actor, RE::PlayerCharacter& a_player)
     {
-        return SharedActorList::Contains(a_actor) && MayShare(a_actor, a_player)
-            && !ActorFurniture::OccupiesLocalFurniture(a_actor);
+        return SharedActorList::Contains(a_actor) && MayShare(a_actor, a_player);
     }
 
     bool IsDormantEnemy(RE::Actor& a_actor, RE::PlayerCharacter& a_player)

@@ -310,8 +310,9 @@ message ObjectDestruction {
   uint32 health = 3;
 }
 
-// From the party leader: one of its enemies, when first shared and when its equipment changes.
-// Relayed to the members in its enemy scope, and sent to a member entering the scope.
+// From the party leader: one of its enemies, when first shared and when its equipment, effects, or
+// furniture change. Relayed to the members in its enemy scope, and sent to a member entering the
+// scope.
 message EnemyInfo {
   uint32 epoch = 1;
   // The reference's FormID in the leader's game: an identifier only, unique for the epoch.
@@ -328,6 +329,9 @@ message EnemyInfo {
   Equipment equipment = 9;
   // Its magic effects that show on it, as Effects.effects.
   repeated ActiveEffect effects = 10;
+  // The placed furniture it sits or lies in, as Context.furniture: unset for none, from the stand-up
+  // or wake on, and for furniture created at run time.
+  FormRef furniture = 11;
 }
 
 // From the leader: the enemy is no longer shared. Relayed like EnemyInfo.
@@ -358,6 +362,10 @@ enum EnemyFlag {
   ENEMY_FLAG_SHOUT_THREE_WORDS = 4096;
   // Only with ENEMY_FLAG_SHOUT_RELEASED.
   ENEMY_FLAG_SHOUT_FAILED = 8192;
+  // In furniture until its exit ends, while EnemyInfo.furniture is already unset.
+  ENEMY_FLAG_IN_FURNITURE = 16384;
+  // Swings and projectiles pass through it, as through one a script made a ghost.
+  ENEMY_FLAG_GHOST = 32768;
 }
 
 message EnemyState {

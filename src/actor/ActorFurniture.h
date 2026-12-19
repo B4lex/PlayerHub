@@ -54,6 +54,13 @@ namespace ActorFurniture
     // every entry point on that furniture to a replacement actor until it expires.
     void ReleaseFurniture(RE::Actor& a_actor, RemoteActor& a_remote);
 
+    // Seated or lying in the furniture it entered, not exiting.
+    [[nodiscard]] bool IsSeated(RE::Actor& a_actor, const RemoteActor& a_remote);
+
+    // Game thread: a seated actor's exit idle event, which the graph plays in place of the get-up's
+    // own choice. False when it is not seated or the graph refuses the event.
+    bool StartExitWithEvent(RE::Actor& a_actor, RemoteActor& a_remote, const RE::BSFixedString& a_event);
+
     [[nodiscard]] bool OccupiesLocalFurniture(RE::Actor& a_actor);
 
     // Game thread: a local actor taken out of its furniture with the engine's instant exit, whose

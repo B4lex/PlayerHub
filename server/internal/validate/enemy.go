@@ -15,7 +15,7 @@ const (
 	MaximumEnemyHealth          = 1000
 	MinimumEnemyScale           = 0.01
 	MaximumEnemyScale           = 10
-	knownEnemyFlags             = uint32(pb.EnemyFlag_ENEMY_FLAG_SHOUT_FAILED)<<1 - 1
+	knownEnemyFlags             = uint32(pb.EnemyFlag_ENEMY_FLAG_GHOST)<<1 - 1
 )
 
 var ErrEnemy = errors.New("invalid enemy message")
@@ -35,7 +35,7 @@ func enemy(m *pb.ClientMessage) (bool, error) {
 	return false, nil
 }
 
-// EnemyInfo checks an enemy's identity and look. Its equipment is a player's without the
+// EnemyInfo checks an enemy's identity, look, and furniture. Its equipment is a player's without the
 // player-only parts: a default outfit, a vampire lord's items, and a voice slot.
 func EnemyInfo(i *pb.EnemyInfo) bool {
 	e := i.GetEquipment()
@@ -43,7 +43,7 @@ func EnemyInfo(i *pb.EnemyInfo) bool {
 		formRef(i.Base) && i.Race != nil && formRef(i.Race) && i.GetLevel() <= MaximumLevel &&
 		between(i.GetScale(), MinimumEnemyScale, MaximumEnemyScale) && e != nil && Equipment(e) == nil &&
 		e.DefaultOutfit == nil && e.BeastRightHand == nil && e.BeastLeftHand == nil &&
-		len(e.GetBeastArmor()) == 0 && e.Shout == nil && activeEffects(i.GetEffects())
+		len(e.GetBeastArmor()) == 0 && e.Shout == nil && activeEffects(i.GetEffects()) && optionalFormRef(i.Furniture)
 }
 
 // EnemyStates checks a batch: each enemy at most once, with a checkpoint's position units, and a

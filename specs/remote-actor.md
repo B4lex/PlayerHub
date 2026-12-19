@@ -53,7 +53,7 @@ is decided by the [sync pipeline](sync-pipeline.md#actor-lifecycle).
 | `actor/PrecisionIsolation` | Excludes remote actors from Precision through its interface |
 | `actor/RaceMenuOverlays` | Applies and releases a peer's RaceMenu overlays ([Appearance and equipment](appearance-and-equipment.md#overlays)) |
 | `actor/RaceMenuBodyMorphs` | Replaces a remote actor's body morphs with the peer's, keeps them after a 3D rebuild, and releases them ([Appearance and equipment](appearance-and-equipment.md#body-morphs)) |
-| `actor/ReactionSuppression` | Dialogue, flee, and detection hooks |
+| `actor/ReactionSuppression` | Dialogue, flee, detection, and hit stand-up hooks |
 | `actor/DetectionPresentation` | The movement and sneaking local detection hears from a remote actor ([Detection](#detection)) |
 | `actor/ScenePackageSuppression` | Scene package action hooks |
 | `actor/RemoteCollision` | Placement ownership, the skipped movement update, collision, support, controller step time, Speed channel |
@@ -330,13 +330,15 @@ The wrappers 37532 and 37533 tail-call 37534, which also holds the frenzy
 check, so frenzied actors ignore remote actors.
 
 Remote attack animations play natively, so their `HitFrame` annotations run the
-local hit pipeline. Three more hooks drop hits:
+local hit pipeline. Three more hooks drop hits, and a fourth makes a swing pass
+a held actor by:
 
 | ID | Function | Hook | Drops when |
 | --- | --- | --- | --- |
 | 38603 | Melee hit frame `(attacker, leftHand, hitsTarget)`: the power attack's stamina, then with `hitsTarget` the swing's target, the actor hit (38627) for each actor the sweep perk reaches and for the target, or 38620 when there is no target. The target is 38608's (one the attacker's extra data names, else the closest loaded actor within reach and angle, ID 47272, whatever its collision), or 38628's when 38608 finds none or ID 37275 holds for its find | entry, `mov rax, rsp; mov [rax+10h], dl` | the attacker is remote; returns without sweeping. A party member's swing with `hitsTarget` runs 38628's original alone ([Object damage](#object-damage)) |
 | 38628 | Swing hit target `(attacker)` (Precision's `CalculateCurrentHitTargetForWeaponSwing`): casts the weapon's reach, returns an actor it strikes, and handles any other reference itself | entry, `mov rax, rsp; mov [rax+8], rcx` | the same; returns null |
 | 38627 | Actor hit `(aggressor, target, projectile, leftHand)`: damage, stagger, hit effects, `TESHitEvent` | at +9, `mov rax, rsp; mov [rax+8], rcx` | the target is remote, or the aggressor is and the hit has no projectile, `GameplayPolicy::MayAffectWorld` refuses its source, or `GameplayPolicy::MayReach` refuses the target ([Reach](combat-presentation.md#reach)); never for `HitApplication::IsNetworkHit` or a hit `HitCapture::Begin` takes, which run the original ([Damage](damage.md)) |
+| 37275 | `Actor::IsGhost` as the melee hit frame (38603) first asks it, about 38608's find | call detour in 38603 | returns true for a held actor, so the frame uses 38628's reach cast, as for a ghost |
 
 The melee hook also covers the queued path (ID 36915 defers to task ID 36991,
 which calls 38603 again); bashes and power attacks reach the same hit frame.
@@ -556,14 +558,15 @@ count, throttled.
 A remote actor keeps full actor processing, so its AI still evaluates the local
 world. Flags reasserted from the main loop remove a reaction only after the
 engine chose it, and some paths ignore them (a hit remote actor spoke hit lines
-with `kCanSpeak` cleared), so three functions are hooked where the reaction is
+with `kCanSpeak` cleared), so four functions are hooked where the reaction is
 decided:
 
-| ID | Function | Moved entry bytes | Registered remote actor |
+| ID | Function | Hook | Registered remote actor |
 | --- | --- | --- | --- |
 | 39643 | AI process dialogue response `(process, DialogueItem by value, speaker, listener, flag)` | `mov rax, rsp; mov [rax+10h], rdx` | as speaker: returns without starting it and releases the item, except a shouted word ([Combat presentation](combat-presentation.md#voice-state)): subtypes `kVoicePowerStartShort`, `kVoicePowerStartLong`, `kVoicePowerEndShort`, `kVoicePowerEndLong` |
 | 37577 | `Actor::IsFleeing` | `push rbx; sub rsp, 20h` | returns false |
 | 42704 | `ActorKnowledge::SetDetectionState(state)` | `push rbx; sub rsp, 20h` | as knowledge owner: returns without storing or notifying |
+| 38697 | `Actor::StopInteractingQuick(instant)` as the hit reaction (ID 38626) calls it | call detour in 38626 | returns without standing the actor up |
 
 - The dialogue thunk forwards all five arguments. The item is a by-value copy
   the caller (ID 39642) took a reference for, so a blocked call releases it
@@ -573,6 +576,11 @@ decided:
 - `IsFleeing` calls the original and logs only calls that would return true.
 - 42704 takes its own reference to the state, so skipping releases nothing.
   The owner is compared by handle; the remote actor detects no one.
+- The hit reaction calls 38697 without `instant` for any actor that sits or
+  lies. It sets WantToStand or WantToWake (ID 39912) before it tries an exit
+  idle through `ActionActivate`, and keeps that state when no idle passes its
+  conditions. The actor would then no longer count as seated, and its source's
+  exit would be forced instead of played. Its other callers are not hooked.
 
 `ApplyRemoteReplicaPolicy` and the combat sanitization stay beside these hooks:
 each flag they clear also guards paths the hooks do not touch.
@@ -820,7 +828,8 @@ survival, collision placement, and `ActorMovement`. It differs in that:
   `ActorHealth::Target` holds the leader's health share;
 - it is [solid](#solid-remote-actors) from its spawn
   (`RemoteCollision::SetSolid`), so the member bumps into it and its arrows
-  stop on it as on a local enemy, except while it is hidden or while the
+  stop on it as on a local enemy, except while it is hidden or awaits its seat
+  ([Furniture](shared-enemies.md#furniture)) or while the
   member's own copy's corpse takes its ragdoll, when it is passable and its
   bone bodies lose collision (`RemoteCollision::SetSkeletonIsolated`,
   [Ragdoll transfer](shared-enemies.md#ragdoll-transfer));
@@ -841,7 +850,11 @@ survival, collision placement, and `ActorMovement`. It differs in that:
   `combatStanceStart` and `combatStanceStop` its native draw and sheathe send
   before `weaponDraw` and `weaponSheathe`: the frostbite spider's graph leaves
   its `NonCombatState` only on `combatStanceStart`, and its attacks need the
-  `iCombatStance` it sets.
+  `iCombatStance` it sets;
+- its furniture comes from `EnemyInfo.furniture` and links to it as its
+  linked reference, which the furniture's idles check, and it resumes there
+  through the quick entry without an entry point
+  ([Enemy stand-in seats](native-interactions.md#enemy-stand-in-seats)).
 
 ## Light budget
 
@@ -1212,7 +1225,9 @@ around it.
 15. The SE 1.5.97 counterparts, matched by instruction sequence and callees:
     combat 36534 (37534), 36537 (37537), 37608 (38561), 37650 (38603), 37674
     (38628), 37673 (38627), 38858 (39895); spell fire 33629 (34407); reactions
-    38612 (39643), 34414 (35221), 102158 (109588), 36575 (37577), 41626 (42704).
+    38612 (39643), 34414 (35221), 102158 (109588), 36575 (37577), 41626 (42704),
+    37672 (38626) calling 37752 (38697); ghosts 36286 (37275), which 37650 calls
+    first about its target too, and 36287 (37276).
     Hostility, IsHostileToActor, spell fire, the swing target, and the reaction
     detours have the same entry bytes on SE; StartCombat and the hit frame open
     with `mov r11/rax, rsp; push rsi; push rdi` (5 bytes), the actor hit with
