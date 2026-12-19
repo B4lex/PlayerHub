@@ -86,18 +86,14 @@ namespace UI
             const auto color = ImGui::GetColorU32(ImGuiCol_Text);
             const auto digit = ChatStyle::FindDigitRows();
             const auto inset = kSubmenuMarkInsetFonts * ImGui::GetFontSize();
-            // BeginMenu draws its label and triangle in the text color, so both are hidden and the label drawn
-            // again. The push may end inside the submenu's window: Dear ImGui allows a color pushed before a
-            // Begin to be popped before its End.
             ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32_BLACK_TRANS);
             const bool open = ImGui::BeginMenu(a_label);
             ImGui::PopStyleColor();
             drawList->AddText(min, color, a_label);
             const auto markSize = std::round(digit.height * kSubmenuMarkScale);
             const auto width = iconFont->CalcTextSizeA(markSize, FLT_MAX, 0.0F, kSubmenuGlyph).x;
-            // Centered on the digits' rows, as the label's text is.
             const ImVec2 markPos{ std::round(right - inset - width * 0.5F),
-                std::round(min.y + digit.top + (digit.height - markSize) * 0.5F) };
+                std::round(min.y + (ImGui::GetFontSize() - markSize) * 0.5F) };
             drawList->AddText(iconFont, markSize, markPos, color, kSubmenuGlyph);
             return open;
         }
@@ -105,10 +101,8 @@ namespace UI
 
     void ChatPlayerMenu::Open(const Multiplayer::PlayerIdentity& a_player)
     {
-        // A volume drag that a closing menu cut short never saw its release.
         PlayerFilters::SaveVolume();
         player = a_player;
-        // A chat line carries the role its player had then; a connected player shows the one held now.
         const auto listed = ChatRoster::Find(player.playerID);
         role = ChatRoster::FindRole(listed && listed->session == player.session ? listed->role : player.role);
         const auto known = PlayerDetails::FindKnown(player.session);

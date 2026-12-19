@@ -1581,7 +1581,9 @@ while the menu is open.
   and triangle, which share the text color, draws the label again where
   `BeginMenu` put it, and draws the chevron where the triangle was centered
   (`kSubmenuMarkInsetFonts` back from the right edge), `kSubmenuMarkScale`
-  times the digits' height and centered on them. Without the font the
+  times the digits' height and centered on the text line, as the item's
+  hover fill is, rather than on the digits, which sit above the line's
+  middle. Without the font the
   triangle stays. The items, the submenu's included, round their hover fill
   by the style's `FrameRounding` through `ImGuiStyleVar_MenuItemRounding`.
   Whisper is disabled for a player without a slot, which only an offline row
