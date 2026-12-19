@@ -365,7 +365,8 @@ Each roster enemy with a state gets an `EnemyCopy`:
   ([Reconciliation](appearance-and-equipment.md#reconciliation)).
 - **Look:** a stand-in whose enemy's copy, the reference
   `EnemyInfo.reference` names, is loaded, enabled, alive, and of the leader's
-  enemy's race (`EnemyInfo.race`) at spawn is made from that copy
+  enemy's race (`EnemyInfo.race`) or of a race with the same behavior graph at
+  spawn is made from that copy
   (`EnemyLook::FindSource`, once per spawn attempt): its base, its scale, and
   its gear. The reference is the same placed actor in both worlds, which a
   [local kill](#local-kills) also finds it by, while each world decides who
@@ -374,8 +375,12 @@ Each roster enemy with a state gets an `EnemyCopy`:
   level. Made from the copy, the stand-in looks as the copy does, so the
   handoff and the local kill swap between actors that look alike, and the
   loot is what the stand-in wore. The race check keeps the leader's graph
-  events playable, since the stand-in's graph is its race's; a dead copy,
-  whose gear may be looted, is left out too.
+  events playable, since the stand-in's graph is its race's. A race that
+  differs passes when its `TESRace::behaviorGraphs` model for the copy's sex
+  names the same file, case ignored, as the leader's race's for
+  `EnemyInfo.female`: a modpack may give a reference a race of its own, such
+  as a stronger draugr, that keeps the vanilla graph. A dead copy, whose gear
+  may be looted, is left out too.
   - base: the copy's own (`GetActorBase`) when it comes from a plugin. A
     leveled actor's own base is a temporary form that the engine deletes
     when it levels the actor again (ID 36460, called from IDs 37292 and
@@ -864,7 +869,8 @@ land as hits; replay drops paired events ([Replay](#replay)).
 
 1. A member near the leader sees each of the leader's loaded hostile
    humanoids and ground creatures where the leader's game has them, as the
-   member's own copy looks when it is loaded, alive, and of the same race,
+   member's own copy looks when it is loaded, alive, and of the same race or
+   behavior graph,
    wearing the copy's armor and its weapons of the leader's enemy's weapon
    types, else with the leader's enemy's base and gear; a member sees none of its own hostile actors, dormant
    enemies, or followers anywhere while in a party, but for a listed actor

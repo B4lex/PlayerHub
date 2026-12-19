@@ -37,8 +37,8 @@ namespace EnemyLook
     };
 
     // Game thread. What a stand-in of a_info's enemy is made from when the member's own copy, the
-    // reference EnemyInfo.reference names, is loaded, alive, and of the leader's enemy's race; none
-    // otherwise.
+    // reference EnemyInfo.reference names, is loaded, alive, and of the leader's enemy's race or one
+    // with its behavior graph; none otherwise.
     [[nodiscard]] std::optional<Source> FindSource(const Multiplayer::EnemyInfo& a_info);
 
     // The copy's armor, and in each of the leader's weapon hands and its ammo the copy's item of

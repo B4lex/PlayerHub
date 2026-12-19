@@ -2,9 +2,11 @@
 #include "actor/ActorRegistry.h"
 #include "forms/FormLookup.h"
 #include "sync/equipment/EquipmentSync.h"
+#include "text/ASCIICase.h"
 
 #include <algorithm>
 #include <iterator>
+#include <string_view>
 #include <utility>
 
 namespace EnemyLook
@@ -88,6 +90,13 @@ namespace EnemyLook
             return base && !base->IsDynamicForm() ? base : nullptr;
         }
 
+        std::string_view GetBehaviorGraph(const RE::TESRace* a_race, bool a_female)
+        {
+            const char* model
+                = a_race ? a_race->behaviorGraphs[a_female ? RE::SEXES::kFemale : RE::SEXES::kMale].GetModel() : nullptr;
+            return model ? model : "";
+        }
+
         // Arrows for a bow, bolts for a crossbow, else the kind the leader's enemy wears.
         bool AmmoFits(const Multiplayer::PlayerEquipment& a_leader, const Look& a_look)
         {
@@ -127,16 +136,20 @@ namespace EnemyLook
         }
         const auto* race = copy->GetRace();
         const auto* leaderRace = FormLookup::ResolveForm<RE::TESRace>(a_info.race);
+        const auto* copyBase = copy->GetActorBase();
+        const auto graph = GetBehaviorGraph(race, copyBase && copyBase->IsFemale());
+        const auto leaderGraph = GetBehaviorGraph(leaderRace, a_info.female);
         auto* base = GetSpawnBase(*copy);
         const char* refused = nullptr;
         if (copy->IsDead())
         {
             refused = "dead";
         }
-        // The leader's graph events are replayed on the stand-in, whose graph is its race's.
-        else if (!race || race != leaderRace)
+        // The leader's graph events are replayed on the stand-in, whose graph is its race's. A
+        // modpack's race of its own for the reference (a stronger draugr) usually keeps the graph.
+        else if (!race || (race != leaderRace && (graph.empty() || !ASCIICase::Equals(graph, leaderGraph))))
         {
-            refused = "race";
+            refused = "graph";
         }
         else if (!base || base->IsPlayer())
         {
@@ -145,9 +158,9 @@ namespace EnemyLook
         if (refused)
         {
             logs::debug("Enemy stand-in keeps its leader's look: enemy={:08X} copy={:08X} reason={} copyRace={:08X} "
-                        "leaderRace={}|{:06X}",
+                        "leaderRace={}|{:06X} graph={} leaderGraph={}",
                 a_info.id, copy->GetFormID(), refused, race ? race->GetFormID() : 0, a_info.race.plugin,
-                a_info.race.localFormID);
+                a_info.race.localFormID, graph, leaderGraph);
             return std::nullopt;
         }
 
@@ -174,8 +187,8 @@ namespace EnemyLook
             }
         }
         logs::debug("Enemy stand-in takes its copy's look: enemy={:08X} copy={:08X} base={:08X} leveled={} "
-                    "scale={:.2f} armor={} weapons={} ammo={} skipped={}",
-            a_info.id, copy->GetFormID(), base->GetFormID(), copy->GetActorBase() != base, source.scale,
+                    "otherRace={} scale={:.2f} armor={} weapons={} ammo={} skipped={}",
+            a_info.id, copy->GetFormID(), base->GetFormID(), copyBase != base, race != leaderRace, source.scale,
             look.armor.size(), look.weapons.size(), !look.ammo.IsEmpty(), skipped);
         return source;
     }
