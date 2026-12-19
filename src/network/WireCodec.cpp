@@ -2111,6 +2111,23 @@ namespace Network::Wire
             playerhub_v1_ClientMessage_enemy_actions_tag, playerhub_v1_EnemyActions_fields, &actions);
     }
 
+    std::string EncodeObjectDestruction(const Multiplayer::ObjectDestruction& a_destruction)
+    {
+        if (a_destruction.session != 0 || !Multiplayer::IsValidObjectDestruction(a_destruction))
+        {
+            return {};
+        }
+        playerhub_v1_ObjectDestruction destruction = playerhub_v1_ObjectDestruction_init_zero;
+        destruction.has_object = true;
+        destruction.health = a_destruction.health;
+        if (!WriteFormReference(a_destruction.object, destruction.object))
+        {
+            return {};
+        }
+        return EncodeClientMessage(
+            playerhub_v1_ClientMessage_object_destruction_tag, playerhub_v1_ObjectDestruction_fields, &destruction);
+    }
+
     std::string EncodeTradeRequest(Multiplayer::PeerSlot a_slot)
     {
         playerhub_v1_TradeRequest request{ a_slot };
@@ -2844,6 +2861,19 @@ namespace Network::Wire
             }
             case playerhub_v1_ServerMessage_hit_tag:
                 return ReadHit(message.message.hit);
+            case playerhub_v1_ServerMessage_object_destruction_tag:
+            {
+                const auto& destruction = message.message.object_destruction;
+                Multiplayer::ObjectDestruction result{ .session = destruction.session_id };
+                if (destruction.session_id == 0 || !destruction.has_object
+                    || !ReadFormReference(destruction.object, result.object)
+                    || destruction.health > Multiplayer::kMaximumObjectHealth)
+                {
+                    return std::unexpected("object destruction");
+                }
+                result.health = static_cast<std::uint16_t>(destruction.health);
+                return result;
+            }
             case playerhub_v1_ServerMessage_enemy_audience_tag:
                 return Multiplayer::EnemyEvent{ Multiplayer::EnemyAudience{ .epoch = message.message.enemy_audience.epoch } };
             case playerhub_v1_ServerMessage_enemy_scope_tag:

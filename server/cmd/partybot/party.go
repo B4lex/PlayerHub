@@ -88,6 +88,8 @@ func (b *bot) handleParty(m *pb.ServerMessage) {
 		}
 	case *pb.ServerMessage_PartyEnvironment:
 		b.receiveEnvironment(body.PartyEnvironment)
+	case *pb.ServerMessage_ObjectDestruction:
+		b.receiveDestruction(body.ObjectDestruction)
 	}
 }
 

@@ -3,6 +3,7 @@
 #include "network/Refusal.h"
 #include "protocol/AppearanceState.h"
 #include "protocol/ChatMessage.h"
+#include "protocol/DestructionState.h"
 #include "protocol/EffectState.h"
 #include "protocol/EnemyState.h"
 #include "protocol/EquipmentState.h"
@@ -67,6 +68,7 @@ namespace Network
         bool tradeEventsLost = false;
         std::vector<Multiplayer::PartyEvent> partyEvents;
         std::vector<ReceivedHit> hits;
+        std::vector<Multiplayer::ObjectDestruction> objectDestructions;
         std::vector<Multiplayer::EnemyEvent> enemyEvents;
         // Enemy messages were dropped: the roster received so far is incomplete.
         bool enemyEventsLost = false;
@@ -131,6 +133,7 @@ namespace Network
     void PublishEnemyRemove(const Multiplayer::EnemyRemove& a_remove);
     void PublishEnemyStates(const Multiplayer::EnemyStates& a_states);
     void PublishEnemyActions(const Multiplayer::EnemyActions& a_actions);
+    void PublishObjectDestruction(const Multiplayer::ObjectDestruction& a_destruction);
 
     [[nodiscard]] std::string GetServerKey();
 

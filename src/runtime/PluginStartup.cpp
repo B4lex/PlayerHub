@@ -5,6 +5,7 @@
 #include "actor/AimPresentation.h"
 #include "actor/AnimationFirewall.h"
 #include "actor/DamageScale.h"
+#include "actor/DestructionStages.h"
 #include "actor/DetectionPresentation.h"
 #include "actor/EnemyHUD.h"
 #include "actor/HitApplication.h"
@@ -94,6 +95,7 @@ namespace PluginStartup
             EquipmentSync::RegisterEventSinks();
             EnemyPublisher::RegisterEventSinks();
             EnemyMirror::RegisterEventSinks();
+            DestructionStages::RegisterEventSinks();
             PresenceSync::RegisterEventSinks();
             RemoteActorActivation::RegisterEventSink();
             TradeSync::RegisterEventSinks();

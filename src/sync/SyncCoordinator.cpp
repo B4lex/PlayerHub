@@ -40,6 +40,7 @@
 #include "sync/skeleton/SkeletonSync.h"
 #include "sync/voice/VoiceSync.h"
 #include "sync/damage/DamageSync.h"
+#include "sync/destruction/DestructionSync.h"
 #include "sync/party/PartySync.h"
 #include "sync/trade/TradeSync.h"
 #include "sync/unsynced/UnsyncedCells.h"
@@ -226,6 +227,7 @@ namespace SyncCoordinator
             TradeSync::QueueNetworkChanges(changes);
             PartySync::QueueNetworkChanges(changes);
             DamageSync::QueueNetworkChanges(changes);
+            DestructionSync::QueueNetworkChanges(changes);
             EnemyPublisher::QueueNetworkChanges(changes);
             EnemyMirror::QueueNetworkChanges(changes);
         }
@@ -612,6 +614,7 @@ namespace SyncCoordinator
         if (!a_player)
         {
             DamageSync::Sync(s_peers, nullptr, false, a_delta);
+            DestructionSync::Sync(nullptr, false);
             EnemyPublisher::Sync(nullptr, false, a_delta);
             EnemyMirror::Sync(nullptr, false, a_delta);
             (void)UnsyncedCells::UpdateLocal(nullptr);
@@ -624,6 +627,7 @@ namespace SyncCoordinator
         const bool inWorld = PresenceSync::SyncPresence(LocalFrame{ .player = *a_player });
         VoiceChatSync::UpdateLocal(a_player, inWorld);
         DamageSync::Sync(s_peers, a_player, inWorld, a_delta);
+        DestructionSync::Sync(a_player, inWorld);
         EnemyPublisher::Sync(a_player, inWorld, a_delta);
         if (inWorld)
         {

@@ -399,6 +399,18 @@ typedef struct _playerhub_v1_Hit {
     uint32_t attacker_enemy_id;
 } playerhub_v1_Hit;
 
+/* From a client: a destructible object its player's side damaged reached a new destruction stage in
+ its world, session_id unset. Relayed to the other party members placed in the sender's space, with
+ session_id the sender's. */
+typedef struct _playerhub_v1_ObjectDestruction {
+    uint64_t session_id;
+    /* The placed reference. */
+    bool has_object;
+    playerhub_v1_FormRef object;
+    /* The object's health after the change, per mille of its maximum; 0 only when it has none left. */
+    uint32_t health;
+} playerhub_v1_ObjectDestruction;
+
 /* From the party leader: one of its enemies, when first shared and when its equipment changes.
  Relayed to the members in its enemy scope, and sent to a member entering the scope. */
 typedef struct _playerhub_v1_EnemyInfo {
@@ -525,6 +537,7 @@ typedef struct _playerhub_v1_ClientMessage {
         playerhub_v1_EnemyRemove enemy_remove;
         playerhub_v1_EnemyStates enemy_states;
         playerhub_v1_EnemyActions enemy_actions;
+        playerhub_v1_ObjectDestruction object_destruction;
     } message;
 } playerhub_v1_ClientMessage;
 
@@ -774,6 +787,7 @@ typedef struct _playerhub_v1_ServerMessage {
         playerhub_v1_EnemyRemove enemy_remove;
         playerhub_v1_EnemyStates enemy_states;
         playerhub_v1_EnemyActions enemy_actions;
+        playerhub_v1_ObjectDestruction object_destruction;
     } message;
 } playerhub_v1_ServerMessage;
 
@@ -890,6 +904,7 @@ extern "C" {
 
 
 
+
 #define playerhub_v1_ChatResult_rejection_ENUMTYPE playerhub_v1_ChatRejection
 
 
@@ -954,6 +969,7 @@ extern "C" {
 #define playerhub_v1_ItemEffect_init_default     {false, playerhub_v1_FormRef_init_default, 0, 0, 0, 0}
 #define playerhub_v1_HitItem_init_default        {0, false, playerhub_v1_FormRef_init_default, 0, {playerhub_v1_ItemEffect_init_default, playerhub_v1_ItemEffect_init_default, playerhub_v1_ItemEffect_init_default, playerhub_v1_ItemEffect_init_default, playerhub_v1_ItemEffect_init_default, playerhub_v1_ItemEffect_init_default, playerhub_v1_ItemEffect_init_default, playerhub_v1_ItemEffect_init_default}}
 #define playerhub_v1_Hit_init_default            {0, 0, 0, _playerhub_v1_HitKind_MIN, 0, _playerhub_v1_HitBasis_MIN, 0, 0, {playerhub_v1_HitEffect_init_default, playerhub_v1_HitEffect_init_default, playerhub_v1_HitEffect_init_default, playerhub_v1_HitEffect_init_default}, 0, false, playerhub_v1_FormRef_init_default, 0, 0, 0, {playerhub_v1_HitItem_init_default, playerhub_v1_HitItem_init_default}, 0}
+#define playerhub_v1_ObjectDestruction_init_default {0, false, playerhub_v1_FormRef_init_default, 0}
 #define playerhub_v1_EnemyInfo_init_default      {0, 0, false, playerhub_v1_FormRef_init_default, false, playerhub_v1_FormRef_init_default, false, playerhub_v1_FormRef_init_default, 0, 0, 0, false, playerhub_v1_Equipment_init_default, 0, {playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default}}
 #define playerhub_v1_EnemyRemove_init_default    {0, 0}
 #define playerhub_v1_EnemyState_init_default     {0, 0, 0, 0, 0, 0, 0, 0, false, playerhub_v1_FormRef_init_default}
@@ -1020,6 +1036,7 @@ extern "C" {
 #define playerhub_v1_ItemEffect_init_zero        {false, playerhub_v1_FormRef_init_zero, 0, 0, 0, 0}
 #define playerhub_v1_HitItem_init_zero           {0, false, playerhub_v1_FormRef_init_zero, 0, {playerhub_v1_ItemEffect_init_zero, playerhub_v1_ItemEffect_init_zero, playerhub_v1_ItemEffect_init_zero, playerhub_v1_ItemEffect_init_zero, playerhub_v1_ItemEffect_init_zero, playerhub_v1_ItemEffect_init_zero, playerhub_v1_ItemEffect_init_zero, playerhub_v1_ItemEffect_init_zero}}
 #define playerhub_v1_Hit_init_zero               {0, 0, 0, _playerhub_v1_HitKind_MIN, 0, _playerhub_v1_HitBasis_MIN, 0, 0, {playerhub_v1_HitEffect_init_zero, playerhub_v1_HitEffect_init_zero, playerhub_v1_HitEffect_init_zero, playerhub_v1_HitEffect_init_zero}, 0, false, playerhub_v1_FormRef_init_zero, 0, 0, 0, {playerhub_v1_HitItem_init_zero, playerhub_v1_HitItem_init_zero}, 0}
+#define playerhub_v1_ObjectDestruction_init_zero {0, false, playerhub_v1_FormRef_init_zero, 0}
 #define playerhub_v1_EnemyInfo_init_zero         {0, 0, false, playerhub_v1_FormRef_init_zero, false, playerhub_v1_FormRef_init_zero, false, playerhub_v1_FormRef_init_zero, 0, 0, 0, false, playerhub_v1_Equipment_init_zero, 0, {playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero}}
 #define playerhub_v1_EnemyRemove_init_zero       {0, 0}
 #define playerhub_v1_EnemyState_init_zero        {0, 0, 0, 0, 0, 0, 0, 0, false, playerhub_v1_FormRef_init_zero}
@@ -1147,6 +1164,9 @@ extern "C" {
 #define playerhub_v1_Hit_age_ms_tag              12
 #define playerhub_v1_Hit_items_tag               13
 #define playerhub_v1_Hit_attacker_enemy_id_tag   14
+#define playerhub_v1_ObjectDestruction_session_id_tag 1
+#define playerhub_v1_ObjectDestruction_object_tag 2
+#define playerhub_v1_ObjectDestruction_health_tag 3
 #define playerhub_v1_EnemyInfo_epoch_tag         1
 #define playerhub_v1_EnemyInfo_id_tag            2
 #define playerhub_v1_EnemyInfo_reference_tag     3
@@ -1214,6 +1234,7 @@ extern "C" {
 #define playerhub_v1_ClientMessage_enemy_remove_tag 32
 #define playerhub_v1_ClientMessage_enemy_states_tag 33
 #define playerhub_v1_ClientMessage_enemy_actions_tag 34
+#define playerhub_v1_ClientMessage_object_destruction_tag 35
 #define playerhub_v1_VoiceAccess_host_tag        1
 #define playerhub_v1_VoiceAccess_port_tag        2
 #define playerhub_v1_VoiceAccess_id_tag          3
@@ -1331,6 +1352,7 @@ extern "C" {
 #define playerhub_v1_ServerMessage_enemy_remove_tag 35
 #define playerhub_v1_ServerMessage_enemy_states_tag 36
 #define playerhub_v1_ServerMessage_enemy_actions_tag 37
+#define playerhub_v1_ServerMessage_object_destruction_tag 38
 
 /* Struct field encoding specification for nanopb */
 #define playerhub_v1_Hello_FIELDLIST(X, a) \
@@ -1554,6 +1576,14 @@ X(a, STATIC,   SINGULAR, UINT32,   attacker_enemy_id,  14)
 #define playerhub_v1_Hit_weapon_MSGTYPE playerhub_v1_FormRef
 #define playerhub_v1_Hit_items_MSGTYPE playerhub_v1_HitItem
 
+#define playerhub_v1_ObjectDestruction_FIELDLIST(X, a) \
+X(a, STATIC,   SINGULAR, UINT64,   session_id,        1) \
+X(a, STATIC,   OPTIONAL, MESSAGE,  object,            2) \
+X(a, STATIC,   SINGULAR, UINT32,   health,            3)
+#define playerhub_v1_ObjectDestruction_CALLBACK NULL
+#define playerhub_v1_ObjectDestruction_DEFAULT NULL
+#define playerhub_v1_ObjectDestruction_object_MSGTYPE playerhub_v1_FormRef
+
 #define playerhub_v1_EnemyInfo_FIELDLIST(X, a) \
 X(a, STATIC,   SINGULAR, UINT32,   epoch,             1) \
 X(a, STATIC,   SINGULAR, UINT32,   id,                2) \
@@ -1661,7 +1691,8 @@ X(a, STATIC,   ONEOF,    MESSAGE,  (message,party_environment,message.party_envi
 X(a, STATIC,   ONEOF,    MESSAGE,  (message,enemy_info,message.enemy_info),  31) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (message,enemy_remove,message.enemy_remove),  32) \
 X(a, STATIC,   ONEOF,    MESSAGE,  (message,enemy_states,message.enemy_states),  33) \
-X(a, STATIC,   ONEOF,    MESSAGE,  (message,enemy_actions,message.enemy_actions),  34)
+X(a, STATIC,   ONEOF,    MESSAGE,  (message,enemy_actions,message.enemy_actions),  34) \
+X(a, STATIC,   ONEOF,    MESSAGE,  (message,object_destruction,message.object_destruction),  35)
 #define playerhub_v1_ClientMessage_CALLBACK NULL
 #define playerhub_v1_ClientMessage_DEFAULT NULL
 #define playerhub_v1_ClientMessage_message_hello_MSGTYPE playerhub_v1_Hello
@@ -1697,6 +1728,7 @@ X(a, STATIC,   ONEOF,    MESSAGE,  (message,enemy_actions,message.enemy_actions)
 #define playerhub_v1_ClientMessage_message_enemy_remove_MSGTYPE playerhub_v1_EnemyRemove
 #define playerhub_v1_ClientMessage_message_enemy_states_MSGTYPE playerhub_v1_EnemyStates
 #define playerhub_v1_ClientMessage_message_enemy_actions_MSGTYPE playerhub_v1_EnemyActions
+#define playerhub_v1_ClientMessage_message_object_destruction_MSGTYPE playerhub_v1_ObjectDestruction
 
 #define playerhub_v1_VoiceAccess_FIELDLIST(X, a) \
 X(a, STATIC,   SINGULAR, STRING,   host,              1) \
@@ -1948,7 +1980,8 @@ X(a, STATIC,   ONEOF,    MSG_W_CB, (message,enemy_scope,message.enemy_scope),  3
 X(a, STATIC,   ONEOF,    MSG_W_CB, (message,enemy_info,message.enemy_info),  34) \
 X(a, STATIC,   ONEOF,    MSG_W_CB, (message,enemy_remove,message.enemy_remove),  35) \
 X(a, STATIC,   ONEOF,    MSG_W_CB, (message,enemy_states,message.enemy_states),  36) \
-X(a, STATIC,   ONEOF,    MSG_W_CB, (message,enemy_actions,message.enemy_actions),  37)
+X(a, STATIC,   ONEOF,    MSG_W_CB, (message,enemy_actions,message.enemy_actions),  37) \
+X(a, STATIC,   ONEOF,    MSG_W_CB, (message,object_destruction,message.object_destruction),  38)
 #define playerhub_v1_ServerMessage_CALLBACK NULL
 #define playerhub_v1_ServerMessage_DEFAULT NULL
 #define playerhub_v1_ServerMessage_message_welcome_MSGTYPE playerhub_v1_Welcome
@@ -1988,6 +2021,7 @@ X(a, STATIC,   ONEOF,    MSG_W_CB, (message,enemy_actions,message.enemy_actions)
 #define playerhub_v1_ServerMessage_message_enemy_remove_MSGTYPE playerhub_v1_EnemyRemove
 #define playerhub_v1_ServerMessage_message_enemy_states_MSGTYPE playerhub_v1_EnemyStates
 #define playerhub_v1_ServerMessage_message_enemy_actions_MSGTYPE playerhub_v1_EnemyActions
+#define playerhub_v1_ServerMessage_message_object_destruction_MSGTYPE playerhub_v1_ObjectDestruction
 
 extern const pb_msgdesc_t playerhub_v1_Hello_msg;
 extern const pb_msgdesc_t playerhub_v1_Enter_msg;
@@ -2018,6 +2052,7 @@ extern const pb_msgdesc_t playerhub_v1_HitEffect_msg;
 extern const pb_msgdesc_t playerhub_v1_ItemEffect_msg;
 extern const pb_msgdesc_t playerhub_v1_HitItem_msg;
 extern const pb_msgdesc_t playerhub_v1_Hit_msg;
+extern const pb_msgdesc_t playerhub_v1_ObjectDestruction_msg;
 extern const pb_msgdesc_t playerhub_v1_EnemyInfo_msg;
 extern const pb_msgdesc_t playerhub_v1_EnemyRemove_msg;
 extern const pb_msgdesc_t playerhub_v1_EnemyState_msg;
@@ -2086,6 +2121,7 @@ extern const pb_msgdesc_t playerhub_v1_ServerMessage_msg;
 #define playerhub_v1_ItemEffect_fields &playerhub_v1_ItemEffect_msg
 #define playerhub_v1_HitItem_fields &playerhub_v1_HitItem_msg
 #define playerhub_v1_Hit_fields &playerhub_v1_Hit_msg
+#define playerhub_v1_ObjectDestruction_fields &playerhub_v1_ObjectDestruction_msg
 #define playerhub_v1_EnemyInfo_fields &playerhub_v1_EnemyInfo_msg
 #define playerhub_v1_EnemyRemove_fields &playerhub_v1_EnemyRemove_msg
 #define playerhub_v1_EnemyState_fields &playerhub_v1_EnemyState_msg
@@ -2154,6 +2190,7 @@ extern const pb_msgdesc_t playerhub_v1_ServerMessage_msg;
 #define playerhub_v1_Inspect_size                6
 #define playerhub_v1_Inspection_size             828
 #define playerhub_v1_ItemEffect_size             294
+#define playerhub_v1_ObjectDestruction_size      289
 #define playerhub_v1_PartyAnswer_size            8
 #define playerhub_v1_PartyEnvironment_size       551
 #define playerhub_v1_PartyInviteClose_size       8

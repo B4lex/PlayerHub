@@ -299,6 +299,17 @@ message Hit {
   uint32 attacker_enemy_id = 14;
 }
 
+// From a client: a destructible object its player's side damaged reached a new destruction stage in
+// its world, session_id unset. Relayed to the other party members placed in the sender's space, with
+// session_id the sender's.
+message ObjectDestruction {
+  uint64 session_id = 1;
+  // The placed reference.
+  FormRef object = 2;
+  // The object's health after the change, per mille of its maximum; 0 only when it has none left.
+  uint32 health = 3;
+}
+
 // From the party leader: one of its enemies, when first shared and when its equipment changes.
 // Relayed to the members in its enemy scope, and sent to a member entering the scope.
 message EnemyInfo {
@@ -442,6 +453,7 @@ message ClientMessage {
     EnemyRemove enemy_remove = 32;
     EnemyStates enemy_states = 33;
     EnemyActions enemy_actions = 34;
+    ObjectDestruction object_destruction = 35;
   }
 }
 
@@ -714,5 +726,6 @@ message ServerMessage {
     EnemyRemove enemy_remove = 35;
     EnemyStates enemy_states = 36;
     EnemyActions enemy_actions = 37;
+    ObjectDestruction object_destruction = 38;
   }
 }

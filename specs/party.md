@@ -33,8 +33,9 @@ while in a party, [collision](#collision) between members,
 clock and sky to the leader's, [shared enemies](shared-enemies.md), which,
 while the leader turns it on, holds a member's own hostile actors and followers
 out of play and shows it the leader's enemies near the leader, and members'
-swings and spells, which damage objects in each other's worlds so object
-scripts advance quests there ([Object damage](remote-actor.md#object-damage)),
+swings and spells, which damage objects in each other's worlds, with each
+destruction stage a member's side reaches reached in the others' worlds, so
+object scripts advance quests there ([Object damage](remote-actor.md#object-damage)),
 and no [kill moves](#kill-moves), it changes nothing in a player's world.
 
 Goal: a player can form a party with up to four other connected players, see
@@ -71,6 +72,7 @@ Non-goals:
 | `server/internal/hub/combat.go` | The leader's `PartySettings`: friendly fire, shared time, shared weather, and shared enemies, which each `PartyState` carries ([Friendly fire](#friendly-fire)) |
 | `server/internal/hub/environment.go` | The leader's `PartyEnvironment` relayed to the other members ([Shared weather and time](#shared-weather-and-time)) |
 | `sync/environment/EnvironmentSync` | The leader's weather and hour sent, a member's clock and weather following them ([Shared weather and time](#shared-weather-and-time)) |
+| `server/internal/hub/destruction.go` | A member's `ObjectDestruction` relayed to the other members in its space ([Destruction stages](remote-actor.md#destruction-stages)) |
 | `sync/environment/SkyControl` | The engine side: the game hour read and moved, the sky's weather read, classified, and held as its override, and the held override kept in the SKSE co-save |
 | `actor/CombatIsolation` | The kill move condition, refused in a party ([Kill moves](#kill-moves)) |
 | `server/cmd/partybot` | Scripted party members ([Party bot](#party-bot)) |
@@ -418,6 +420,12 @@ server's `max_players_per_address` need it raised.
   ID and its class; `sky off`
   stops. A bot in another's party prints the leader's weather and time when its
   place or weather changes, and `status` shows both.
+- `destroy <id> [health] [plugin]` sends an
+  [`ObjectDestruction`](network.md#party) for the placed reference with that
+  hex form ID in the plugin (`Skyrim.esm` by default) at that health per mille
+  (0, destroyed, by default), to test the receiving side alone; it passes the
+  server's checks only while the bot is placed. A destruction the bot receives
+  is printed with its sender, object, and health.
 - `enemies <n>` (0..64) makes a leading bot a scripted shared-enemy leader, to
   test the member side alone; its party needs `share enemies on` first. By turns its enemies are `EncBandit01Melee1HTankNordM`
   in iron gear, `EncWolf`, and a base and race from `PartyBotEnemies.esp`,

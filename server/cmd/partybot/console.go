@@ -43,6 +43,12 @@ Enemies:
   enemies attack|hits on|off  whether they attack the target, and whether their attacks send hits
   enemies pause on|off        publish the game as paused: enemies freeze, members' hits are dropped
   enemies                     what the bot shares, or as a member what it receives of the leader's
+Objects:
+  destroy <id> [health] [plugin]
+                              send that the bot's side moved a placed reference (hex form ID in
+                              the plugin, Skyrim.esm by default) to a destruction stage, leaving it
+                              health per mille of its maximum (0, destroyed, by default); members'
+                              destructions are printed
 Health:
   health <percent>            the health the party sees, 0..100 (stops drain)
   drain on|off                health falls to 10 % and refills, over and over
@@ -147,6 +153,8 @@ func (b *bot) command(name string, args []string) {
 		b.hitCommand(args)
 	case "enemies":
 		b.enemiesCommand(args)
+	case "destroy":
+		b.destroyCommand(args)
 	case "health":
 		percent, err := strconv.ParseFloat(argAt(args, 0), 64)
 		if err != nil || len(args) != 1 || percent < 0 || percent > 100 {

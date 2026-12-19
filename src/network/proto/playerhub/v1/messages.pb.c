@@ -93,6 +93,9 @@ PB_BIND(playerhub_v1_HitItem, playerhub_v1_HitItem, 2)
 PB_BIND(playerhub_v1_Hit, playerhub_v1_Hit, 4)
 
 
+PB_BIND(playerhub_v1_ObjectDestruction, playerhub_v1_ObjectDestruction, 2)
+
+
 PB_BIND(playerhub_v1_EnemyInfo, playerhub_v1_EnemyInfo, 4)
 
 

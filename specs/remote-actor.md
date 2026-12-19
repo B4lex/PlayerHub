@@ -7,6 +7,7 @@ Not run in game: [face](#face) blinks; the server's
 `interest.max_posed`; dropping edge probes before a window;
 [reaction windows](#source-window) for staggers and kill moves (a paralysis
 knockdown has run); [knock isolation](#knockdowns);
+[destruction stages](#destruction-stages);
 [solid remote actors](#solid-remote-actors); [detection](#detection) of a
 remote actor's movement and sneaking.
 
@@ -47,6 +48,8 @@ is decided by the [sync pipeline](sync-pipeline.md#actor-lifecycle).
 | `actor/SurvivalPolicy` | Actor flags, combat sanitization, package takeover, damage, kill, and magic guards |
 | `actor/CombatIsolation` | Hostility, combat start, melee and actor hit, knock, and arrow release hooks, and the kill move condition in a party |
 | `actor/SpellIsolation` | Spell fire and cast hooks ([Combat presentation](combat-presentation.md#isolation)) |
+| `actor/DestructionStages` | Marks objects the local player's side damages, queues their stage rises, reads and applies an object's destruction health ([Destruction stages](#destruction-stages)) |
+| `sync/destruction/DestructionSync` | Sends the local side's stage rises to the party and applies the members' |
 | `actor/PrecisionIsolation` | Excludes remote actors from Precision through its interface |
 | `actor/RaceMenuOverlays` | Applies and releases a peer's RaceMenu overlays ([Appearance and equipment](appearance-and-equipment.md#overlays)) |
 | `actor/RaceMenuBodyMorphs` | Replaces a remote actor's body morphs with the peer's, keeps them after a 3D rebuild, and releases them ([Appearance and equipment](appearance-and-equipment.md#body-morphs)) |
@@ -372,14 +375,17 @@ membership in an atomic, which `PartySync` sets.
 ### Object damage
 
 Goal: a party member's actions break and damage objects in the local world as
-the local player's would, so object scripts react, quests advance in each
-player's own world from what the members do there, and nothing is sent for
-them. The Bleak Falls Barrow web (`MS13FXspiderWebKitDestructible`), whose
+the local player's would, and a destruction stage a member's world reaches is
+reached in every member's world, so object scripts react and quests advance in
+each player's own world from what the members do there, without quest state on
+the network. The Bleak Falls Barrow web (`MS13FXspiderWebKitDestructible`), whose
 `MS13WebDestructibleSCRIPT` sets the quest stage from
 `OnDestructionStageChanged`, breaks when a member cuts or burns it.
 Non-goals: a setting for it, or gating by friendly fire, which governs harm to
 players; damage to objects from a remote player outside the party or from a
-shared enemy's stand-in; quest state sent over the network.
+shared enemy's stand-in; quest state sent over the network; the health an
+object loses short of its next stage, and stage recovery (a reset cell,
+`ClearDestruction`), since only a rise changes what players and scripts see.
 
 `GameplayPolicy::MayDamageObjects` is true for a party member's remote actor
 (`ActorRegistry::IsPartyMember`), on any thread.
@@ -407,6 +413,53 @@ shared enemy's stand-in; quest state sent over the network.
   `MayAffectWorld` decision. Each passed damage logs `Remote party member
   damaged object` and each object-only swing `Remote party member swing hit
   objects only`, throttled.
+
+#### Destruction stages
+
+Each world decides a member's object hit on its own: the stand-in's vanilla
+reach cast at an interpolated position, or a spell's own path, can miss what
+the member's world hit. So a stage the member's world reaches through its own
+side is also sent, and every member's world follows it. `DestructionSync` runs
+each pass after `DamageSync` ([Frame sequence](sync-pipeline.md#frame-sequence));
+the message is `ObjectDestruction` ([Network](network.md#party)).
+
+- **Marks.** While the local player is in the world and in a party,
+  `DestructionStages` watches (`SetWatching`). Damage is the local side's when
+  its cause, or the owner of the projectile, explosion, or hazard that caused
+  it (`SpellIsolation::FindSourceActor`), is on the player's side
+  (`EnemyRules::IsPlayerSide`: the player, its followers, and its summons).
+  Two sources report it, either may fire off the main-loop thread: a
+  `TESHitEvent` sink, which melee (ID 38628, before its `DamageObject`),
+  projectile impacts, and explosions send, and `DestructibleHook` for queued
+  destructible updates (`NoteDamage`). Each marks the object, a reference that
+  is not an actor and whose base has destruction data with health, for 5 s
+  (`kDamageMarkTime`), at most 32 at once.
+- **Capture.** A `TESDestructionStageChangedEvent` sink queues a marked object
+  whose stage rose, at most 64 between passes (`Local side moved object`). A
+  stand-in's replayed hit is not on the player's side, so the stages it causes
+  stay in that world. `DestructionSync` sends each queued object with its form
+  reference, unless it has none (created at run time), and its health:
+  `ExtraObjectHealth` as per mille of `DestructibleObjectData::health`, rounded
+  down but 1 while any is left, so a receiver passes every stage the object
+  passed (`DestructionStages::ReadHealth`, `Sent object destruction`).
+- **Apply.** On arrival, a destruction from a party member while the local
+  player is in the world and in a party resolves the reference. If it is
+  enabled, not deleted, has its 3D, and is above the health,
+  `DestructionStages::Apply` damages it through `DamageObject` (vfunc 0x42)
+  until its health is at most the target: half a per mille below the received
+  share of the local maximum, or 0 for 0. The engine enters the stages, swaps
+  the model, plays the stage's explosion and debris, and sends
+  `OnDestructionStageChanged`, as for the local player's damage. The second
+  argument is true, so a stage the member's world allowed is not refused by
+  the reference flag or a next stage's `kIgnoreExternalDamage`. A capping stage
+  (`kCapDamage`) stops one call at its threshold, so the call repeats, at most
+  16 times, and stops when one takes no health. The stage events it causes are
+  not queued. Each logs `Applied party object destruction` with the result
+  (`applied`, `reached`, `not destructible`, `not loaded`, `refused`); one from
+  a non-member, outside a party, or for a reference the local game lacks is
+  dropped with a debug line.
+- A share carries over modlists with other health values; with another stage
+  table the object stops at the same share, which may be another stage.
 
 ### Knockdowns
 
@@ -1212,6 +1265,23 @@ around it.
     nothing sets on a remote actor (checked by disassembly on 1.7.104 and
     1.5.97).
 
+23. [Destruction stages](#destruction-stages): the destructible damage function
+    (ID 14158) stores `ExtraObjectHealth`, then sends
+    `TESDestructionStageChangedEvent` `{NiPointer<TESObjectREFR> target @0,
+    uint32 oldStage @8, uint32 newStage @0xC}` once per call that raises the
+    stage, whatever the number of stages crossed, on the calling thread. It
+    enters a stage when the rounded-up percent of the health left is at most
+    the stage's `healthPercentage`, reaches 0 only when the damage covers the
+    whole health, returns at once for a disabled or deleted reference, one
+    without 3D (vfunc 0x70), zero damage, or no health left, and stops at a
+    `kCapDamage` stage. Without `ExtraObjectHealth` the health is
+    `DestructibleObjectData::health`. `DamageObject` (ID 19526, not overridden
+    by `Actor`) passes its second argument to it, where true skips the next
+    stage's `kIgnoreExternalDamage` stop, and itself skips a reference with
+    flag bit 23 unless it is true. Melee sends `TESHitEvent` (ID 38668) at ID
+    38628 + 0x79D, before its `DamageObject`; projectile impacts (ID 44207)
+    and explosions (ID 43849) send it too (checked by disassembly on 1.7.104).
+
 ## Acceptance criteria
 
 1. Bandits, draugr, and predators never detect, draw on, or attack a remote
@@ -1286,6 +1356,12 @@ around it.
     the animation mod, blended in and out with the pose; the viewer's actor
     blinks with the source, speaks over the mouth shapes while its player
     talks, and returns to its own face after the window.
+25. A party member whose swing, arrow, or spell moves a destructible object to
+    a new stage in its world moves the local copy to that stage while it is
+    loaded, also where the stand-in's replayed swing missed, and the object's
+    script reacts as to the local player; the local player's hits do the same
+    in the members' worlds. A stage only a stand-in's replay caused is not sent
+    back, and a destruction from a player outside the party changes nothing.
 
 ## Known limitations
 
@@ -1298,11 +1374,17 @@ around it.
   of a modded animation without its props, sounds, or contrails.
 - Weapon hits between the local player and a remote actor show nothing, not
   even impact sound or blood. A remote bow or crossbow draws and releases but
-  launches no arrow or bolt, so a member's arrows and bolts break nothing
-  ([Object damage](#object-damage)).
-- Where the source uses Precision, its world decides an object hit by the
-  weapon's collision, and other worlds by the stand-in's vanilla reach cast, so
-  a graze can break an object in one world only.
+  launches no arrow or bolt, so a member's arrows and bolts reach objects only
+  through its [destruction stages](#destruction-stages).
+- Each world decides a member's object hit on its own (with Precision, the
+  source's by the weapon's collision and the others by the stand-in's vanilla
+  reach cast), so a stand-in's replay can damage an object more or less than
+  the member did. A stage the member's world reaches follows on the others; a
+  stage only the replay reached, and health lost short of a stage, stay in
+  that world.
+- A destruction reaches only members whose copy of the object is loaded: one
+  that loads it later, or another space, keeps it as it was, and no stage is
+  sent again.
 - A member's actions advance a quest only where the object's script does not
   test the player: a trigger that compares its actor with `Game.GetPlayer()`,
   such as the web's `SpiderWebAnimationsSCRIPT`, ignores a stand-in. A member's

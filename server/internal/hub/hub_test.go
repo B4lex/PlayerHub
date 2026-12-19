@@ -348,6 +348,9 @@ func describe(m *pb.ServerMessage) string {
 		return s
 	case *pb.ServerMessage_Hit:
 		return describeHit(body.Hit)
+	case *pb.ServerMessage_ObjectDestruction:
+		d := body.ObjectDestruction
+		return fmt.Sprintf("destruction %x from %d health %d", d.Object.FormId, d.SessionId, d.Health)
 	case *pb.ServerMessage_Roster:
 		s := "roster"
 		for _, e := range body.Roster.Joined {

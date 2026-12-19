@@ -78,6 +78,9 @@ namespace Network
         // The server's rate limits keep this far above what a party deals; a full queue drops the oldest.
         constexpr std::size_t kMaximumPendingHits = 64;
         std::deque<ReceivedHit> pendingHits;
+        // Members' stage changes come at the server's relay rate; a full queue drops the oldest.
+        constexpr std::size_t kMaximumPendingObjectDestructions = 64;
+        std::deque<Multiplayer::ObjectDestruction> pendingObjectDestructions;
         // The game thread drains these every pass, but not during a loading screen: adjacent
         // states batches merge, and graph events beyond kMaximumPendingEnemyActions are dropped.
         constexpr std::size_t kMaximumPendingEnemyEvents = 1024;
@@ -308,6 +311,7 @@ namespace Network
             tradeEventsLost = false;
             pendingPartyEvents.clear();
             pendingHits.clear();
+            pendingObjectDestructions.clear();
             pendingEnemyEvents.clear();
             pendingEnemyActions = 0;
             enemyEventsLost = false;
@@ -761,6 +765,17 @@ namespace Network
             pendingHits.push_back(ReceivedHit{ .hit = std::move(a_hit), .received = received });
         }
 
+        void OnObjectDestruction(Multiplayer::ObjectDestruction&& a_destruction)
+        {
+            std::scoped_lock lock{ remoteChangesLock };
+            if (pendingObjectDestructions.size() >= kMaximumPendingObjectDestructions)
+            {
+                logs::warn("Dropped the oldest queued object destruction");
+                pendingObjectDestructions.pop_front();
+            }
+            pendingObjectDestructions.push_back(std::move(a_destruction));
+        }
+
         void OnRosterChange(Wire::RosterChange&& a_change)
         {
             logs::debug("Roster changed: joined={} left={}", a_change.joined.size(), a_change.left);
@@ -903,6 +918,10 @@ namespace Network
                     else if constexpr (std::is_same_v<T, Multiplayer::EnemyEvent>)
                     {
                         OnEnemyEvent(std::move(a_value));
+                    }
+                    else if constexpr (std::is_same_v<T, Multiplayer::ObjectDestruction>)
+                    {
+                        OnObjectDestruction(std::move(a_value));
                     }
                 },
                 std::move(a_message));
@@ -1329,6 +1348,14 @@ namespace Network
         }
     }
 
+    void PublishObjectDestruction(const Multiplayer::ObjectDestruction& a_destruction)
+    {
+        if (IsConnected())
+        {
+            Send(Wire::EncodeObjectDestruction(a_destruction));
+        }
+    }
+
     void PublishEnemyInfo(const Multiplayer::EnemyInfo& a_info)
     {
         if (IsConnected())
@@ -1595,6 +1622,10 @@ namespace Network
 
         changes.hits.assign(std::make_move_iterator(pendingHits.begin()), std::make_move_iterator(pendingHits.end()));
         pendingHits.clear();
+
+        changes.objectDestructions.assign(std::make_move_iterator(pendingObjectDestructions.begin()),
+            std::make_move_iterator(pendingObjectDestructions.end()));
+        pendingObjectDestructions.clear();
 
         changes.enemyEvents.assign(
             std::make_move_iterator(pendingEnemyEvents.begin()), std::make_move_iterator(pendingEnemyEvents.end()));

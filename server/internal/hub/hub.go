@@ -97,6 +97,8 @@ type member struct {
 	partyVitals      limit.TokenBucket
 	partySettings    limit.TokenBucket
 	partyEnvironment limit.TokenBucket
+	// The destruction stage changes this player relays to its party.
+	objectDestructions limit.TokenBucket
 
 	// The last hit sequence accepted from this client.
 	hitSequence uint32
@@ -506,6 +508,8 @@ func (h *Hub) HandleReceived(slot uint32, message *pb.ClientMessage, received ti
 		return h.setPartySettings(m, body.PartySettings)
 	case *pb.ClientMessage_PartyEnvironment:
 		return h.partyEnvironment(m, body.PartyEnvironment)
+	case *pb.ClientMessage_ObjectDestruction:
+		return h.objectDestruction(m, body.ObjectDestruction)
 	case *pb.ClientMessage_Hit:
 		return h.hit(m, body.Hit, received)
 	case *pb.ClientMessage_EnemyInfo:

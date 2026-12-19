@@ -107,19 +107,20 @@ write before render ([Remote actor](remote-actor.md#frame-order)).
 NameplateSync::Clear                      # an early return leaves no plates
 restore save eligibility after a save    # and the held actors' freeze, enemy stand-ins (shared-enemies.md#hold)
 DefaultLook::Refresh                    # re-resolve a changed [DefaultLook]
-ApplyNetworkChanges                       # the one drain; trade, party, hit, and enemy events queued
+ApplyNetworkChanges                       # the one drain; trade, party, hit, destruction, and enemy events queued
 ServePlayerDetails                        # the open player menu's level and place
 PlayCheckpoints                           # each peer's due checkpoints play
 ActorLifecycle::RefillSpawnAllowance
 PartySync::Sync(player or null)           # party events, overlay commands, timers; health with a player (party.md)
 EnvironmentSync::Sync(player or null)     # the leader's weather and hour out, a member's clock and sky in (party.md#shared-weather-and-time)
-if no player: DamageSync, EnemyPublisher, EnemyMirror without a player,
+if no player: DamageSync, DestructionSync, EnemyPublisher, EnemyMirror without a player,
               UnsyncedCells::UpdateLocal(nullptr), VoiceChatSync::UpdateLocal(nullptr, false), return
 YieldActivatedFurniture                   # queued local furniture activations
 OpenActivatedPlayerMenu                   # the latest activated remote actor's player menu
 inWorld = PresenceSync::SyncPresence
 VoiceChatSync::UpdateLocal(player, inWorld)   # heard only in the world; the player's lip sync
 DamageSync::Sync                          # hit targets, captured hits out, received hits applied (damage.md)
+DestructionSync::Sync                     # the local side's stage rises out, members' applied (remote-actor.md#destruction-stages)
 EnemyPublisher::Sync                      # a leader's scan, infos, states, and graph events (shared-enemies.md)
 if inWorld:
     ShapeshiftSync::ObserveLocalForm       # the local beast form, for the graph input hook

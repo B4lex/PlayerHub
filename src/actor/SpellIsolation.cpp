@@ -1,6 +1,7 @@
 #include "actor/SpellIsolation.h"
 #include "actor/ActorConstants.h"
 #include "actor/ActorRegistry.h"
+#include "actor/DestructionStages.h"
 #include "actor/EffectPresentation.h"
 #include "actor/GameplayPolicy.h"
 #include "actor/HeldActors.h"
@@ -413,6 +414,7 @@ namespace SpellIsolation
                 RE::TESObjectREFR* a_cause)
             {
                 PROFILE_HOOK(s_projectileProfile);
+                DestructionStages::NoteDamage(a_ref, a_cause);
                 if (const auto actor = GetRemoteSourceActor(a_cause))
                 {
                     if (a_ref && !a_ref->As<RE::Actor>() && GameplayPolicy::MayDamageObjects(actor.get()))

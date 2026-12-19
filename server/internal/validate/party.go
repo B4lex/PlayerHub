@@ -11,6 +11,8 @@ const (
 	MaximumPartyHealth  = 1000
 	// Whole health points; far above any modlist's player.
 	MaximumHealthPoints = 1_000_000
+	// ObjectDestruction.health is per mille.
+	MaximumObjectHealth = 1000
 )
 
 var ErrParty = errors.New("invalid party message")
@@ -31,6 +33,8 @@ func party(m *pb.ClientMessage) (bool, error) {
 			v.GetMaximumHealth() <= MaximumHealthPoints)
 	case *pb.ClientMessage_PartyEnvironment:
 		return true, checkParty(PartyEnvironment(body.PartyEnvironment))
+	case *pb.ClientMessage_ObjectDestruction:
+		return true, checkParty(ObjectDestruction(body.ObjectDestruction))
 	}
 	return false, nil
 }
@@ -47,6 +51,12 @@ func PartyEnvironment(e *pb.PartyEnvironment) bool {
 		return e.GetWeather() == nil && e.GetWeatherClass() == pb.WeatherClass_WEATHER_CLASS_NONE
 	}
 	return formRef(e.GetWorldspace()) && optionalFormRef(e.GetWeather())
+}
+
+// ObjectDestruction checks a member's object and its health; the server sets the session.
+func ObjectDestruction(d *pb.ObjectDestruction) bool {
+	return d.GetSessionId() == 0 && d.GetObject() != nil && formRef(d.GetObject()) &&
+		d.GetHealth() <= MaximumObjectHealth
 }
 
 func checkParty(ok bool) error {

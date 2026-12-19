@@ -2,6 +2,7 @@
 
 #include "protocol/AppearanceState.h"
 #include "protocol/ChatMessage.h"
+#include "protocol/DestructionState.h"
 #include "protocol/EffectState.h"
 #include "protocol/EnemyState.h"
 #include "protocol/EquipmentState.h"
@@ -71,6 +72,7 @@ namespace Network::Wire
     [[nodiscard]] std::string EncodeEnemyRemove(const Multiplayer::EnemyRemove& a_remove);
     [[nodiscard]] std::string EncodeEnemyStates(const Multiplayer::EnemyStates& a_states);
     [[nodiscard]] std::string EncodeEnemyActions(const Multiplayer::EnemyActions& a_actions);
+    [[nodiscard]] std::string EncodeObjectDestruction(const Multiplayer::ObjectDestruction& a_destruction);
 
     struct Welcome
     {
@@ -189,7 +191,7 @@ namespace Network::Wire
     using ServerMessage = std::variant<Welcome, ChatResult, Pong, PeerStates, PeerEnter, PeerContext, PeerLeave,
         AnimationAction, PeerAppearance, PeerEquipment, PeerEffects, Multiplayer::ChatMessage, RosterChange, RoleList,
         NearbyPlayersChange, Multiplayer::PlayerInspection, Multiplayer::TradeEvent, Multiplayer::PartyEvent,
-        Multiplayer::Hit, Multiplayer::EnemyEvent>;
+        Multiplayer::Hit, Multiplayer::EnemyEvent, Multiplayer::ObjectDestruction>;
 
     class Decoder
     {
