@@ -437,8 +437,8 @@ namespace Config
                 ID::kGameplayShowShoutEffectsComment);
 
             a_visitor.Comment(ID::kGameplayGroupParty);
-            a_visitor.Bool("CountPartyKills", ID::kGameplayCountPartyKills, a_settings.countPartyKills,
-                ID::kGameplayCountPartyKillsComment);
+            a_visitor.Bool("QuestingMode", ID::kGameplayQuestingMode, a_settings.questingMode,
+                ID::kGameplayQuestingModeComment);
 
             a_visitor.Comment(ID::kGameplayGroupIsolation);
 

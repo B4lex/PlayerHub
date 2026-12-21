@@ -8,7 +8,8 @@ Not run in game: [face](#face) blinks; the server's
 [reaction windows](#source-window) for staggers and kill moves (a paralysis
 knockdown has run); [knock isolation](#knockdowns); sending
 [destruction stages](#destruction-stages) from 1.7.104;
-[solid remote actors](#solid-remote-actors); [detection](#detection) of a
+[solid remote actors](#solid-remote-actors); [kill credit](#kill-credit);
+[detection](#detection) of a
 remote actor's movement and sneaking.
 
 ## Scope
@@ -472,6 +473,34 @@ the message is `ObjectDestruction` ([Network](network.md#party)).
   game lacks log a debug line.
 - A share carries over modlists with other health values; with another stage
   table the object stops at the same share, which may be another stage.
+
+### Kill credit
+
+Goal: a kill a remote player's stand-in makes in the local world counts for
+the local player's quests, since vanilla quests and statistics know one player
+and ignore a kill by anyone else. While `[Gameplay] QuestingMode` is on
+([Configuration](configuration.md#gameplay)), the `KillImpl` hook on
+`Character` passes the local player as the killer in place of a registered
+actor that is not a shared enemy's stand-in
+(`GameplayPolicy::GetCountedKiller`), whatever dealt the damage: a party
+member's hit on the leader's shared enemy
+([Damage](damage.md#shared-enemies)), its effects, or a native spell on a local
+hostile actor.
+
+- Skyrim credits followers the same way: the kill handler (ID 37896, SE 36872)
+  starts by replacing a killer that has `kPlayerTeammate` with the player, and
+  only then stores `myKiller`, sends the death and kill events and the story
+  manager's kill event, applies the player's perks on a death, and checks for a
+  murder. A stand-in's teammate flag is kept clear
+  ([Survival and AI policy](#survival-and-ai-policy)), so the hook does it.
+- Damage reaches the hook with its killer: `Actor::Kill` (ID 37316) stores the
+  attacker in `myKiller`, and the queued kill task (ID 36991) passes it to
+  `KillImpl` (both checked by disassembly on 1.7.104).
+- The handler lets only the player kill a protected actor (ID 37229), so a
+  member's killing blow on one passes that check too.
+- Only the death changes: the enemy's aggression, the hit events, and the
+  damage keep the stand-in as their source.
+- Logged as `Counted remote player's kill for the local player`.
 
 ### Knockdowns
 
@@ -1387,6 +1416,9 @@ around it.
     script reacts as to the local player; the local player's hits do the same
     in the members' worlds. A stage only a stand-in's replay caused is not sent
     back, and a destruction from a player outside the party changes nothing.
+26. With `[Gameplay] QuestingMode` on, an enemy a party member finishes in the
+    leader's world advances the leader's quests and kill statistics as the
+    leader's own kill would; with it off, the kill is the stand-in's.
 
 ## Known limitations
 
@@ -1423,6 +1455,10 @@ around it.
   clutter, so a party member or a shared enemy stand-in can change the local
   world. An actor turned solid while overlapping a body collides with it only
   once they separate.
+- A member's kill that Skyrim counts as a murder is the local player's murder
+  while questing mode is on ([Kill credit](#kill-credit)). A kill whose
+  stand-in is gone by then, such as by a burn that outlasts it, counts for
+  nobody.
 - Skeleton (bone) bodies are not isolated: local spells, melee, traps that test
   them, and the crosshair still find the actor. Isolating them would need the
   bit on every bone body, reapplied after a 3D rebuild and restored on death.

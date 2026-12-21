@@ -16,6 +16,7 @@ namespace GameplayPolicy
         // Each flag stands alone, so relaxed order is enough.
         std::atomic_bool s_showSpellEffects{ kDefaults.showSpellEffects };
         std::atomic_bool s_showShoutEffects{ kDefaults.showShoutEffects };
+        std::atomic_bool s_questingMode{ kDefaults.questingMode };
 
         std::optional<std::uint64_t> s_configRevision;
         std::optional<Config::GameplaySettings> s_applied;
@@ -47,8 +48,9 @@ namespace GameplayPolicy
         s_applied = settings;
         Store(s_showSpellEffects, settings.showSpellEffects);
         Store(s_showShoutEffects, settings.showShoutEffects);
-        logs::debug("Gameplay policy: showSpellEffects={} showShoutEffects={}", settings.showSpellEffects,
-            settings.showShoutEffects);
+        Store(s_questingMode, settings.questingMode);
+        logs::debug("Gameplay policy: showSpellEffects={} showShoutEffects={} questingMode={}",
+            settings.showSpellEffects, settings.showShoutEffects, settings.questingMode);
     }
 
     bool ShowsSpellEffects(bool a_partyMember)
@@ -64,6 +66,21 @@ namespace GameplayPolicy
     bool ShowsShoutEffects(const RE::Actor* a_actor)
     {
         return Load(s_showShoutEffects) || ActorRegistry::IsPartyMember(a_actor) || ActorRegistry::IsEnemy(a_actor);
+    }
+
+    bool IsQuestingMode()
+    {
+        return Load(s_questingMode);
+    }
+
+    RE::Actor* GetCountedKiller(RE::Actor* a_killer)
+    {
+        if (!IsQuestingMode() || !ActorRegistry::IsRegistered(a_killer) || ActorRegistry::IsEnemy(a_killer))
+        {
+            return a_killer;
+        }
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        return player ? player : a_killer;
     }
 
     bool IsHealEffect(const RE::EffectSetting& a_effect)

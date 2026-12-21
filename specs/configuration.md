@@ -304,8 +304,8 @@ buttons in the game's language.
 ### `[Gameplay]`
 
 How other players' actions show, in the Effects group (`ShowSpellEffects`,
-`ShowShoutEffects`); what a party leader's world counts in this one, in the
-Party group (`ID::kGameplayGroupParty`, `CountPartyKills`); the Isolation
+`ShowShoutEffects`); what the party does for this world's quests, in the
+Party group (`ID::kGameplayGroupParty`, `QuestingMode`); the Isolation
 group (`ID::kGameplayGroupIsolation`) holds the unsynced locations button
 below. Each Effects setting applies to what this client shows of remote
 players outside its party; a party member's spells and shouts,
@@ -323,7 +323,7 @@ and collision follows membership ([Party](party.md#collision)).
 | --- | --- | --- |
 | `ShowSpellEffects` | Remote hands may hold the receiver's own spell, and remote staves cast the receiver's own enchantment ([Combat presentation](combat-presentation.md#staves)), whose fire shows natively; off, every hand holds or casts a stand-in, which shows the cast and the spell's look in hand only ([Combat presentation](combat-presentation.md#spells)). It also governs the lasting effects shown on remote players from their active effects ([Combat presentation](combat-presentation.md#active-effects)) | `true` |
 | `ShowShoutEffects` | Remote shouts and powers fire their spells; off, a shout still charges, speaks its words, and plays its release, without its breath, wave, projectile, or self effects, and a power casts nothing ([Combat presentation](combat-presentation.md#shout-and-power-receiver)) | `true` |
-| `CountPartyKills` | As a party member sharing its leader's enemies, this world's own copy of an enemy that dies in the leader's world dies too, where its stand-in fell, killed by the local player, so quests and cleared locations count it; off, the copies return alive after the party ([Shared enemies](shared-enemies.md#local-kills)) | `true` |
+| `QuestingMode` | The party's kills count for this world's quests and cleared locations. A kill by a remote player's stand-in in this world, such as a member's on the leader's enemy, is the local player's ([Remote actor](remote-actor.md#kill-credit)). As a party member sharing its leader's enemies, this world's own copy of an enemy that dies in the leader's world dies too, where its stand-in fell, killed by the local player ([Shared enemies](shared-enemies.md#local-kills)). Off, a stand-in's kill stays its own and the copies return alive after the party | `true` |
 
 The page ends with a button that opens the
 [unsynced locations](sync-pipeline.md#unsynced-locations)
@@ -380,7 +380,7 @@ revision before the snapshot never misses a change.
 | --- | --- | --- |
 | `ActorLifecycle` | main loop | reading `SpawnsPerSecond` once per pass in `RefillSpawnAllowance` |
 | `RemoteLights` | main loop | reading `LightsLimit` in the first pass after the revision changes |
-| `GameplayPolicy` | main loop | reading `[Gameplay]` first in `SyncCoordinator::OnFrame` after the revision changes, into atomics the spell hooks read on any thread |
+| `GameplayPolicy` | main loop | reading `[Gameplay]` first in `SyncCoordinator::OnFrame` after the revision changes, into atomics the spell and kill hooks read on any thread |
 | `EquipmentSync` hands | main loop | resolving a remote actor's hands again when whether its spells show (`ShowSpellEffects`, or its party membership) differs from the value they were resolved with |
 | `DefaultLook` | main loop | `Refresh`, first in `SyncCoordinator::OnFrame`, resolving every item again when `[DefaultLook]` differs |
 | `EquipmentSync` | main loop | the next capture selecting from the new outfit and publishing a new revision |

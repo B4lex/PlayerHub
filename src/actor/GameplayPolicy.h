@@ -27,6 +27,12 @@ namespace GameplayPolicy
     [[nodiscard]] bool ShowsSpellEffects(const RE::Actor* a_actor);
     [[nodiscard]] bool ShowsShoutEffects(const RE::Actor* a_actor);
 
+    // Whether what the party does counts for this world's quests ([Gameplay] QuestingMode).
+    [[nodiscard]] bool IsQuestingMode();
+    // The killer the local world counts a kill for: in questing mode, the local player in place
+    // of a remote player's stand-in.
+    [[nodiscard]] RE::Actor* GetCountedKiller(RE::Actor* a_killer);
+
     // An effect that restores health: a beneficial value modifier on health.
     [[nodiscard]] bool IsHealEffect(const RE::EffectSetting& a_effect);
     // A spell, staff, or scroll with a heal effect and no hostile or detrimental one.

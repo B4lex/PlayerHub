@@ -2,6 +2,7 @@
 #include "actor/ActorConstants.h"
 #include "actor/ActorHealth.h"
 #include "actor/ActorRegistry.h"
+#include "actor/GameplayPolicy.h"
 #include "actor/HeldActors.h"
 #include "actor/HitCapture.h"
 #include "runtime/CodeDetour.h"
@@ -364,7 +365,16 @@ namespace SurvivalPolicy
                     return;
                 }
 
-                PROFILE_HOOK_ORIGINAL(_original(a_actor, a_attacker, a_damage, a_sendEvent, a_ragdollInstant));
+                // The kill handler (ID 37896, SE 36872) puts the player in a teammate's place the same
+                // way before anything reads the killer: the death event, kill statistics, the quest kill
+                // event, and the murder check. A stand-in's teammate flag is kept clear.
+                auto* killer = GameplayPolicy::GetCountedKiller(a_attacker);
+                if (killer != a_attacker)
+                {
+                    logs::debug("Counted remote player's kill for the local player: actor={:08X} attacker={:08X}",
+                        a_actor->GetFormID(), a_attacker->GetFormID());
+                }
+                PROFILE_HOOK_ORIGINAL(_original(a_actor, killer, a_damage, a_sendEvent, a_ragdollInstant));
             }
 
             static inline REL::Relocation<decltype(Thunk)> _original;

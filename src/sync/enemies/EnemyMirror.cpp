@@ -4,11 +4,11 @@
 #include "actor/ActorRegistry.h"
 #include "actor/EnemyHUD.h"
 #include "actor/EnemyRules.h"
+#include "actor/GameplayPolicy.h"
 #include "actor/HeldActors.h"
 #include "actor/LocalPlacement.h"
 #include "actor/RagdollTransfer.h"
 #include "actor/SharedActorList.h"
-#include "config/PluginConfig.h"
 #include "forms/FormLookup.h"
 #include "protocol/EnemyState.h"
 #include "runtime/FrameTime.h"
@@ -57,7 +57,7 @@ namespace EnemyMirror
         // the corpse was thrown by character controllers.
         constexpr std::uint32_t kPlacementPasses = 2;
 
-        // The member's own copy of a leader's enemy, which dies with it under [Gameplay] CountPartyKills.
+        // The member's own copy of a leader's enemy, which dies with it under [Gameplay] QuestingMode.
         enum class LocalDeath : std::uint8_t
         {
             kWaiting,
@@ -640,11 +640,6 @@ namespace EnemyMirror
             }
         }
 
-        bool CountsPartyKills()
-        {
-            return Config::Get()->gameplay.countPartyKills;
-        }
-
         // The leader's world decides who fights: a stand-in counts as fighting the local player
         // while its enemy is in combat there, with the leader or any member.
         void PublishFighting()
@@ -891,7 +886,7 @@ namespace EnemyMirror
             PROFILE_FUNCTION();
             const auto before = HeldActors::Count();
             HeldActors::Refresh();
-            if (CountsPartyKills())
+            if (GameplayPolicy::IsQuestingMode())
             {
                 std::erase_if(s_pendingKills, [](const Multiplayer::FormReference& a_reference) {
                     return StartLocalKill(a_reference, 0, 0) != KillResult::kNotLoaded;
@@ -1082,7 +1077,7 @@ namespace EnemyMirror
                 }
                 if (!counts)
                 {
-                    counts = CountsPartyKills();
+                    counts = GameplayPolicy::IsQuestingMode();
                 }
                 TakeDeath(id, enemy, *counts, false);
             }

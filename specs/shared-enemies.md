@@ -49,8 +49,8 @@ enemies only while its leader turns it on ([Sharing](#sharing)).
 
 Goal: party members near their leader see and fight the same enemies as the
 leader, each hit counting once in the leader's world, while each member's own
-world stays as it was once the party ends, except that, while the member
-counts party kills, the copies of the enemies the leader's world killed are
+world stays as it was once the party ends, except that, while the member is
+in questing mode, the copies of the enemies the leader's world killed are
 dead there too, where those enemies fell ([Local kills](#local-kills)).
 
 Non-goals:
@@ -634,7 +634,7 @@ game (`FormLookup::ResolveFormID`; 0 when it lacks the plugin), and drives
 
 ### Local kills
 
-While `[Gameplay] CountPartyKills` is on ([Configuration](configuration.md#gameplay)),
+While `[Gameplay] QuestingMode` is on ([Configuration](configuration.md#gameplay)),
 a leader's enemy that dies also dies in the member's world, so the member's
 quests that need it dead and its locations to clear count the kill:
 
@@ -819,7 +819,9 @@ All hits judge in the attacker's world and apply in the victim's, through
   maximum health in the member's world. The member keeps its weapon skill XP.
   The leader applies it to the real enemy with the member's stand-in as the
   aggressor (`HitApplication::ApplyToEnemy`), measured by the enemy's maximum
-  health, so the enemy staggers, aggroes the member's stand-in, and may die.
+  health, so the enemy staggers, aggroes the member's stand-in, and may die,
+  a kill that counts as the leader's in the leader's questing mode
+  ([Remote actor](remote-actor.md#kill-credit)).
   The member drops its hits while the leader is paused; the leader drops
   those older than 1 s (`kEnemyHitMaximumAge`), which waited out its pause or
   a stall.
@@ -1021,7 +1023,7 @@ land as hits; replay drops paired events ([Replay](#replay)).
     with its own actors as outside a party; turning it off during a fight
     removes the stand-ins and returns the member's own actors at once, and
     turning it on again shares the leader's enemies anew.
-14. With `[Gameplay] CountPartyKills` on, an enemy that dies in the leader's
+14. With `[Gameplay] QuestingMode` on, an enemy that dies in the leader's
     world, by anyone's hand, or an actor the leader's side killed that was
     never hostile, such as Arvel the Swift with the Golden Claw, also dies in the member's world where its
     stand-in fell: the member's own corpse lies there with its own inventory
