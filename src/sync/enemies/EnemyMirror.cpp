@@ -528,21 +528,36 @@ namespace EnemyMirror
             });
         }
 
+        // The copy is held and the stand-in shown in the same pass.
+        void CompleteHandoff(EnemyID a_id, Enemy& a_enemy, const char* a_reason)
+        {
+            const auto handle = std::exchange(a_enemy.shownCopy, {});
+            const auto actor = handle.get();
+            if (actor && !IsWokenCopy(handle))
+            {
+                HeldActors::Hold(*actor, "leader roster");
+                HeldActors::Conceal(*actor, "stand-in shown");
+            }
+            EnemyCopy::SetHidden(a_enemy.copy, false);
+            logs::debug("Enemy stand-in took its copy's place: enemy={:08X} actor={:08X} waited={:.2f} reason={}",
+                a_id, actor ? actor->GetFormID() : 0, a_enemy.handoffElapsed, a_reason);
+        }
+
         // At the first pass that finds the leader's enemy dead, and again on each hold scan while its
         // copy is not loaded.
-        void TakeDeath(EnemyID a_id, Enemy& a_enemy, bool a_counts, bool a_retry)
+        void TakeDeath(EnemyID a_id, Enemy& a_enemy, bool a_counts)
         {
             if (!IsDeadForLeader(a_enemy.copy))
             {
                 a_enemy.deathSeen = false;
                 return;
             }
-            const bool first = !a_enemy.deathSeen;
-            if (!first && !a_retry)
+            const bool first = !std::exchange(a_enemy.deathSeen, true);
+            // The copy dies from the hold, so a stand-in still hidden shows until it takes over.
+            if (first && a_enemy.shownCopy)
             {
-                return;
+                CompleteHandoff(a_id, a_enemy, "enemy died");
             }
-            a_enemy.deathSeen = true;
             if (a_enemy.localDeath != LocalDeath::kWaiting)
             {
                 return;
@@ -601,21 +616,6 @@ namespace EnemyMirror
             EnemyCopy::SetHidden(a_enemy.copy, true);
             logs::debug("Enemy stand-in waits hidden for its copy's place: enemy={:08X} actor={:08X}", a_id,
                 actor->GetFormID());
-        }
-
-        // The copy is held and the stand-in shown in the same pass.
-        void CompleteHandoff(EnemyID a_id, Enemy& a_enemy, const char* a_reason)
-        {
-            const auto handle = std::exchange(a_enemy.shownCopy, {});
-            const auto actor = handle.get();
-            if (actor && !IsWokenCopy(handle))
-            {
-                HeldActors::Hold(*actor, "leader roster");
-                HeldActors::Conceal(*actor, "stand-in shown");
-            }
-            EnemyCopy::SetHidden(a_enemy.copy, false);
-            logs::debug("Enemy stand-in took its copy's place: enemy={:08X} actor={:08X} waited={:.2f} reason={}",
-                a_id, actor ? actor->GetFormID() : 0, a_enemy.handoffElapsed, a_reason);
         }
 
         // After the stand-in's sync this pass.
@@ -893,7 +893,7 @@ namespace EnemyMirror
                 });
                 for (auto& [id, enemy] : s_enemies)
                 {
-                    TakeDeath(id, enemy, true, true);
+                    TakeDeath(id, enemy, true);
                 }
             }
             if (auto* lists = RE::ProcessLists::GetSingleton())
@@ -1070,16 +1070,11 @@ namespace EnemyMirror
             // Before the stand-in's own sync, which would kill the stand-in this pass.
             if (enemy.deathSeen != IsDeadForLeader(enemy.copy))
             {
-                // The copy dies from the hold, so a stand-in still hidden shows until it takes over.
-                if (enemy.shownCopy)
-                {
-                    CompleteHandoff(id, enemy, "enemy died");
-                }
                 if (!counts)
                 {
                     counts = GameplayPolicy::IsQuestingMode();
                 }
-                TakeDeath(id, enemy, *counts, false);
+                TakeDeath(id, enemy, *counts);
             }
             const bool hadStandIn = enemy.copy.actor.has_value();
             enemy.copy.deathDeferred = enemy.killWaiting;

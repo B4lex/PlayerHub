@@ -823,8 +823,8 @@ All hits judge in the attacker's world and apply in the victim's, through
   a kill that counts as the leader's in the leader's questing mode
   ([Remote actor](remote-actor.md#kill-credit)).
   The member drops its hits while the leader is paused; the leader drops
-  those older than 1 s (`kEnemyHitMaximumAge`), which waited out its pause or
-  a stall.
+  those that waited out its pause or a stall
+  ([Damage](damage.md#application)).
 - **Enemy on member:** in the leader's world a shared enemy fights a party
   member's stand-in (`CombatIsolation`'s one exception; the leader's
   followers and other local actors stay isolated from it). It judges the
@@ -836,7 +836,10 @@ All hits judge in the attacker's world and apply in the victim's, through
   arrows, and spell effects on the stand-in are captured with
   `attacker_enemy_id` and basis `ATTACKER_BASE_HIT`, whatever friendly fire
   says. The member applies them with the enemy's stand-in as the aggressor,
-  with its own armor, block at the hit's time, resistances, and perks.
+  with its own armor, block at the hit's time, resistances, and perks. The
+  leader's enemies keep hitting the stand-in of a member whose game is paused;
+  the member drops those hits when it resumes
+  ([Damage](damage.md#application)).
 - **Unit:** `ATTACKER_BASE_HIT` is `DamageScale::GetBaseHit` at the enemy's
   `EnemyInfo.level`, a tenth of the [reference health](damage.md#units) at
   that level, on both sides. The leader's world sets the damage, not the

@@ -297,10 +297,13 @@ hit.
 `DamageSync` applies each received hit on the game thread, from the attacker's
 stand-in; a hit from someone who is not a member, one other than a heal while
 friendly fire is off, or one without a spawned stand-in is dropped with a debug
-line. `HitApplication::Apply` drops it while the player is dead, the game is
-paused by a menu, or the player is [down](#down). Otherwise it converts it, and
-for any kind but `SPELL` and `HEAL` decides block and runs the native hit;
-every kind then applies its effects:
+line, and so is any hit, also on or by a shared enemy, whose estimated time
+(below) is more than 1 s ago (`kHitMaximumAge`): hits received while the game
+is paused or stalls queue in `ServerClient`, and would otherwise all land in the
+first pass after it. `HitApplication::Apply` drops it while the player is dead,
+the game is paused by a menu, or the player is [down](#down). Otherwise it
+converts it, and for any kind but `SPELL` and `HEAL` decides block and runs the
+native hit; every kind then applies its effects:
 
 - Block: the player's block at the hit's estimated time — its receipt less the
   server's `age_ms` and half the client's measured round trip — from a history

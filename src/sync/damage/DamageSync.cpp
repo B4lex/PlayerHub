@@ -37,9 +37,9 @@ namespace DamageSync
         // How long a sent hit waits for the member's lower health, which returns through the
         // server, to point the enemy meter at its stand-in.
         constexpr float kMeterHitSeconds = 2.0F;
-        // A member's hit on a shared enemy older than this is dropped: it waited out the leader's
-        // pause or a stall, and the fight has moved on.
-        constexpr std::chrono::seconds kEnemyHitMaximumAge{ 1 };
+        // A received hit older than this is dropped. Hits queue while this game is paused or stalls,
+        // and the first pass after it would land them all at once.
+        constexpr std::chrono::seconds kHitMaximumAge{ 1 };
 
         struct MeterHit
         {
@@ -247,53 +247,61 @@ namespace DamageSync
         }
 
         // A shared enemy's hit on the local player, from the leader's world.
-        void ApplyEnemyHit(RE::PlayerCharacter& a_player, const Network::ReceivedHit& a_received, bool a_inParty)
+        void ApplyEnemyHit(RE::PlayerCharacter& a_player, const Multiplayer::Hit& a_hit,
+            HitApplication::Clock::time_point a_hitTime, bool a_inParty)
         {
-            const auto& hit = a_received.hit;
-            const auto attacker = a_inParty ? EnemyMirror::FindAttacker(hit.attackerEnemy) : std::nullopt;
+            const auto attacker = a_inParty ? EnemyMirror::FindAttacker(a_hit.attackerEnemy) : std::nullopt;
             if (!attacker)
             {
-                logs::debug("Dropped enemy hit {}: attackerEnemy={:08X} inParty={} standIn=false", hit.sequence,
-                    hit.attackerEnemy, a_inParty);
+                logs::debug("Dropped enemy hit {}: attackerEnemy={:08X} inParty={} standIn=false", a_hit.sequence,
+                    a_hit.attackerEnemy, a_inParty);
                 return;
             }
-            HitApplication::Apply(a_player, *attacker->standIn, hit, EstimateHitTime(a_received),
-                DamageScale::GetBaseHit(attacker->level));
+            HitApplication::Apply(
+                a_player, *attacker->standIn, a_hit, a_hitTime, DamageScale::GetBaseHit(attacker->level));
         }
 
         // A member's hit on one of the local leader's shared enemies.
         void ApplyHitOnEnemy(
-            Peers& a_peers, const Multiplayer::PartyState& a_party, const Network::ReceivedHit& a_received, bool a_inParty)
+            Peers& a_peers, const Multiplayer::PartyState& a_party, const Multiplayer::Hit& a_hit, bool a_inParty)
         {
-            const auto& hit = a_received.hit;
-            const auto age = HitApplication::Clock::now() - EstimateHitTime(a_received);
-            const auto enemy = a_inParty ? EnemyPublisher::FindEnemy(hit.targetEnemy) : RE::NiPointer<RE::Actor>{};
-            const auto* member = FindMember(a_party, hit.session);
+            const auto enemy = a_inParty ? EnemyPublisher::FindEnemy(a_hit.targetEnemy) : RE::NiPointer<RE::Actor>{};
+            const auto* member = FindMember(a_party, a_hit.session);
             auto* standIn = member ? FindStandIn(a_peers, member->player.playerID) : nullptr;
-            if (!enemy || !standIn || age > kEnemyHitMaximumAge)
+            if (!enemy || !standIn)
             {
-                logs::debug("Dropped member hit {} on enemy {:08X} from {}: enemy={} standIn={} age={}ms",
-                    hit.sequence, hit.targetEnemy, static_cast<unsigned long long>(hit.session), enemy != nullptr,
-                    standIn != nullptr, std::chrono::duration_cast<std::chrono::milliseconds>(age).count());
+                logs::debug("Dropped member hit {} on enemy {:08X} from {}: enemy={} standIn={}", a_hit.sequence,
+                    a_hit.targetEnemy, static_cast<unsigned long long>(a_hit.session), enemy != nullptr,
+                    standIn != nullptr);
                 return;
             }
-            HitApplication::ApplyToEnemy(*enemy, *standIn, hit);
+            HitApplication::ApplyToEnemy(*enemy, *standIn, a_hit);
         }
 
         void ApplyReceived(Peers& a_peers, RE::PlayerCharacter& a_player, const Multiplayer::PartyState& a_party,
             bool a_inParty, bool a_friendlyFire)
         {
+            const auto now = HitApplication::Clock::now();
             for (const auto& received : s_received)
             {
                 const auto& hit = received.hit;
+                const auto hitTime = EstimateHitTime(received);
+                if (const auto age = now - hitTime; age > kHitMaximumAge)
+                {
+                    logs::debug("Dropped old hit {} from {}: age={}ms attackerEnemy={:08X} targetEnemy={:08X}",
+                        hit.sequence, static_cast<unsigned long long>(hit.session),
+                        std::chrono::duration_cast<std::chrono::milliseconds>(age).count(), hit.attackerEnemy,
+                        hit.targetEnemy);
+                    continue;
+                }
                 if (hit.attackerEnemy != 0)
                 {
-                    ApplyEnemyHit(a_player, received, a_inParty);
+                    ApplyEnemyHit(a_player, hit, hitTime, a_inParty);
                     continue;
                 }
                 if (hit.targetEnemy != 0)
                 {
-                    ApplyHitOnEnemy(a_peers, a_party, received, a_inParty);
+                    ApplyHitOnEnemy(a_peers, a_party, hit, a_inParty);
                     continue;
                 }
                 const auto* member = FindMember(a_party, hit.session);
@@ -306,8 +314,8 @@ namespace DamageSync
                         standIn != nullptr);
                     continue;
                 }
-                HitApplication::Apply(a_player, *standIn, hit, EstimateHitTime(received),
-                    DamageScale::GetReferenceHealth(a_player.GetLevel()));
+                HitApplication::Apply(
+                    a_player, *standIn, hit, hitTime, DamageScale::GetReferenceHealth(a_player.GetLevel()));
             }
             s_received.clear();
         }

@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -270,10 +271,30 @@ func TestStatesAreLatestWinsAndActionsKeepOrder(t *testing.T) {
 	f.send(p[0], enemyStatesAt(1, 3, 70, 0x100))
 	expect(t, f.enemyLines(p[1]), "enemy actions after 1 100:attackStart",
 		"enemy actions after 2 100:attackRelease,Bow Release", "enemy states 3 100")
-	// Batches naming an enemy outside the roster are dropped.
-	f.send(p[0], enemyStatesAt(1, 4, 70, 0x100, 0x999))
-	f.send(p[0], enemyActions(1, 4, 0x999, "attackStart"))
-	expect(t, f.enemyLines(p[1]))
+}
+
+func TestAnUnknownEnemyDoesNotHoldBackTheOthers(t *testing.T) {
+	f, p, _ := enemyParty(t, DefaultEnemies(), 0, 100)
+	f.hub.UpdateInterest()
+	f.drain(p...)
+	for range enemyMessageBurst {
+		f.send(p[0], enemyInfo(1, 0x100))
+	}
+	if err := f.hub.Handle(p[0], enemyInfo(1, 0x999)); !errors.Is(err, ErrRateLimited) {
+		t.Fatalf("info past the burst: %v, want %v", err, ErrRateLimited)
+	}
+	f.drain(p...)
+	f.send(p[0], enemyStatesAt(1, 1, 70, 0x999, 0x100))
+	both := enemyActions(1, 1, 0x999, "attackStart")
+	batch := both.GetEnemyActions()
+	batch.Enemies = append(batch.Enemies, &pb.EnemyGraphEvents{Id: 0x100, Events: []string{"attackStop"}})
+	f.send(p[0], both)
+	expect(t, f.enemyLines(p[1]), "enemy states 1 100", "enemy actions after 1 100:attackStop")
+	// A batch of unknown enemies alone neither reaches a member nor replaces a queued one.
+	f.send(p[0], enemyStatesAt(1, 2, 80, 0x100))
+	f.send(p[0], enemyStatesAt(1, 3, 80, 0x999))
+	f.send(p[0], enemyActions(1, 3, 0x999, "attackStart"))
+	expect(t, f.enemyLines(p[1]), "enemy states 2 100")
 }
 
 func TestRemovalIsRelayedAndForgotten(t *testing.T) {

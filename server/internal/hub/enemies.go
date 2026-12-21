@@ -3,6 +3,7 @@ package hub
 import (
 	"errors"
 	"math"
+	"slices"
 	"time"
 
 	"playerhub/server/internal/delivery"
@@ -241,8 +242,14 @@ func (h *Hub) enemyRemove(m *member, remove *pb.EnemyRemove) error {
 	return nil
 }
 
-// enemyStates relays a batch latest-wins and keeps each enemy's position for hit reach. A batch
-// naming an enemy the roster does not hold is dropped.
+// knownEnemies takes the enemies the roster does not hold out of a batch, so one whose EnemyInfo was
+// refused does not hold back the others.
+func knownEnemies[E interface{ GetId() uint32 }](leader *member, batch []E) []E {
+	return slices.DeleteFunc(batch, func(e E) bool { return leader.enemies[e.GetId()] == nil })
+}
+
+// enemyStates relays a batch latest-wins and keeps each enemy's position for hit reach. One left
+// without enemies is dropped, so it does not replace a queued batch.
 func (h *Hub) enemyStates(m *member, states *pb.EnemyStates) error {
 	if !m.enemyStateBatches.Allow(h.opts.Clock.Now(), enemyBatchesPerSecond, enemyBatchBurst) {
 		return ErrRateLimited
@@ -250,8 +257,8 @@ func (h *Hub) enemyStates(m *member, states *pb.EnemyStates) error {
 	if !m.leadsEnemies(states.GetEpoch()) {
 		return nil
 	}
-	for _, state := range states.GetEnemies() {
-		if _, known := m.enemies[state.GetId()]; !known {
+	if len(states.Enemies) != 0 {
+		if states.Enemies = knownEnemies(m, states.Enemies); len(states.Enemies) == 0 {
 			return nil
 		}
 	}
@@ -266,7 +273,7 @@ func (h *Hub) enemyStates(m *member, states *pb.EnemyStates) error {
 	return nil
 }
 
-// enemyActions relays a batch in order. One naming an enemy the roster does not hold is dropped.
+// enemyActions relays a batch in order. One left without enemies is dropped.
 func (h *Hub) enemyActions(m *member, actions *pb.EnemyActions) error {
 	if !m.enemyActionBatches.Allow(h.opts.Clock.Now(), enemyBatchesPerSecond, enemyBatchBurst) {
 		return ErrRateLimited
@@ -274,10 +281,8 @@ func (h *Hub) enemyActions(m *member, actions *pb.EnemyActions) error {
 	if !m.leadsEnemies(actions.GetEpoch()) {
 		return nil
 	}
-	for _, e := range actions.GetEnemies() {
-		if _, known := m.enemies[e.GetId()]; !known {
-			return nil
-		}
+	if actions.Enemies = knownEnemies(m, actions.Enemies); len(actions.Enemies) == 0 {
+		return nil
 	}
 	h.relayEnemies(m, wire.Marshal(&pb.ServerMessage{Message: &pb.ServerMessage_EnemyActions{
 		EnemyActions: actions}}), false)
