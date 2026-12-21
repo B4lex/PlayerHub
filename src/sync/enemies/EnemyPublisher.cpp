@@ -11,7 +11,6 @@
 #include "runtime/GameThread.h"
 #include "runtime/PluginTime.h"
 #include "runtime/Profiling.h"
-#include "sync/chat/ChatRoster.h"
 #include "sync/combat/CombatSync.h"
 #include "sync/effects/EffectSync.h"
 #include "sync/equipment/EquipmentSync.h"
@@ -86,9 +85,6 @@ namespace EnemyPublisher
         float s_statesElapsed = 0.0F;
         float s_effectsElapsed = 0.0F;
         float s_effectsSends = kEffectsSendBurst;
-        std::uint64_t s_sequence = 0;
-        // The latest states batch of the epoch, which graph events follow; 0 before the first.
-        std::uint64_t s_statesSequence = 0;
         bool s_sharing = false;
         bool s_paused = false;
         std::chrono::steady_clock::time_point s_pausedSentAt{};
@@ -237,7 +233,6 @@ namespace EnemyPublisher
             s_statesElapsed = 0.0F;
             s_effectsElapsed = 0.0F;
             s_effectsSends = kEffectsSendBurst;
-            s_statesSequence = 0;
             s_sharing = false;
             s_paused = false;
             s_overLimit = 0;
@@ -600,8 +595,7 @@ namespace EnemyPublisher
                 | EnemyFlags::MakeShoutWords(voice.words);
         }
 
-        Multiplayer::EnemyState SampleState(const Tracked& a_tracked, RE::Actor& a_actor, RE::PlayerCharacter& a_player,
-            Multiplayer::SessionID a_localSession)
+        Multiplayer::EnemyState SampleState(const Tracked& a_tracked, RE::Actor& a_actor)
         {
             const auto position = a_actor.GetPosition();
             std::uint32_t flags = 0;
@@ -632,10 +626,6 @@ namespace EnemyPublisher
             flags |= SampleCastFlags(a_actor);
             Multiplayer::FormReference shout;
             flags |= SampleShout(a_actor, shout);
-            const auto target = a_actor.GetActorRuntimeData().currentCombatTarget.get();
-            const auto targetSession = !target ? 0
-                : target.get() == &a_player    ? a_localSession
-                                               : HitCapture::FindSession(*target);
             return Multiplayer::EnemyState{ .id = a_tracked.info.id,
                 .x = position.x,
                 .y = position.y,
@@ -643,17 +633,16 @@ namespace EnemyPublisher
                 .heading = a_actor.GetAngleZ(),
                 .health = ActorHealth::ReadPerMille(a_actor),
                 .flags = flags,
-                .target = targetSession,
                 .shout = std::move(shout) };
         }
 
         // Fighting and moving enemies go in every batch; the rest at the idle interval, unless their
-        // health, flags, target, or shout changed.
+        // health, flags, or shout changed.
         bool IsDue(const Tracked& a_tracked, const Multiplayer::EnemyState& a_state, RE::Actor& a_actor)
         {
             const auto& sent = a_tracked.sent;
             if (!sent || a_tracked.sinceSent >= kIdleIntervalSeconds || sent->health != a_state.health
-                || sent->flags != a_state.flags || sent->target != a_state.target || sent->shout != a_state.shout)
+                || sent->flags != a_state.flags || sent->shout != a_state.shout)
             {
                 return true;
             }
@@ -710,25 +699,16 @@ namespace EnemyPublisher
         void BeginStates(bool a_paused)
         {
             s_states.epoch = s_epoch;
-            s_states.sequence = s_sequence + 1;
             s_states.sampleTime = GetSampleTime();
             s_states.paused = a_paused;
             s_states.enemies.clear();
         }
 
-        void SendStates()
-        {
-            s_sequence = s_states.sequence;
-            s_statesSequence = s_sequence;
-            Network::PublishEnemyStates(s_states);
-        }
-
         // a_all sends every enemy, as after a pause.
-        void PublishStates(RE::PlayerCharacter& a_player, float a_elapsed, bool a_all)
+        void PublishStates(float a_elapsed, bool a_all)
         {
             PROFILE_FUNCTION();
             BeginStates(false);
-            const auto localSession = ChatRoster::GetLocalSession();
             for (auto& tracked : s_tracked)
             {
                 tracked.sinceSent += a_elapsed;
@@ -739,7 +719,7 @@ namespace EnemyPublisher
                 }
                 // Before the states, so a member has the furniture of the exit the batch's events start.
                 UpdateFurniture(tracked, *actor);
-                const auto state = SampleState(tracked, *actor, a_player, localSession);
+                const auto state = SampleState(tracked, *actor);
                 if (!a_all && !IsDue(tracked, state, *actor))
                 {
                     continue;
@@ -753,12 +733,12 @@ namespace EnemyPublisher
             }
             if (!s_states.enemies.empty())
             {
-                SendStates();
+                Network::PublishEnemyStates(s_states);
             }
         }
 
-        // The events the enemies' graphs accepted since the latest batch. Past an enemy's limit per
-        // message, the rest wait for the next one, in order.
+        // After PublishStates, whose sample time they carry. Past an enemy's limit per message, the
+        // rest wait for the next one, in order.
         void PublishActions()
         {
             if (const auto dropped = EnemyGraphCapture::Drain(s_events); dropped != 0)
@@ -771,13 +751,8 @@ namespace EnemyPublisher
             {
                 return;
             }
-            if (s_statesSequence == 0)
-            {
-                s_events.clear();
-                return;
-            }
             s_actions.epoch = s_epoch;
-            s_actions.statesSequence = s_statesSequence;
+            s_actions.sampleTime = s_states.sampleTime;
             s_actions.enemies.clear();
             std::size_t kept = 0;
             for (auto& captured : s_events)
@@ -907,7 +882,7 @@ namespace EnemyPublisher
             const float elapsed = s_statesElapsed;
             // Whole missed intervals are dropped, not sent as a burst.
             s_statesElapsed = std::fmod(s_statesElapsed, kStatesIntervalSeconds);
-            PublishStates(*a_player, elapsed - s_statesElapsed, resumed);
+            PublishStates(elapsed - s_statesElapsed, resumed);
             PublishActions();
         }
     }
@@ -945,7 +920,7 @@ namespace EnemyPublisher
                 s_states.enemies.push_back(*tracked.sent);
             }
         }
-        SendStates();
+        Network::PublishEnemyStates(s_states);
     }
 
     bool IsSharing()

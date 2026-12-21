@@ -3,6 +3,7 @@ package delivery
 import (
 	"bytes"
 	"encoding/binary"
+	"slices"
 	"testing"
 	"time"
 
@@ -79,7 +80,10 @@ func TestPosesAreWrittenAsChangesFromTheLastWrittenPose(t *testing.T) {
 	r := &recipient{poses: make(map[uint32]*wire.SkeletonPose)}
 	o.SetCheckpoint(1, 1, posed(1, 1), time.Now())
 	o.SetCheckpoint(2, 1, posed(2, 1), time.Now())
-	expect(t, r.drain(t, o), "A:1 whole", "B:1 whole")
+	// The latest entries of different peers are written in no set order.
+	first := r.drain(t, o)
+	slices.Sort(first)
+	expect(t, first, "A:1 whole", "B:1 whole")
 
 	// Replaced before it was written, 2 is no reference.
 	o.SetCheckpoint(1, 2, posed(1, 2), time.Now())

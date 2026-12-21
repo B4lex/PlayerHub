@@ -49,8 +49,7 @@ func EnemyInfo(i *pb.EnemyInfo) bool {
 // EnemyStates checks a batch: each enemy at most once, with a checkpoint's position units, and a
 // shout exactly while it shouts.
 func EnemyStates(s *pb.EnemyStates) bool {
-	if s.GetEpoch() == 0 || s.GetSequence() == 0 || s.GetTime() > MaximumTime ||
-		len(s.GetEnemies()) > MaximumEnemies {
+	if s.GetEpoch() == 0 || s.GetTime() > MaximumTime || len(s.GetEnemies()) > MaximumEnemies {
 		return false
 	}
 	seen := make(map[uint32]struct{}, len(s.GetEnemies()))
@@ -85,7 +84,7 @@ func enemyFlags(flags uint32) bool {
 
 // EnemyActions checks a batch of graph events: each enemy at most once, with at least one event.
 func EnemyActions(a *pb.EnemyActions) bool {
-	if a.GetEpoch() == 0 || a.GetStatesSequence() == 0 || len(a.GetEnemies()) == 0 ||
+	if a.GetEpoch() == 0 || a.GetTime() > MaximumTime || len(a.GetEnemies()) == 0 ||
 		len(a.GetEnemies()) > MaximumEnemies {
 		return false
 	}

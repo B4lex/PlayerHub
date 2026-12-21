@@ -16,10 +16,10 @@ func validEnemyInfo() *pb.EnemyInfo {
 }
 
 func validEnemyStates() *pb.EnemyStates {
-	return &pb.EnemyStates{Epoch: 1, Sequence: 1, Time: MaximumTime, Paused: true, Enemies: []*pb.EnemyState{
+	return &pb.EnemyStates{Epoch: 1, Time: MaximumTime, Paused: true, Enemies: []*pb.EnemyState{
 		{Id: 0x100, X: -4, Y: 8, Z: 12, Heading: MaximumHeading, Health: MaximumEnemyHealth,
 			Flags: uint32(pb.EnemyFlag_ENEMY_FLAG_DEAD | pb.EnemyFlag_ENEMY_FLAG_SNEAKING |
-				pb.EnemyFlag_ENEMY_FLAG_IN_FURNITURE | pb.EnemyFlag_ENEMY_FLAG_GHOST), Target: 3},
+				pb.EnemyFlag_ENEMY_FLAG_IN_FURNITURE | pb.EnemyFlag_ENEMY_FLAG_GHOST)},
 		{Id: 0x200, Flags: uint32(pb.EnemyFlag_ENEMY_FLAG_CASTING_LEFT | pb.EnemyFlag_ENEMY_FLAG_CAST_RELEASED_LEFT |
 			pb.EnemyFlag_ENEMY_FLAG_DUAL_CASTING | pb.EnemyFlag_ENEMY_FLAG_CASTING_RIGHT |
 			pb.EnemyFlag_ENEMY_FLAG_CAST_RELEASED_RIGHT)},
@@ -29,7 +29,7 @@ func validEnemyStates() *pb.EnemyStates {
 }
 
 func validEnemyActions() *pb.EnemyActions {
-	return &pb.EnemyActions{Epoch: 1, StatesSequence: 1, Enemies: []*pb.EnemyGraphEvents{
+	return &pb.EnemyActions{Epoch: 1, Time: MaximumTime, Enemies: []*pb.EnemyGraphEvents{
 		{Id: 0x100, Events: []string{"attackStart", "SoundPlay.NPCHumanCombatShieldBash"}},
 		{Id: 0x200, Events: []string{"AggroWarning State_to_1HM Readied State"}}}}
 }
@@ -124,12 +124,11 @@ func TestEnemyStates(t *testing.T) {
 	if err := Message(enemyMessage(validEnemyStates())); err != nil {
 		t.Fatalf("valid states rejected: %v", err)
 	}
-	if err := Message(enemyMessage(&pb.EnemyStates{Epoch: 1, Sequence: 1})); err != nil {
+	if err := Message(enemyMessage(&pb.EnemyStates{Epoch: 1})); err != nil {
 		t.Fatalf("empty batch rejected: %v", err)
 	}
 	for name, change := range map[string]func(*pb.EnemyStates){
 		"no epoch":     func(s *pb.EnemyStates) { s.Epoch = 0 },
-		"no sequence":  func(s *pb.EnemyStates) { s.Sequence = 0 },
 		"time":         func(s *pb.EnemyStates) { s.Time = MaximumTime + 1 },
 		"no id":        func(s *pb.EnemyStates) { s.Enemies[1].Id = 0 },
 		"repeated id":  func(s *pb.EnemyStates) { s.Enemies[1].Id = s.Enemies[0].Id },
@@ -179,7 +178,7 @@ func TestEnemyActions(t *testing.T) {
 	}
 	for name, change := range map[string]func(*pb.EnemyActions){
 		"no epoch":     func(a *pb.EnemyActions) { a.Epoch = 0 },
-		"no anchor":    func(a *pb.EnemyActions) { a.StatesSequence = 0 },
+		"time":         func(a *pb.EnemyActions) { a.Time = MaximumTime + 1 },
 		"no enemies":   func(a *pb.EnemyActions) { a.Enemies = nil },
 		"no id":        func(a *pb.EnemyActions) { a.Enemies[0].Id = 0 },
 		"repeated id":  func(a *pb.EnemyActions) { a.Enemies[1].Id = a.Enemies[0].Id },

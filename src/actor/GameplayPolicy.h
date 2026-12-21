@@ -52,12 +52,9 @@ namespace GameplayPolicy
     // Whether a remote actor's spells and melee hits damage destructible objects: a party
     // member's always, whatever friendly fire says.
     [[nodiscard]] bool MayDamageObjects(const RE::Actor* a_actor);
-    // Whether a source that may act on the local world may act on this target: a heal only
-    // the local player and remote actors, anything else all but a local actor that is not
-    // hostile to the player.
-    [[nodiscard]] bool MayReach(Source a_source, RE::TESObjectREFR* a_target);
-    // As above for a known caster; a shared enemy's stand-in reaches no actor but the local
-    // player.
+    // Whether a source that may act on the local world may act on this target: a shared
+    // enemy's stand-in no actor but the local player, a heal only the local player and remote
+    // actors, anything else all but a local actor that is not hostile to the player.
     [[nodiscard]] bool MayReach(Source a_source, const RE::Actor* a_caster, RE::TESObjectREFR* a_target);
     // Whether a native spell fire of a remote actor shows what the spell does.
     [[nodiscard]] bool ShowsNativeFire(const RE::MagicItem* a_spell, const RE::Actor* a_actor);

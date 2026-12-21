@@ -192,20 +192,16 @@ namespace HeldActors
         return true;
     }
 
-    bool SetAwake(RE::Actor& a_actor, bool a_awake, std::string_view a_reason)
+    void SetAwake(RE::Actor& a_actor, bool a_awake, std::string_view a_reason)
     {
         if (!GameThread::Require("HeldActors::SetAwake"))
         {
-            return false;
+            return;
         }
         const auto held = std::ranges::find(s_held, a_actor.GetHandle(), &Held::handle);
-        if (held == s_held.end())
+        if (held == s_held.end() || held->awake == a_awake)
         {
-            return false;
-        }
-        if (held->awake == a_awake)
-        {
-            return true;
+            return;
         }
         held->awake = a_awake;
         if (!s_restoredForSave)
@@ -214,7 +210,6 @@ namespace HeldActors
         }
         logs::debug("Held local actor {}: actor={:08X} reason={}", a_awake ? "woke" : "froze again", held->formID,
             a_reason);
-        return true;
     }
 
     void Release(RE::Actor& a_actor, std::string_view a_reason)

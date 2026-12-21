@@ -122,8 +122,8 @@ namespace EnemyMirror
         std::atomic<bool> s_holdScanRequested{ false };
         bool s_excludedFromSaves = false;
         bool s_paused = false;
-        // The sample time of the leader's newest EnemyStates batch, which the replay measures its
-        // events' age by.
+        // The sample time of the leader's newest EnemyStates or EnemyActions, which the replay
+        // measures its events' age by.
         std::optional<std::uint32_t> s_leaderTime;
         float s_summaryElapsed = 0.0F;
         std::uint32_t s_batches = 0;
@@ -745,15 +745,17 @@ namespace EnemyMirror
 
         void Accept(Multiplayer::EnemyActions&& a_actions)
         {
-            // The server relays a batch's actions after its states, which the stand-ins have taken,
-            // so the newest batch's time is the events'.
+            // The states sent before them may arrive only later, replaced by a newer batch, but no
+            // message arrives after a newer one, so this is the leader's newest time. A paused leader
+            // sends none: these play even while s_paused waits for the states that clear it.
+            s_leaderTime = a_actions.sampleTime;
             for (auto& graphEvents : a_actions.enemies)
             {
                 s_events += static_cast<std::uint32_t>(graphEvents.events.size());
                 const auto enemy = s_enemies.find(graphEvents.id);
-                if (enemy != s_enemies.end() && !s_paused && s_leaderTime)
+                if (enemy != s_enemies.end())
                 {
-                    EnemyCopy::AcceptEvents(enemy->second.copy, std::move(graphEvents.events), *s_leaderTime);
+                    EnemyCopy::AcceptEvents(enemy->second.copy, std::move(graphEvents.events), a_actions.sampleTime);
                 }
             }
         }

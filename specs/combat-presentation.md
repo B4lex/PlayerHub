@@ -1287,7 +1287,7 @@ so the hooks read them on any thread and a change applies from the next pass.
   source's as [Spell world isolation](#spell-world-isolation) finds it
   (`SpellIsolation::GetRemoteSourceActor`), a HitData's `aggressor`, or the
   rune launch's caster.
-- **Target.** `MayReach(source, target)` passes a heal on the local player and
+- **Target.** `MayReach(source, caster, target)` passes a heal on the local player and
   remote actors alone, a stand-in for show only, since its health follows its
   member's. Anything else it passes on the local player, objects, and remote
   actors, and on a local actor only while `Actor::IsHostileToActor` (ID 37537)
@@ -1296,10 +1296,8 @@ so the hooks read them on any thread and a change applies from the next pass.
   member's hit already damages ([Shared enemies](shared-enemies.md#hits)). That also holds for an actor whose
   combat group targets the player, so a neutral actor the player fights is
   reached until the fight ends. It is read at each application, not cached.
-  Where the caster is known (`AddTarget`, HitData processing, the actor hit,
-  the impact effects, and the explosion knock), a shared enemy's stand-in
-  reaches no actor but the local player: the enemy's allies and the party's
-  stand-ins take its shout in their own worlds.
+  Whatever the source, a shared enemy's stand-in reaches no actor but the
+  local player: the enemy's allies and the party's stand-ins take its shout in their own worlds.
   `AddTarget` on anything but the caster, HitData processing, the actor hit
   ([Combat isolation](remote-actor.md#combat-isolation)), and the impact
   effects drop a world-reaching source's effect, hit, or impact on a target

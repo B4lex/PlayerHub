@@ -212,12 +212,17 @@ namespace GameplayPolicy
         return ActorRegistry::IsPartyMember(a_actor);
     }
 
-    // Actor::IsHostileToActor (ID 37537) is also true for an actor whose combat group
-    // targets the player (ID 38571), such as a neutral one the player attacked. A heal
-    // lands on the players alone: on the local player, and on remote actors for show.
-    bool MayReach(Source a_source, RE::TESObjectREFR* a_target)
+    bool MayReach(Source a_source, const RE::Actor* a_caster, RE::TESObjectREFR* a_target)
     {
         auto* actor = a_target ? a_target->As<RE::Actor>() : nullptr;
+        // A shared enemy's allies and the party's stand-ins take its shout in their own worlds,
+        // and the member's own hostile actors are held; the world around the player takes its
+        // impacts.
+        if (ActorRegistry::IsEnemy(a_caster))
+        {
+            return !actor || actor->IsPlayerRef();
+        }
+        // A heal lands on the players alone: on the local player, and on remote actors for show.
         if (a_source == Source::kHeal)
         {
             return actor && (actor->IsPlayerRef() || ActorRegistry::IsRegistered(actor));
@@ -228,19 +233,9 @@ namespace GameplayPolicy
         }
         // A leader's shared enemy takes a member's harm from the member's own hit on its stand-in.
         auto* player = RE::PlayerCharacter::GetSingleton();
+        // Actor::IsHostileToActor (ID 37537) is also true for an actor whose combat group targets
+        // the player (ID 38571), such as a neutral one the player attacked.
         return player && !HitCapture::IsAttacker(*actor) && actor->IsHostileToActor(player);
-    }
-
-    // A shared enemy's allies and the party's stand-ins take its shout in their own worlds, and
-    // the member's own hostile actors are held; the world around the player takes its impacts.
-    bool MayReach(Source a_source, const RE::Actor* a_caster, RE::TESObjectREFR* a_target)
-    {
-        if (ActorRegistry::IsEnemy(a_caster))
-        {
-            const auto* actor = a_target ? a_target->As<RE::Actor>() : nullptr;
-            return !actor || actor->IsPlayerRef();
-        }
-        return MayReach(a_source, a_target);
     }
 
     bool ShowsNativeFire(const RE::MagicItem* a_spell, const RE::Actor* a_actor)

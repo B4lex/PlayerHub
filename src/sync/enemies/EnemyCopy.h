@@ -38,7 +38,7 @@ namespace EnemyCopy
     struct QueuedEvent
     {
         std::string name;
-        // The leader's sample time of the batch that carried it.
+        // The leader's sample time of the message that carried it.
         std::uint32_t leaderTime{ 0 };
     };
 
@@ -132,7 +132,7 @@ namespace EnemyCopy
         std::uint32_t replayed{ 0 };
         std::uint32_t skipped{ 0 };
         std::uint32_t dropped{ 0 };
-        // Too late to play by the leader's newest batch.
+        // Too late to play by the leader's newest time.
         std::uint32_t stale{ 0 };
     };
 
@@ -143,7 +143,8 @@ namespace EnemyCopy
     // The local player's hit on the enemy was sent: its damage reaches the stand-in only through
     // the leader's health, which a later state brings.
     void AcceptSentHit(State& a_state);
-    // Spawns the stand-in when due and drives it; a_leaderTime is the leader's newest batch's.
+    // Spawns the stand-in when due and drives it; a_leaderTime is the leader's newest
+    // sample time.
     void Sync(State& a_state, const Multiplayer::EnemyInfo& a_info, std::optional<std::uint32_t> a_leaderTime,
         float a_delta);
     // Game thread.

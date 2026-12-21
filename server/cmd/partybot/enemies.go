@@ -124,19 +124,17 @@ type scriptedEnemy struct {
 
 // botEnemies is what the bot shares as its party's leader.
 type botEnemies struct {
-	list    []*scriptedEnemy
-	nextID  uint32
-	epoch   uint32
-	attack  bool
-	hits    bool
-	paused  bool
-	clock   float64
-	anchor  vec
-	space   space
-	placed  bool
-	removed []uint32
-	// The states batch sequence, as a checkpoint's.
-	sequence uint64
+	list     []*scriptedEnemy
+	nextID   uint32
+	epoch    uint32
+	attack   bool
+	hits     bool
+	paused   bool
+	clock    float64
+	anchor   vec
+	space    space
+	placed   bool
+	removed  []uint32
 	statesAt time.Time
 }
 
@@ -453,16 +451,15 @@ func (b *bot) sendEnemies(now time.Time) {
 		return
 	}
 	e.statesAt = now
-	e.sequence = max(uint64(now.UnixMicro()), e.sequence+1)
-	states := &pb.EnemyStates{Epoch: e.epoch, Sequence: e.sequence, Time: wire.SampleTime(now), Paused: e.paused}
-	actions := &pb.EnemyActions{Epoch: e.epoch, StatesSequence: e.sequence}
+	states := &pb.EnemyStates{Epoch: e.epoch, Time: wire.SampleTime(now), Paused: e.paused}
+	actions := &pb.EnemyActions{Epoch: e.epoch, Time: states.Time}
 	for _, enemy := range e.list {
 		if enemy.infoDue {
 			continue
 		}
 		c := wire.Quantize(wire.Sample{X: enemy.pos.x, Y: enemy.pos.y, Z: enemy.pos.z, Heading: enemy.heading}, 0)
 		state := &pb.EnemyState{Id: enemy.id, X: c.GetX(), Y: c.GetY(), Z: c.GetZ(), Heading: c.GetHeading(),
-			Health: uint32(math.Ceil(enemy.health)), Target: enemy.target}
+			Health: uint32(math.Ceil(enemy.health))}
 		switch {
 		case enemy.phase == enemyDead:
 			state.Flags = uint32(pb.EnemyFlag_ENEMY_FLAG_DEAD)

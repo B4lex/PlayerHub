@@ -379,21 +379,18 @@ message EnemyState {
   uint32 health = 6;
   // EnemyFlag bits.
   uint32 flags = 7;
-  // The session of the player the enemy fights; 0 for none.
-  uint64 target = 8;
   // The shout it shouts; set exactly with ENEMY_FLAG_SHOUTING.
-  FormRef shout = 9;
+  FormRef shout = 8;
 }
 
 // From the leader: the states of the enemies due since the previous batch. Relayed latest-wins.
 message EnemyStates {
   uint32 epoch = 1;
-  uint64 sequence = 2;
   // The leader's sample time, as Checkpoint.time.
-  uint32 time = 3;
+  uint32 time = 2;
   // The leader's game is paused in a menu.
-  bool paused = 4;
-  repeated EnemyState enemies = 5;
+  bool paused = 3;
+  repeated EnemyState enemies = 4;
 }
 
 // The graph input events one enemy's graph accepted, in order.
@@ -402,11 +399,12 @@ message EnemyGraphEvents {
   repeated string events = 2;
 }
 
-// From the leader: graph events its enemies accepted after the EnemyStates batch states_sequence.
-// Relayed in order.
+// From the leader: graph events its enemies accepted up to time. Relayed in order; the EnemyStates
+// sent before it may arrive after it, replaced by a newer batch.
 message EnemyActions {
   uint32 epoch = 1;
-  uint64 states_sequence = 2;
+  // As EnemyStates.time.
+  uint32 time = 2;
   repeated EnemyGraphEvents enemies = 3;
 }
 

@@ -24,7 +24,7 @@ func describeEnemyMessage(m *pb.ServerMessage) string {
 	case *pb.ServerMessage_EnemyRemove:
 		return fmt.Sprintf("enemy remove %x epoch %d", body.EnemyRemove.Id, body.EnemyRemove.Epoch)
 	case *pb.ServerMessage_EnemyStates:
-		s := fmt.Sprintf("enemy states %d", body.EnemyStates.Sequence)
+		s := fmt.Sprintf("enemy states at %d", body.EnemyStates.Time)
 		for _, e := range body.EnemyStates.Enemies {
 			s += fmt.Sprintf(" %x", e.Id)
 		}
@@ -33,7 +33,7 @@ func describeEnemyMessage(m *pb.ServerMessage) string {
 		}
 		return s
 	case *pb.ServerMessage_EnemyActions:
-		s := fmt.Sprintf("enemy actions after %d", body.EnemyActions.StatesSequence)
+		s := fmt.Sprintf("enemy actions at %d", body.EnemyActions.Time)
 		for _, e := range body.EnemyActions.Enemies {
 			s += fmt.Sprintf(" %x:%s", e.Id, strings.Join(e.Events, ","))
 		}
@@ -65,17 +65,17 @@ func enemyRemove(epoch, id uint32) *pb.ClientMessage {
 }
 
 // enemyStatesAt places each enemy x world units along the X axis.
-func enemyStatesAt(epoch uint32, sequence uint64, x int32, ids ...uint32) *pb.ClientMessage {
-	states := &pb.EnemyStates{Epoch: epoch, Sequence: sequence}
+func enemyStatesAt(epoch, time uint32, x int32, ids ...uint32) *pb.ClientMessage {
+	states := &pb.EnemyStates{Epoch: epoch, Time: time}
 	for _, id := range ids {
 		states.Enemies = append(states.Enemies, &pb.EnemyState{Id: id, X: x * wire.PositionScale, Health: 1000})
 	}
 	return &pb.ClientMessage{Message: &pb.ClientMessage_EnemyStates{EnemyStates: states}}
 }
 
-func enemyActions(epoch uint32, after uint64, id uint32, events ...string) *pb.ClientMessage {
+func enemyActions(epoch, time, id uint32, events ...string) *pb.ClientMessage {
 	return &pb.ClientMessage{Message: &pb.ClientMessage_EnemyActions{EnemyActions: &pb.EnemyActions{Epoch: epoch,
-		StatesSequence: after, Enemies: []*pb.EnemyGraphEvents{{Id: id, Events: events}}}}}
+		Time: time, Enemies: []*pb.EnemyGraphEvents{{Id: id, Events: events}}}}}
 }
 
 func enemyTargetHit(sequence, id uint32, physical uint32) *pb.ClientMessage {
@@ -259,6 +259,7 @@ func TestLeavingTheWorldOrSpaceEndsSharingAtOnce(t *testing.T) {
 	expect(t, f.enemyLines(p[0]), "enemy audience 0")
 }
 
+// A replaced batch leaves its actions ahead of the newer one, still oldest first by time.
 func TestStatesAreLatestWinsAndActionsKeepOrder(t *testing.T) {
 	f, p, _ := enemyParty(t, DefaultEnemies(), 0, 100)
 	f.hub.UpdateInterest()
@@ -269,8 +270,8 @@ func TestStatesAreLatestWinsAndActionsKeepOrder(t *testing.T) {
 	f.send(p[0], enemyStatesAt(1, 2, 60, 0x100))
 	f.send(p[0], enemyActions(1, 2, 0x100, "attackRelease", "Bow Release"))
 	f.send(p[0], enemyStatesAt(1, 3, 70, 0x100))
-	expect(t, f.enemyLines(p[1]), "enemy actions after 1 100:attackStart",
-		"enemy actions after 2 100:attackRelease,Bow Release", "enemy states 3 100")
+	expect(t, f.enemyLines(p[1]), "enemy actions at 1 100:attackStart",
+		"enemy actions at 2 100:attackRelease,Bow Release", "enemy states at 3 100")
 }
 
 func TestAnUnknownEnemyDoesNotHoldBackTheOthers(t *testing.T) {
@@ -289,12 +290,12 @@ func TestAnUnknownEnemyDoesNotHoldBackTheOthers(t *testing.T) {
 	batch := both.GetEnemyActions()
 	batch.Enemies = append(batch.Enemies, &pb.EnemyGraphEvents{Id: 0x100, Events: []string{"attackStop"}})
 	f.send(p[0], both)
-	expect(t, f.enemyLines(p[1]), "enemy states 1 100", "enemy actions after 1 100:attackStop")
+	expect(t, f.enemyLines(p[1]), "enemy states at 1 100", "enemy actions at 1 100:attackStop")
 	// A batch of unknown enemies alone neither reaches a member nor replaces a queued one.
 	f.send(p[0], enemyStatesAt(1, 2, 80, 0x100))
 	f.send(p[0], enemyStatesAt(1, 3, 80, 0x999))
 	f.send(p[0], enemyActions(1, 3, 0x999, "attackStart"))
-	expect(t, f.enemyLines(p[1]), "enemy states 2 100")
+	expect(t, f.enemyLines(p[1]), "enemy states at 2 100")
 }
 
 func TestRemovalIsRelayedAndForgotten(t *testing.T) {

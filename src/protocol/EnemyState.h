@@ -130,8 +130,6 @@ namespace Multiplayer
         // Per mille of the maximum.
         std::uint16_t health{ kMaximumEnemyHealth };
         std::uint32_t flags{ 0 };
-        // The player the enemy fights; 0 for none.
-        SessionID target{ 0 };
         // The shout it shouts; set exactly with EnemyFlags::kShouting.
         FormReference shout;
     };
@@ -140,7 +138,6 @@ namespace Multiplayer
     struct EnemyStates
     {
         EnemyEpoch epoch{ 0 };
-        std::uint64_t sequence{ 0 };
         // As a checkpoint's sample time.
         std::uint32_t sampleTime{ 0 };
         // The leader's game is paused in a menu.
@@ -155,11 +152,12 @@ namespace Multiplayer
         std::vector<std::string> events;
     };
 
-    // Graph events accepted after the states batch statesSequence.
+    // Graph events accepted up to sampleTime.
     struct EnemyActions
     {
         EnemyEpoch epoch{ 0 };
-        std::uint64_t statesSequence{ 0 };
+        // As a checkpoint's sample time.
+        std::uint32_t sampleTime{ 0 };
         std::vector<EnemyGraphEvents> enemies;
     };
 

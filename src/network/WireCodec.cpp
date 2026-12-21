@@ -903,12 +903,11 @@ namespace Network::Wire
 
         std::expected<ServerMessage, std::string> ReadEnemyStates(const playerhub_v1_EnemyStates& a_states)
         {
-            if (a_states.epoch == 0 || a_states.sequence == 0 || a_states.time >= kSampleTimeModulus)
+            if (a_states.epoch == 0 || a_states.time >= kSampleTimeModulus)
             {
                 return std::unexpected("enemy states");
             }
             Multiplayer::EnemyStates result{ .epoch = a_states.epoch,
-                .sequence = a_states.sequence,
                 .sampleTime = a_states.time,
                 .paused = a_states.paused };
             result.enemies.reserve(a_states.enemies_count);
@@ -927,8 +926,7 @@ namespace Network::Wire
                     .z = DequantizePosition(state.z),
                     .heading = DequantizeHeading(state.heading),
                     .health = static_cast<std::uint16_t>(state.health),
-                    .flags = state.flags,
-                    .target = state.target });
+                    .flags = state.flags });
                 if (!ReadOptionalFormReference(state.has_shout, state.shout, enemy.shout))
                 {
                     return std::unexpected("enemy state shout");
@@ -2034,7 +2032,7 @@ namespace Network::Wire
 
     std::string EncodeEnemyStates(const Multiplayer::EnemyStates& a_states)
     {
-        if (a_states.epoch == 0 || a_states.sequence == 0 || a_states.enemies.size() > Multiplayer::kMaximumEnemies
+        if (a_states.epoch == 0 || a_states.enemies.size() > Multiplayer::kMaximumEnemies
             || !Multiplayer::HasUniqueEnemies(a_states.enemies))
         {
             return {};
@@ -2042,7 +2040,6 @@ namespace Network::Wire
         auto states = std::make_unique<playerhub_v1_EnemyStates>();
         *states = playerhub_v1_EnemyStates_init_zero;
         states->epoch = a_states.epoch;
-        states->sequence = a_states.sequence;
         states->time = a_states.sampleTime % kSampleTimeModulus;
         states->paused = a_states.paused;
         states->enemies_count = static_cast<pb_size_t>(a_states.enemies.size());
@@ -2055,8 +2052,7 @@ namespace Network::Wire
                 .z = QuantizePosition(state.z),
                 .heading = QuantizeHeading(state.heading),
                 .health = (std::min)(state.health, Multiplayer::kMaximumEnemyHealth),
-                .flags = state.flags & Multiplayer::EnemyFlags::kKnown,
-                .target = state.target };
+                .flags = state.flags & Multiplayer::EnemyFlags::kKnown };
             if (!WriteOptionalFormReference(state.shout, states->enemies[i].has_shout, states->enemies[i].shout))
             {
                 return {};
@@ -2068,7 +2064,7 @@ namespace Network::Wire
 
     std::string EncodeEnemyActions(const Multiplayer::EnemyActions& a_actions)
     {
-        if (a_actions.epoch == 0 || a_actions.statesSequence == 0 || a_actions.enemies.empty()
+        if (a_actions.epoch == 0 || a_actions.enemies.empty()
             || a_actions.enemies.size() > Multiplayer::kMaximumEnemies)
         {
             return {};
@@ -2086,7 +2082,7 @@ namespace Network::Wire
         }
         playerhub_v1_EnemyActions actions = playerhub_v1_EnemyActions_init_zero;
         actions.epoch = a_actions.epoch;
-        actions.states_sequence = a_actions.statesSequence;
+        actions.time = a_actions.sampleTime % kSampleTimeModulus;
         actions.enemies.arg = const_cast<std::vector<Multiplayer::EnemyGraphEvents>*>(&a_actions.enemies);
         actions.enemies.funcs.encode = [](pb_ostream_t* a_stream, const pb_field_t* a_field, void* const* a_arg) {
             playerhub_v1_EnemyGraphEvents written = playerhub_v1_EnemyGraphEvents_init_zero;
@@ -2904,7 +2900,7 @@ namespace Network::Wire
             {
                 const auto& actions = message.message.enemy_actions;
                 auto& enemies = buffer->enemyGraphEvents;
-                if (actions.epoch == 0 || actions.states_sequence == 0 || enemies.empty()
+                if (actions.epoch == 0 || actions.time >= kSampleTimeModulus || enemies.empty()
                     || buffer->enemyGraphEventsInvalid)
                 {
                     return std::unexpected("enemy actions");
@@ -2920,7 +2916,7 @@ namespace Network::Wire
                     }
                 }
                 return Multiplayer::EnemyEvent{ Multiplayer::EnemyActions{
-                    .epoch = actions.epoch, .statesSequence = actions.states_sequence, .enemies = std::move(enemies) } };
+                    .epoch = actions.epoch, .sampleTime = actions.time, .enemies = std::move(enemies) } };
             }
             default:
                 return std::unexpected("unknown message");

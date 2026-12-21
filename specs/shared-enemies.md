@@ -198,7 +198,7 @@ setting, or a member changes space or leaves the world):
   Dragon Aspect.
 - **States:** every 0.05 s, the enemies due: those in combat or moved 1 unit
   or turned a heading step, and the rest every 0.2 s or when health, flags,
-  or target change. Position and heading as a checkpoint's, health per mille
+  or shout change. Position and heading as a checkpoint's, health per mille
   (`ActorHealth::ReadPerMille`), flags `DEAD`, `WEAPON_DRAWN`, `IN_COMBAT`,
   `SNEAKING`, the drawn hands' casts as a checkpoint carries a player's
   (`CASTING_LEFT`/`RIGHT`, `CAST_RELEASED_LEFT`/`RIGHT`, `DUAL_CASTING`, read by
@@ -208,16 +208,14 @@ setting, or a member changes space or leaves the world):
   [Combat presentation](combat-presentation.md#shout-and-power-capture)) with
   the high process's `currentShout` in `shout`, none for a shout without a
   form reference, `IN_FURNITURE` while a living enemy occupies furniture, its
-  exit included, and `GHOST` while `Actor::IsGhost` holds. `target` is the
-  leader's session when the enemy fights the leader, a member's when it fights
-  that member's stand-in (`HitCapture::FindSession`).
+  exit included, and `GHOST` while `Actor::IsGhost` holds.
 - **Actions:** `EnemyGraphCapture` queues, from the `AnimationFirewall`
   Character hook (the base graph notify, ID 32901, behind the vfunc 1 thunk ID
   38048 that `Character` and `PlayerCharacter` share), each graph input event a
   watched enemy's graph accepted; the hook runs on AI worker threads, so the
   queue (2048 events) is locked and an atomic flag keeps the hook off the lock
   while nothing is watched. After each states batch the publisher sends the
-  events with `states_sequence`, at most 16 per enemy per message, the rest
+  events with the pass's sample time, at most 16 per enemy per message, the rest
   carried to the next in order.
 - **Pause:** a game paused in a menu skips the sync pass
   (`Main::QFrameAnimTime` stops), so `SyncCoordinator::OnPausedFrame`, called
@@ -565,7 +563,7 @@ Each roster enemy with a state gets an `EnemyCopy`:
   absent. A state without `DEAD` on a dead stand-in, or on an enemy without
   one, spawns it.
 - **Pause:** the leader's paused states repeat the last positions, so the
-  stand-ins stand still, and replay stops.
+  stand-ins stand still, and it sends no events to replay.
 - **Furniture:** a stand-in other than a wisp sits or lies in its enemy's
   furniture ([Furniture](#furniture)).
 - A new scope removes every stand-in; `EnemyRemove` removes one; leaving the
@@ -780,11 +778,15 @@ Each event is sent with the stand-in's `kAttackingDisabled` and
 `kCastingDisabled` cleared for that call only, as `AttackDispatch` does for a
 remote player's attack: the flags keep its AI from fighting, but its graph
 also refuses a replayed attack while they are set. Events reach only a ready,
-living stand-in, not while the leader is paused or while it is in furniture
-([Furniture](#furniture)), in arrival order, at most 48 waiting per stand-in (the oldest dropped).
+living stand-in, not while it is in furniture ([Furniture](#furniture)), in
+arrival order, at most 48 waiting per stand-in (the oldest dropped). A paused
+leader sends none, so events that arrive before the states that end its pause
+are played.
 
-Each queued event keeps the sample time of the `EnemyStates` batch it
-followed. An event more than 1 s older than the leader's newest batch is
+Each queued event keeps the sample time of the `EnemyActions` that carried it,
+since the states sent before it may be replaced by a batch that arrives after
+it ([Interest and delivery](interest-and-delivery.md)). An event more than 1 s
+older than the leader's newest `EnemyStates` or `EnemyActions` is
 dropped unplayed: a stalled connection delivers its backlog in one pass, and
 the stand-in would otherwise play seconds of attacks long after its enemy did.
 An event the graph refuses holds the events behind it while it is retried:

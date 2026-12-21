@@ -114,10 +114,10 @@ Connections, replays, and in-server bots enter through the same hub methods
    `EnemyInfo` of the epoch, then the leader's messages as they arrive.
    `EnemyInfo`, `EnemyRemove`, and `EnemyActions` keep their order;
    `EnemyStates` is latest-wins per (member, leader)
-   (`delivery.ReplaceEnemyStates`): a newer batch replaces one still queued
-   in its place, so actions sent after a batch never pass the states before
-   it. The leader sends states at most every 0.05 s and actions after each
-   batch; the server allows 25 batches of each per second, burst 40
+   (`delivery.ReplaceEnemyStates`): a newer batch drops one still queued and
+   goes to the end, so actions may arrive before any states as new as they
+   are. A member still receives the leader's sample times oldest first. The
+   leader sends states at most every 0.05 s and actions after each batch; the server allows 25 batches of each per second, burst 40
    ([Network](network.md#shared-enemies)).
 
 ## Records per pair

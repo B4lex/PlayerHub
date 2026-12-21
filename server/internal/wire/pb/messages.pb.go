@@ -2984,10 +2984,8 @@ type EnemyState struct {
 	Health uint32 `protobuf:"varint,6,opt,name=health,proto3" json:"health,omitempty"`
 	// EnemyFlag bits.
 	Flags uint32 `protobuf:"varint,7,opt,name=flags,proto3" json:"flags,omitempty"`
-	// The session of the player the enemy fights; 0 for none.
-	Target uint64 `protobuf:"varint,8,opt,name=target,proto3" json:"target,omitempty"`
 	// The shout it shouts; set exactly with ENEMY_FLAG_SHOUTING.
-	Shout         *FormRef `protobuf:"bytes,9,opt,name=shout,proto3" json:"shout,omitempty"`
+	Shout         *FormRef `protobuf:"bytes,8,opt,name=shout,proto3" json:"shout,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3071,13 +3069,6 @@ func (x *EnemyState) GetFlags() uint32 {
 	return 0
 }
 
-func (x *EnemyState) GetTarget() uint64 {
-	if x != nil {
-		return x.Target
-	}
-	return 0
-}
-
 func (x *EnemyState) GetShout() *FormRef {
 	if x != nil {
 		return x.Shout
@@ -3087,14 +3078,13 @@ func (x *EnemyState) GetShout() *FormRef {
 
 // From the leader: the states of the enemies due since the previous batch. Relayed latest-wins.
 type EnemyStates struct {
-	state    protoimpl.MessageState `protogen:"open.v1"`
-	Epoch    uint32                 `protobuf:"varint,1,opt,name=epoch,proto3" json:"epoch,omitempty"`
-	Sequence uint64                 `protobuf:"varint,2,opt,name=sequence,proto3" json:"sequence,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Epoch uint32                 `protobuf:"varint,1,opt,name=epoch,proto3" json:"epoch,omitempty"`
 	// The leader's sample time, as Checkpoint.time.
-	Time uint32 `protobuf:"varint,3,opt,name=time,proto3" json:"time,omitempty"`
+	Time uint32 `protobuf:"varint,2,opt,name=time,proto3" json:"time,omitempty"`
 	// The leader's game is paused in a menu.
-	Paused        bool          `protobuf:"varint,4,opt,name=paused,proto3" json:"paused,omitempty"`
-	Enemies       []*EnemyState `protobuf:"bytes,5,rep,name=enemies,proto3" json:"enemies,omitempty"`
+	Paused        bool          `protobuf:"varint,3,opt,name=paused,proto3" json:"paused,omitempty"`
+	Enemies       []*EnemyState `protobuf:"bytes,4,rep,name=enemies,proto3" json:"enemies,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3132,13 +3122,6 @@ func (*EnemyStates) Descriptor() ([]byte, []int) {
 func (x *EnemyStates) GetEpoch() uint32 {
 	if x != nil {
 		return x.Epoch
-	}
-	return 0
-}
-
-func (x *EnemyStates) GetSequence() uint64 {
-	if x != nil {
-		return x.Sequence
 	}
 	return 0
 }
@@ -3217,15 +3200,16 @@ func (x *EnemyGraphEvents) GetEvents() []string {
 	return nil
 }
 
-// From the leader: graph events its enemies accepted after the EnemyStates batch states_sequence.
-// Relayed in order.
+// From the leader: graph events its enemies accepted up to time. Relayed in order; the EnemyStates
+// sent before it may arrive after it, replaced by a newer batch.
 type EnemyActions struct {
-	state          protoimpl.MessageState `protogen:"open.v1"`
-	Epoch          uint32                 `protobuf:"varint,1,opt,name=epoch,proto3" json:"epoch,omitempty"`
-	StatesSequence uint64                 `protobuf:"varint,2,opt,name=states_sequence,json=statesSequence,proto3" json:"states_sequence,omitempty"`
-	Enemies        []*EnemyGraphEvents    `protobuf:"bytes,3,rep,name=enemies,proto3" json:"enemies,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Epoch uint32                 `protobuf:"varint,1,opt,name=epoch,proto3" json:"epoch,omitempty"`
+	// As EnemyStates.time.
+	Time          uint32              `protobuf:"varint,2,opt,name=time,proto3" json:"time,omitempty"`
+	Enemies       []*EnemyGraphEvents `protobuf:"bytes,3,rep,name=enemies,proto3" json:"enemies,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *EnemyActions) Reset() {
@@ -3265,9 +3249,9 @@ func (x *EnemyActions) GetEpoch() uint32 {
 	return 0
 }
 
-func (x *EnemyActions) GetStatesSequence() uint64 {
+func (x *EnemyActions) GetTime() uint32 {
 	if x != nil {
-		return x.StatesSequence
+		return x.Time
 	}
 	return 0
 }
@@ -6422,7 +6406,7 @@ const file_playerhub_v1_messages_proto_rawDesc = "" +
 	"\tfurniture\x18\v \x01(\v2\x15.playerhub.v1.FormRefR\tfurniture\"3\n" +
 	"\vEnemyRemove\x12\x14\n" +
 	"\x05epoch\x18\x01 \x01(\rR\x05epoch\x12\x0e\n" +
-	"\x02id\x18\x02 \x01(\rR\x02id\"\xd3\x01\n" +
+	"\x02id\x18\x02 \x01(\rR\x02id\"\xbb\x01\n" +
 	"\n" +
 	"EnemyState\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\rR\x02id\x12\f\n" +
@@ -6431,21 +6415,19 @@ const file_playerhub_v1_messages_proto_rawDesc = "" +
 	"\x01z\x18\x04 \x01(\x11R\x01z\x12\x18\n" +
 	"\aheading\x18\x05 \x01(\rR\aheading\x12\x16\n" +
 	"\x06health\x18\x06 \x01(\rR\x06health\x12\x14\n" +
-	"\x05flags\x18\a \x01(\rR\x05flags\x12\x16\n" +
-	"\x06target\x18\b \x01(\x04R\x06target\x12+\n" +
-	"\x05shout\x18\t \x01(\v2\x15.playerhub.v1.FormRefR\x05shout\"\x9f\x01\n" +
+	"\x05flags\x18\a \x01(\rR\x05flags\x12+\n" +
+	"\x05shout\x18\b \x01(\v2\x15.playerhub.v1.FormRefR\x05shout\"\x83\x01\n" +
 	"\vEnemyStates\x12\x14\n" +
-	"\x05epoch\x18\x01 \x01(\rR\x05epoch\x12\x1a\n" +
-	"\bsequence\x18\x02 \x01(\x04R\bsequence\x12\x12\n" +
-	"\x04time\x18\x03 \x01(\rR\x04time\x12\x16\n" +
-	"\x06paused\x18\x04 \x01(\bR\x06paused\x122\n" +
-	"\aenemies\x18\x05 \x03(\v2\x18.playerhub.v1.EnemyStateR\aenemies\":\n" +
+	"\x05epoch\x18\x01 \x01(\rR\x05epoch\x12\x12\n" +
+	"\x04time\x18\x02 \x01(\rR\x04time\x12\x16\n" +
+	"\x06paused\x18\x03 \x01(\bR\x06paused\x122\n" +
+	"\aenemies\x18\x04 \x03(\v2\x18.playerhub.v1.EnemyStateR\aenemies\":\n" +
 	"\x10EnemyGraphEvents\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\rR\x02id\x12\x16\n" +
-	"\x06events\x18\x02 \x03(\tR\x06events\"\x87\x01\n" +
+	"\x06events\x18\x02 \x03(\tR\x06events\"r\n" +
 	"\fEnemyActions\x12\x14\n" +
-	"\x05epoch\x18\x01 \x01(\rR\x05epoch\x12'\n" +
-	"\x0fstates_sequence\x18\x02 \x01(\x04R\x0estatesSequence\x128\n" +
+	"\x05epoch\x18\x01 \x01(\rR\x05epoch\x12\x12\n" +
+	"\x04time\x18\x02 \x01(\rR\x04time\x128\n" +
 	"\aenemies\x18\x03 \x03(\v2\x1e.playerhub.v1.EnemyGraphEventsR\aenemies\"%\n" +
 	"\rEnemyAudience\x12\x14\n" +
 	"\x05epoch\x18\x01 \x01(\rR\x05epoch\":\n" +

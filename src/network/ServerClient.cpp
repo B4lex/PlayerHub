@@ -697,7 +697,7 @@ namespace Network
             pendingPartyEvents.push_back(std::move(a_event));
         }
 
-        // A newer state of an enemy replaces the older one; the batch keeps the newer sequence.
+        // A newer state of an enemy replaces the older one; the batch keeps the newer time.
         static void MergeEnemyStates(Multiplayer::EnemyStates& a_older, Multiplayer::EnemyStates&& a_newer)
         {
             for (auto& state : a_newer.enemies)
@@ -712,7 +712,6 @@ namespace Network
                     a_older.enemies.push_back(state);
                 }
             }
-            a_older.sequence = a_newer.sequence;
             a_older.sampleTime = a_newer.sampleTime;
             a_older.paused = a_newer.paused;
         }

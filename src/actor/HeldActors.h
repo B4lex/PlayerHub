@@ -24,9 +24,8 @@ namespace HeldActors
     // moved.
     bool Move(RE::Actor& a_actor, const LocalPlacement::Place& a_place);
     // Gives a held actor its AI back, so its graph takes events again for a kill and its furniture
-    // exit, while it stays hidden and isolated; a_awake false freezes it again. False when it is
-    // not held.
-    bool SetAwake(RE::Actor& a_actor, bool a_awake, std::string_view a_reason);
+    // exit, while it stays hidden and isolated; a_awake false freezes it again.
+    void SetAwake(RE::Actor& a_actor, bool a_awake, std::string_view a_reason);
     void Release(RE::Actor& a_actor, std::string_view a_reason);
     void ReleaseAll(std::string_view a_reason);
     [[nodiscard]] std::size_t Count();
