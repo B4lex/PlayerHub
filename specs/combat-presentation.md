@@ -1105,7 +1105,8 @@ Spell fire itself is hooked, because hooking the `M?h_SpellFire_Event`
 handlers does not stop the caster reaching state 6. Melee, bash, and
 arrow hits are dropped by [combat isolation](remote-actor.md#combat-isolation).
 The magic firewall keeps hostile and detrimental effects from local sources
-off remote actors ([Remote actor](remote-actor.md#survival-and-ai-policy)).
+off remote actors ([Remote actor](remote-actor.md#survival-and-ai-policy)),
+but for those a captured hit [shows](damage.md#shown-effects).
 
 ### Spell world isolation
 

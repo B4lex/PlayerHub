@@ -1,6 +1,7 @@
 #include "actor/PartySpellHealth.h"
 #include "actor/ActorConstants.h"
 #include "actor/GameplayPolicy.h"
+#include "actor/HarmPresentation.h"
 #include "actor/HitApplication.h"
 #include "actor/HitCapture.h"
 #include "actor/SpellIsolation.h"
@@ -62,6 +63,10 @@ namespace PartySpellHealth
                 RE::ValueModifierEffect* a_effect, RE::Actor* a_actor, float a_value, RE::ActorValue a_actorValue)
             {
                 const auto actorValue = a_actorValue == RE::ActorValue::kNone ? a_effect->actorValue : a_actorValue;
+                if (a_value != 0.0F && HarmPresentation::CutChange(*a_effect, *a_actor, a_value, actorValue))
+                {
+                    return;
+                }
                 // A member's hit on a party leader's shared enemy carries its effects' health loss too.
                 if (a_value != 0.0F && actorValue == RE::ActorValue::kHealth
                     && (a_actor->IsPlayerRef() || HitCapture::IsAttacker(*a_actor))
@@ -84,6 +89,7 @@ namespace PartySpellHealth
                     }
                 }
                 _original(a_effect, a_actor, a_value, a_actorValue);
+                HarmPresentation::OnChangeApplied(*a_effect, *a_actor, a_value);
             }
 
             static inline REL::Relocation<decltype(Thunk)> _original;
@@ -95,6 +101,11 @@ namespace PartySpellHealth
         ModifyActorValueHook::_original = CodeDetour::WriteEntryDetour(REL::ID(RELOCATION_ID(34286, 35086)),
             kModifyActorValuePrologue, reinterpret_cast<std::uintptr_t>(&ModifyActorValueHook::Thunk),
             "party spell health", kModifyActorValueOffset);
-        logs::debug("Party spell health hook: modifyActorValue={}", ModifyActorValueHook::_original.address() != 0);
+        logs::debug("Party spell health hook: modifyActorValue={}", IsInstalled());
+    }
+
+    bool IsInstalled()
+    {
+        return ModifyActorValueHook::_original.address() != 0;
     }
 }

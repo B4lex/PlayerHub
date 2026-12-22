@@ -1,6 +1,7 @@
 #include "actor/HitApplication.h"
 #include "actor/DamageScale.h"
 #include "actor/PlayerDown.h"
+#include "actor/SkillUse.h"
 #include "forms/DynamicForm.h"
 #include "forms/FormLookup.h"
 #include "forms/RuntimeMagicItem.h"
@@ -455,14 +456,10 @@ namespace HitApplication
                 {
                     return;
                 }
-                using func_t = void(RE::Actor*, RE::ActorValue, float, RE::TESForm*, std::uint32_t);
-                constexpr std::size_t kUseSkill = 0xF7;
-                const auto* vtable = *reinterpret_cast<func_t* const* const*>(a_actor);
-                vtable[kUseSkill](a_actor, a_skill, a_points, a_advance, a_arg5);
+                SkillUse::CallOriginal(a_actor, a_skill, a_points, a_advance, a_arg5);
             }
         };
 
-        constexpr std::array<std::uint8_t, 6> kUseSkillCall{ 0xFF, 0x90, 0xB8, 0x07, 0x00, 0x00 }; // call [rax+7B8h]
         constexpr std::array<std::uint8_t, 7> kSEUseSkillCallR8{
             0x41, 0xFF, 0x90, 0xB8, 0x07, 0x00, 0x00 // call [r8+7B8h]
         };
@@ -492,11 +489,13 @@ namespace HitApplication
         bool skill = false;
         if (REL::Module::IsAE())
         {
-            skill = CodeDetour::WriteIndirectCallDetour(actorHit, 0x460, kUseSkillCall, thunk, "party hit victim skill");
+            skill = CodeDetour::WriteIndirectCallDetour(
+                actorHit, 0x460, SkillUse::kCall, thunk, "party hit victim skill");
         }
         else
         {
-            skill = CodeDetour::WriteIndirectCallDetour(actorHit, 0x349, kUseSkillCall, thunk, "party hit block skill")
+            skill = CodeDetour::WriteIndirectCallDetour(
+                        actorHit, 0x349, SkillUse::kCall, thunk, "party hit block skill")
                 && CodeDetour::WriteIndirectCallDetour(
                     actorHit, 0x376, kSEUseSkillCallR8, thunk, "party hit armor skill");
         }

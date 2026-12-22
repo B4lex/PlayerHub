@@ -262,8 +262,10 @@ graph would refuse every later attack.
   effects it casts on itself, such as its base's abilities
   ([Shared enemies](shared-enemies.md#stand-ins)). An effect of the local player's spell, staff, or shout that it
   refuses on a party member's stand-in is measured as a party hit first
-  ([Damage](damage.md#spells)). Each update dispels an effect the hook missed
-  by the same rule
+  ([Damage](damage.md#spells)), and one that only changes values attaches to the
+  stand-in of a captured hit for show, its changes cut
+  ([Shown effects](damage.md#shown-effects)). Each update dispels an effect the
+  hook missed by the same rule, but for those harmless ones
   (`Dispelling magic effect that bypassed the remote actor firewall`). A dead
   registration lets these through and stops reasserting the policy
   ([Native interactions](native-interactions.md#death)).

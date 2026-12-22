@@ -7,8 +7,8 @@ staff, and shout damage ([Spells](#spells)), the stand-in casting the effect
 spells on the victim, and a party member's native spells and shouts on the
 victim with their health cut ([Native spells](#native-spells)), absorb
 effects, the [weapon items](#weapon-items) cast natively on the victim,
-[heals](#heals), and hits on shared enemies measured by the reference health
-without the stand-in's perks have not run in game.
+[heals](#heals), and harmful effects
+[shown on a party member's stand-in](#shown-effects) have not run in game.
 
 ## Scope
 
@@ -67,8 +67,9 @@ Non-goals:
   health loss, or the reverse.
 - The victim's spell absorption or reflection against the synced damage: it
   stops only the native spell.
-- The spell's effect shader on the attacker's stand-in: the attacker sees its
-  own projectile's impact only.
+- Control effects on the attacker's stand-in, such as paralysis or fear, and
+  effects of any archetype but the [shown ones](#shown-effects): the stand-in
+  only replays its source.
 - Open PvP outside a party: the `Hit` message, its units, and the server's
   checks would carry it, but only party hits between players are accepted.
 - A sneak bonus between players: a remote player's stand-in never really
@@ -87,7 +88,8 @@ Non-goals:
 | `actor/HitCapture` | The attacker's party hit: the pass-through decision, the measure after `HitData::Populate`, the weapon's enchantment and poison as items, the stand-in's neutralization, the recoil and XP detours, spell effects and heals measured at the magic firewall with concentration contact time, the queue; the members' stand-ins by session |
 | `actor/HitApplication` | The victim's side: block history, conversion, the native actor hit with the stand-in as aggressor and its detours, the weapon items the stand-in casts natively, player-made ones rebuilt, the damage and heal spells the stand-in casts on the player, silent where a native spell or item presents the hit |
 | `forms/RuntimeMagicItem` | A player-made enchantment's or poison's effects to send, and the runtime item rebuilt from them |
-| `actor/PartySpellHealth` | The health cut on the local player for a remote actor's native effects: their health loss and the health a heal effect restores |
+| `actor/HarmPresentation` | Which harmful effects of a captured hit attach to a stand-in for show, which of their value changes are cut, and the skill XP withheld for a party member's stand-in ([Shown effects](#shown-effects)) |
+| `actor/PartySpellHealth` | The `ModifyActorValue` hook: the cut on a stand-in that `HarmPresentation` decides, and the health cut on the local player for a remote actor's native effects: their health loss and the health a heal effect restores |
 | `actor/ActorHealth` | Holding an actor's maximum health and its health at a share of it, the stale mark and below-maximum flag a direct write needs, the enemy meter's target message |
 | `actor/PlayerDown` | The local player's protection while in a party and until it is back up: the dropped kill, the essential flag held through the engine's flag update, the paralysis knock-out and its hold, the downtime, the protected get-up, its health and ghost look |
 | `sync/damage/DamageSync` | Each pass: the members' stand-ins for `HitCapture` and the damage targets for `PrecisionIsolation`, the capture's clock, each member's health share on its stand-in, the meter after a sent hit, sending captured hits with sequences, applying received hits |
@@ -197,7 +199,8 @@ to the stand-in is cut where the hit decides it:
 - crime and assault: the runtime base has no factions;
 - hit lines and grunts: `ReactionSuppression`;
 - knockbacks: the `KnockExplosion` hook;
-- poisons and harmful enchantment effects: the magic firewall;
+- poisons and harmful enchantment effects: the magic firewall, or the value
+  cut for those it [shows](#shown-effects);
 - the recoil hit processing requests (ID 38586 + 0x10D5, SE 37633 + 0xEAD,
   through ID 44673, SE 43467, kind `0x1D`, the hit actor second): skipped for
   any registered actor, which hit processing reaches only through a party hit;
@@ -298,12 +301,48 @@ A due spell hit joins the queue with kind `SPELL` and effects only (`Captured pa
 whose every effect quantizes to 0 is dropped, since the server refuses a spell
 hit without an effect.
 
-The refused effect leaves no `ActiveEffect` on the stand-in, so it shows no
-effect shader. A spell projectile or explosion reaches hit processing (ID
-38586) without the actor hit; for one from the local player on a listed
-stand-in, `SpellIsolation`'s hook there calls `HitCapture::NeutralizeSpellHit`,
-which neutralizes the `HitData` and marks the stand-in as for a captured melee
-hit.
+Measured or not, the effect then attaches to the stand-in only when it is a
+[shown effect](#shown-effects). A spell projectile or explosion reaches hit
+processing (ID 38586) without the actor hit; for one from the local player on a
+listed stand-in, `SpellIsolation`'s hook there calls
+`HitCapture::NeutralizeSpellHit`, which neutralizes the `HitData` and marks the
+stand-in as for a captured melee hit.
+
+### Shown effects
+
+Goal: the attacker sees and hears its spell's, enchantment's, and poison's
+effects on the stand-in as on any target, and an absorb effect feeds it.
+
+- **Which.** Before the magic firewall refuses a harmful effect, it asks
+  `HarmPresentation::MayPresent`, which passes an effect that is a plain, dual,
+  or peak value modifier or an absorb, from a source whose harm is captured on
+  that stand-in (`HitCapture::IsCapturedHarm`): the local player's on a damage
+  target, or a shared enemy's on a member's stand-in, with the weapon's
+  enchantment and poison as well as spells. These archetypes act on their
+  target through `ValueModifierEffect::ModifyActorValue` alone. The effect
+  attaches natively, so its shader, art, sounds, duration, conditions, and
+  scripts are the engine's: the stream an absorb effect draws from its target is
+  its script's (`magicAbsorbFXScript`), which a copy of the effect would lack.
+- **Refused ones.** `kRefusedEffects` lists value modifiers whose scripts do
+  more: Wabbajack's, which transforms or removes its target, and those that
+  leave an ash pile in the cell when the target dies.
+- **Cut.** `PartySpellHealth`'s hook skips every value change, health or not,
+  that such an effect from anyone else would make to a registered actor
+  (`HarmPresentation::CutChange`), so a slow or a stamina drain leaves the
+  stand-in as its source has it. The dispel pass leaves these effects alone,
+  since the cut holds whatever let them in. Without the hook none is shown.
+- **Absorb.** `AbsorbEffect` pays its caster in a second `ModifyActorValue`
+  call (IDs 34019 and 34020, SE 33246 and 33247), which is not cut, so the
+  attacker gains health, stamina, or magicka at once, at the effect's magnitude
+  with its own perks and the stand-in's resistance. For a value other than
+  health the engine caps it at what the stand-in has (ID 35078, SE 34278).
+- **Skill XP.** An effect that attaches gives its caster skill XP: a
+  fire-and-forget one through `UseSkill` in ID 34526 (+ 0x27F, SE 33742 +
+  0x25C), others as they update (ID 34100), scaled by
+  `ValueModifierEffect::value`. On a shared enemy's stand-in the player keeps
+  it, as for weapons, so a cut change still sets `value`. On a party member's
+  `SkillGuard` withholds the first through a detour of that call, and `value`
+  stays 0 for the second; without the detour a member's stand-in shows none.
 
 ## Application
 
@@ -785,6 +824,10 @@ neither (`DamageSync`'s `MayLand`):
     magnitude per second over the spell's duration, or at once without one.
 31. The local player's heal on a stand-in reaches `Character`'s `AddTarget`
     on each fire, as a damage effect does (21).
+32. A harmful value modifier or absorb effect that attaches to a stand-in
+    changes nothing on it outside ID 35086, and the "attacked" reaction it
+    queues (ID 38626 through task type 0x62) does no more to a stand-in than
+    the same call from a captured melee hit.
 
 ## Acceptance criteria
 
@@ -839,8 +882,8 @@ neither (`DamageSync`'s `MayLand`):
     such as Vampiric Drain included. A concentration
     spell held on the stand-in sends one hit per half second whose damage
     matches the time held; vanilla Sparks without the Disintegrate perk sends
-    8 shock per second. The stand-in shows no effect shader and does not
-    stagger; the attacker's impact plays as for any target.
+    8 shock per second. The stand-in shows the spell's shader and art, keeps its
+    values, and does not stagger; the attacker's impact plays as for any target.
 12. With friendly fire on, a member's spell or shout on the local player shows
     its native impact, shader, art, and sounds, staggers and pushes as native,
     and applies its stamina and magicka damage, paralysis, and slow natively;
@@ -857,6 +900,12 @@ neither (`DamageSync`'s `MayLand`):
     health matches the time held. A player who is down gains nothing until the
     get-up, and a player outside the party never heals a member or is healed
     by one.
+14. A melee hit or arrow with an absorb enchantment, or an absorb spell, on a
+    shared enemy's stand-in, or on a member's with friendly fire on, shows the
+    drain and raises the attacker's health, stamina, or magicka; a fire, frost,
+    or shock one shows its shader for its duration. The stand-in's health,
+    stamina, magicka, and speed do not change. The attacker gains the spell's
+    skill XP from an enemy and none from a member.
 
 ## Known limitations
 
@@ -876,8 +925,13 @@ neither (`DamageSync`'s `MayLand`):
   not have; past 256 rebuilt items in a session, new ones are
   not cast. A scripted effect of a weapon item runs its script in the victim's
   world.
-- An absorb effect does not heal the attacker: its native heal lands on the
-  victim's stand-in of the attacker, whose health follows the member's.
+- An absorb effect feeds the attacker by its own world's measure, not by what
+  the victim lost: the curve, the victim's resistances, and a hit the server
+  drops do not lower the gain.
+- A mod's value modifier effect whose script does more than change a value runs
+  that script on the attacker's stand-in.
+- Only the attacker sees an effect on the stand-in; other members, and the
+  leader for a spell on a shared enemy, do not.
 - Non-goal: carrying Respite's stamina restore in a heal. The member's native
   spell restores it in the healed world, where its `HasPerk` condition on the
   player reads the healed player's perk, at the stand-in's magnitude; the

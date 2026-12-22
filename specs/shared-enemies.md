@@ -910,7 +910,9 @@ All hits judge in the attacker's world and apply in the victim's, through
 - **Member on enemy:** the local player's melee hit, arrow, and spell
   effects on a stand-in are captured as on a party member's stand-in, with
   `target_enemy_id`, measured as a hit between members: the share of the member's [reference health](damage.md#units) at the enemy's
-  `EnemyInfo.level`. The member keeps its weapon skill XP.
+  `EnemyInfo.level`. The member keeps its skill XP, sees its effects on the
+  stand-in, and is fed by its absorb effects
+  ([Shown effects](damage.md#shown-effects)).
   The leader applies it to the real enemy with the member's stand-in as the
   aggressor (`HitApplication::ApplyToEnemy`), measured by its own reference
   health at that level, with the real enemy's armor, block, resistances, and
@@ -1102,7 +1104,8 @@ land as hits; replay drops paired events ([Replay](#replay)).
    on its stand-in, also when the member did not see the cast.
 4. A member's melee hit, arrow, or spell on a stand-in damages, staggers,
    aggroes, and can kill the real enemy; the member sees and hears its hit
-   natively and gains weapon skill XP. The damage depends on the leader's
+   natively, the effects of its spells and enchantments included, is fed by its
+   absorb effects, and gains skill XP. The damage depends on the leader's
    version of the enemy, its health, gear, and perks, and not on the member's.
 5. A leader's enemy notices a member who walks or runs near it as it would
    the leader, notices a sneaking member less readily, and attacks a member it
@@ -1169,6 +1172,14 @@ land as hits; replay drops paired events ([Replay](#replay)).
 
 ## Known limitations
 
+- A member sees and hits its leader's enemies farther out than the two players
+  see each other (`interest.enter_radius`,
+  [Interest and delivery](interest-and-delivery.md#subscriptions)): anywhere in
+  one interior, and up to `enemies.share_distance` outdoors. The leader's game
+  has no stand-in of the member there, so it drops the hits (`Dropped member
+  hit`, `standIn=false`) and the enemy takes no damage. This is intended.
+- An effect on an enemy, such as a burn, shows only to whoever dealt it, and a
+  member's spell on it not even to the leader.
 - Only the leader's Dragonrend grounds a shared dragon. A member's native magic
   never reaches a shared enemy ([Hits](#hits)), so its Dragonrend, like any
   other control effect, does nothing to the leader's dragon.

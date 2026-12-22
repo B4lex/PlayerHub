@@ -8,6 +8,7 @@
 #include "actor/DestructionStages.h"
 #include "actor/DetectionPresentation.h"
 #include "actor/EnemyHUD.h"
+#include "actor/HarmPresentation.h"
 #include "actor/HitApplication.h"
 #include "actor/HitCapture.h"
 #include "actor/CombatIsolation.h"
@@ -62,6 +63,7 @@ namespace PluginStartup
             HitCapture::InstallHooks();
             HitApplication::InstallHooks();
             PartySpellHealth::InstallHooks();
+            HarmPresentation::InstallHooks();
             PlayerDown::InstallHooks();
             SpellIsolation::InstallHooks();
             ReactionSuppression::InstallHooks();
@@ -109,8 +111,8 @@ namespace PluginStartup
     std::size_t TrampolineSize()
     {
         return 14 + CombatIsolation::kTrampolineSize + EnemyHUD::kTrampolineSize + HitCapture::kTrampolineSize
-            + HitApplication::kTrampolineSize + PartySpellHealth::kTrampolineSize + PlayerDown::kTrampolineSize
-            + SpellIsolation::kTrampolineSize + SurvivalPolicy::kTrampolineSize
+            + HitApplication::kTrampolineSize + PartySpellHealth::kTrampolineSize + HarmPresentation::kTrampolineSize
+            + PlayerDown::kTrampolineSize + SpellIsolation::kTrampolineSize + SurvivalPolicy::kTrampolineSize
             + ReactionSuppression::kTrampolineSize + DetectionPresentation::kTrampolineSize
             + RemoteCollision::kTrampolineSize + ScenePackageSuppression::kTrampolineSize
             + JumpSound::kTrampolineSize + ActorSkeleton::kTrampolineSize + ActorFace::kTrampolineSize

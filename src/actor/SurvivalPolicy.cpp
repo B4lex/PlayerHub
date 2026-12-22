@@ -3,6 +3,7 @@
 #include "actor/ActorHealth.h"
 #include "actor/ActorRegistry.h"
 #include "actor/GameplayPolicy.h"
+#include "actor/HarmPresentation.h"
 #include "actor/HeldActors.h"
 #include "actor/HitCapture.h"
 #include "runtime/CodeDetour.h"
@@ -82,6 +83,13 @@ namespace SurvivalPolicy
                 }
 
                 const bool castBySelf = activeEffect->caster == a_actor.GetHandle();
+                // Harmless whatever let it in, and the hit that brought it may no longer be judged:
+                // its projectile is gone, or friendly fire went off.
+                if (const auto* base = activeEffect->GetBaseObject();
+                    !castBySelf && base && HarmPresentation::IsPresentable(*base))
+                {
+                    continue;
+                }
                 if (ShouldSuppressRemoteActorEffect(
                         std::addressof(a_actor), activeEffect->spell, activeEffect->effect, castBySelf))
                 {
@@ -217,22 +225,30 @@ namespace SurvivalPolicy
                     return added;
                 }
                 HitCapture::CaptureSpellEffect(*a_target, a_targetData);
+                const bool presented = HarmPresentation::MayPresent(*a_target, a_targetData);
+                bool added = false;
+                if (presented)
+                {
+                    const HarmPresentation::SkillGuard guard{ *a_target };
+                    added = PROFILE_HOOK_ORIGINAL(_original(a_target, a_targetData));
+                }
 
                 if (ShouldLogOccurrence(blockedEffectCount))
                 {
-                    logs::debug(
-                        "Blocked magic effect before it reached remote actor: actor={:08X} caster={:08X} spell={:08X} "
-                        "effect={:08X} count={}",
+                    logs::debug("{} remote actor: actor={:08X} caster={:08X} spell={:08X} effect={:08X} added={} "
+                                "count={}",
+                        presented ? "Presented harmful effect on" : "Blocked magic effect before it reached",
                         actorHandle, a_targetData.caster ? a_targetData.caster->GetFormID() : 0,
                         a_targetData.magicItem ? a_targetData.magicItem->GetFormID() : 0,
                         a_targetData.effect && a_targetData.effect->baseEffect
                             ? a_targetData.effect->baseEffect->GetFormID()
                             : 0,
-                        blockedEffectCount);
+                        added, blockedEffectCount);
                 }
 
-                // Archetypes and scripts, such as Ice Form's freeze, act through the ActiveEffect itself.
-                return false;
+                // Other archetypes and scripts, such as Ice Form's freeze, act through the ActiveEffect
+                // itself, so a refused effect gets none.
+                return added;
             }
 
             static inline REL::Relocation<decltype(Thunk)> _original;

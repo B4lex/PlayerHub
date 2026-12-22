@@ -71,6 +71,10 @@ namespace HitCapture
     // effect of the local player's spell, staff, or shout on one of the stand-ins, added to the
     // target's open spell hit.
     void CaptureSpellEffect(RE::MagicTarget& a_target, const RE::MagicTarget::AddTargetData& a_data);
+    // The magic firewall's thread: whether an effect comes from the local player on one of the
+    // stand-ins while its harm lands there, or from a shared enemy on a party member's stand-in.
+    // Unlike the captures above, it also holds for a weapon's enchantment and poison.
+    [[nodiscard]] bool IsCapturedHarm(RE::MagicTarget& a_target, const RE::MagicTarget::AddTargetData& a_data);
     // The magic firewall's thread, for an effect it lets onto an actor: a heal effect of the local
     // player's spell, staff, or shout on one of the stand-ins, added to the target's open heal.
     void CaptureHealEffect(RE::MagicTarget& a_target, const RE::MagicTarget::AddTargetData& a_data);

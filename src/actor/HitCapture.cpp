@@ -3,6 +3,7 @@
 #include "actor/ActorRegistry.h"
 #include "actor/DamageScale.h"
 #include "actor/GameplayPolicy.h"
+#include "actor/SkillUse.h"
 #include "actor/SpellIsolation.h"
 #include "forms/FormLookup.h"
 #include "forms/RuntimeMagicItem.h"
@@ -661,14 +662,9 @@ namespace HitCapture
                 {
                     return;
                 }
-                using func_t = void(RE::Actor*, RE::ActorValue, float, RE::TESForm*, std::uint32_t);
-                constexpr std::size_t kUseSkill = 0xF7;
-                const auto* vtable = *reinterpret_cast<func_t* const* const*>(a_actor);
-                vtable[kUseSkill](a_actor, a_skill, a_points, a_advance, a_arg5);
+                SkillUse::CallOriginal(a_actor, a_skill, a_points, a_advance, a_arg5);
             }
         };
-
-        constexpr std::array<std::uint8_t, 6> kUseSkillCall{ 0xFF, 0x90, 0xB8, 0x07, 0x00, 0x00 }; // call [rax+7B8h]
     }
 
     void InstallHooks()
@@ -686,7 +682,7 @@ namespace HitCapture
         RecoilRequestHook::_original = CodeDetour::WriteCallDetour(REL::ID(RELOCATION_ID(37633, 38586)),
             REL::Relocate(0xEAD, 0x10D5), reinterpret_cast<std::uintptr_t>(&RecoilRequestHook::Thunk),
             "remote actor recoil request");
-        const bool skill = CodeDetour::WriteIndirectCallDetour(actorHit, REL::Relocate(0x2C8, 0x2D2), kUseSkillCall,
+        const bool skill = CodeDetour::WriteIndirectCallDetour(actorHit, REL::Relocate(0x2C8, 0x2D2), SkillUse::kCall,
             reinterpret_cast<std::uintptr_t>(&AttackerSkillHook::Thunk), "party hit attacker skill");
         logs::debug("Party hit capture hooks: weaponEffects={} populate={} projectilePopulate={} incomingDamage={} "
                     "recoil={} skill={}",
@@ -784,6 +780,21 @@ namespace HitCapture
         {
             CaptureEffect(a_target, a_data, *caster, Multiplayer::HitKind::kSpell, *type);
         }
+    }
+
+    bool IsCapturedHarm(RE::MagicTarget& a_target, const RE::MagicTarget::AddTargetData& a_data)
+    {
+        auto* standIn = a_target.GetTargetAsActor();
+        const auto caster
+            = standIn ? SpellIsolation::FindSourceActor(a_data.caster, IsLocalOrAttacker) : RE::NiPointer<RE::Actor>{};
+        if (!caster)
+        {
+            return false;
+        }
+        const auto handle = standIn->GetHandle().native_handle();
+        Attacker attacker;
+        const std::scoped_lock lock{ s_lock };
+        return FindCasterTarget(handle, *caster, Multiplayer::HitKind::kSpell, attacker) != nullptr;
     }
 
     void CaptureHealEffect(RE::MagicTarget& a_target, const RE::MagicTarget::AddTargetData& a_data)
