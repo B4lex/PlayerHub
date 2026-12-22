@@ -1,5 +1,6 @@
 #include "actor/RemoteCollision.h"
 #include "actor/ActorRegistry.h"
+#include "actor/HeldActors.h"
 #include "actor/RemoteActor.h"
 #include "runtime/FrameTime.h"
 #include "runtime/Profiling.h"
@@ -65,6 +66,11 @@ namespace RemoteCollision
         // remote skeleton bodies in it, and the passable remote actors' character
         // bodies, ignore collision for the player's update, and keep it for
         // everything else.
+        //
+        // The movement job (ID 41306) queues every actor of the high process list and
+        // neither it nor the update checks kProcessMe, so an actor with its AI disabled is
+        // still integrated with gravity. A held actor's body has no collision to stand on
+        // and fell out of the world, and the post-simulation callback took the actor along.
         PROFILE_HOOK_COUNTER(s_updateMovementProfile, "movement isolation");
 
         struct UpdateMovementHook
@@ -150,12 +156,12 @@ namespace RemoteCollision
 
             static void Thunk(RE::Actor* a_actor, float a_delta)
             {
-                bool networkPlaced = false;
+                bool keepsPlace = false;
                 {
                     PROFILE_HOOK(s_updateMovementProfile);
-                    networkPlaced = ActorRegistry::IsNetworkPlaced(a_actor);
+                    keepsPlace = ActorRegistry::IsNetworkPlaced(a_actor) || HeldActors::IsFrozen(a_actor);
                 }
-                if (networkPlaced)
+                if (keepsPlace)
                 {
                     return;
                 }

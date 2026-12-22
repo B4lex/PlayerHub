@@ -7,7 +7,7 @@
 #include <atomic>
 #include <mutex>
 #include <shared_mutex>
-#include <unordered_set>
+#include <unordered_map>
 #include <vector>
 
 namespace HeldActors
@@ -22,6 +22,8 @@ namespace HeldActors
             // Only compared, to untrack an actor that is gone.
             const RE::Actor* pointer{ nullptr };
             RE::FormID formID{ 0 };
+            // Where the hold took it or moved it last, to log how far it strayed.
+            RE::NiPoint3 position;
             bool aiEnabled{ false };
             bool activationBlocked{ false };
             bool awake{ false };
@@ -33,7 +35,8 @@ namespace HeldActors
 
         // Read by engine hooks on any thread; the pointer is only compared.
         std::shared_mutex s_mutex;
-        std::unordered_set<const RE::Actor*> s_actors;
+        // Whether each held actor is woken.
+        std::unordered_map<const RE::Actor*, bool> s_actors;
         std::atomic<std::size_t> s_count{ 0 };
 
         void Hide(RE::Actor& a_actor)
@@ -60,14 +63,30 @@ namespace HeldActors
         void Track(const RE::Actor* a_actor, bool a_held)
         {
             const std::unique_lock lock{ s_mutex };
-            if (a_held ? s_actors.insert(a_actor).second : s_actors.erase(a_actor) != 0)
+            if (a_held ? s_actors.try_emplace(a_actor, false).second : s_actors.erase(a_actor) != 0)
             {
                 s_count.store(s_actors.size(), std::memory_order_relaxed);
             }
         }
 
+        void TrackAwake(const RE::Actor* a_actor, bool a_awake)
+        {
+            const std::unique_lock lock{ s_mutex };
+            if (const auto held = s_actors.find(a_actor); held != s_actors.end())
+            {
+                held->second = a_awake;
+            }
+        }
+
         void Unhold(RE::Actor& a_actor, const Held& a_held)
         {
+            const auto position = a_actor.GetPosition();
+            const auto strayed = position - a_held.position;
+            logs::debug(
+                "Restoring held local actor: actor={:08X} position=({:.1f},{:.1f},{:.1f}) "
+                "strayed=({:.1f},{:.1f},{:.1f}) loaded3D={} awake={}",
+                a_held.formID, position.x, position.y, position.z, strayed.x, strayed.y, strayed.z,
+                a_actor.Is3DLoaded(), a_held.awake);
             if (!s_restoredForSave)
             {
                 Restore(a_actor, a_held);
@@ -90,6 +109,7 @@ namespace HeldActors
         const Held held{ .handle = a_actor.GetHandle(),
             .pointer = &a_actor,
             .formID = a_actor.GetFormID(),
+            .position = a_actor.GetPosition(),
             .aiEnabled = a_actor.IsAIEnabled(),
             .activationBlocked = a_actor.IsActivationBlocked() };
         // Before the combat is stopped, so no hostility query picks the actor again.
@@ -156,6 +176,7 @@ namespace HeldActors
         {
             return false;
         }
+        held->position = a_actor.GetPosition();
         // A move into another cell may load its 3D and character controller again.
         Hide(a_actor);
         return true;
@@ -173,6 +194,7 @@ namespace HeldActors
             return;
         }
         held->awake = a_awake;
+        TrackAwake(held->pointer, a_awake);
         if (!s_restoredForSave)
         {
             a_actor.EnableAI(a_awake ? held->aiEnabled : false);
@@ -281,5 +303,22 @@ namespace HeldActors
         }
         const std::shared_lock lock{ s_mutex };
         return s_actors.contains(a_actor);
+    }
+
+    bool IsFrozen(const RE::Actor* a_actor)
+    {
+        if (!a_actor || s_count.load(std::memory_order_relaxed) == 0)
+        {
+            return false;
+        }
+        {
+            const std::shared_lock lock{ s_mutex };
+            const auto held = s_actors.find(a_actor);
+            if (held == s_actors.end() || held->second)
+            {
+                return false;
+            }
+        }
+        return !a_actor->IsDead();
     }
 }

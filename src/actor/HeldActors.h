@@ -34,4 +34,6 @@ namespace HeldActors
 
     // Any thread.
     [[nodiscard]] bool IsHeld(const RE::Actor* a_actor);
+    // Held, living, and not woken, so Skyrim's movement update must leave it where it is.
+    [[nodiscard]] bool IsFrozen(const RE::Actor* a_actor);
 }

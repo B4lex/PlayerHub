@@ -343,7 +343,13 @@ a party that shares enemies, wherever it is, not only near the leader:
   [local kill](#local-kills). A woken actor is out of the hold scans, and a
   save keeps its AI on.
 - A held copy stays where the hold took it; only a
-  [local kill](#local-kills) moves it.
+  [local kill](#local-kills) moves it. Disabled AI alone does not keep it
+  there: Skyrim's movement job still integrates it with gravity, and without
+  collision it would fall out of the world, so the
+  [movement update hook](remote-actor.md#skipped-movement-update) skips it
+  while `HeldActors::IsFrozen` holds (living and not woken). `Restoring held
+  local actor` logs each release with how far the actor strayed from its
+  place.
 
 ### Stand-ins
 

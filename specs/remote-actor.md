@@ -726,7 +726,11 @@ publishes it (`networkPlaced`):
 
 The hook on the movement update call (ID 37350 + 0xFB, the only call of
 ID 37356; SE 36359 + 0xF0 calling 36365) skips it for a network-placed actor
-and passes through for any other remote actor. ID 37356:
+and for a frozen held local actor
+([Shared enemies](shared-enemies.md#hold)), and passes through for any other
+actor. The movement job (ID 41306) queues every actor of the high process list,
+and neither it nor the update checks `kProcessMe`, so disabled AI does not stop
+it (checked by disassembly on 1.7.104). ID 37356:
 
 1. reads root motion and the movement controller's output through
    `ModifyMovementData` (vfunc 0x11A) and stores the process movement speed
