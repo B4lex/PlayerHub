@@ -1,5 +1,6 @@
 #include "actor/PrecisionIsolation.h"
 #include "actor/ActorRegistry.h"
+#include "actor/CombatIsolation.h"
 #include "actor/HeldActors.h"
 #include "actor/HitCapture.h"
 #include "runtime/FrameTime.h"
@@ -82,9 +83,16 @@ namespace PrecisionIsolation
 
         // A hittable stand-in's replayed swings also get Precision attack collisions;
         // only the local player's hit on a target and a shared enemy's on a party member's
-        // stand-in pass. A held actor neither takes nor deals a hit.
+        // stand-in pass. A held actor neither takes nor deals a hit. Precision may process a
+        // contact after its stand-in was removed.
         PreHitCallbackReturn OnPreHit(const PrecisionHitData& a_hit)
         {
+            if (CombatIsolation::IsStaleHit(a_hit.attacker, a_hit.target))
+            {
+                logs::debug("Ignored stale Precision hit: attacker={:08X} target={:08X}",
+                    a_hit.attacker ? a_hit.attacker->GetFormID() : 0, a_hit.target ? a_hit.target->GetFormID() : 0);
+                return PreHitCallbackReturn{ .ignoreHit = true };
+            }
             const auto* target = a_hit.target ? a_hit.target->As<RE::Actor>() : nullptr;
             if (HeldActors::IsHeld(a_hit.attacker) || HeldActors::IsHeld(target))
             {

@@ -13,6 +13,10 @@ namespace CombatIsolation
 
     void InstallHooks();
 
+    // A melee hit whose attacker or target was deleted after the contact, as a removed stand-in is:
+    // neither registered nor held any more, and without the process the engine's hit functions read.
+    [[nodiscard]] bool IsStaleHit(const RE::Actor* a_attacker, const RE::TESObjectREFR* a_target);
+
     // Any thread.
     void SetInParty(bool a_inParty);
 

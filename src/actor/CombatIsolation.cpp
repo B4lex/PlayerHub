@@ -364,6 +364,12 @@ namespace CombatIsolation
                 {
                     return nullptr;
                 }
+                // The original reads the attacker's process without checking it.
+                if (IsStaleHit(a_attacker, nullptr))
+                {
+                    LogSuppressedHit(a_attacker, nullptr, "StaleSwingHitTarget");
+                    return nullptr;
+                }
                 auto* target = _original(a_attacker);
                 if (IsHeldTarget(target))
                 {
@@ -452,6 +458,12 @@ namespace CombatIsolation
                 if (HitApplication::IsNetworkHit(a_aggressor, a_target))
                 {
                     _original(a_aggressor, a_target, a_projectile, a_leftHand);
+                    return;
+                }
+                // A projectile may outlive its shooter.
+                if (!a_projectile && IsStaleHit(a_aggressor, a_target))
+                {
+                    LogSuppressedHit(a_aggressor, a_target, "StaleActorHit");
                     return;
                 }
                 if (HitCapture::Begin(a_aggressor, a_target, a_projectile))
@@ -612,6 +624,12 @@ namespace CombatIsolation
             SwingHitTargetHook::_original.address() != 0, ActorHitHook::_original.address() != 0,
             KnockExplosionHook::_original.address() != 0, SwingTargetGhostHook::_original.address() != 0,
             DamageObjectHook::_original.address() != 0, killMoveCondition);
+    }
+
+    bool IsStaleHit(const RE::Actor* a_attacker, const RE::TESObjectREFR* a_target)
+    {
+        return (a_attacker && (a_attacker->IsDeleted() || !a_attacker->GetActorRuntimeData().currentProcess))
+            || (a_target && a_target->IsDeleted());
     }
 
     void SetInParty(bool a_inParty)

@@ -549,6 +549,16 @@ vanilla hit frame, which the hooks drop:
   member's stand-in on a leader sharing enemies. It also drops every hit with a
   [held actor](shared-enemies.md#hold) on either side. If Precision refuses the
   callback, no stand-in is made hittable.
+- Precision processes a contact after the physics step that found it, so a
+  stand-in removed in between is still its attacker or target, though no longer
+  registered. The callback therefore first drops a stale hit
+  (`CombatIsolation::IsStaleHit`): a deleted attacker or target, or an attacker
+  without a process, which 38628 reads unchecked. An enemy that dies during its
+  own swing reaches this: its local copy is released into Precision's world
+  where the stand-in still swings, just before the stand-in goes
+  ([Ragdoll transfer](shared-enemies.md#ragdoll-transfer)). The 38628 and
+  38627 hooks drop the same hits, the latter only without a projectile, which
+  may outlive its shooter.
 - Precision clears its disabled actors when the player's `bhkWorld` changes and
   re-adds actors after `fWorldChangedWaitTime` (0.4 s), so
   `PrecisionIsolation::Update` reasserts every exclusion except the hittable
