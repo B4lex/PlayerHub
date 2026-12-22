@@ -45,6 +45,7 @@ namespace ActorRegistry
             std::atomic<std::uint32_t> pendingWeaponTransitionEnds{ 0 };
             std::atomic<std::uint32_t> pendingBashExits{ 0 };
             std::atomic<std::uint32_t> pendingArrowReleases{ 0 };
+            std::atomic<std::uint32_t> pendingDragonEffects{ 0 };
             std::atomic<std::uint32_t> pendingFurnitureExitClipEnds{ 0 };
             std::uint32_t hitObservationCount{ 0 };
             // Main-loop thread only.
@@ -506,6 +507,11 @@ namespace ActorRegistry
         return registration && registration->flightDriven
             ? std::optional<FlightChannels>{ registration->flightChannels }
             : std::nullopt;
+    }
+
+    bool IsFlying(const RE::Actor& a_actor)
+    {
+        return GetFlightChannels(&a_actor).has_value();
     }
 
     void SetNetworkPlaced(const RemoteActor& a_remote, bool a_networkPlaced)
@@ -1012,6 +1018,23 @@ namespace ActorRegistry
         const auto lock = LockUnlessMainThread();
         auto* registration = Find(a_actor);
         return registration ? registration->pendingArrowReleases.exchange(0) : 0;
+    }
+
+    void RecordDragonEffect(const RE::TESObjectREFR* a_holder, std::uint32_t a_eventBit)
+    {
+        const auto lock = LockSharedUnlessMainThread();
+        auto* registration = Find(static_cast<const RE::IAnimationGraphManagerHolder*>(a_holder));
+        if (registration)
+        {
+            registration->pendingDragonEffects.fetch_or(a_eventBit);
+        }
+    }
+
+    std::uint32_t ConsumeDragonEffects(const RemoteActor& a_remote)
+    {
+        const auto lock = LockUnlessMainThread();
+        auto* registration = Find(a_remote.animationGraphHolder);
+        return registration ? registration->pendingDragonEffects.exchange(0) : 0;
     }
 
     std::uint32_t ConsumeCombatSanitizationRequests(const RE::Actor& a_actor)

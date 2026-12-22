@@ -882,7 +882,8 @@ namespace Network::Wire
                 .female = a_info.female,
                 .level = static_cast<std::uint16_t>((std::min)(a_info.level, 0xFFFFU)),
                 .scale = a_info.scale,
-                .flies = a_info.flies };
+                .flies = a_info.flies,
+                .dragonScript = a_info.dragon_script };
             if (!a_info.has_base || !a_info.has_race || !a_info.has_equipment
                 || !ReadOptionalFormReference(a_info.has_reference, a_info.reference, result.reference)
                 || !ReadFormReference(a_info.base, result.base) || !ReadFormReference(a_info.race, result.race)
@@ -2003,6 +2004,7 @@ namespace Network::Wire
         info->level = a_info.level;
         info->scale = a_info.scale;
         info->flies = a_info.flies;
+        info->dragon_script = a_info.dragonScript;
         info->has_base = true;
         info->has_race = true;
         info->has_equipment = true;

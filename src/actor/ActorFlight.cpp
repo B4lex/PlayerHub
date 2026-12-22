@@ -364,10 +364,14 @@ namespace ActorFlight
         }
     }
 
+    bool IsFlyingRace(const RE::TESRace* a_race)
+    {
+        return a_race && a_race->data.flags.any(RE::RACE_DATA::Flag::kFlies);
+    }
+
     bool IsFlyingRace(const RE::Actor& a_actor)
     {
-        const auto* race = a_actor.GetRace();
-        return race && race->data.flags.any(RE::RACE_DATA::Flag::kFlies);
+        return IsFlyingRace(a_actor.GetRace());
     }
 
     FlyState ReadFlyState(const RE::Actor& a_actor)

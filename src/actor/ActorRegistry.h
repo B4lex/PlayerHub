@@ -59,6 +59,8 @@ namespace ActorRegistry
     void ClearFlight(const RemoteActor& a_remote);
     // Only a flying mount or an airborne stand-in has them.
     [[nodiscard]] std::optional<FlightChannels> GetFlightChannels(const RE::Actor* a_actor);
+    // A flying mount, or a stand-in in the air: it has flight channels.
+    [[nodiscard]] bool IsFlying(const RE::Actor& a_actor);
     void SetNetworkPlaced(const RemoteActor& a_remote, bool a_networkPlaced);
     [[nodiscard]] bool IsNetworkPlaced(const RE::Actor* a_actor);
     // Also stores it on the remote actor for its next registration.
@@ -143,6 +145,9 @@ namespace ActorRegistry
     [[nodiscard]] std::uint32_t ConsumeCombatSanitizationRequests(const RE::Actor& a_actor);
     [[nodiscard]] std::uint32_t ConsumeBashExits(const RE::Actor& a_actor);
     [[nodiscard]] std::uint32_t ConsumeArrowReleases(const RE::Actor& a_actor);
+    // DragonEffects' event bits. Recorded on any thread.
+    void RecordDragonEffect(const RE::TESObjectREFR* a_holder, std::uint32_t a_eventBit);
+    [[nodiscard]] std::uint32_t ConsumeDragonEffects(const RemoteActor& a_remote);
 
     void SetLandingCompletionObservation(const RE::Actor& a_actor, bool a_allowed);
     void ArmJumpLandEndObservation(const RE::Actor& a_actor);

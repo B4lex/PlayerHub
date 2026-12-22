@@ -66,8 +66,6 @@ namespace EnemyCopy
         ActorFlight::Flight flight;
         // Spawned on its enemy's perch or in its mound: its graph goes there once it is ready.
         bool perchPending{ false };
-        // Its base's script burns the corpse, which the detached stand-in's cannot.
-        bool burnsWhenDead{ false };
         DragonCorpse::Burn burn;
         // The local player absorbs the soul of the burning stand-in; set by the mirror.
         bool absorbsSoul{ false };

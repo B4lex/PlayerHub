@@ -187,7 +187,9 @@ namespace ActorSpawner
         {
             return false;
         }
-        // The engine unbinds a deleted reference the same way.
+        // The engine unbinds a deleted reference the same way. A bound script would be saved under the
+        // actor's form ID (ID 53522) though the actor is not, and a later load may give that ID to
+        // another reference.
         vm->RemoveAllBoundObjects(handle);
         return true;
     }

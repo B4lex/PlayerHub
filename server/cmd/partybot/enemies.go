@@ -464,7 +464,7 @@ func (b *bot) sendEnemies(now time.Time) {
 		}
 		k := enemy.kind
 		info := &pb.EnemyInfo{Epoch: e.epoch, Id: enemy.id, Base: k.base, Race: k.race, Level: k.level, Scale: 1,
-			Flies: k.flies, Equipment: &pb.Equipment{Revision: 1}}
+			Flies: k.flies, DragonScript: k.flies, Equipment: &pb.Equipment{Revision: 1}}
 		if k.equipment != nil {
 			info.Equipment = k.equipment()
 		}

@@ -2,6 +2,7 @@
 #include "actor/ActorFlight.h"
 #include "actor/ActorFurniture.h"
 #include "actor/ActorHealth.h"
+#include "actor/DragonCorpse.h"
 #include "actor/EnemyGraphCapture.h"
 #include "actor/EnemyRules.h"
 #include "actor/HitCapture.h"
@@ -407,6 +408,7 @@ namespace EnemyPublisher
                 .equipment = CaptureEquipment(a_actor, 1),
                 .furniture = ReadFurniture(a_actor),
                 .flies = ActorFlight::IsFlyingRace(a_actor) };
+            info.dragonScript = info.flies && DragonCorpse::HasDeathScript(a_actor);
             if (!Multiplayer::IsValidEnemyInfo(info))
             {
                 s_rejected.insert(id);
@@ -415,6 +417,19 @@ namespace EnemyPublisher
                 return std::nullopt;
             }
             return info;
+        }
+
+        // Skyrim binds a new reference's scripts after it is created, so a dragon shared at once may
+        // not have its script yet.
+        void UpdateDragonScript(Tracked& a_tracked, const RE::Actor& a_actor)
+        {
+            if (!a_tracked.info.flies || a_tracked.info.dragonScript || !DragonCorpse::HasDeathScript(a_actor))
+            {
+                return;
+            }
+            a_tracked.info.dragonScript = true;
+            Network::PublishEnemyInfo(a_tracked.info);
+            logs::debug("Shared dragon has its script: enemy={:08X}", a_tracked.info.id);
         }
 
         void ApplyEquipmentChanges()
@@ -503,6 +518,7 @@ namespace EnemyPublisher
                     {
                         RecaptureEquipment(a_tracked, *actor);
                     }
+                    UpdateDragonScript(a_tracked, *actor);
                     return false;
                 }
                 Network::PublishEnemyRemove({ .epoch = s_epoch, .id = a_tracked.info.id });

@@ -188,12 +188,22 @@ namespace VoicePresentation
             const auto& state = a_remote.animation;
             if (!a_remote.ready || !a_remote.animationGraphHolder || !ActorAnimation::IsAnimationStateSettled(a_remote)
                 || state.recovery.inProgress || state.dispatch.reassertReason || AttackDispatch::IsPlaying(a_remote)
-                || IdlePresentation::IsPlaying(a_remote) || WeaponTransition::IsUnsettled(a_remote))
+                || IdlePresentation::IsPlaying(a_remote))
             {
                 return false;
             }
             const auto* actorState = a_actor.AsActorState();
             if (!actorState || actorState->IsSwimming())
+            {
+                return false;
+            }
+            // dragonbehavior.hkx takes equip in flight but plays no draw there, so weaponDraw comes
+            // only after the landing: a stand-in spawned in flight stays in kDrawing until then.
+            if (ActorRegistry::IsFlying(a_actor))
+            {
+                return true;
+            }
+            if (WeaponTransition::IsUnsettled(a_remote))
             {
                 return false;
             }

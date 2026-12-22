@@ -19,10 +19,10 @@ a stand-in, stand-ins made from a copy of another base than the leader's
 enemy's ([Look](#stand-ins)), an enemy that enters furniture while it is shared
 ([Furniture](#furniture)), and furniture kept cleared through an exit that
 leaves WantToStand early ([Leader](#leader)) have not run in game. Dragons
-([Dragons](#dragons)) have flown, hovered, perched, and breathed in game; their
-deaths, burning corpses, and souls, a stand-in spawned on a perch, a landing on
-the ground, and members' hits on them have not run. No run has shown a swing
-passing a held copy by ([Hold](#hold)).
+([Dragons](#dragons)): a stand-in spawned on a perch, a breath before the first
+landing of a stand-in spawned in flight, a corpse that burns without giving its
+soul, and the tail and wing effects of `DragonEffects` have not run in game. No
+run has shown a swing passing a held copy by ([Hold](#hold)).
 
 ## Scope
 
@@ -87,6 +87,7 @@ Non-goals:
 | `actor/RagdollTransfer` | Pairs two actors' ragdoll bodies by bone, tells whether a ragdoll is simulated, and writes one actor's body positions, rotations, and velocities into the other's |
 | `actor/ActorFlight` | A flying race's fly and wing state read on the leader, and a stand-in's flight graph driven on a member ([Dragon flight](native-interactions.md#dragon-flight)) |
 | `actor/DragonCorpse` | Member: a dragon stand-in's corpse burnt, with or without its soul |
+| `actor/DragonEffects` | Member: the sounds and dust of a dragon stand-in's takeoffs, landings, tail and wing strikes, and flybys |
 | `actor/EnemyHUD` | Member: the fighting stand-ins on the enemy meter and the compass |
 | `equipment/EquipmentSync` | `CaptureActorEquipment`, an enemy's items in a player's equipment shape |
 
@@ -680,13 +681,40 @@ race uses `DragonProject.hkx` and so takes the leader's events.
   position.
 - **Breath:** a shout like any other enemy's ([Stand-ins](#stand-ins)),
   launched along the stand-in's heading and `data.angle.x`
-  ([assumption 26](#engine-assumptions)).
+  ([assumption 26](#engine-assumptions)). In the air it does not wait for the
+  weapon state: `dragonbehavior.hkx` takes `equip` in flight but sends
+  `weaponDraw` only once on the ground, so a stand-in spawned in flight, as for
+  a dragon that takes off while the party forms, stays in `kDrawing` until its
+  first landing. Skyrim's shout start and voice update do not read the weapon
+  state.
+- **Sounds and dust:** the wing flaps and roars are `SoundPlay` annotations of
+  the graph's clips, which the stand-in's graph plays itself. The rest come from
+  the base's `dragonActorScript`, unbound like every script, on graph events:
+  `DragonEffects` takes its place for an enemy with `EnemyInfo.dragon_script`,
+  with the forms every vanilla dragon's script names: Skyrim.esm's
+  `FXDragonTakeoffImpactSet` (`0x019A01`), `FXDragonLandingImpactSet`
+  (`0x02BD39`), `FXDragonTailstompImpactSet` (`0x03F819`), and `NPCDragonFlyby`
+  (`0x018B58`). The graph output sink records `DragonTakeoffEffect`,
+  `DragonLandEffect`, `DragonForcefulLandEffect`, `DragonTailAttackEffect`,
+  `DragonLeftWingAttackEffect`, `DragonRightWingAttackEffect`, and
+  `DragonPassByEffect` (`ActorRegistry::RecordDragonEffect`), and the next pass
+  plays them (`DragonEffects::Play`) with the script's nodes and pick lengths;
+  a concealed stand-in's, or one's without the script, are dropped. The flyby
+  follows the local player, not the enemy's target
+  ([assumption 28](#engine-assumptions)).
 - **Equipment:** a dragon's worn armor is the blood and skin effects its script
   equips, so a stand-in never wears the leader's.
-- **Death:** a dragon is killed as any stand-in. Its base's
-  `dragonActorScript`, which burns a dead dragon and gives its soul, is unbound
-  like every script, so `DragonCorpse` takes its place for a stand-in that had
-  it (`HasDeathScript`, asked before the scripts are unbound). Once the local
+- **Script:** whether a dragon runs `dragonActorScript` is the leader's to say
+  (`EnemyInfo.dragon_script`, `DragonCorpse::HasDeathScript` on its own actor).
+  The stand-in's base does not tell: a leveled dragon has the script from its own
+  base, such as `lvlDragon` (Skyrim.esm `0x05EACE`), while the pick that
+  `EnemyInfo.base` names is a `NoScript` one, such as `EncDragon01FrostNoScript`
+  (`0x0F8116`). Skyrim binds scripts after it creates the reference, so the
+  leader asks again on each scan until it finds the script, and then sends the
+  info again.
+- **Death:** a dragon is killed as any stand-in. `dragonActorScript`, which
+  burns a dead dragon and gives its soul, never runs on a stand-in, so
+  `DragonCorpse` takes its place for an enemy that has it. Once the local
   player is within 1024 units of the corpse, the script's own range, checked
   every second:
   - In [questing mode](#local-kills), a dragon whose reference the member's
@@ -704,9 +732,10 @@ race uses `DragonProject.hkx` and so takes the leader's events.
   A questing member's own copy dies as any other ([Local kills](#local-kills)),
   still has its scripts, and gives its soul itself; until then its stand-in
   only burns, so one dragon never gives two souls.
-- Logs: `Shared enemy flight changed` on the leader; `Remote flight state
-  changed`, `Enemy stand-in graph took a flight event`, `Enemy stand-in spawned on a perch`, and `Dragon stand-in corpse
-  burns` on a member.
+- Logs: `Shared enemy flight changed` and `Shared dragon has its script` on the
+  leader; `Remote flight state changed`, `Enemy stand-in graph took a flight
+  event`, `Enemy stand-in spawned on a perch`, `Dragon stand-in effect`, and
+  `Dragon stand-in corpse burns` on a member.
 
 ### Local kills
 
@@ -869,9 +898,8 @@ Each event is sent with the stand-in's `kAttackingDisabled` and
 remote player's attack: the flags keep its AI from fighting, but its graph
 also refuses a replayed attack while they are set. Events reach only a ready,
 living stand-in, not while it is in furniture ([Furniture](#furniture)) but a
-dragon on its perch, in
-arrival order, at most 48 waiting per stand-in (the oldest dropped). A paused
-leader sends none, so events that arrive before the states that end its pause
+dragon on its perch, in arrival order, at most 48 waiting per stand-in (the
+oldest dropped). A paused leader sends none, so events that arrive before the states that end its pause
 are played.
 
 Each queued event keeps the sample time of the `EnemyActions` that carried it,
@@ -1082,6 +1110,11 @@ land as hits; replay drops paired events ([Replay](#replay)).
     binds an actor again when one is passed to it after its scripts were
     unbound. `Actor.PlaySubGraphAnimation` and `Actor.EquipItem` work on a dead
     stand-in as on a dead dragon.
+28. `dragonbehavior.hkx`'s `BSPassByTargetTriggerModifier` (update ID 63300)
+    sends `DragonPassByEffect` once as the dragon starts to move away from the
+    target within 4000 units. Skyrim gives it the local camera's position as the
+    target for every dragon (ID 43662) and a direction from `data.angle` (ID
+    43663), checked by disassembly on 1.7.104. A stand-in's graph sends it.
 
 ## Acceptance criteria
 
@@ -1164,6 +1197,8 @@ land as hits; replay drops paired events ([Replay](#replay)).
 18. A member near the leader sees the leader's dragon circle, hover, land,
     perch, take off, and breathe where the leader's does, banked and pitched
     along its flight, also when the member arrives while it flies or perches.
+    Its takeoffs, landings, tail and wing strikes, and passes over the member
+    raise the dust and sound a dragon of the member's own world would.
     The member's hits on it, its head, wings, and tail included, and its bites
     and breath on the member land as other enemies' do.
 19. A shared dragon's corpse burns to a skeleton once the member is near it. In
@@ -1186,8 +1221,11 @@ land as hits; replay drops paired events ([Replay](#replay)).
 - A dragon's breath and head point along its heading: its neck does not turn
   to the actor the leader's dragon looks at, so the breath a member sees may
   miss the one it burns in the leader's world.
-- A landing dragon's stand-in shakes no camera, raises no dust, and knocks no
-  one down, which `dragonActorScript` does from its animation events.
+- A dragon's stand-in shakes no camera or controller, applies no screen effect,
+  and knocks no one down as it lands or passes, which `dragonActorScript` does
+  from its animation events.
+- A dragon's stand-in does not cry out when hit, since stand-ins speak no
+  dialogue.
 - A grounded dragon's stand-in stands level on a slope.
 - In questing mode, a soul comes from the member's own copy only once that copy
   is loaded and dies ([Local kills](#local-kills)); a copy that flew off to

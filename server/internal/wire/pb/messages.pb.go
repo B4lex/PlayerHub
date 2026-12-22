@@ -484,7 +484,8 @@ func (HitEffectType) EnumDescriptor() ([]byte, []int) {
 	return file_playerhub_v1_messages_proto_rawDescGZIP(), []int{7}
 }
 
-// Bits of EnemyState.flags.
+// Bits of EnemyState.flags. Bits 16-18 carry a flying race's FlyState, and bits 19-20 its WingState,
+// nonzero only while it cruises or acts in flight.
 type EnemyFlag int32
 
 const (
@@ -511,8 +512,6 @@ const (
 	// In furniture until its exit ends, while EnemyInfo.furniture is already unset.
 	EnemyFlag_ENEMY_FLAG_IN_FURNITURE EnemyFlag = 16384
 	// Swings and projectiles pass through it, as through one a script made a ghost.
-	// Bits 16-18 carry a flying race's FlyState, and bits 19-20 its WingState, nonzero only while it
-	// cruises or acts in flight.
 	EnemyFlag_ENEMY_FLAG_GHOST EnemyFlag = 32768
 )
 
@@ -2751,7 +2750,9 @@ type EnemyInfo struct {
 	// or wake on, and for furniture created at run time.
 	Furniture *FormRef `protobuf:"bytes,11,opt,name=furniture,proto3" json:"furniture,omitempty"`
 	// Its race flies: a dragon.
-	Flies         bool `protobuf:"varint,12,opt,name=flies,proto3" json:"flies,omitempty"`
+	Flies bool `protobuf:"varint,12,opt,name=flies,proto3" json:"flies,omitempty"`
+	// Its dragonActorScript is bound: it plays the script's effects, and its corpse burns for its soul.
+	DragonScript  bool `protobuf:"varint,13,opt,name=dragon_script,json=dragonScript,proto3" json:"dragon_script,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2866,6 +2867,13 @@ func (x *EnemyInfo) GetFurniture() *FormRef {
 func (x *EnemyInfo) GetFlies() bool {
 	if x != nil {
 		return x.Flies
+	}
+	return false
+}
+
+func (x *EnemyInfo) GetDragonScript() bool {
+	if x != nil {
+		return x.DragonScript
 	}
 	return false
 }
@@ -6350,7 +6358,7 @@ const file_playerhub_v1_messages_proto_rawDesc = "" +
 	"\n" +
 	"session_id\x18\x01 \x01(\x04R\tsessionId\x12-\n" +
 	"\x06object\x18\x02 \x01(\v2\x15.playerhub.v1.FormRefR\x06object\x12\x16\n" +
-	"\x06health\x18\x03 \x01(\rR\x06health\"\xb8\x03\n" +
+	"\x06health\x18\x03 \x01(\rR\x06health\"\xdd\x03\n" +
 	"\tEnemyInfo\x12\x14\n" +
 	"\x05epoch\x18\x01 \x01(\rR\x05epoch\x12\x0e\n" +
 	"\x02id\x18\x02 \x01(\rR\x02id\x123\n" +
@@ -6364,7 +6372,8 @@ const file_playerhub_v1_messages_proto_rawDesc = "" +
 	"\aeffects\x18\n" +
 	" \x03(\v2\x1a.playerhub.v1.ActiveEffectR\aeffects\x123\n" +
 	"\tfurniture\x18\v \x01(\v2\x15.playerhub.v1.FormRefR\tfurniture\x12\x14\n" +
-	"\x05flies\x18\f \x01(\bR\x05flies\"3\n" +
+	"\x05flies\x18\f \x01(\bR\x05flies\x12#\n" +
+	"\rdragon_script\x18\r \x01(\bR\fdragonScript\"3\n" +
 	"\vEnemyRemove\x12\x14\n" +
 	"\x05epoch\x18\x01 \x01(\rR\x05epoch\x12\x0e\n" +
 	"\x02id\x18\x02 \x01(\rR\x02id\"\xd1\x01\n" +

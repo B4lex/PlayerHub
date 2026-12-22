@@ -80,7 +80,8 @@ namespace Multiplayer
         {
             const auto flyState = GetFlyState(a_flags);
             return flyState <= kMaximumFlyState
-                && ((a_flags & kWingStateMask) == 0 || flyState == FlyState::kCruising || flyState == FlyState::kAction);
+                && ((a_flags & kWingStateMask) == 0 || flyState == FlyState::kCruising
+                    || flyState == FlyState::kAction);
         }
 
         [[nodiscard]] constexpr bool IsValid(std::uint32_t a_flags) noexcept
@@ -146,6 +147,9 @@ namespace Multiplayer
         FormReference furniture;
         // Its race flies: a dragon.
         bool flies{ false };
+        // Its dragonActorScript is bound: it plays the script's effects, and its corpse burns for its
+        // soul. A leveled dragon has it from its own base, not from the pick that base names.
+        bool dragonScript{ false };
     };
 
     struct EnemyRemove

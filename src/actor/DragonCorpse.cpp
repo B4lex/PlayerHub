@@ -1,5 +1,4 @@
 #include "actor/DragonCorpse.h"
-#include "actor/RemoteActor.h"
 #include "forms/FormLookup.h"
 #include "protocol/FormReference.h"
 #include "runtime/FrameTime.h"
@@ -111,28 +110,30 @@ namespace DragonCorpse
             RE::Actor& corpse;
             Burn& burn;
 
+            // The scripts' functions take an ObjectReference.
+            [[nodiscard]] RE::TESObjectREFR* GetReference() const { return &corpse; }
+
             void PlayShader(const char* a_shader) const
             {
-                Call(GetProperty(script, a_shader), "Play", {}, static_cast<RE::TESObjectREFR*>(&corpse),
-                    float{ kUntilStopped });
+                Call(GetProperty(script, a_shader), "Play", {}, GetReference(), kUntilStopped);
             }
 
             void StopShader(const char* a_shader) const
             {
-                Call(GetProperty(script, a_shader), "Stop", {}, static_cast<RE::TESObjectREFR*>(&corpse));
+                Call(GetProperty(script, a_shader), "Stop", {}, GetReference());
             }
 
             void PlayHandEffect(const char* a_effect) const
             {
-                Call(GetProperty(script, a_effect), "Play", {}, static_cast<RE::TESObjectREFR*>(&corpse),
-                    float{ kHandEffectSeconds }, static_cast<RE::TESObjectREFR*>(nullptr));
+                Call(GetProperty(script, a_effect), "Play", {}, GetReference(), kHandEffectSeconds,
+                    static_cast<RE::TESObjectREFR*>(nullptr));
             }
 
             [[nodiscard]] std::shared_ptr<std::atomic_int32_t> StartSound(const char* a_sound) const
             {
                 auto instance = std::make_shared<std::atomic_int32_t>(0);
                 Call(GetProperty(script, a_sound), "Play", ScriptCallback{ new SoundInstance(instance) },
-                    static_cast<RE::TESObjectREFR*>(&corpse));
+                    GetReference());
                 return instance;
             }
 
@@ -152,7 +153,7 @@ namespace DragonCorpse
             {
                 if (auto* armor = GetPropertyForm<RE::TESObjectARMO>(script, a_armor))
                 {
-                    CallCorpse("EquipItem", static_cast<RE::TESForm*>(armor), bool{ a_preventRemoval }, bool{ true });
+                    CallCorpse("EquipItem", static_cast<RE::TESForm*>(armor), a_preventRemoval, true);
                 }
             }
 
@@ -247,8 +248,7 @@ namespace DragonCorpse
             if (a_absorbs)
             {
                 // No absorbing actor stands for the player.
-                started
-                    = Call(a_script, "DeathSequence", {}, &a_corpse, static_cast<RE::Actor*>(nullptr), bool{ false });
+                started = Call(a_script, "DeathSequence", {}, &a_corpse, static_cast<RE::Actor*>(nullptr), false);
             }
             else
             {
@@ -259,14 +259,10 @@ namespace DragonCorpse
         }
     }
 
-    bool HasDeathScript(const RemoteActor& a_remote)
+    bool HasDeathScript(const RE::Actor& a_actor)
     {
-        if (!GameThread::Require("DragonCorpse::HasDeathScript"))
-        {
-            return false;
-        }
-        const auto actor = a_remote.handle.get();
-        return actor && FindScript(*actor, RE::Actor::FORMTYPE, kDragonScript);
+        return GameThread::Require("DragonCorpse::HasDeathScript")
+            && FindScript(a_actor, RE::Actor::FORMTYPE, kDragonScript);
     }
 
     void Advance(Burn& a_burn, RE::Actor& a_corpse, bool a_absorbs, float a_deltaTime)

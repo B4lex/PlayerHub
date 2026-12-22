@@ -2,6 +2,7 @@
 #include "actor/ActorConstants.h"
 #include "actor/ActorRegistry.h"
 #include "actor/AnimationEvents.h"
+#include "actor/DragonEffects.h"
 #include "actor/EnemyGraphCapture.h"
 #include "actor/RemoteActor.h"
 #include "runtime/Profiling.h"
@@ -101,6 +102,11 @@ namespace AnimationFirewall
                 }
                 ActorRegistry::ObserveFurnitureExitGraphOutput(a_event->holder, eventName);
                 const std::string_view eventView{ eventName };
+                if (const auto dragonEffect = DragonEffects::GetEventBit(eventView); dragonEffect != 0)
+                {
+                    ActorRegistry::RecordDragonEffect(a_event->holder, dragonEffect);
+                    return RE::BSEventNotifyControl::kContinue;
+                }
                 const bool isJumpLandEnd = eventView == "JumpLandEnd";
                 const bool isWeaponTransitionEnd
                     = IsWeaponTransitionEndEvent(eventView, true) || IsWeaponTransitionEndEvent(eventView, false);

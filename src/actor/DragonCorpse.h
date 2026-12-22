@@ -7,8 +7,6 @@
 #include <cstdint>
 #include <memory>
 
-struct RemoteActor;
-
 // Burns the corpse of a dragon's stand-in, whose own death script is detached, as Skyrim's
 // MQKillDragonScript burns a dragon the player killed.
 namespace DragonCorpse
@@ -31,9 +29,8 @@ namespace DragonCorpse
         std::shared_ptr<std::atomic_int32_t> smolderSound;
     };
 
-    // Its base's dragonActorScript, which burns it once dead, is bound; asked before
-    // ActorSpawner::DetachScripts.
-    [[nodiscard]] bool HasDeathScript(const RemoteActor& a_remote);
+    // A local dragon's dragonActorScript, which burns it once dead, is bound; game thread.
+    [[nodiscard]] bool HasDeathScript(const RE::Actor& a_actor);
 
     // Game thread, every pass of the dead stand-in: starts once the local player is as near as the
     // script asks. With a_absorbs the script's own sequence runs and gives the player the soul;

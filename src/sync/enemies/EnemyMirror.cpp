@@ -549,7 +549,7 @@ namespace EnemyMirror
         bool MayAbsorbSoul(const Enemy& a_enemy)
         {
             const auto& copy = a_enemy.copy;
-            if (!copy.burnsWhenDead || copy.burn.phase != DragonCorpse::Phase::kWaiting || !copy.actor
+            if (!a_enemy.info.dragonScript || copy.burn.phase != DragonCorpse::Phase::kWaiting || !copy.actor
                 || !copy.actor->dead || !GameplayPolicy::IsQuestingMode())
             {
                 return false;

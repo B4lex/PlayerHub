@@ -882,8 +882,14 @@ survival, collision placement, and `ActorMovement`. It differs in that:
   [Ragdoll transfer](shared-enemies.md#ragdoll-transfer));
 - its base's Papyrus scripts are unbound once it is ready
   (`ActorSpawner::DetachScripts`, `RemoveAllBoundObjects` on its handle, as the
-  engine does for a deleted reference), since a vanilla enemy base may carry
-  scripts a player's base does not;
+  engine does for a deleted reference), so that no save keeps them. The script
+  engine saves every bound script under its actor's form ID without asking
+  whether the actor is saved (`SaveFileHandleReaderWriter::SaveHandle`, ID
+  53522), while the stand-in itself is left out of saves, and no check that the
+  actor exists was found where scripts are loaded (disassembly on 1.7.104): a
+  script left bound could attach to whatever the loaded game creates under that
+  ID. What a script shows is replayed instead, as for
+  [dragons](shared-enemies.md#dragons);
 - its movement state comes from the speed between the leader's samples, its
   weapon stance from the leader's `WEAPON_DRAWN` (a creature's as well as a
   humanoid's), its spell casts from the leader's cast flags through

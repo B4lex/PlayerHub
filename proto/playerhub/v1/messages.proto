@@ -326,6 +326,8 @@ message EnemyInfo {
   FormRef furniture = 11;
   // Its race flies: a dragon.
   bool flies = 12;
+  // Its dragonActorScript is bound: it plays the script's effects, and its corpse burns for its soul.
+  bool dragon_script = 13;
 }
 
 // From the leader: the enemy is no longer shared. Relayed like EnemyInfo.
@@ -334,7 +336,8 @@ message EnemyRemove {
   uint32 id = 2;
 }
 
-// Bits of EnemyState.flags.
+// Bits of EnemyState.flags. Bits 16-18 carry a flying race's FlyState, and bits 19-20 its WingState,
+// nonzero only while it cruises or acts in flight.
 enum EnemyFlag {
   ENEMY_FLAG_NONE = 0;
   ENEMY_FLAG_DEAD = 1;
@@ -359,8 +362,6 @@ enum EnemyFlag {
   // In furniture until its exit ends, while EnemyInfo.furniture is already unset.
   ENEMY_FLAG_IN_FURNITURE = 16384;
   // Swings and projectiles pass through it, as through one a script made a ghost.
-  // Bits 16-18 carry a flying race's FlyState, and bits 19-20 its WingState, nonzero only while it
-  // cruises or acts in flight.
   ENEMY_FLAG_GHOST = 32768;
 }
 

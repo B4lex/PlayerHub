@@ -648,7 +648,7 @@ namespace ActorAnimation
                 rejected |= a_accepted ? 0U : a_bit;
             };
             // An airborne stand-in stands on foot, and its flight channels own its speed and turn.
-            const bool flying = ActorRegistry::GetFlightChannels(&a_actor).has_value();
+            const bool flying = ActorRegistry::IsFlying(a_actor);
             const bool speedAccepted = !flying && a_actor.SetGraphVariableFloat(strings->speed, graphSpeed);
             if (!flying)
             {
@@ -904,7 +904,9 @@ namespace ActorAnimation
                 && IsAnimationStateSettled(a_remote) && !target.jumping && !IsSprinting(target.movementState)
                 && !dispatch.reassertReason && !state.attack.pending && !state.recovery.inProgress
                 && !WeaponTransition::IsUnsettled(a_remote) && !HandPresentation::IsPlaying(a_remote)
-                && !IdlePresentation::IsPlaying(a_remote) && !a_swimming;
+                && !IdlePresentation::IsPlaying(a_remote) && !a_swimming
+                // dragonbehavior.hkx tags its hover states with iState 2, the sneak branches' tag.
+                && !ActorRegistry::IsFlying(a_actor);
             if (!reconcilable)
             {
                 stance.sampleElapsed = 0.0F;

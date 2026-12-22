@@ -50,6 +50,7 @@ namespace ActorFlight
         Multiplayer::WingState wing{ Multiplayer::WingState::kNone };
     };
 
+    [[nodiscard]] bool IsFlyingRace(const RE::TESRace* a_race);
     [[nodiscard]] bool IsFlyingRace(const RE::Actor& a_actor);
     [[nodiscard]] Multiplayer::FlyState ReadFlyState(const RE::Actor& a_actor);
     // A local flying actor's wing stroke while it cruises.

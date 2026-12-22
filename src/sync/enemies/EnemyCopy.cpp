@@ -12,6 +12,7 @@
 #include "actor/AnimationFirewall.h"
 #include "actor/CombatIsolation.h"
 #include "actor/DragonCorpse.h"
+#include "actor/DragonEffects.h"
 #include "actor/GraphProbe.h"
 #include "actor/HandPresentation.h"
 #include "actor/RemoteCollision.h"
@@ -369,7 +370,8 @@ namespace EnemyCopy
                 return 0.0F;
             }
             const auto travel = newest.position - start->position;
-            return std::hypot(travel.x, travel.y, a_airborne ? travel.z : 0.0F) / (std::max)(seconds, kMinimumMotionSeconds);
+            return std::hypot(travel.x, travel.y, a_airborne ? travel.z : 0.0F)
+                / (std::max)(seconds, kMinimumMotionSeconds);
         }
 
         void UpdateGait(State& a_state, float a_delta)
@@ -410,7 +412,7 @@ namespace EnemyCopy
                 base = FormLookup::ResolveForm<RE::TESNPC>(a_state.wisp ? kWispBase : kDragonBase);
             }
             const auto* race = base ? base->GetRace() : nullptr;
-            a_state.flies = !a_state.wisp && race && race->data.flags.any(RE::RACE_DATA::Flag::kFlies);
+            a_state.flies = !a_state.wisp && ActorFlight::IsFlyingRace(race);
             a_state.humanoid = !a_state.wisp && race && race->data.flags.any(RE::RACE_DATA::Flag::kPlayable);
             return base;
         }
@@ -476,7 +478,6 @@ namespace EnemyCopy
             a_state.exitWaitSeconds = 0.0F;
             a_state.ghost.reset();
             a_state.flight = ActorFlight::Flight{ .replaysEvents = true };
-            a_state.burnsWhenDead = false;
             a_state.burn = {};
             // A perch is flown to by its flight events, never entered as furniture.
             a_state.perchPending = a_state.flies && a_state.furniture != 0;
@@ -982,7 +983,7 @@ namespace EnemyCopy
                 logs::debug("Enemy stand-in revived: enemy={:08X}", a_info.id);
                 Remove(a_state);
             }
-            else if (a_state.burnsWhenDead)
+            else if (a_state.flies && a_info.dragonScript)
             {
                 if (const auto corpse = remote.handle.get())
                 {
@@ -1094,9 +1095,11 @@ namespace EnemyCopy
         }
         if (remote.ready && !a_state.scriptsDetached)
         {
-            const bool burns = DragonCorpse::HasDeathScript(remote);
             a_state.scriptsDetached = ActorSpawner::DetachScripts(remote);
-            a_state.burnsWhenDead = burns && a_state.scriptsDetached;
+        }
+        if (remote.ready && a_state.flies)
+        {
+            DragonEffects::Play(remote, a_info.dragonScript && !IsConcealed(a_state));
         }
         if (remote.ready && !a_state.scaled)
         {
