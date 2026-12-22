@@ -1,4 +1,4 @@
-; PlayerHub: actor bases a party leader shares as enemies, and members hold, without the hostility check,
-; once out of furniture. Each line: the base as Plugin.esp|0xFormID, then optionally a tab and a note.
+; PlayerHub: actor bases a party leader shares as enemies, and members hold, without the hostility check.
+; Each line: the base as Plugin.esp|0xFormID, then optionally a tab and a note.
 ; Every .txt file in this folder is read; add your own file rather than editing this one.
 Skyrim.esm|0x039646	Arvel the Swift

@@ -11,12 +11,9 @@
 // hidden, frozen, out of combat and collision, and restored as they were.
 namespace HeldActors
 {
-    // Game thread. a_shown keeps the actor's 3D visible, frozen and isolated, until Conceal.
-    void Hold(RE::Actor& a_actor, std::string_view a_reason, bool a_shown = false);
+    // Game thread.
+    void Hold(RE::Actor& a_actor, std::string_view a_reason);
     [[nodiscard]] bool IsHeldHandle(RE::ActorHandle a_handle);
-    // Held and still visible.
-    [[nodiscard]] bool IsShownHandle(RE::ActorHandle a_handle);
-    void Conceal(RE::Actor& a_actor, std::string_view a_reason);
     // Hides 3D that Skyrim loaded again and isolates a new character controller; releases an
     // actor whose cell detached and forgets one whose reference is gone.
     void Refresh();

@@ -25,7 +25,6 @@ namespace HeldActors
             bool aiEnabled{ false };
             bool activationBlocked{ false };
             bool awake{ false };
-            bool shown{ false };
         };
 
         // Game thread.
@@ -37,10 +36,9 @@ namespace HeldActors
         std::unordered_set<const RE::Actor*> s_actors;
         std::atomic<std::size_t> s_count{ 0 };
 
-        void Hide(RE::Actor& a_actor, bool a_cull)
+        void Hide(RE::Actor& a_actor)
         {
-            auto* root = a_cull ? a_actor.Get3D() : nullptr;
-            if (root)
+            if (auto* root = a_actor.Get3D())
             {
                 root->SetAppCulled(true);
             }
@@ -82,7 +80,7 @@ namespace HeldActors
         }
     }
 
-    void Hold(RE::Actor& a_actor, std::string_view a_reason, bool a_shown)
+    void Hold(RE::Actor& a_actor, std::string_view a_reason)
     {
         if (!GameThread::Require("HeldActors::Hold") || IsHeldHandle(a_actor.GetHandle())
             || !LocalPlacement::IsInAttachedCell(a_actor))
@@ -93,8 +91,7 @@ namespace HeldActors
             .pointer = &a_actor,
             .formID = a_actor.GetFormID(),
             .aiEnabled = a_actor.IsAIEnabled(),
-            .activationBlocked = a_actor.IsActivationBlocked(),
-            .shown = a_shown };
+            .activationBlocked = a_actor.IsActivationBlocked() };
         // Before the combat is stopped, so no hostility query picks the actor again.
         Track(&a_actor, true);
         const bool fighting = a_actor.IsInCombat();
@@ -106,39 +103,17 @@ namespace HeldActors
         {
             Freeze(a_actor);
         }
-        Hide(a_actor, !a_shown);
+        Hide(a_actor);
         PrecisionIsolation::Exclude(held.handle);
         s_held.push_back(held);
-        logs::debug("Held local actor: actor={:08X} base={:08X} reason={} aiEnabled={} fighting={} dead={} shown={}",
+        logs::debug("Held local actor: actor={:08X} base={:08X} reason={} aiEnabled={} fighting={} dead={}",
             a_actor.GetFormID(), a_actor.GetActorBase() ? a_actor.GetActorBase()->GetFormID() : 0, a_reason,
-            held.aiEnabled, fighting, a_actor.IsDead(), a_shown);
+            held.aiEnabled, fighting, a_actor.IsDead());
     }
 
     bool IsHeldHandle(RE::ActorHandle a_handle)
     {
         return std::ranges::contains(s_held, a_handle, &Held::handle);
-    }
-
-    bool IsShownHandle(RE::ActorHandle a_handle)
-    {
-        const auto held = std::ranges::find(s_held, a_handle, &Held::handle);
-        return held != s_held.end() && held->shown;
-    }
-
-    void Conceal(RE::Actor& a_actor, std::string_view a_reason)
-    {
-        if (!GameThread::Require("HeldActors::Conceal"))
-        {
-            return;
-        }
-        const auto held = std::ranges::find(s_held, a_actor.GetHandle(), &Held::handle);
-        if (held == s_held.end() || !held->shown)
-        {
-            return;
-        }
-        held->shown = false;
-        Hide(a_actor, true);
-        logs::debug("Held local actor concealed: actor={:08X} reason={}", held->formID, a_reason);
     }
 
     void Refresh()
@@ -155,7 +130,7 @@ namespace HeldActors
             const auto actor = a_held.handle.get();
             if (actor && LocalPlacement::IsInAttachedCell(*actor))
             {
-                Hide(*actor, !a_held.shown);
+                Hide(*actor);
                 return false;
             }
             if (actor)
@@ -182,7 +157,7 @@ namespace HeldActors
             return false;
         }
         // A move into another cell may load its 3D and character controller again.
-        Hide(a_actor, !held->shown);
+        Hide(a_actor);
         return true;
     }
 

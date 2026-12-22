@@ -64,6 +64,9 @@ namespace EnemyPublisher
             std::optional<Multiplayer::EnemyState> sent;
             float sinceSent{ 0.0F };
             bool equipmentChanged{ false };
+            // The furniture it is getting out of, empty once it is out.
+            Multiplayer::FormReference leavingFurniture;
+            bool leavingHeldLogged{ false };
         };
 
         struct Candidate
@@ -273,13 +276,18 @@ namespace EnemyPublisher
                 && IsInLeaderSpace(a_actor, a_player);
         }
 
+        RE::SIT_SLEEP_STATE GetSitSleepState(const RE::Actor& a_actor)
+        {
+            const auto* actorState = a_actor.AsActorState();
+            return actorState ? actorState->GetSitSleepState() : RE::SIT_SLEEP_STATE::kNormal;
+        }
+
         // As a player's Context.furniture: set from the activation, and none once the actor stands up
         // or wakes, so members start their stand-ins' exits with its own. A reference created at run
         // time has no form reference and is none.
         Multiplayer::FormReference ReadFurniture(RE::Actor& a_actor)
         {
-            const auto* actorState = a_actor.AsActorState();
-            const auto sitSleepState = actorState ? actorState->GetSitSleepState() : RE::SIT_SLEEP_STATE::kNormal;
+            const auto sitSleepState = GetSitSleepState(a_actor);
             if (a_actor.IsDead() || sitSleepState == RE::SIT_SLEEP_STATE::kWantToStand
                 || sitSleepState == RE::SIT_SLEEP_STATE::kWantToWake)
             {
@@ -312,14 +320,41 @@ namespace EnemyPublisher
         void UpdateFurniture(Tracked& a_tracked, RE::Actor& a_actor)
         {
             auto furniture = ReadFurniture(a_actor);
+            auto& leaving = a_tracked.leavingFurniture;
+            if (!leaving.IsEmpty())
+            {
+                if (!ActorFurniture::OccupiesLocalFurniture(a_actor))
+                {
+                    leaving = {};
+                }
+                // Arvel, cut out of his web, left WantToStand again within 50 ms while the web still
+                // held him for the rest of his exit. Shared again, the furniture would make members drop
+                // the exit event.
+                else if (furniture == leaving)
+                {
+                    if (!std::exchange(a_tracked.leavingHeldLogged, true))
+                    {
+                        logs::debug("Shared enemy furniture stays cleared during its exit: enemy={:08X} "
+                                    "sitSleepState={}",
+                            a_tracked.info.id, std::to_underlying(GetSitSleepState(a_actor)));
+                    }
+                    return;
+                }
+            }
             if (furniture == a_tracked.info.furniture)
             {
                 return;
             }
+            if (furniture.IsEmpty())
+            {
+                leaving = std::move(a_tracked.info.furniture);
+                a_tracked.leavingHeldLogged = false;
+            }
             a_tracked.info.furniture = std::move(furniture);
             Network::PublishEnemyInfo(a_tracked.info);
-            logs::debug("Shared enemy furniture changed: enemy={:08X} furniture={}|{:06X}", a_tracked.info.id,
-                a_tracked.info.furniture.plugin, a_tracked.info.furniture.localFormID);
+            logs::debug("Shared enemy furniture changed: enemy={:08X} furniture={}|{:06X} sitSleepState={}",
+                a_tracked.info.id, a_tracked.info.furniture.plugin, a_tracked.info.furniture.localFormID,
+                std::to_underlying(GetSitSleepState(a_actor)));
         }
 
         // A leveled actor's own base is created at run time; the leveled list's pick is not.
