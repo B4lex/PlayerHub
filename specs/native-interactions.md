@@ -4,7 +4,8 @@
 
 The dragon's `PitchDelta` [flight channel](#dragon-flight) is unconfirmed, so
 its bending may not match the source's. Retried flight events have not run in
-game.
+game, nor has the [death](#death) of a remote player in furniture; that of enemy
+stand-ins has.
 
 ## Scope
 
@@ -597,10 +598,18 @@ stage that drives the actor:
 3. A killed actor whose checkpoint is alive again (console `resurrect`, a
    reviving mod) is retired and respawned standing.
 
+An actor that occupies furniture, seated or exiting, leaves it alive first:
+`ActorDeath::PrepareKill`, which both callers ask before `Kill`, ends the
+occupancy through the engine's own state change (`ActorFurniture::EndOccupancy`,
+[assumption 20](#engine-assumptions)) and holds the kill for 2 engine update
+passes (`kFurnitureEndPasses`), as at a
+[local kill](shared-enemies.md#local-kills). The change sends the graph no
+event, so the actor keeps its pose and its ragdoll starts from there.
+
 `ActorDeath::Kill` hands the actor to Skyrim:
 
-- Its furniture is released first, including the hold published to the local
-  activation hook.
+- Any furniture request, reservation, and the hold published to the local
+  activation hook are released first.
 - `RemoteCollision` releases placement (`owner=death`).
 - `ActorRegistry::SetDead` marks the registration dead: the `KillImpl`,
   `KillDying`, `HandleHealthDamage`, health `ModActorValue`, and `DoDamage`
@@ -728,6 +737,17 @@ Mount gait:
     `hkbContext` from its `characterInstance` at 0xC0 (IDs 63562, 63563) and
     keeps its `Actor` at 0x210. The same layout is assumed on SE (vtable from
     CommonLib ID 282071).
+
+Furniture at death:
+
+20. Entering furniture (ID 40063) puts the actor's bone bodies on the
+    `kBipedNoCC` layer and sets the linked-group bit of its character body. On
+    the way to Normal, ID 39912 undoes both for a living actor through queued
+    tasks, resets its ragdoll (`BSIRagdollDriver::ResetRagdoll`), and sets the
+    ragdoll's world again; for a dying one, `KillImpl` only sets the world. Both
+    test the sit state, so writing Normal with `DoSetSitSleepState` before a
+    kill skips them, and the corpse gets no proper ragdoll. Which of the steps
+    the ragdoll needs is not known.
 
 ## Acceptance criteria
 

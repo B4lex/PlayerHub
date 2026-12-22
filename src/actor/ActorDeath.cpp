@@ -5,10 +5,38 @@
 #include "actor/RemoteActor.h"
 #include "runtime/GameThread.h"
 
+#include <cstdint>
 #include <type_traits>
 
 namespace ActorDeath
 {
+    namespace
+    {
+        // Engine update passes, not time, between the end of the furniture occupancy and the death. The
+        // layer changes it queues run on the next updates; run after a death, they take the ragdoll
+        // off the dead layer.
+        constexpr std::uint32_t kFurnitureEndPasses = 2;
+    }
+
+    bool PrepareKill(RemoteActor& a_remote)
+    {
+        if (!GameThread::Require("PrepareRemoteActorKill"))
+        {
+            return false;
+        }
+        const auto actor = a_remote.handle.get();
+        if (!actor)
+        {
+            return true;
+        }
+        if (ActorFurniture::EndOccupancy(*actor, a_remote))
+        {
+            a_remote.deathWaitPasses = kFurnitureEndPasses;
+            return false;
+        }
+        return a_remote.deathWaitPasses == 0 || --a_remote.deathWaitPasses == 0;
+    }
+
     bool Kill(RemoteActor& a_remote)
     {
         if (!GameThread::Require("KillRemoteActor"))

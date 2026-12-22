@@ -552,12 +552,14 @@ Each roster enemy with a state gets an `EnemyCopy`:
   message (`ActorHealth::TargetEnemyMeter`).
 - **Death:** `DEAD` kills a ready stand-in (`ActorDeath::Kill`) and the body
   is left to the engine, unless the member's own copy of the enemy takes its
-  place ([Local kills](#local-kills)). A corpse cannot be looted or activated. Only a
-  stand-in that was spawned alive leaves one: no stand-in is spawned while the
-  newest state has `DEAD`, so an enemy the leader killed before the member
-  joined, or one whose stand-in a new scope or loading screen removed, stays
-  absent. A state without `DEAD` on a dead stand-in, or on an enemy without
-  one, spawns it.
+  place ([Local kills](#local-kills)). One killed in its furniture, such as a
+  draugr still climbing out, leaves it first and dies 2 update passes later
+  ([Native interactions](native-interactions.md#death)). A corpse cannot be
+  looted or activated. Only a stand-in that was spawned alive leaves one: no
+  stand-in is spawned while the newest state has `DEAD`, so an enemy the leader
+  killed before the member joined, or one whose stand-in a new scope or loading
+  screen removed, stays absent. A state without `DEAD` on a dead stand-in, or on
+  an enemy without one, spawns it.
 - **Pause:** the leader's paused states repeat the last positions, so the
   stand-ins stand still, and it sends no events to replay.
 - **Furniture:** a stand-in other than a wisp or a dragon sits or lies in its
@@ -1153,7 +1155,8 @@ land as hits; replay drops paired events ([Replay](#replay)).
     the frostbite spider in its ceiling hole where the leader's wait, and
     sees each get out as the leader's does, also when the member hit the
     stand-in first; a stand-in is never seen standing inside or beside the
-    furniture its enemy lies in. A member's swings and spells at Arvel in his
+    furniture its enemy lies in, and one killed in it or while getting out falls
+    from the pose it was in. A member's swings and spells at Arvel in his
     web break the web, and hit him once the leader's can.
 18. A member near the leader sees the leader's dragon circle, hover, land,
     perch, take off, and breathe where the leader's does, banked and pitched

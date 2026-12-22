@@ -639,6 +639,34 @@ namespace ActorFurniture
         return !OccupiesLocalFurniture(a_actor);
     }
 
+    bool EndOccupancy(RE::Actor& a_actor, RemoteActor& a_remote)
+    {
+        auto* process = a_actor.GetActorRuntimeData().currentProcess;
+        const auto furnitureRefID = GetOccupiedFurnitureRefID(a_actor);
+        if (!GameThread::Require("EndFurnitureOccupancy") || !process || furnitureRefID == 0)
+        {
+            return false;
+        }
+        const auto sitSleepState = GetActorSitSleepState(a_actor);
+        // The state change the exit handlers end a furniture exit with. Entering furniture (ID 40063)
+        // moves the bone bodies to the kBipedNoCC layer and links the character body's group; for a
+        // living actor this resets the ragdoll and queues the way back, which ReleaseFurniture's plain
+        // state write leaves out. It sends the graph no event.
+        using ChangeSitSleepState
+            = void (*)(RE::AIProcess*, RE::Actor*, RE::SIT_SLEEP_STATE, const RE::ObjectRefHandle&, std::int32_t);
+        static REL::Relocation<ChangeSitSleepState> changeState{ RELOCATION_ID(38871, 39912) };
+        const RE::ObjectRefHandle noFurniture;
+        changeState(process, std::addressof(a_actor), RE::SIT_SLEEP_STATE::kNormal, noFurniture, -1);
+        logs::debug("Ended remote actor furniture occupancy: actor={:08X} furniture={:08X} previousSitSleepState={} "
+                    "sitSleepState={} occupied={:08X}",
+            a_remote.handle.native_handle(), furnitureRefID,
+            static_cast<std::underlying_type_t<RE::SIT_SLEEP_STATE>>(sitSleepState),
+            static_cast<std::underlying_type_t<RE::SIT_SLEEP_STATE>>(GetActorSitSleepState(a_actor)),
+            GetOccupiedFurnitureRefID(a_actor));
+        ReleaseFurniture(a_actor, a_remote);
+        return true;
+    }
+
     void ReleaseFurniture(RE::Actor& a_actor, RemoteActor& a_remote)
     {
         if (!GameThread::Require("ReleaseFurniture"))

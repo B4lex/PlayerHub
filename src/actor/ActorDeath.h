@@ -6,6 +6,10 @@ struct RemoteActor;
 
 namespace ActorDeath
 {
+    // Game thread, each pass before Kill: takes a living actor out of its furniture, and is true once
+    // its bodies are back in the world and it may die.
+    [[nodiscard]] bool PrepareKill(RemoteActor& a_remote);
+
     bool Kill(RemoteActor& a_remote);
 
     // Game thread: kills one of the local game's own actors where it stands, with the death event a

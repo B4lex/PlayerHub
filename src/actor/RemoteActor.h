@@ -35,5 +35,7 @@ struct RemoteActor
     bool creature{ false };
     // A party member's own health and maximum; otherwise full health of the base record's maximum.
     ActorHealth::Target health;
+    // Engine update passes left before it may die, once taken out of its furniture for it.
+    std::uint32_t deathWaitPasses{ 0 };
     bool dead{ false };
 };

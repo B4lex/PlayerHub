@@ -54,6 +54,10 @@ namespace ActorFurniture
     // every entry point on that furniture to a replacement actor until it expires.
     void ReleaseFurniture(RE::Actor& a_actor, RemoteActor& a_remote);
 
+    // Game thread: ends a living actor's occupancy where it is, seated or exiting, and puts its
+    // bodies back in the world over its next updates. False when it occupies nothing.
+    bool EndOccupancy(RE::Actor& a_actor, RemoteActor& a_remote);
+
     // Seated or lying in the furniture it entered, not exiting.
     [[nodiscard]] bool IsSeated(RE::Actor& a_actor, const RemoteActor& a_remote);
 

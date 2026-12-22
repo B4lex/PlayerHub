@@ -997,6 +997,10 @@ namespace EnemyCopy
             a_state.events.clear();
             ActorFlight::Release(remote, a_state.flight);
             VoicePresentation::Release(remote);
+            if (!ActorDeath::PrepareKill(remote))
+            {
+                return;
+            }
             const bool killed = ActorDeath::Kill(remote);
             logs::debug("Enemy stand-in died: enemy={:08X} killed={}", a_info.id, killed);
             return;
