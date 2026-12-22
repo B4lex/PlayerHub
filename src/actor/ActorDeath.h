@@ -17,6 +17,16 @@ namespace ActorDeath
     // while the actor is held. a_ragdollInstant skips its death animation.
     bool KillLocal(RE::Actor& a_actor, RE::Actor* a_killer, bool a_ragdollInstant = false);
 
+    // Game thread: a local actor that no hit may kill, essential or protected by its base or a quest
+    // alias as of now.
+    [[nodiscard]] bool IsKeptAlive(RE::Actor& a_actor);
+    // Down in the engine's essential bleedout.
+    [[nodiscard]] bool IsDown(const RE::Actor& a_actor);
+    // Game thread: puts a living local actor that is kept alive into the essential bleedout, as a
+    // lethal hit does, with the event its and its quest aliases' OnEnterBleedout scripts wait for;
+    // true when it is down. Its health must be 0.
+    bool BringDownLocal(RE::Actor& a_actor);
+
     // Game thread: the actor's active behavior graph takes events.
     [[nodiscard]] bool IsGraphActive(RE::Actor& a_actor);
 }

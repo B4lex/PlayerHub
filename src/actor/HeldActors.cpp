@@ -1,4 +1,6 @@
 #include "actor/HeldActors.h"
+#include "actor/ActorDeath.h"
+#include "actor/ActorHealth.h"
 #include "actor/PrecisionIsolation.h"
 #include "actor/RemoteCollision.h"
 #include "runtime/GameThread.h"
@@ -15,6 +17,8 @@ namespace HeldActors
     namespace
     {
         constexpr std::string_view kCollisionOwner = "held";
+        // Points of health of a living actor that is not down.
+        constexpr float kLivingHealth = 1.0F;
 
         struct Held
         {
@@ -201,6 +205,37 @@ namespace HeldActors
         }
         logs::debug("Held local actor {}: actor={:08X} reason={}", a_awake ? "woke" : "froze again", held->formID,
             a_reason);
+    }
+
+    std::optional<Health> SetHealthShare(RE::Actor& a_actor, float a_share)
+    {
+        if (!GameThread::Require("HeldActors::SetHealthShare"))
+        {
+            return std::nullopt;
+        }
+        const auto held = std::ranges::find(s_held, a_actor.GetHandle(), &Held::handle);
+        if (held == s_held.end() || held->awake || a_actor.IsDead())
+        {
+            return std::nullopt;
+        }
+        if (a_share <= 0.0F && ActorDeath::IsKeptAlive(a_actor))
+        {
+            const auto health = ActorHealth::SetShare(a_actor, 0.0F);
+            if (ActorDeath::BringDownLocal(a_actor))
+            {
+                return Health{ .value = health.before + health.change, .maximum = health.maximum, .down = true };
+            }
+        }
+        const auto maximum = ActorHealth::ReadMaximum(a_actor);
+        const auto share = maximum > kLivingHealth ? (std::max)(a_share, kLivingHealth / maximum) : 1.0F;
+        (void)ActorHealth::SetShare(a_actor, share);
+        // Rising from a bleedout may heal the actor in full: the health callback (ID 38492) does so
+        // through ID 37614 while the process's bleedout timer (+0x90) runs, which each rise sets to 2 s
+        // and only Actor::Update, skipped while frozen, counts down.
+        const auto health = ActorHealth::SetShare(a_actor, share);
+        return Health{ .value = health.before + health.change,
+            .maximum = health.maximum,
+            .down = ActorDeath::IsDown(a_actor) };
     }
 
     void Release(RE::Actor& a_actor, std::string_view a_reason)

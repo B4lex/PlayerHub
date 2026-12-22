@@ -32,6 +32,32 @@ namespace ActorHealth
             MarkStale(a_actor, RE::ActorValue::kHealth);
             UpdateDamagedFlag(a_actor, RE::ActorValue::kHealth, a_current, a_target - a_current);
         }
+
+        Hold ReadHealth(RE::Actor& a_actor)
+        {
+            return Hold{ .before = a_actor.AsActorValueOwner()->GetActorValue(RE::ActorValue::kHealth),
+                .maximum = ReadMaximum(a_actor) };
+        }
+
+        void MoveToShare(RE::Actor& a_actor, Hold& a_hold, float a_share)
+        {
+            if (!(a_hold.maximum > 0.0F))
+            {
+                return;
+            }
+            const auto target = std::clamp(a_share, 0.0F, 1.0F) * a_hold.maximum;
+            const auto tolerance = kHoldTolerance * a_hold.maximum;
+            if (a_hold.before < target - tolerance)
+            {
+                a_hold.change = target - a_hold.before;
+                a_actor.AsActorValueOwner()->RestoreActorValue(RE::ActorValue::kHealth, a_hold.change);
+            }
+            else if (a_hold.before > target + tolerance)
+            {
+                a_hold.change = target - a_hold.before;
+                WriteDrop(a_actor, a_hold.before, target, a_hold.maximum);
+            }
+        }
     }
 
     float ReadMaximum(RE::Actor& a_actor)
@@ -62,8 +88,7 @@ namespace ActorHealth
 
     Hold HoldTarget(RE::Actor& a_actor, const Target& a_target)
     {
-        auto* values = a_actor.AsActorValueOwner();
-        Hold hold{ .before = values->GetActorValue(RE::ActorValue::kHealth), .maximum = ReadMaximum(a_actor) };
+        auto hold = ReadHealth(a_actor);
         if (!std::isfinite(hold.maximum) || !std::isfinite(hold.before))
         {
             return hold;
@@ -82,21 +107,16 @@ namespace ActorHealth
             hold.before += delta;
             hold.maximum += delta;
         }
-        if (!(hold.maximum > 0.0F))
+        MoveToShare(a_actor, hold, a_target.share);
+        return hold;
+    }
+
+    Hold SetShare(RE::Actor& a_actor, float a_share)
+    {
+        auto hold = ReadHealth(a_actor);
+        if (std::isfinite(hold.maximum) && std::isfinite(hold.before))
         {
-            return hold;
-        }
-        const auto target = std::clamp(a_target.share, 0.0F, 1.0F) * hold.maximum;
-        const auto tolerance = kHoldTolerance * hold.maximum;
-        if (hold.before < target - tolerance)
-        {
-            hold.change = target - hold.before;
-            values->RestoreActorValue(RE::ActorValue::kHealth, hold.change);
-        }
-        else if (hold.before > target + tolerance)
-        {
-            hold.change = target - hold.before;
-            WriteDrop(a_actor, hold.before, target, hold.maximum);
+            MoveToShare(a_actor, hold, a_share);
         }
         return hold;
     }

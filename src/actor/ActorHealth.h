@@ -42,6 +42,11 @@ namespace ActorHealth
     // plugin owns on remote actors, then its health at the share of that maximum.
     Hold HoldTarget(RE::Actor& a_actor, const Target& a_target);
 
+    // Game thread: any actor's health at a share, 0..1, of its own maximum. A drop skips the engine's
+    // damage handling, so it neither kills the actor nor puts it into bleedout; a rise to 1 point
+    // or more ends a bleedout.
+    Hold SetShare(RE::Actor& a_actor, float a_share);
+
     // How long a hit sent to another player waits for the lower health it causes, which returns
     // through the server, to point the enemy meter at the stand-in hit.
     inline constexpr float kMeterHitSeconds = 2.0F;

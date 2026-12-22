@@ -96,6 +96,43 @@ namespace ActorDeath
         return killed;
     }
 
+    bool IsKeptAlive(RE::Actor& a_actor)
+    {
+        if (!GameThread::Require("IsLocalActorKeptAlive"))
+        {
+            return true;
+        }
+        // Rebuilds the reference's essential and protected bits from its base and quest aliases.
+        // Actor::Update (ID 37347) does it for an actor in play, but returns at once for one whose AI
+        // is off, whose bits would outlive the quest stage that set them.
+        using func_t = void(RE::Actor*);
+        static REL::Relocation<func_t> updateEssentialFlags{ RELOCATION_ID(36245, 37227) };
+        updateEssentialFlags(&a_actor);
+        return a_actor.IsEssential() || a_actor.IsProtected();
+    }
+
+    bool IsDown(const RE::Actor& a_actor)
+    {
+        const auto* actorState = a_actor.AsActorState();
+        return actorState && actorState->GetLifeState() == RE::ACTOR_LIFE_STATE::kEssentialDown;
+    }
+
+    bool BringDownLocal(RE::Actor& a_actor)
+    {
+        if (!GameThread::Require("BringDownLocalActor"))
+        {
+            return false;
+        }
+        // The kill handler (ID 37896) lets only the player kill a protected actor and nobody an essential
+        // one (ID 37229), so without a killer either goes down instead: its life state change (ID
+        // 37612) sends TESEnterBleedoutEvent.
+        if (!IsDown(a_actor) && IsKeptAlive(a_actor))
+        {
+            a_actor.KillImpl(nullptr, 0.0F, false, false);
+        }
+        return IsDown(a_actor);
+    }
+
     bool IsGraphActive(RE::Actor& a_actor)
     {
         RE::BSTSmartPointer<RE::BSAnimationGraphManager> manager;

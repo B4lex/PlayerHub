@@ -76,6 +76,10 @@ namespace EnemyMirror
             // hidden stand-in is ready to take its place.
             RE::ActorHandle shownCopy;
             float handoffElapsed{ 0.0F };
+            // The member's own living copy as of the last hold scan that found it held, and the enemy's
+            // health it was last given; none since it was held.
+            RE::ActorHandle heldCopy;
+            std::optional<std::uint16_t> copyHealth;
         };
 
         std::uint64_t s_connectionGeneration = 0;
@@ -139,6 +143,16 @@ namespace EnemyMirror
             s_removed = 0;
         }
 
+        // A copy in play heals and gets up by itself, so one held again takes its enemy's health anew.
+        void SetHeldCopy(Enemy& a_enemy, RE::ActorHandle a_handle)
+        {
+            if (a_enemy.heldCopy != a_handle)
+            {
+                a_enemy.heldCopy = a_handle;
+                a_enemy.copyHealth.reset();
+            }
+        }
+
         enum class CopyRemoval
         {
             kRemove,
@@ -158,6 +172,7 @@ namespace EnemyMirror
                     EnemyCopy::Remove(enemy.copy);
                 }
                 enemy.shownCopy = {};
+                SetHeldCopy(enemy, {});
             }
             EnemyHUD::SetFighting({});
         }
@@ -243,7 +258,7 @@ namespace EnemyMirror
                 return KillResult::kNotLoaded;
             }
             // Its quests in the member's world may still need it.
-            if (actor->IsEssential() || actor->IsProtected())
+            if (ActorDeath::IsKeptAlive(*actor))
             {
                 logs::debug(
                     "Kept essential local copy of a dead leader enemy: enemy={:08X} actor={:08X} "
@@ -609,6 +624,42 @@ namespace EnemyMirror
             }
         }
 
+        // Under [Gameplay] QuestingMode the held copy's health follows its enemy's, so the member's
+        // quests that wait for an actor to be worn down or brought down, rather than killed, see it.
+        // Written on a change only: a frozen copy neither heals nor gets up by itself.
+        void SyncCopyHealth(EnemyID a_id, Enemy& a_enemy)
+        {
+            if (!a_enemy.heldCopy || !a_enemy.copy.sampleTime || a_enemy.localDeath == LocalDeath::kKilled)
+            {
+                return;
+            }
+            // A dead enemy may keep health, such as one a script killed; its copy that may not die goes
+            // down all the same.
+            const auto health = IsDeadForLeader(a_enemy.copy) ? std::uint16_t{ 0 } : a_enemy.copy.to.health;
+            if (a_enemy.copyHealth == health)
+            {
+                return;
+            }
+            const auto share = static_cast<float>(health) / static_cast<float>(Multiplayer::kMaximumEnemyHealth);
+            const auto actor = a_enemy.heldCopy.get();
+            const auto result = actor ? HeldActors::SetHealthShare(*actor, share) : std::nullopt;
+            if (!result)
+            {
+                SetHeldCopy(a_enemy, {});
+                return;
+            }
+            const auto previous = std::exchange(a_enemy.copyHealth, health);
+            // A fight changes it many times a second: each tenth it crosses, and to and from 0.
+            constexpr std::uint16_t kLogStep = Multiplayer::kMaximumEnemyHealth / 10;
+            if (!previous || *previous / kLogStep != health / kLogStep || (*previous == 0) != (health == 0))
+            {
+                logs::debug("Local copy took its enemy's health: enemy={:08X} actor={:08X} perMille={} "
+                            "previous={} health={:.1f}/{:.1f} down={}",
+                    a_id, actor->GetFormID(), health, previous ? static_cast<int>(*previous) : -1, result->value,
+                    result->maximum, result->down);
+            }
+        }
+
         // The leader's world decides who fights: a stand-in counts as fighting the local player
         // while its enemy is in combat there, with the leader or any member.
         void PublishFighting()
@@ -890,6 +941,7 @@ namespace EnemyMirror
                 auto* actor = FormLookup::ResolveForm<RE::Actor>(enemy.info.reference);
                 if (!actor || ActorRegistry::IsRegistered(actor))
                 {
+                    SetHeldCopy(enemy, {});
                     continue;
                 }
                 const auto handle = actor->GetHandle();
@@ -901,6 +953,8 @@ namespace EnemyMirror
                 {
                     HeldActors::Hold(*actor, "leader roster");
                 }
+                SetHeldCopy(enemy,
+                    HeldActors::IsHeldHandle(handle) && !actor->IsDead() ? handle : RE::ActorHandle{});
             }
             if (HeldActors::Count() != before)
             {
@@ -1020,18 +1074,17 @@ namespace EnemyMirror
         {
             return;
         }
-        // Read only when an enemy dies or revives.
-        std::optional<bool> counts;
+        const bool questing = GameplayPolicy::IsQuestingMode();
         for (auto& [id, enemy] : s_enemies)
         {
             // Before the stand-in's own sync, which would kill the stand-in this pass.
             if (enemy.deathSeen != IsDeadForLeader(enemy.copy))
             {
-                if (!counts)
-                {
-                    counts = GameplayPolicy::IsQuestingMode();
-                }
-                TakeDeath(id, enemy, *counts);
+                TakeDeath(id, enemy, questing);
+            }
+            if (questing)
+            {
+                SyncCopyHealth(id, enemy);
             }
             const bool hadStandIn = enemy.copy.actor.has_value();
             enemy.copy.deathDeferred = enemy.killWaiting;

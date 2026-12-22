@@ -20,7 +20,8 @@ enemy's ([Look](#stand-ins)), an enemy that enters furniture while it is shared
 leaves WantToStand early ([Leader](#leader)) have not run in game. Dragons
 ([Dragons](#dragons)): a corpse that burns without giving its soul and the tail
 and wing effects of `DragonEffects` have not run in game. No run has shown a
-swing passing a held copy by ([Hold](#hold)).
+swing passing a held copy by ([Hold](#hold)). A copy taking its enemy's health
+([Copy health](#copy-health)) has not run in game.
 
 ## Scope
 
@@ -52,7 +53,8 @@ Goal: party members near their leader see and fight the same enemies as the
 leader, each hit counting once in the leader's world, while each member's own
 world stays as it was once the party ends, except that, while the member is
 in questing mode, the copies of the enemies the leader's world killed are
-dead there too, where those enemies fell ([Local kills](#local-kills)).
+dead there too, where those enemies fell ([Local kills](#local-kills)), and
+those of the enemies it wounded are as wounded ([Copy health](#copy-health)).
 
 Non-goals:
 
@@ -76,12 +78,12 @@ Non-goals:
 | `actor/EnemyGraphCapture` | Leader: accepted graph input events of watched enemies, queued from the `AnimationFirewall` Character hook on any thread |
 | `actor/EnemyRules` | Which actors may be shared, the hostility and dormant enemy rules the leader shares by and the member holds by, and who counts as the player's side in a fight |
 | `actor/SharedActorList` | The actor bases listed in `PlayerHub/shared-actors/`, read at `kDataLoaded` |
-| `sync/enemies/EnemyMirror` | Member: scope, roster, states and actions to stand-ins, the hold scan, releases around loads and saves, hit targets and attackers for `DamageSync` and the hits it sent, local kills |
+| `sync/enemies/EnemyMirror` | Member: scope, roster, states and actions to stand-ins, the hold scan, releases around loads and saves, hit targets and attackers for `DamageSync` and the hits it sent, copies' health, local kills |
 | `sync/enemies/EnemyCopy` | Member: one stand-in: spawn, hiding until it takes its copy's place or its seat, motion, furniture, health, death, graph event replay |
 | `sync/enemies/EnemyLook` | Member: a stand-in's base, scale, and gear taken from the member's own copy of its enemy, the gear merged with the leader's hands |
-| `actor/HeldActors` | Member: its own actors taken out of play, shown frozen or hidden, woken while hidden, and restored as they were |
+| `actor/HeldActors` | Member: its own actors taken out of play, shown frozen or hidden, woken while hidden, given a health share, and restored as they were |
 | `actor/LocalPlacement` | A member's own actor moved where its enemy shows: onto the stand-in, into its cell if needed, or to a position in its own cell; never one in furniture |
-| `actor/ActorDeath` | `KillLocal`: a member's own actor killed where it stands by the local player, with its death animation or as an instant ragdoll; `IsGraphActive`: whether the actor's graph takes events |
+| `actor/ActorDeath` | `KillLocal`: a member's own actor killed where it stands by the local player, with its death animation or as an instant ragdoll; `IsGraphActive`: whether the actor's graph takes events; `IsKeptAlive` and `BringDownLocal`: whether an actor is essential or protected as of now, and such an actor put into the engine's essential bleedout |
 | `actor/RagdollTransfer` | Pairs two actors' ragdoll bodies by bone, tells whether a ragdoll is simulated, and writes one actor's body positions, rotations, and velocities into the other's |
 | `actor/ActorFlight` | A flying race's fly and wing state read on the leader, and a stand-in's flight graph driven on a member ([Dragon flight](native-interactions.md#dragon-flight)) |
 | `actor/DragonCorpse` | Member: a dragon stand-in's corpse burnt, with or without its soul |
@@ -746,6 +748,50 @@ race uses `DragonProject.hkx` and so takes the leader's events.
   ([Replay](#replay)) as the member replays it, and `Dragon stand-in roar sounds`
   as its clip reaches the sound (`NPCDragonFlightRoarTag`).
 
+### Copy health
+
+While `[Gameplay] QuestingMode` is on, a member's held copy of a leader's enemy
+takes the enemy's health, so the member's quests that wait for an actor to be
+worn down or beaten, rather than killed, advance: conditions on
+`GetActorValuePercent` or `IsBleedingOut`, such as those of Durnehviir's scene
+`DLC01VQ05DragonFightShouts`, scripts that poll the health, such as
+`MQ304TsunScript`, and `OnEnterBleedout` scripts, such as those of brawls
+(`DGIntimidateAliasScript`) and the Companions' training fights
+(`C00TrainerScript`).
+
+- The copy is the reference `EnemyInfo.reference` names, once a hold scan found
+  it [held](#hold) and alive (`Enemy::heldCopy`). It gets the newest state's
+  `health` as a share of its own maximum (`EnemyMirror::SyncCopyHealth`,
+  `HeldActors::SetHealthShare`), up as well as down, and 0 once the enemy is
+  dead. A copy about to die for its enemy ([Local kills](#local-kills)) is left
+  out.
+- It is written only when the enemy's health changed or the copy was held anew:
+  `Actor::Update` (ID 37347) returns at once for an actor whose AI is off, so a
+  held copy neither regenerates nor gets up from a bleedout by itself.
+- A drop writes the damage modifier directly (`ActorHealth::SetShare`). Skyrim's
+  own damage handling (`HandleHealthDamage`) would queue a kill at 0, and at low
+  health may put a copy that is not essential into a bleedout at random (ID
+  38631).
+- At 0 an essential or protected copy goes down in the engine's essential
+  bleedout (`ActorDeath::BringDownLocal`), as from a lethal hit, which sends its
+  bleedout event. `KillImpl` without a killer does this: the kill handler lets
+  only the player kill a protected actor and nobody an essential one (ID 37229).
+  A copy whose enemy dies goes down the same way when it may not die. Any other
+  copy keeps 1 point, since only a local kill may end it.
+- A rise to 1 point or more ends the bleedout through the engine's health
+  callback (ID 38492). The callback then heals the actor in full while its
+  bleedout timer runs, which each end of a bleedout sets to 2 s and a frozen
+  actor never counts down, so the share is written again after it.
+- Whether a copy is essential or protected is read after the engine's own flag
+  update (ID 37227, SE 36245; `ActorDeath::IsKeptAlive`), here and for a local
+  kill: that update runs only in `Actor::Update` and the kill handler, so a
+  frozen copy's flags would outlive the quest stage that set them.
+- A released copy keeps its health and bleedout, and Skyrim regenerates it and
+  gets it up as any actor. Turning the setting off leaves the copies at the
+  health they had.
+- Log: `Local copy took its enemy's health`, for each hold and each tenth of the
+  maximum the health crosses, with `down` for a bleedout.
+
 ### Local kills
 
 While `[Gameplay] QuestingMode` is on ([Configuration](configuration.md#gameplay)),
@@ -799,8 +845,9 @@ quests that need it dead and its locations to clear count the kill:
 - A loading screen or the member no longer holding drops the waiting kills:
   their living copies stay alive, and one whose enemy is still in the roster,
   or that is pending, is tried again later.
-- An essential or protected copy is kept alive and held: the member's world
-  may still need it. A dead, deleted, or registered one is left as it is.
+- An essential or protected copy is kept alive and held, brought down
+  ([Copy health](#copy-health)): the member's world may still need it. A dead,
+  deleted, or registered one is left as it is.
 - A copy that is not loaded is retried on each hold scan while its enemy is
   in the roster, and then moved onto the stand-in's corpse. One whose enemy
   leaves the roster or the scope first is kept by reference and dies where
@@ -1138,6 +1185,11 @@ land as hits; replay drops paired events ([Replay](#replay)).
     (`FlameProjectile::RunTargetPick`, ID 43895): one ray along its axis and
     three around the cone of its particle emitter, each ending at the first
     body it may strike (ID 44166; checked by disassembly on 1.7.104).
+30. The kill handler (ID 37896) brings down an actor whose AI is off and whose 3D
+    is culled as it does one in play, the bleedout event reaches the actor's and
+    its aliases' scripts, and the bleedout action its frozen graph refuses leaves
+    nothing behind that keeps it down once released. The branches themselves were
+    checked by disassembly on 1.7.104.
 
 ## Acceptance criteria
 
@@ -1197,7 +1249,11 @@ land as hits; replay drops paired events ([Replay](#replay)).
     and can be looted, the member's quests that need it dead advance, and a
     location the leader clears is cleared for the member too; after the party
     ends it stays dead. An essential or protected copy stays alive. With the
-    setting off, the member's own copies return alive after the party.
+    setting off, the member's own copies return alive after the party. Before
+    its death, the copy is worn down with the leader's enemy: a quest of the
+    member that waits for the enemy's health to fall to a share, or for an
+    essential enemy to be beaten into bleedout, advances when the leader's enemy
+    gets there.
 15. When a member's own copy is in play as the leader's actor is first shared,
     the copy shows until its stand-in appears, at most 2 s, and both never show
     together; at a local kill, the copy shows only once it stands in the
@@ -1292,6 +1348,21 @@ land as hits; replay drops paired events ([Replay](#replay)).
   stand-in that was not made from it, whose death may differ, and whose kill is counted as the local
   player's, which may count as a crime where the copy was not hostile.
 - A copy killed for its enemy stays dead when the leader's enemy revives.
+- A quest script that reads the health only in its `OnHit` event does not advance
+  from a [copy's health](#copy-health), since the member's hits land on the
+  stand-in and nothing hits the copy: Stig's brawl (`MS10StigScript`) and most
+  dungeon bosses' phases (such as `dunGhoruunBossBattle`,
+  `dunHalldirBossBattle2`, and `dunReachwaterRockJyrikBossBattle`) are such.
+  Alduin's Bane waits for the bleedout too (`MQ206PresentDayScene`), but first
+  for the member's own Dragonrend on Alduin (`MQ206AlduinScript`), which never
+  reaches the copy.
+- A copy that its quest has act once it is worn down or beaten, such as by a
+  forced greeting or a scene action, does so only after it is released, since it
+  stays held. One brought down stands in its old pose when it is released down,
+  until it recovers.
+- The copy's share is of its own maximum, and a health state may be skipped, so a
+  threshold the leader's enemy passed only between two states, before a script
+  healed it, is missed.
 - A stand-in whose seat fails stays out of sight until its enemy stands;
   one whose furniture the member's game lacks, created at run time, or
   occupied by the local player is never seated. A dormant ambusher waiting
