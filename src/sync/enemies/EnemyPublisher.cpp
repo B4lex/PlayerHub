@@ -18,6 +18,7 @@
 #include "sync/effects/EffectSync.h"
 #include "sync/equipment/EquipmentSync.h"
 #include "sync/voice/VoiceSync.h"
+#include "text/ASCIICase.h"
 
 #include <algorithm>
 #include <atomic>
@@ -857,6 +858,10 @@ namespace EnemyPublisher
                     continue;
                 }
                 group->events.emplace_back(name);
+                if (ASCIICase::Equals(name, "roarStart"))
+                {
+                    logs::debug("Shared enemy roars: enemy={:08X}", captured.id);
+                }
             }
             s_events.resize(kept);
             if (!s_actions.enemies.empty())

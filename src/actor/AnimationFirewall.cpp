@@ -107,6 +107,12 @@ namespace AnimationFirewall
                     ActorRegistry::RecordDragonEffect(a_event->holder, dragonEffect);
                     return RE::BSEventNotifyControl::kContinue;
                 }
+                // The annotation of MTFlight_Roar.hkx at its roar's sound.
+                if (ASCIICase::Equals(eventView, "NPCDragonFlightRoarTag"))
+                {
+                    logs::debug("Dragon stand-in roar sounds: reference={:08X}", a_event->holder->GetFormID());
+                    return RE::BSEventNotifyControl::kContinue;
+                }
                 const bool isJumpLandEnd = eventView == "JumpLandEnd";
                 const bool isWeaponTransitionEnd
                     = IsWeaponTransitionEndEvent(eventView, true) || IsWeaponTransitionEndEvent(eventView, false);

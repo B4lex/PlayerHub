@@ -3,14 +3,13 @@
 ## Status
 
 Only vanilla bandits (mages included), wolves, trolls, flame atronachs,
-draugr, skeevers, a frostbite spider, and a dragon priest have been shared in
-game; the spider's attacks have not been seen on its stand-in. A creature
-stand-in's casts, a humanoid stand-in's ward, a creature stand-in's shout, an
-enemy shout's health damage on a member, and an enemy's effects shared from
-`EnemyInfo` have not been seen in game. Solid stand-ins, the wisp fallback,
-the release of held actors whose cell detaches, and creature stand-ins wearing
-the leader's equipment have not run in game. Engine assumptions 2 to 7, 9, 11
-to 15, and 17 are unchecked.
+draugr, skeevers, a frostbite spider, a dragon priest, and dragons have been
+shared in game; the spider's attacks have not been seen on its stand-in. A
+creature stand-in's casts, a humanoid stand-in's ward, and an enemy's effects
+shared from `EnemyInfo` have not been seen in game. Solid stand-ins, the wisp
+fallback, the release of held actors whose cell detaches, and creature
+stand-ins wearing the leader's equipment have not run in game. Engine
+assumptions 2 to 7, 9, 11 to 15, and 17 are unchecked.
 Enemies noticing members by their movement has not run in game. Scripted
 ability effects on stand-ins, such as the atronachs' storm and flame trail,
 and the flame atronach's death explosion in a member's world, have not run in
@@ -19,10 +18,9 @@ a stand-in, stand-ins made from a copy of another base than the leader's
 enemy's ([Look](#stand-ins)), an enemy that enters furniture while it is shared
 ([Furniture](#furniture)), and furniture kept cleared through an exit that
 leaves WantToStand early ([Leader](#leader)) have not run in game. Dragons
-([Dragons](#dragons)): a stand-in spawned on a perch, a breath before the first
-landing of a stand-in spawned in flight, a corpse that burns without giving its
-soul, and the tail and wing effects of `DragonEffects` have not run in game. No
-run has shown a swing passing a held copy by ([Hold](#hold)).
+([Dragons](#dragons)): a corpse that burns without giving its soul and the tail
+and wing effects of `DragonEffects` have not run in game. No run has shown a
+swing passing a held copy by ([Hold](#hold)).
 
 ## Scope
 
@@ -681,20 +679,23 @@ race uses `DragonProject.hkx` and so takes the leader's events.
   position.
 - **Breath:** a shout like any other enemy's ([Stand-ins](#stand-ins)), whose
   flames leave the stand-in's mouth where its head points
-  ([assumption 26](#engine-assumptions)). In the air it does not wait for the
-  weapon state: `dragonbehavior.hkx` takes `equip` in flight but sends
-  `weaponDraw` only once on the ground, so a stand-in spawned in flight, as for
-  a dragon that takes off while the party forms, stays in `kDrawing` until its
-  first landing. Skyrim's shout start and voice update do not read the weapon
-  state.
+  ([assumption 26](#engine-assumptions)). In the air, on a perch, and in a nest,
+  mound, or trap (`IsDragonOffItsFeet`) it does not wait for the weapon state
+  (`ShoutRequest::ignoresWeapon`): `dragonbehavior.hkx` finishes a draw only on
+  the ground, refusing `equip` on a perch and taking it in flight without a draw.
+  A stand-in spawned in flight or on a perch, as for a dragon already fighting
+  when the party forms, so stays in `kWantToDraw` or `kDrawing` until it first
+  stands on the ground, which a dragon that only flies between perches may never
+  do. Skyrim's shout start and voice update do not read
+  the weapon state, and every flight, hover, and perch state takes `shoutStart`.
 - **Sounds and dust:** the wing flaps and roars are `SoundPlay` annotations of
   the graph's clips, which the stand-in's graph plays itself. The flight roar's
   clip, `MTFlight_Roar.hkx`, plays on a replayed `roarStart`, which the leader's
   dragon sends from its idle `DragonFlightRoar` (Skyrim.esm `0x0435E1`, a random
   chance without a combat condition), often a third of a second after a takeoff
   ends. The graph takes it only while cruising, so it waits for a stand-in still
-  taking off ([Replay](#replay)). The rest come from
-  the base's `dragonActorScript`, unbound like every script, on graph events:
+  taking off ([Replay](#replay)). The rest come from the base's
+  `dragonActorScript`, unbound like every script, on graph events:
   `DragonEffects` takes its place for an enemy with `EnemyInfo.dragon_script`,
   with the forms every vanilla dragon's script names: Skyrim.esm's
   `FXDragonTakeoffImpactSet` (`0x019A01`), `FXDragonLandingImpactSet`
@@ -740,7 +741,10 @@ race uses `DragonProject.hkx` and so takes the leader's events.
 - Logs: `Shared enemy flight changed` and `Shared dragon has its script` on the
   leader; `Remote flight state changed`, `Enemy stand-in graph took a flight
   event`, `Enemy stand-in spawned on a perch`, `Dragon stand-in effect`, and
-  `Dragon stand-in corpse burns` on a member.
+  `Dragon stand-in corpse burns` on a member. A roar logs `Shared enemy roars` as
+  the leader sends it, `Enemy stand-in graph took a roar` or the refused line
+  ([Replay](#replay)) as the member replays it, and `Dragon stand-in roar sounds`
+  as its clip reaches the sound (`NPCDragonFlightRoarTag`).
 
 ### Local kills
 

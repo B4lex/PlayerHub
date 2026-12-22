@@ -183,7 +183,7 @@ namespace VoicePresentation
             a_high.voiceTimeElapsed = 0.0F;
         }
 
-        bool CanStart(const RemoteActor& a_remote, const RE::Actor& a_actor)
+        bool CanStart(const RemoteActor& a_remote, const RE::Actor& a_actor, bool a_ignoresWeapon)
         {
             const auto& state = a_remote.animation;
             if (!a_remote.ready || !a_remote.animationGraphHolder || !ActorAnimation::IsAnimationStateSettled(a_remote)
@@ -197,9 +197,10 @@ namespace VoicePresentation
             {
                 return false;
             }
-            // dragonbehavior.hkx takes equip in flight but plays no draw there, so weaponDraw comes
-            // only after the landing: a stand-in spawned in flight stays in kDrawing until then.
-            if (ActorRegistry::IsFlying(a_actor))
+            // dragonbehavior.hkx finishes a draw only on the ground: a perch refuses equip, and flight
+            // takes it without a draw. A stand-in spawned on a perch or in flight stays in kWantToDraw
+            // or kDrawing until it first stands on the ground.
+            if (a_ignoresWeapon)
             {
                 return true;
             }
@@ -351,7 +352,7 @@ namespace VoicePresentation
 
         if (!a_request.shouting || !a_request.shout || a_request.shoutID == voice.shoutID || !a_mayStart
             || !SpellIsolation::IsolatesNativeCasts() || voice.startCooldown > 0.0F || !high
-            || voiceState != VoiceState::kNone || !CanStart(a_remote, actor))
+            || voiceState != VoiceState::kNone || !CanStart(a_remote, actor, a_request.ignoresWeapon))
         {
             return;
         }

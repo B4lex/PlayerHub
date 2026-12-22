@@ -812,9 +812,9 @@ ends the ownership.
   actor last held starts a shout once the actor's
   `voiceState` is `kNone` and the actor is ready: a settled graph, no
   recovery, locomotion reassert, attack, idle, or weapon transition, not
-  swimming, and the weapon fully drawn or sheathed. An airborne dragon's
-  stand-in does not wait for its weapon
-  ([Shared enemies](shared-enemies.md#dragons)). `ApplyShout` calls the
+  swimming, and the weapon fully drawn or sheathed. A dragon's stand-in in
+  the air or on a perch does not wait for its weapon (`ignoresWeapon`,
+  [Shared enemies](shared-enemies.md#dragons)). `ApplyShout` calls the
   shout start (ID 38804) with the shout in `selectedPower`, the voice
   ownership set, and `kCastingDisabled` cleared, at most every 0.25 s.
 - **Charge.** While charging, `currentShoutVariation` follows the checkpoint's

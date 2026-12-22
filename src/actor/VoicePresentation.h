@@ -36,6 +36,8 @@ namespace VoicePresentation
         bool released{ false };
         bool failed{ false };
         std::uint8_t words{ 0 };
+        // Starts whatever the weapon state, for a dragon off its feet, whose graph finishes no draw.
+        bool ignoresWeapon{ false };
     };
 
     void InstallHooks();

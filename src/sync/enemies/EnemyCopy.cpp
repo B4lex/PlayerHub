@@ -69,10 +69,10 @@ namespace EnemyCopy
         // A graph may refuse an event while it finishes a transition the stand-in entered later
         // than its source, such as a draw before an attack.
         constexpr float kRefusedEventRetrySeconds = 0.25F;
-        // An attack or block refused while the stand-in's previous swing or shout still plays waits
-        // for it this long. An event this much older than the leader's newest batch is dropped
-        // unplayed: a stalled connection delivers its backlog at once, and the stand-in would play
-        // it long after its enemy did.
+        // An attack, block, or dragon's roar refused while the stand-in's previous swing, shout, or
+        // takeoff still plays waits for it this long. An event this much older than the leader's
+        // newest batch is dropped unplayed: a stalled connection delivers its backlog at once, and
+        // the stand-in would play it long after its enemy did.
         constexpr float kMaximumEventAgeSeconds = 1.0F;
         // Over a few seconds of the busiest enemy seen (14 accepted events per second).
         constexpr std::size_t kMaximumQueuedEvents = 48;
@@ -134,17 +134,19 @@ namespace EnemyCopy
         }
 
         // Attack starts, power attacks, a bow's draw and release, blocks, and a dragon's flight, whose
-        // takeoffs and landings refuse the next one until they end.
+        // takeoffs and landings refuse the next one until they end. dragonbehavior.hkx takes a flight
+        // roar only while cruising, and a dragon may roar as soon as its takeoff ends.
         constexpr bool WaitsForGraph(std::string_view a_event)
         {
             return ASCIICase::Contains(a_event, "attack") || ASCIICase::Equals(a_event, "blockStart")
-                || AnimationEvents::IsFlightEvent(a_event);
+                || ASCIICase::Equals(a_event, "roarStart") || AnimationEvents::IsFlightEvent(a_event);
         }
 
         static_assert(IsDroppedWhenRefused("IdleStop") && IsDroppedWhenRefused("blockStop"));
         static_assert(!IsDroppedWhenRefused("staggerStart") && !IsDroppedWhenRefused("HoverStop"));
         static_assert(WaitsForGraph("attackStart1HMBackSlash") && WaitsForGraph("bowAttackStart"));
         static_assert(WaitsForGraph("attackRelease") && WaitsForGraph("AttackStartLungeBite"));
+        static_assert(WaitsForGraph("roarStart") && IsReplayed("roarStart"));
         static_assert(!WaitsForGraph("staggerStart") && !WaitsForGraph("IdleSleepLayExitStart"));
 
         static_assert(IsReplayed("attackPowerStartForward"));
@@ -223,6 +225,11 @@ namespace EnemyCopy
                         logs::debug("Enemy stand-in graph took a flight event: actor={:08X} event={} ageSeconds={:.2f}",
                             a_actor.GetHandle().native_handle(), head.name, age);
                     }
+                    else if (ASCIICase::Equals(head.name, "roarStart"))
+                    {
+                        logs::debug("Enemy stand-in graph took a roar: actor={:08X} ageSeconds={:.2f}",
+                            a_actor.GetHandle().native_handle(), age);
+                    }
                 }
                 else
                 {
@@ -264,6 +271,14 @@ namespace EnemyCopy
         bool IsEnemyInFurniture(const State& a_state)
         {
             return a_state.furniture != 0 || (a_state.to.flags & Multiplayer::EnemyFlags::kInFurniture) != 0;
+        }
+
+        // A dragon in the air, on a perch, or in a nest, mound, or trap.
+        bool IsDragonOffItsFeet(const State& a_state, std::uint32_t a_flags)
+        {
+            return a_state.flies
+                && (Multiplayer::EnemyFlags::GetFlyState(a_flags) != Multiplayer::FlyState::kNone
+                    || IsEnemyInFurniture(a_state));
         }
 
         Sample Decode(const Multiplayer::EnemyState& a_enemy)
@@ -669,7 +684,8 @@ namespace EnemyCopy
                     .shouting = (flags & kShouting) != 0,
                     .released = (flags & kShoutReleased) != 0,
                     .failed = (flags & kShoutFailed) != 0,
-                    .words = GetShoutWords(flags) },
+                    .words = GetShoutWords(flags),
+                    .ignoresWeapon = IsDragonOffItsFeet(a_state, flags) },
                 a_remote.ready, a_delta);
         }
 
