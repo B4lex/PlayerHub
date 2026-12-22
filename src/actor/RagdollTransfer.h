@@ -14,6 +14,8 @@ namespace RagdollTransfer
         std::size_t targetBodies{ 0 };
         std::size_t matched{ 0 };
         bool scaleMatches{ false };
+        // The fastest linear velocity Transfer wrote, in game units per second.
+        float maximumSpeed{ 0.0F };
 
         // Every ragdoll body of each actor pairs with one of the other's.
         [[nodiscard]] bool Complete() const

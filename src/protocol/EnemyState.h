@@ -57,6 +57,8 @@ namespace Multiplayer
         inline constexpr std::uint32_t kWingStateShift = 19;
         inline constexpr std::uint32_t kWingStateMask = 0x3U << kWingStateShift;
         inline constexpr std::uint32_t kKnown = (1U << 21) - 1;
+        // How the enemy's body is held, which a graph blends into over time.
+        inline constexpr std::uint32_t kStance = kWeaponDrawn | kSneaking | kFlyStateMask | kWingStateMask;
 
         [[nodiscard]] constexpr std::uint32_t MakeFlight(FlyState a_flyState, WingState a_wingState) noexcept
         {

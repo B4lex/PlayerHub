@@ -313,6 +313,24 @@ namespace EnemyCopy
                 .flags = to.flags };
         }
 
+        // A dead enemy's position is its ragdoll's, about hip height above its feet, and its stance is
+        // gone. A stand-in that lives on until the member's own copy takes its ragdoll would rise and
+        // sheathe, and hand both to the corpse, so it finishes its last living motion instead.
+        void AcceptDeath(State& a_state, const Multiplayer::EnemyState& a_enemy, const Sample& a_sample)
+        {
+            using namespace Multiplayer::EnemyFlags;
+            auto& to = a_state.to;
+            if ((to.flags & kDead) == 0)
+            {
+                const auto offset = a_sample.position - to.position;
+                logs::debug("Enemy stand-in keeps its last living place: enemy={:08X} "
+                            "leaderOffset=({:.1f},{:.1f},{:.1f}) leaderFlags={:#x} flags={:#x}",
+                    a_enemy.id, offset.x, offset.y, offset.z, a_sample.flags, to.flags);
+            }
+            to.health = a_sample.health;
+            to.flags = (a_sample.flags & ~kStance) | (to.flags & kStance);
+        }
+
         void AddToTrail(State& a_state, const RE::NiPoint3& a_position, std::uint32_t a_sampleTime)
         {
             auto& trail = a_state.trail;
@@ -869,6 +887,13 @@ namespace EnemyCopy
     {
         auto sample = Decode(a_enemy);
         CountShout(a_state, a_enemy, a_state.sampleTime.has_value());
+        if (a_state.sampleTime && a_state.actor && !a_state.actor->dead
+            && (sample.flags & Multiplayer::EnemyFlags::kDead) != 0)
+        {
+            AcceptDeath(a_state, a_enemy, sample);
+            a_state.sampleTime = a_sampleTime;
+            return;
+        }
         a_state.headingRate = 0.0F;
         if (!a_state.sampleTime)
         {

@@ -315,13 +315,15 @@ namespace EnemyMirror
             }
             const auto match = standIn && simulated ? RagdollTransfer::Transfer(*standIn, *a_actor)
                                                     : RagdollTransfer::Match{};
+            // Of the stand-in over the leader's enemy's last living position.
+            const float rise = standIn ? standIn->GetPositionZ() - a_enemy->second.copy.to.position.z : 0.0F;
             ShowCopy(*a_actor);
             EndKillWait(a_enemy);
             logs::debug(
                 "Local corpse of a leader enemy took its stand-in's ragdoll: enemy={:08X} actor={:08X} standIn={} "
-                "simulated={} waited={:.2f} bodies={}/{} matched={} written={}",
+                "simulated={} waited={:.2f} bodies={}/{} matched={} written={} rise={:.1f} maximumSpeed={:.0f}",
                 a_wait.enemy, a_actor->GetFormID(), standIn != nullptr, simulated, a_wait.ragdollWaitElapsed,
-                match.sourceBodies, match.targetBodies, match.matched, match.Complete());
+                match.sourceBodies, match.targetBodies, match.matched, match.Complete(), rise, match.maximumSpeed);
             return true;
         }
 

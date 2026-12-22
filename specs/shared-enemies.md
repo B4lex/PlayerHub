@@ -714,8 +714,8 @@ quests that need it dead and its locations to clear count the kill:
   `DEAD`, before `EnemyCopy` would kill the stand-in. A copy that is loaded in
   an attached cell, enabled, and alive is woken in the hold
   (`StartLocalKill`, [Hold](#hold)), hidden and isolated, and the stand-in
-  lives on (`Enemy::killWaiting`, `EnemyCopy::State::deathDeferred`): it keeps
-  moving and replaying with the leader's states but does not die. A frozen
+  lives on (`Enemy::killWaiting`, `EnemyCopy::State::deathDeferred`): it finishes
+  its last living motion and keeps replaying but does not die. A frozen
   copy's graph is inactive and takes no event (its
   `hkbBehaviorGraph::isActive` is clear), so a copy killed as it was released
   played no death; the kill waits until `ActorDeath::IsGraphActive` holds, or
@@ -790,6 +790,15 @@ leaves out ([Replay](#replay)).
   pose. The stand-in turns passable (`EnemyCopy::SetPassable`: not solid, its
   bone bodies without collision through `RemoteCollision::SetSkeletonIsolated`),
   so the copy's ragdoll, which lies in the same place, does not push it.
+- The stand-in finishes its last living motion and keeps that position, heading,
+  and stance (`EnemyFlags::kStance`: drawn, sneaking, flight) while it waits
+  (`AcceptDeath` in `EnemyCopy`); a dead state changes only its health and other
+  flags. The leader's game moves a dead enemy's reference with its ragdoll, to
+  about 40 to 110 units above its feet, mostly before the first `DEAD` state is
+  sampled, and a dead enemy's weapon is not drawn. A stand-in following them
+  rose and sheathed within the wait, and its corpse started in the air with
+  that upward velocity. A copy without a stand-in still goes to the leader's
+  latest position.
 - `KillImpl` (ID 37896) only queues the death's action,
   `ActionRagdollInstant` (default object 110) or else `ActionDeathWait` (95),
   and until the ragdoll takes over on a later graph update its graph keyframes
@@ -814,7 +823,10 @@ leaves out ([Replay](#replay)).
 - Logs: `Local copy of a dead leader enemy took its place` carries
   `takesRagdoll` and the body counts; `Killed local copy of a leader enemy
   hidden`; `Local corpse of a leader enemy took its stand-in's ragdoll` with
-  `simulated`, the wait, and whether the bodies were written.
+  `simulated`, the wait, whether the bodies were written, the stand-in's `rise`
+  over the leader's enemy's last living position, and the `maximumSpeed` of the
+  written bodies in units per second; `Enemy stand-in keeps its last living place`
+  with the dead state's offset from it.
 
 ### Replay
 

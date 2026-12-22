@@ -79,7 +79,8 @@ namespace EnemyCopy
         std::optional<EnemyLook::Look> look;
         // The copy's or else the leader's, applied once the stand-in is ready.
         float scale{ 1.0F };
-        // The motion from what was shown when the newest sample arrived to that sample.
+        // The motion from what was shown when the newest sample arrived to that sample; to the last
+        // living one while the stand-in outlives its enemy.
         Sample from;
         Sample to;
         float elapsed{ 0.0F };

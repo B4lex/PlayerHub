@@ -153,7 +153,7 @@ namespace RagdollTransfer
         {
             return {};
         }
-        const auto pairing = Pair(a_source, a_target);
+        auto pairing = Pair(a_source, a_target);
         if (!pairing.match.Complete())
         {
             return pairing.match;
@@ -171,6 +171,8 @@ namespace RagdollTransfer
             target.body->SetPositionAndRotation(position, rotation);
             target.body->SetLinearVelocity(linearVelocity);
             target.body->SetAngularVelocity(angularVelocity);
+            pairing.match.maximumSpeed = (std::max)(
+                pairing.match.maximumSpeed, linearVelocity.Length3() * RE::bhkWorld::GetWorldScaleInverse());
         }
         return pairing.match;
     }
