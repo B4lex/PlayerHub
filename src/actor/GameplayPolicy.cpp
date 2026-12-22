@@ -124,6 +124,11 @@ namespace GameplayPolicy
         return heals;
     }
 
+    bool IsShoutSpell(const RE::MagicItem* a_item)
+    {
+        return a_item && a_item->GetSpellType() == RE::MagicSystem::SpellType::kVoicePower;
+    }
+
     Source Classify(const RE::MagicItem* a_item)
     {
         if (!a_item)

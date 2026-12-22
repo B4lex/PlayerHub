@@ -38,6 +38,11 @@ namespace GameplayPolicy
     // A spell, staff, or scroll with a heal effect and no hostile or detrimental one.
     [[nodiscard]] bool IsHeal(const RE::MagicItem* a_item);
 
+    // A shout's word spell, not a power. A shared enemy's harms each member in the member's own
+    // world, where its stand-in shouts natively, so no hit from the leader's carries it. Stand-ins
+    // cast no powers of an enemy, whose harm stays in its hits.
+    [[nodiscard]] bool IsShoutSpell(const RE::MagicItem* a_item);
+
     [[nodiscard]] Source Classify(const RE::MagicItem* a_item);
     [[nodiscard]] Source Classify(const RE::Projectile& a_projectile);
     [[nodiscard]] Source Classify(RE::Explosion& a_explosion);

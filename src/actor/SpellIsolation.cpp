@@ -339,10 +339,10 @@ namespace SpellIsolation
                 : Source::kSpell;
         }
 
-        // A party member's spell hit or a shared enemy's shout hit on the local player keeps
-        // its stagger and reaction; its health damage is the synced hit alone. With no damage, hit
-        // processing skips Actor::DoDamage (ID 38586 + 0x464 tests totalDamage, then the
-        // limb damage), as it does for an ordinary spell hit.
+        // A party member's spell hit on the local player keeps its stagger and reaction; its
+        // health damage is the synced hit alone. With no damage, hit processing skips
+        // Actor::DoDamage (ID 38586 + 0x464 tests totalDamage, then the limb damage), as it
+        // does for an ordinary spell hit.
         void ClearPlayerHealthDamage(const RE::Actor& a_aggressor, RE::HitData& a_hitData)
         {
             if (a_hitData.totalDamage == 0.0F && a_hitData.targetedLimbDamage == 0.0F)
@@ -389,7 +389,8 @@ namespace SpellIsolation
                         LogSuppressed(suppressedCount, "HitData", nullptr, a_target);
                         return;
                     }
-                    if (a_target && a_target->IsPlayerRef())
+                    // A shared enemy's shout deals its damage here, not by a synced hit.
+                    if (a_target && a_target->IsPlayerRef() && !ActorRegistry::IsEnemy(aggressor.get()))
                     {
                         ClearPlayerHealthDamage(*aggressor, a_hitData);
                     }

@@ -1,5 +1,6 @@
 #include "actor/PartySpellHealth.h"
 #include "actor/ActorConstants.h"
+#include "actor/ActorRegistry.h"
 #include "actor/GameplayPolicy.h"
 #include "actor/HarmPresentation.h"
 #include "actor/HitApplication.h"
@@ -9,6 +10,7 @@
 
 #include <array>
 #include <atomic>
+#include <string_view>
 
 namespace PartySpellHealth
 {
@@ -30,10 +32,23 @@ namespace PartySpellHealth
         // actor's effect reaches the local player only while GameplayPolicy lets its
         // source reach the local world; one that outlasts that, such as a burn when
         // friendly fire turns off, is still cut.
-        bool IsRemoteEffect(const RE::ActiveEffect& a_effect)
+        RE::NiPointer<RE::Actor> FindRemoteCaster(const RE::ActiveEffect& a_effect)
         {
             const auto caster = RE::TESObjectREFR::LookupByHandle(a_effect.caster.native_handle());
-            return caster && SpellIsolation::GetRemoteSourceActor(caster.get());
+            return caster ? SpellIsolation::GetRemoteSourceActor(caster.get()) : RE::NiPointer<RE::Actor>{};
+        }
+
+        void LogHealthChange(std::atomic_uint32_t& a_counter, std::string_view a_outcome,
+            const RE::ValueModifierEffect& a_effect, const RE::Actor& a_actor, float a_value)
+        {
+            if (const auto count = ++a_counter; ActorConstants::ShouldLogOccurrence(count))
+            {
+                const auto* base = a_effect.GetBaseObject();
+                logs::debug(
+                    "{} remote spell health change: actor={:08X} spell={:08X} effect={:08X} value={:.2f} count={}",
+                    a_outcome, a_actor.GetFormID(), a_effect.spell ? a_effect.spell->GetFormID() : 0,
+                    base ? base->GetFormID() : 0, a_value, count);
+            }
         }
 
         // The member's party hit carries a remote effect's health loss, and its heal the health
@@ -73,19 +88,17 @@ namespace PartySpellHealth
                     && !HitApplication::IsHitSpell(a_effect->spell) && IsSyncedChange(*a_effect, a_value))
                 {
                     PROFILE_HOOK(s_healthProfile);
-                    if (IsRemoteEffect(*a_effect))
+                    if (const auto caster = FindRemoteCaster(*a_effect))
                     {
-                        static std::atomic_uint32_t cutCount{ 0 };
-                        if (const auto count = ++cutCount; ActorConstants::ShouldLogOccurrence(count))
+                        // The leader's world sends no hit for a shared enemy's shout.
+                        if (!GameplayPolicy::IsShoutSpell(a_effect->spell) || !ActorRegistry::IsEnemy(caster.get()))
                         {
-                            const auto* base = a_effect->GetBaseObject();
-                            logs::debug(
-                                "Cut remote spell health change: actor={:08X} spell={:08X} effect={:08X} "
-                                "value={:.2f} count={}",
-                                a_actor->GetFormID(), a_effect->spell ? a_effect->spell->GetFormID() : 0,
-                                base ? base->GetFormID() : 0, a_value, count);
+                            static std::atomic_uint32_t cutCount{ 0 };
+                            LogHealthChange(cutCount, "Cut", *a_effect, *a_actor, a_value);
+                            return;
                         }
-                        return;
+                        static std::atomic_uint32_t passedCount{ 0 };
+                        LogHealthChange(passedCount, "Passed", *a_effect, *a_actor, a_value);
                     }
                 }
                 _original(a_effect, a_actor, a_value, a_actorValue);

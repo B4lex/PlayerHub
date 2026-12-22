@@ -89,7 +89,7 @@ Non-goals:
 | `actor/HitApplication` | The victim's side: block history, conversion, the native actor hit with the stand-in as aggressor and its detours, the weapon items the stand-in casts natively, player-made ones rebuilt, the damage and heal spells the stand-in casts on the player, silent where a native spell or item presents the hit |
 | `forms/RuntimeMagicItem` | A player-made enchantment's or poison's effects to send, and the runtime item rebuilt from them |
 | `actor/HarmPresentation` | Which harmful effects of a captured hit attach to a stand-in for show, which of their value changes are cut, and the skill XP withheld for a party member's stand-in ([Shown effects](#shown-effects)) |
-| `actor/PartySpellHealth` | The `ModifyActorValue` hook: the cut on a stand-in that `HarmPresentation` decides, and the health cut on the local player for a remote actor's native effects: their health loss and the health a heal effect restores |
+| `actor/PartySpellHealth` | The `ModifyActorValue` hook: the cut on a stand-in that `HarmPresentation` decides, and the health cut on the local player for a remote actor's native effects, a shared enemy's shouts excepted: their health loss and the health a heal effect restores |
 | `actor/ActorHealth` | Holding an actor's maximum health and its health at a share of it, the stale mark and below-maximum flag a direct write needs, the enemy meter's target message |
 | `actor/PlayerDown` | The local player's protection while in a party and until it is back up: the dropped kill, the essential flag held through the engine's flag update, the paralysis knock-out and its hold, the downtime, the protected get-up, its health and ghost look |
 | `sync/damage/DamageSync` | Each pass: the members' stand-ins for `HitCapture` and the damage targets for `PrecisionIsolation`, the capture's clock, each member's health share on its stand-in, the meter after a sent hit, sending captured hits with sequences, applying received hits |
@@ -289,8 +289,9 @@ A concentration spell fires again every `fMagicCasterTargetUpdateInterval`
 (0.25 s; ID 34430 sets the next fire from the spell fire, ID 34407), and a cloak
 every `fCloakEffectUpdateInterval` (0.5 s, read by ID 34243). Each fire adds the
 effect to the target again, which refreshes it there, and its magnitude is per
-second. The capture keeps a contact per stand-in, spell, and effect: each add
-counts the magnitude × the time since the contact's last add, at most
+second. The capture keeps a contact per stand-in, caster (the local player or a
+shared enemy), spell, and effect: each add counts the magnitude × the time since
+the contact's last add, at most
 `kContactGapSeconds` (1 s), or × `fMagicCasterTargetUpdateInterval` for a new
 contact. A contact not renewed within 1 s has ended. The time is the clamped
 frame time `DamageSync` advances (`HitCapture::Advance`). Concentration damage
@@ -450,7 +451,9 @@ the local player is cut, since the member's `SPELL` hit carries it:
   ([Weapon items](#weapon-items)); otherwise they keep the vanilla effects.
 
 A [shared enemy's](shared-enemies.md#hits) stand-in's shouts act on the local
-player in the same way, whatever friendly fire says, and on no other actor.
+player natively too, whatever friendly fire says, and on no other actor. Their
+health damage is not cut, their `HitData`'s included, since no hit carries it
+([Shared enemies](#shared-enemies)).
 
 A member's spells and shouts fire natively whatever `[Gameplay]
 ShowSpellEffects` and `ShowShoutEffects` say
@@ -717,7 +720,8 @@ neither (`DamageSync`'s `MayLand`):
 - **Leader's capture:** `EnemyPublisher` names its shared enemies to
   `HitCapture::SetAttackers`. `HitCapture::Begin` takes a melee hit or arrow
   from one of them on any party member's stand-in, and the magic firewall a
-  spell effect from one (`FindCapturedCaster`), measured by the reference
+  spell effect from one (`FindCapturedCaster`), but no shout's
+  (`GameplayPolicy::IsShoutSpell`: a `kVoicePower` spell), measured by the reference
   health at the enemy's level and sent with `attacker_enemy_id` and the
   member's session. While it shares, every party member's stand-in is Precision
   hittable, and `OnPreHit` passes a shared enemy's hit on it.
@@ -733,9 +737,8 @@ neither (`DamageSync`'s `MayLand`):
 - The [curve](#curve) does not run on hits on or by a shared enemy.
 - A member's native spell never harms a shared enemy in the leader's world
   (`GameplayPolicy::MayReach`), and an enemy stand-in's spells never affect the
-  member's world. Its shouts act on the member natively, as a party member's
-  do ([Native spells](#native-spells)): their push, stagger, and other effects
-  land, and their health damage is cut, since the enemy's hit carries it.
+  member's world. Its shouts act on the member natively and whole, health damage
+  included ([Enemy shouts on a member](shared-enemies.md#hits)).
 
 ## Engine assumptions
 
@@ -950,6 +953,12 @@ neither (`DamageSync`'s `MayLand`):
   victim's world, which may strike where the hit in the attacker's world did
   not, or the reverse: a burn without health loss, or health loss without
   the spell.
+- The victim's difficulty scales the health damage of a hit's effects, a `SPELL`
+  hit's included, but not its physical part: a value modifier effect calls
+  `DoDamage` (ID 37335, from ID 35086 + 0x232) with `dontAdjustDifficulty` clear,
+  and only the hit processing call has it set
+  ([Application](#application)). A `SPELL` hit took 1.5 times its share's damage
+  on a member in game.
 - A script's health damage from a member's scripted effect is not cut and
   lands beside the hit. So does a native effect whose stand-in despawned, since
   its caster then resolves to nothing.

@@ -48,6 +48,8 @@ namespace HitCapture
         struct Contact
         {
             std::uint32_t actorHandle{ 0 };
+            // 0 for the local player's.
+            Multiplayer::EnemyID attackerEnemy{ 0 };
             const RE::MagicItem* spell{ nullptr };
             const RE::Effect* effect{ nullptr };
             double at{ 0.0 };
@@ -407,17 +409,20 @@ namespace HitCapture
 
         // Under s_lock: the seconds a concentration or cloak contact adds, the time since its last
         // fire, or one refresh interval for a new contact.
-        ContactCredit CreditContact(
-            std::uint32_t a_actorHandle, const RE::MagicItem* a_spell, const RE::Effect* a_effect)
+        ContactCredit CreditContact(std::uint32_t a_actorHandle, const Attacker& a_attacker,
+            const RE::MagicItem* a_spell, const RE::Effect* a_effect)
         {
             const auto found = std::ranges::find_if(s_contacts, [&](const Contact& a_contact) {
-                return a_contact.actorHandle == a_actorHandle && a_contact.spell == a_spell
-                    && a_contact.effect == a_effect;
+                return a_contact.actorHandle == a_actorHandle && a_contact.attackerEnemy == a_attacker.enemy
+                    && a_contact.spell == a_spell && a_contact.effect == a_effect;
             });
             if (found == s_contacts.end())
             {
-                s_contacts.push_back(
-                    Contact{ .actorHandle = a_actorHandle, .spell = a_spell, .effect = a_effect, .at = s_clock });
+                s_contacts.push_back(Contact{ .actorHandle = a_actorHandle,
+                    .attackerEnemy = a_attacker.enemy,
+                    .spell = a_spell,
+                    .effect = a_effect,
+                    .at = s_clock });
                 return { .seconds = s_refreshSeconds, .started = true };
             }
             return { .seconds = std::clamp(s_clock - std::exchange(found->at, s_clock), 0.0, kContactGapSeconds) };
@@ -518,7 +523,7 @@ namespace HitCapture
             auto& open = OpenSpellHitFor(*target, attacker, a_kind);
             if (concentration)
             {
-                const auto credit = CreditContact(handle, item, a_data.effect);
+                const auto credit = CreditContact(handle, attacker, item, a_data.effect);
                 if (credit.started)
                 {
                     logs::debug(
@@ -772,7 +777,8 @@ namespace HitCapture
     void CaptureSpellEffect(RE::MagicTarget& a_target, const RE::MagicTarget::AddTargetData& a_data)
     {
         const auto caster = FindCapturedCaster(a_data);
-        if (!caster)
+        // A shared enemy's shout harms the member where the member's own world has it.
+        if (!caster || (!caster->IsPlayerRef() && GameplayPolicy::IsShoutSpell(a_data.magicItem)))
         {
             return;
         }

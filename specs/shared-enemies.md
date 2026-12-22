@@ -6,7 +6,7 @@ Only vanilla bandits (mages included), wolves, trolls, flame atronachs,
 draugr, skeevers, a frostbite spider, and a dragon priest have been shared in
 game; the spider's attacks have not been seen on its stand-in. A creature
 stand-in's casts, a humanoid stand-in's ward, a creature stand-in's shout, an
-enemy shout's effects on a member, and an enemy's effects shared from
+enemy shout's health damage on a member, and an enemy's effects shared from
 `EnemyInfo` have not been seen in game. Solid stand-ins, the wisp fallback,
 the release of held actors whose cell detaches, and creature stand-ins wearing
 the leader's equipment have not run in game. Engine assumptions 2 to 7, 9, 11
@@ -679,8 +679,8 @@ race uses `DragonProject.hkx` and so takes the leader's events.
   wall, tower, rock, tower attack, nest, mound, trap, and Dawnguard's lake
   dive), once it is ready. Other furniture leaves it standing at the enemy's
   position.
-- **Breath:** a shout like any other enemy's ([Stand-ins](#stand-ins)),
-  launched along the stand-in's heading and `data.angle.x`
+- **Breath:** a shout like any other enemy's ([Stand-ins](#stand-ins)), whose
+  flames leave the stand-in's mouth where its head points
   ([assumption 26](#engine-assumptions)). In the air it does not wait for the
   weapon state: `dragonbehavior.hkx` takes `equip` in flight but sends
   `weaponDraw` only once on the ground, so a stand-in spawned in flight, as for
@@ -688,7 +688,12 @@ race uses `DragonProject.hkx` and so takes the leader's events.
   first landing. Skyrim's shout start and voice update do not read the weapon
   state.
 - **Sounds and dust:** the wing flaps and roars are `SoundPlay` annotations of
-  the graph's clips, which the stand-in's graph plays itself. The rest come from
+  the graph's clips, which the stand-in's graph plays itself. The flight roar's
+  clip, `MTFlight_Roar.hkx`, plays on a replayed `roarStart`, which the leader's
+  dragon sends from its idle `DragonFlightRoar` (Skyrim.esm `0x0435E1`, a random
+  chance without a combat condition), often a third of a second after a takeoff
+  ends. The graph takes it only while cruising, so it waits for a stand-in still
+  taking off ([Replay](#replay)). The rest come from
   the base's `dragonActorScript`, unbound like every script, on graph events:
   `DragonEffects` takes its place for an enemy with `EnemyInfo.dragon_script`,
   with the forms every vanilla dragon's script names: Skyrim.esm's
@@ -911,10 +916,10 @@ the stand-in would otherwise play seconds of attacks long after its enemy did.
 An event the graph refuses holds the events behind it while it is retried:
 
 - an attack, power attack, bow draw or release (any event naming `attack`),
-  `blockStart`, or a dragon's flight event (`AnimationEvents::IsFlightEvent`)
-  waits up to 1 s, since the graph refuses it while the stand-in's previous
-  swing, shout, takeoff, or landing still plays, which can end later than its
-  enemy's;
+  `blockStart`, a dragon's flight event (`AnimationEvents::IsFlightEvent`), or
+  its `roarStart` waits up to 1 s, since the graph refuses it while the
+  stand-in's previous swing, shout, takeoff, or landing still plays, which can
+  end later than its enemy's;
 - an event ending in `Stop`, but a flight event, is dropped at once: the
   graph is not in the state it stops, as after an idle the stand-in never
   played;
@@ -960,7 +965,7 @@ All hits judge in the attacker's world and apply in the victim's, through
   member's movement state, so it notices and attacks a member as it would the
   leader ([Remote actor](remote-actor.md#combat-isolation),
   [Detection](remote-actor.md#detection)). Its melee hits,
-  arrows, and spell effects on the stand-in are captured with
+  arrows, and spell effects, but not its shouts', on the stand-in are captured with
   `attacker_enemy_id`, whatever friendly fire says. The member applies them with the enemy's stand-in as the aggressor,
   with its own armor, block at the hit's time, resistances, and perks. The
   leader's enemies keep hitting the stand-in of a member whose game is paused;
@@ -971,20 +976,28 @@ All hits judge in the attacker's world and apply in the victim's, through
   leader's world sets the damage of its enemies, not the stand-in's own weapon,
   which differs with the member's leveled stats and look, and a wisp needs no
   special case.
-- **Enemy shouts on a member:** a stand-in's shout also acts on the member
-  natively (`GameplayPolicy::MayAffectWorld` passes a shared enemy's shouts
-  and powers): its push, ragdoll, stagger, and other effects land where the
-  member's world has the shout, so a member can dodge or block them there.
-  Its health damage is cut as a party member's native spell's is
-  ([Damage](damage.md#native-spells)), since the leader's hit carries it. It
-  reaches no other actor: the enemy's allies and the party's stand-ins take
-  the shout in their own worlds, and the member's own hostile actors are held.
+- **Enemy shouts on a member:** a stand-in's shout acts on the member natively
+  and whole (`GameplayPolicy::MayAffectWorld` passes a shared enemy's shouts):
+  its health damage, push, ragdoll, stagger, and other effects land where the
+  member's world has the shout, so a member takes, dodges, or blocks what it
+  sees, and every member the shout touches takes it. The leader's world sends
+  no hit for it, the one harm of an enemy that the member's world decides: a
+  breath is a few rays that stop at the first body
+  ([assumption 29](#engine-assumptions)), so the two worlds' breaths often
+  strike different players, and a health hit from the leader's would come
+  without the breath the member sees, or the breath without the hit (at least 7
+  of a dragon's 19 breaths in one session).
+  The damage is the member's own version of the shout, scaled by the member's
+  resistances and difficulty. The shout reaches no other actor: the enemy's
+  allies and the party's stand-ins take it in their own worlds, and the member's
+  own hostile actors are held.
 - **Double counting:** a member's native remote spell never harms a shared
   enemy in the leader's world (`GameplayPolicy::MayReach`), nor an enemy
   stand-in's spell the member (`MayAffectWorld` passes no spell of an enemy);
   `PartySpellHealth` cuts the health loss of a member's weapon enchantment or
-  poison on a shared enemy, and of an enemy's shout on the member, which the
-  hits' effects carry.
+  poison on a shared enemy, which the hit's effects carry; and an enemy's shout,
+  which harms the member natively, is not captured
+  (`HitCapture::CaptureSpellEffect`).
 
 ### Kill moves
 
@@ -1103,8 +1116,10 @@ land as hits; replay drops paired events ([Replay](#replay)).
     the enemy's position without the furniture's marker.
 25. A stand-in killed in flight falls as a ragdoll and comes to rest.
 26. A spell cast by any actor but the player launches along the caster's heading
-    and `data.angle.x` (IDs 34410 and 37609, checked by disassembly on
-    1.7.104), and the breath's flames follow it.
+    and `data.angle.x` (IDs 34410 and 37609). A flame projectile of a race with
+    `kSpellsAlignWithMagicNode`, as `DragonRace` has, then turns to its fire
+    node before its one pick (`FlameProjectile::UpdateImpl`, ID 43894), so a
+    breath follows the dragon's head (checked by disassembly on 1.7.104).
 27. The script engine reads a call's arguments before the call returns and never
     frees them (IDs 104802 and 104804, checked by disassembly on 1.7.104), and
     binds an actor again when one is passed to it after its scripts were
@@ -1115,6 +1130,10 @@ land as hits; replay drops paired events ([Replay](#replay)).
     target within 4000 units. Skyrim gives it the local camera's position as the
     target for every dragon (ID 43662) and a direction from `data.angle` (ID
     43663), checked by disassembly on 1.7.104. A stand-in's graph sends it.
+29. A flame projectile, which every fire of a breath launches, picks once
+    (`FlameProjectile::RunTargetPick`, ID 43895): one ray along its axis and
+    three around the cone of its particle emitter, each ending at the first
+    body it may strike (ID 44166; checked by disassembly on 1.7.104).
 
 ## Acceptance criteria
 
@@ -1131,8 +1150,8 @@ land as hits; replay drops paired events ([Replay](#replay)).
 3. Enemy movement, attacks, blocks, bow draws, casts, and shouts play on the
    stand-ins in step with the leader's enemies; a stand-in's shout, a
    draugr's included, speaks its words, shows its breath, wave, or projectile,
-   and pushes, ragdolls, or staggers the member natively, while its health
-   damage comes from the leader's hit alone.
+   and damages, pushes, ragdolls, or staggers each member it strikes natively,
+   with its health damage and its other effects together.
    An enemy's lasting effects, such as Dragon Aspect or a flesh spell, show
    on its stand-in, also when the member did not see the cast.
 4. A member's melee hit, arrow, or spell on a stand-in damages, staggers,
@@ -1143,9 +1162,9 @@ land as hits; replay drops paired events ([Replay](#replay)).
 5. A leader's enemy notices a member who walks or runs near it as it would
    the leader, notices a sneaking member less readily, and attacks a member it
    notices.
-6. An enemy's hit on a member's stand-in in the leader's world lands on the
-   member with the member's armor, block, and resistances; a lethal one downs
-   the member ([Damage](damage.md#down)).
+6. An enemy's hit, but not its shout, on a member's stand-in in the leader's
+   world lands on the member with the member's armor, block, and resistances. A
+   lethal hit or shout downs the member ([Damage](damage.md#down)).
 7. The leader's followers never attack members' stand-ins; local actors that
    are not shared never fight any remote actor.
 8. On a member, every stand-in is hostile to the local player and the player
@@ -1198,7 +1217,8 @@ land as hits; replay drops paired events ([Replay](#replay)).
     perch, take off, and breathe where the leader's does, banked and pitched
     along its flight, also when the member arrives while it flies or perches.
     Its takeoffs, landings, tail and wing strikes, and passes over the member
-    raise the dust and sound a dragon of the member's own world would.
+    raise the dust and sound a dragon of the member's own world would, and it
+    roars in flight when the leader's does.
     The member's hits on it, its head, wings, and tail included, and its bites
     and breath on the member land as other enemies' do.
 19. A shared dragon's corpse burns to a skeleton once the member is near it. In
@@ -1219,13 +1239,15 @@ land as hits; replay drops paired events ([Replay](#replay)).
   never reaches a shared enemy ([Hits](#hits)), so its Dragonrend, like any
   other control effect, does nothing to the leader's dragon.
 - A dragon's breath and head point along its heading: its neck does not turn
-  to the actor the leader's dragon looks at, so the breath a member sees may
-  miss the one it burns in the leader's world.
+  to the actor the leader's dragon looks at, so a member the leader's dragon
+  breathes at may be missed, unharmed, and one it does not may be struck.
 - A dragon's stand-in shakes no camera or controller, applies no screen effect,
   and knocks no one down as it lands or passes, which `dragonActorScript` does
   from its animation events.
 - A dragon's stand-in does not cry out when hit, since stand-ins speak no
   dialogue.
+- A dragon's stand-in over 1 s behind its enemy's takeoff, such as one spawned
+  during it, misses a roar right after the takeoff ([Replay](#replay)).
 - A grounded dragon's stand-in stands level on a slope.
 - In questing mode, a soul comes from the member's own copy only once that copy
   is loaded and dies ([Local kills](#local-kills)); a copy that flew off to
@@ -1321,6 +1343,7 @@ land as hits; replay drops paired events ([Replay](#replay)).
   and perks, not the member's.
 - A creature whose spell the member's game lacks does not cast.
 - An enemy's cast carries no cast target or aim pitch.
-- An enemy's shout lands on a member twice over: its push and other effects
-  where the member's world has it, its health damage where the leader's world
-  does, so one may land without the other.
+- An enemy's shout harms a member by the member's own version of it, unlike
+  every other enemy hit. One the member's game lacks shows as Unrelenting Force
+  and does no health damage, and neither does one whose stand-in is not in the
+  member's world yet.

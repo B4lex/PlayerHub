@@ -68,12 +68,13 @@ namespace HitCapture
     void DrainHits(std::vector<Multiplayer::Hit>& a_hits);
 
     // The magic firewall's thread, for an effect it keeps off a remote actor: a hostile health
-    // effect of the local player's spell, staff, or shout on one of the stand-ins, added to the
-    // target's open spell hit.
+    // effect of the local player's spell, staff, or shout on one of the stand-ins, or of a shared
+    // enemy's spell or staff on a party member's stand-in, added to the target's open spell hit.
     void CaptureSpellEffect(RE::MagicTarget& a_target, const RE::MagicTarget::AddTargetData& a_data);
     // The magic firewall's thread: whether an effect comes from the local player on one of the
     // stand-ins while its harm lands there, or from a shared enemy on a party member's stand-in.
-    // Unlike the captures above, it also holds for a weapon's enchantment and poison.
+    // Unlike the captures above, it also holds for a weapon's enchantment and poison and for a
+    // shared enemy's shout.
     [[nodiscard]] bool IsCapturedHarm(RE::MagicTarget& a_target, const RE::MagicTarget::AddTargetData& a_data);
     // The magic firewall's thread, for an effect it lets onto an actor: a heal effect of the local
     // player's spell, staff, or shout on one of the stand-ins, added to the target's open heal.
