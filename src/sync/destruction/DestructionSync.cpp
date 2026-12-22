@@ -7,9 +7,7 @@
 #include "runtime/Profiling.h"
 #include "sync/party/PartySync.h"
 
-#include <algorithm>
 #include <cstdint>
-#include <memory>
 #include <optional>
 #include <utility>
 #include <vector>
@@ -59,14 +57,6 @@ namespace DestructionSync
             }
         }
 
-        const Multiplayer::PartyMember* FindMember(
-            const Multiplayer::PartyState& a_party, Multiplayer::SessionID a_session)
-        {
-            const auto found = std::ranges::find(a_party.members, a_session,
-                [](const Multiplayer::PartyMember& a_member) { return a_member.player.session; });
-            return found != a_party.members.end() ? std::addressof(*found) : nullptr;
-        }
-
         // The sender's playout delay while its stand-in is spawned, whose replay can damage the
         // object too; without one nothing else will, so the destruction is due at once.
         std::optional<double> GetHoldSeconds(Peers& a_peers, const Multiplayer::PartyMember& a_member)
@@ -100,7 +90,7 @@ namespace DestructionSync
         {
             std::erase_if(s_held, [&](Held& a_held) {
                 const auto& destruction = a_held.destruction;
-                const auto* member = a_inParty ? FindMember(a_party, destruction.session) : nullptr;
+                const auto* member = a_inParty ? a_party.FindMember(destruction.session) : nullptr;
                 if (!member)
                 {
                     logs::debug("Dropped object destruction of {}|{:06X} from {}: inParty={}",

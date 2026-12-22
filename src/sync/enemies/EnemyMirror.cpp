@@ -110,6 +110,12 @@ namespace EnemyMirror
         };
         std::vector<KillWait> s_killWaits;
 
+        // The wait's enemy in the current roster, or the end.
+        std::unordered_map<EnemyID, Enemy>::iterator FindEnemy(const KillWait& a_wait)
+        {
+            return a_wait.enemy != 0 && a_wait.epoch == s_scope.epoch ? s_enemies.find(a_wait.enemy) : s_enemies.end();
+        }
+
         // Copies the member's own rules hold that still show, waiting for a stand-in.
         struct ShownHold
         {
@@ -165,12 +171,6 @@ namespace EnemyMirror
                 enemy.shownCopy = {};
             }
             EnemyHUD::SetFighting({});
-        }
-
-        bool IsInAttachedCell(const RE::Actor& a_actor)
-        {
-            const auto* cell = a_actor.GetParentCell();
-            return cell && cell->IsAttached();
         }
 
         bool IsDeadForLeader(const EnemyCopy::State& a_copy)
@@ -249,7 +249,7 @@ namespace EnemyMirror
             {
                 return KillResult::kKept;
             }
-            if (!actor || actor->IsDisabled() || !actor->Is3DLoaded() || !IsInAttachedCell(*actor))
+            if (!actor || actor->IsDisabled() || !actor->Is3DLoaded() || !LocalPlacement::IsInAttachedCell(*actor))
             {
                 return KillResult::kNotLoaded;
             }
@@ -376,8 +376,7 @@ namespace EnemyMirror
         bool FinishKill(KillWait& a_wait, RE::PlayerCharacter& a_player, float a_delta)
         {
             a_wait.elapsed += FrameTime::Clamp(a_delta);
-            const auto enemy = a_wait.enemy != 0 && a_wait.epoch == s_scope.epoch ? s_enemies.find(a_wait.enemy)
-                                                                                     : s_enemies.end();
+            const auto enemy = FindEnemy(a_wait);
             const auto actor = a_wait.copy.get();
             if (a_wait.killedHidden)
             {
@@ -461,8 +460,7 @@ namespace EnemyMirror
         {
             for (const auto& wait : s_killWaits)
             {
-                const auto enemy = wait.enemy != 0 && wait.epoch == s_scope.epoch ? s_enemies.find(wait.enemy)
-                                                                                   : s_enemies.end();
+                const auto enemy = FindEnemy(wait);
                 if (enemy != s_enemies.end())
                 {
                     EnemyCopy::SetPassable(enemy->second.copy, false);
@@ -602,7 +600,7 @@ namespace EnemyMirror
             }
             auto* actor = FormLookup::ResolveForm<RE::Actor>(a_enemy.info.reference);
             if (!actor || actor->IsDisabled() || actor->IsDeleted() || ActorRegistry::IsRegistered(actor)
-                || !actor->Is3DLoaded() || !IsInAttachedCell(*actor))
+                || !actor->Is3DLoaded() || !LocalPlacement::IsInAttachedCell(*actor))
             {
                 return;
             }
@@ -860,6 +858,11 @@ namespace EnemyMirror
                 a_reason = "follower";
                 return true;
             }
+            if (!EnemyRules::MayShare(a_actor, a_player))
+            {
+                return false;
+            }
+            const bool listed = SharedActorList::Contains(a_actor);
             if (EnemyRules::IsEnemy(a_actor, a_player))
             {
                 a_reason = "hostile";
@@ -869,7 +872,7 @@ namespace EnemyMirror
                 a_reason = "dormant";
             }
             // The leader's share of a listed actor in furniture holds it through the roster.
-            else if (EnemyRules::IsListedEnemy(a_actor, a_player) && !ActorFurniture::OccupiesLocalFurniture(a_actor))
+            else if (listed && !ActorFurniture::OccupiesLocalFurniture(a_actor))
             {
                 a_reason = "listed";
             }
@@ -877,7 +880,7 @@ namespace EnemyMirror
             {
                 return false;
             }
-            a_shown = SharedActorList::Contains(a_actor);
+            a_shown = listed;
             return true;
         }
 

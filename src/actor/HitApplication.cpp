@@ -536,13 +536,12 @@ namespace HitApplication
                 ui && ui->GameIsPaused());
             return;
         }
-        const auto yardstick = a_yardstick;
         const bool effectsOnly = a_hit.kind == Multiplayer::HitKind::kSpell || a_hit.kind == Multiplayer::HitKind::kHeal;
         Context context{ .standIn = &a_standIn,
             .victim = &a_player,
             .player = &a_player,
             .hit = &a_hit,
-            .damage = a_hit.physical * yardstick,
+            .damage = a_hit.physical * a_yardstick,
             .blocked = !effectsOnly && WasBlocking(a_player, a_hitTime) };
 
         const auto healthBefore = a_player.AsActorValueOwner()->GetActorValue(RE::ActorValue::kHealth);
@@ -553,14 +552,14 @@ namespace HitApplication
             t_context = nullptr;
         }
         const auto cast = ApplyItems(a_player, a_standIn, a_hit);
-        ApplyEffects(a_player, a_standIn, a_hit, yardstick, cast);
+        ApplyEffects(a_player, a_standIn, a_hit, a_yardstick, cast);
 
         // A lethal hit leaves its kill queued; PlayerDown catches it and puts the player down.
         const auto healthAfter = a_player.AsActorValueOwner()->GetActorValue(RE::ActorValue::kHealth);
         logs::debug("Applied party hit {} from {}: kind={} share={:.4f} damage={:.2f} yardstick={:.1f} blocked={} "
                     "health={:.1f}->{:.1f} effects={} items={} lethal={}",
             a_hit.sequence, static_cast<unsigned long long>(a_hit.session), Multiplayer::GetHitKindName(a_hit.kind),
-            a_hit.physical, context.damage, yardstick, context.blocked, healthBefore, healthAfter,
+            a_hit.physical, context.damage, a_yardstick, context.blocked, healthBefore, healthAfter,
             Multiplayer::DescribeHitEffects(a_hit), Multiplayer::DescribeHitItems(a_hit), healthAfter <= 0.0F);
     }
 

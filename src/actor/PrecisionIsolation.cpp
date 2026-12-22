@@ -99,7 +99,7 @@ namespace PrecisionIsolation
             const bool captured = !remoteAttacker && a_hit.attacker && target
                 && (a_hit.attacker->IsPlayerRef()
                         ? HitCapture::IsTarget(*target)
-                        : HitCapture::IsAttacker(*a_hit.attacker) && HitCapture::FindSession(*target) != 0);
+                        : HitCapture::IsEnemyEngagement(a_hit.attacker, target));
             return PreHitCallbackReturn{ .ignoreHit = !captured };
         }
 

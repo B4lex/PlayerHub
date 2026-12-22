@@ -54,6 +54,9 @@ namespace HitCapture
     void SetAttackers(std::vector<Attacker> a_attackers);
     // Any thread: whether a_actor is one of those enemies.
     [[nodiscard]] bool IsAttacker(const RE::Actor& a_actor);
+    // Any thread: whether a_enemy is one of those enemies and a_standIn a party member's stand-in, which
+    // fight each other.
+    [[nodiscard]] bool IsEnemyEngagement(const RE::Actor* a_enemy, const RE::Actor* a_standIn);
     // Any thread: whether a hit may land on a_target, one of those stand-ins while friendly fire is on.
     [[nodiscard]] bool IsTarget(const RE::Actor& a_target);
     // Any thread: the member session of a party member's stand-in, or 0.

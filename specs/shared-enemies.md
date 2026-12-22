@@ -75,7 +75,7 @@ Non-goals:
 | `src/protocol/EnemyState.h` | Plain enemy values: IDs, epochs, flags, info, states, actions, scope |
 | `sync/enemies/EnemyPublisher` | Leader: the audience, the scan, infos and removals, states and actions, the paused path, the attackers `HitCapture` captures |
 | `actor/EnemyGraphCapture` | Leader: accepted graph input events of watched enemies, queued from the `AnimationFirewall` Character hook on any thread |
-| `actor/EnemyRules` | The hostility, listed actor, and dormant enemy rules the leader shares by and the member holds by, and who counts as the player's side in a fight |
+| `actor/EnemyRules` | Which actors may be shared, the hostility and dormant enemy rules the leader shares by and the member holds by, and who counts as the player's side in a fight |
 | `actor/SharedActorList` | The actor bases listed in `PlayerHub/shared-actors/`, read at `kDataLoaded` |
 | `sync/enemies/EnemyMirror` | Member: scope, roster, states and actions to stand-ins, the hold scan, releases around loads and saves, hit targets and attackers for `DamageSync` and the hits it sent, local kills |
 | `sync/enemies/EnemyCopy` | Member: one stand-in: spawn, hiding until it takes its copy's place or its seat, motion, furniture, health, death, graph event replay |
@@ -146,10 +146,9 @@ setting, or a member changes space or leaves the world):
   stand-in starts in the furniture or out of it, never from an exit it would
   have missed.
 - **Listed:** an actor whose base is listed ([Shared actor list](#shared-actor-list))
-  is shared without the hostility check (`EnemyRules::IsListedEnemy`:
-  listed and `MayShare`). Arvel the Swift neither turns hostile nor is hit
-  before he flees on an ignore-combat package, and is shared while he hangs
-  in his web.
+  is shared without the hostility check, if it passes `MayShare`. Arvel the
+  Swift neither turns hostile nor is hit before he flees on an ignore-combat
+  package, and is shared while he hangs in his web.
 - **Dormant:** a dormant ambusher (`EnemyRules::IsDormantEnemy`,
   [Hold](#hold)) is shared while it is in furniture, such as a draugr in its
   coffin or alcove or a spider in its ceiling hole, which a member would
@@ -192,10 +191,10 @@ setting, or a member changes space or leaves the world):
   [Active effects](combat-presentation.md#active-effects)), every 0.1 s, sent
   with a new `EnemyInfo` when they change, at most 8 a second with a burst of
   16, so the server's `EnemyInfo` rate keeps room for equipment changes and
-  new enemies; a change past the budget goes with a later poll. Info carries
-  them rather than states, so a member whose scope starts later, or whose
-  stand-in spawns later, gets the effects of casts it never saw, such as
-  Dragon Aspect.
+  new enemies. A change past the budget waits for the next poll, which starts
+  at that enemy, so later enemies are not starved. Info carries them rather
+  than states, so a member whose scope starts later, or whose stand-in spawns
+  later, gets the effects of casts it never saw, such as Dragon Aspect.
 - **States:** every 0.05 s, the enemies due: those in combat or moved 1 unit
   or turned a heading step, and the rest every 0.2 s or when health, flags,
   or shout change. Position and heading as a checkpoint's, health per mille
@@ -260,8 +259,8 @@ and that it does not lead.
 `HeldActors` takes the member's own actors out of play while it is a member of
 a party that shares enemies, wherever it is, not only near the leader:
 
-- Held: living actors that `EnemyRules::IsEnemy` or
-  `EnemyRules::IsListedEnemy` names, living dormant enemies
+- Held: living actors that pass `EnemyRules::MayShare` and are hostile
+  (`EnemyRules::IsEnemy`) or listed, living dormant enemies
   (below), living teammates that are not commanded (followers; the member's
   own summons stay), and the references the leader's roster names, alive or
   dead, which the leader's enemy stands in for, except one killed for its

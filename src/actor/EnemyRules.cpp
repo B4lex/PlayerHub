@@ -1,6 +1,5 @@
 #include "actor/EnemyRules.h"
 #include "actor/ActorRegistry.h"
-#include "actor/SharedActorList.h"
 
 #include <memory>
 
@@ -20,10 +19,6 @@ namespace EnemyRules
 
     bool IsEnemy(RE::Actor& a_actor, RE::PlayerCharacter& a_player)
     {
-        if (!MayShare(a_actor, a_player))
-        {
-            return false;
-        }
         if (a_actor.IsHostileToActor(&a_player))
         {
             return true;
@@ -32,19 +27,13 @@ namespace EnemyRules
         return target && target.get() == &a_player;
     }
 
-    bool IsListedEnemy(RE::Actor& a_actor, RE::PlayerCharacter& a_player)
-    {
-        return SharedActorList::Contains(a_actor) && MayShare(a_actor, a_player);
-    }
-
     bool IsDormantEnemy(RE::Actor& a_actor, RE::PlayerCharacter& a_player)
     {
         // Ambush scripts such as masterAmbushScript keep aggression 0 until a hit, combat, or an
         // activation, typically from a trigger box the actor has as activate parent, wakes them to
         // aggression 2. At 2 the hostility decision (ID 37534) counts a Neutral reaction, which
         // draugr have toward the player through their factions' missing relation.
-        if (!MayShare(a_actor, a_player)
-            || a_actor.AsActorValueOwner()->GetActorValue(RE::ActorValue::kAggression) >= 1.0F)
+        if (a_actor.AsActorValueOwner()->GetActorValue(RE::ActorValue::kAggression) >= 1.0F)
         {
             return false;
         }

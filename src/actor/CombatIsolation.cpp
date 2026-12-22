@@ -29,11 +29,6 @@ namespace CombatIsolation
         PROFILE_HOOK_COUNTER(s_releaseProfile, "arrow release");
         PROFILE_HOOK_COUNTER(s_knockProfile, "knock explosion");
 
-        bool IsEnemyEngagement(const RE::Actor* a_enemy, const RE::Actor* a_standIn)
-        {
-            return a_enemy && a_standIn && HitCapture::IsAttacker(*a_enemy) && HitCapture::FindSession(*a_standIn) != 0;
-        }
-
         // On a party member, the leader's enemy is the member's enemy too.
         bool IsSharedEnemyOfPlayer(const RE::Actor* a_standIn, const RE::Actor* a_other)
         {
@@ -62,11 +57,11 @@ namespace CombatIsolation
             }
             // A party leader's shared enemy and a party member's stand-in fight; the enemy's hits go to
             // the member through HitCapture.
-            if (IsEnemyEngagement(a_actor, a_target))
+            if (HitCapture::IsEnemyEngagement(a_actor, a_target))
             {
                 return CombatQuery::kAsPlayer;
             }
-            if (IsEnemyEngagement(a_target, a_actor))
+            if (HitCapture::IsEnemyEngagement(a_target, a_actor))
             {
                 return CombatQuery::kEngine;
             }

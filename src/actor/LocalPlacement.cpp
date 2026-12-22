@@ -4,6 +4,12 @@
 
 namespace LocalPlacement
 {
+    bool IsInAttachedCell(const RE::Actor& a_actor)
+    {
+        const auto* cell = a_actor.GetParentCell();
+        return cell && cell->IsAttached();
+    }
+
     bool Move(RE::Actor& a_actor, const Place& a_place)
     {
         if (!GameThread::Require("LocalPlacement::Move"))

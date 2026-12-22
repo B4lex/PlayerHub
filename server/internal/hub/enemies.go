@@ -107,11 +107,11 @@ func (h *Hub) updateEnemies(p *party) {
 		}
 		return
 	}
-	near := make(map[*member]bool, len(p.seats))
+	near := make([]*member, 0, validate.MaximumPartyMembers)
 	for _, s := range p.seats {
 		if r := h.members[s.slot]; s.slot != 0 && r != nil && r != leader && r.party == p &&
 			h.nearLeader(r, leader, r.enemyScope.leader == leader.Session && r.enemyScope.epoch != 0) {
-			near[r] = true
+			near = append(near, r)
 		}
 	}
 	switch {
@@ -130,7 +130,7 @@ func (h *Hub) updateEnemies(p *party) {
 			continue
 		}
 		scope := enemyScope{}
-		if near[r] {
+		if slices.Contains(near, r) {
 			scope = enemyScope{leader: leader.Session, epoch: leader.enemyEpoch}
 		}
 		h.setEnemyScope(r, scope)

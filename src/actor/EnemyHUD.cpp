@@ -21,7 +21,6 @@ namespace EnemyHUD
         // The HUD reads these from its own update; EnemyMirror writes them on the game thread.
         std::mutex s_lock;
         std::vector<StandIn> s_fighting;
-        std::vector<RE::ActorHandle> s_handles;
 
         bool IsFightingPlayer(const RE::Actor* a_actor, const RE::Actor* a_target)
         {
@@ -80,14 +79,14 @@ namespace EnemyHUD
                     return;
                 }
                 const std::scoped_lock lock(s_lock);
-                if (s_handles.empty())
+                if (s_fighting.empty())
                 {
                     return;
                 }
                 auto& actors = a_player->GetInfoRuntimeData().actorsToDisplayOnTheHUDArray;
-                for (const auto handle : s_handles)
+                for (const auto& standIn : s_fighting)
                 {
-                    actors.push_back(handle);
+                    actors.push_back(standIn.handle);
                 }
             }
 
@@ -148,10 +147,5 @@ namespace EnemyHUD
         }
         logs::debug("Fighting enemy stand-ins: count={} previous={}", fighting.size(), s_fighting.size());
         s_fighting.swap(fighting);
-        s_handles.clear();
-        for (const auto& standIn : s_fighting)
-        {
-            s_handles.push_back(standIn.handle);
-        }
     }
 }

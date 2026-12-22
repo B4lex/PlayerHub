@@ -4,7 +4,7 @@
 
 #include <optional>
 
-// Moves one of the local game's own actors to where a shared enemy shows.
+// Where one of the local game's own actors is, and its move to where a shared enemy shows.
 namespace LocalPlacement
 {
     // Where another actor stands, moved into its cell, or else a position, taken only when it lies
@@ -15,6 +15,8 @@ namespace LocalPlacement
         std::optional<RE::NiPoint3> position;
         float heading{ 0.0F };
     };
+
+    [[nodiscard]] bool IsInAttachedCell(const RE::Actor& a_actor);
 
     // Game thread: false when a_place names nowhere the actor may go, or the actor is in furniture.
     bool Move(RE::Actor& a_actor, const Place& a_place);

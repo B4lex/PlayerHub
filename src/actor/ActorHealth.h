@@ -42,6 +42,10 @@ namespace ActorHealth
     // plugin owns on remote actors, then its health at the share of that maximum.
     Hold HoldTarget(RE::Actor& a_actor, const Target& a_target);
 
+    // How long a hit sent to another player waits for the lower health it causes, which returns
+    // through the server, to point the enemy meter at the stand-in hit.
+    inline constexpr float kMeterHitSeconds = 2.0F;
+
     // Game thread: points the enemy health meter at the actor, as the health callback does when
     // the player changes an actor's health.
     void TargetEnemyMeter(RE::Actor& a_actor);

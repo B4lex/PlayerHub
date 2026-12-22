@@ -4,6 +4,7 @@
 #include "actor/EnemyGraphCapture.h"
 #include "actor/EnemyRules.h"
 #include "actor/HitCapture.h"
+#include "actor/SharedActorList.h"
 #include "forms/FormLookup.h"
 #include "protocol/EnemyState.h"
 #include "protocol/Quantization.h"
@@ -85,6 +86,8 @@ namespace EnemyPublisher
         float s_statesElapsed = 0.0F;
         float s_effectsElapsed = 0.0F;
         float s_effectsSends = kEffectsSendBurst;
+        // Where the next effects poll starts in s_tracked: at the enemy the budget ran out before.
+        std::size_t s_effectsNext = 0;
         bool s_sharing = false;
         bool s_paused = false;
         std::chrono::steady_clock::time_point s_pausedSentAt{};
@@ -233,6 +236,7 @@ namespace EnemyPublisher
             s_statesElapsed = 0.0F;
             s_effectsElapsed = 0.0F;
             s_effectsSends = kEffectsSendBurst;
+            s_effectsNext = 0;
             s_sharing = false;
             s_paused = false;
             s_overLimit = 0;
@@ -297,7 +301,11 @@ namespace EnemyPublisher
         // spider in its ceiling hole.
         bool IsShared(RE::Actor& a_actor, RE::PlayerCharacter& a_player)
         {
-            return EnemyRules::IsEnemy(a_actor, a_player) || EnemyRules::IsListedEnemy(a_actor, a_player)
+            if (!EnemyRules::MayShare(a_actor, a_player))
+            {
+                return false;
+            }
+            return EnemyRules::IsEnemy(a_actor, a_player) || SharedActorList::Contains(a_actor)
                 || (EnemyRules::IsDormantEnemy(a_actor, a_player) && ActorFurniture::OccupiesLocalFurniture(a_actor));
         }
 
@@ -418,17 +426,22 @@ namespace EnemyPublisher
         }
 
         // A change goes as a new EnemyInfo, which a member entering the scope also receives. One
-        // past the budget stays unsent, so a later poll sends it.
+        // past the budget stays unsent, and the next poll starts at it.
         void UpdateEffects(float a_elapsed)
         {
             PROFILE_FUNCTION();
             s_effectsSends = (std::min)(s_effectsSends + a_elapsed * kEffectsSendsPerSecond, kEffectsSendBurst);
-            for (auto& tracked : s_tracked)
+            const auto count = s_tracked.size();
+            const auto start = s_effectsNext;
+            for (std::size_t i = 0; i < count; ++i)
             {
+                const auto index = (start + i) % count;
                 if (s_effectsSends < 1.0F)
                 {
+                    s_effectsNext = index;
                     return;
                 }
+                auto& tracked = s_tracked[index];
                 const auto actor = tracked.handle.get();
                 if (!actor)
                 {
@@ -638,7 +651,7 @@ namespace EnemyPublisher
 
         // Fighting and moving enemies go in every batch; the rest at the idle interval, unless their
         // health, flags, or shout changed.
-        bool IsDue(const Tracked& a_tracked, const Multiplayer::EnemyState& a_state, RE::Actor& a_actor)
+        bool IsDue(const Tracked& a_tracked, const Multiplayer::EnemyState& a_state)
         {
             const auto& sent = a_tracked.sent;
             if (!sent || a_tracked.sinceSent >= kIdleIntervalSeconds || sent->health != a_state.health
@@ -653,7 +666,7 @@ namespace EnemyPublisher
             const bool moved = std::abs(a_state.x - sent->x) >= kMovedUnits
                 || std::abs(a_state.y - sent->y) >= kMovedUnits || std::abs(a_state.z - sent->z) >= kMovedUnits
                 || Network::QuantizeHeading(a_state.heading) != Network::QuantizeHeading(sent->heading);
-            return moved || a_actor.IsInCombat();
+            return moved || (a_state.flags & EnemyFlags::kInCombat) != 0;
         }
 
         void LogCastChange(const Tracked& a_tracked, const Multiplayer::EnemyState& a_state, RE::Actor& a_actor)
@@ -720,7 +733,7 @@ namespace EnemyPublisher
                 // Before the states, so a member has the furniture of the exit the batch's events start.
                 UpdateFurniture(tracked, *actor);
                 const auto state = SampleState(tracked, *actor);
-                if (!a_all && !IsDue(tracked, state, *actor))
+                if (!a_all && !IsDue(tracked, state))
                 {
                     continue;
                 }

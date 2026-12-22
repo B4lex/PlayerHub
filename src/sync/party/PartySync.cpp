@@ -122,9 +122,8 @@ namespace PartySync
         // The member's name from the party as it was before the change.
         std::string FindName(const Multiplayer::PartyState& a_party, Multiplayer::SessionID a_session)
         {
-            const auto found = std::ranges::find(a_party.members, a_session,
-                [](const Multiplayer::PartyMember& a_member) { return a_member.player.session; });
-            return found != a_party.members.end() ? found->player.name : std::string{ UnknownName() };
+            const auto* member = a_party.FindMember(a_session);
+            return member ? member->player.name : std::string{ UnknownName() };
         }
 
         void Post(ID a_id, std::string_view a_name)

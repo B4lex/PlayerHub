@@ -80,18 +80,12 @@ namespace HeldActors
             }
             RemoteCollision::SetHeldBodiesIsolated(a_actor, false, kCollisionOwner);
         }
-
-        bool IsInAttachedCell(const RE::Actor& a_actor)
-        {
-            const auto* cell = a_actor.GetParentCell();
-            return cell && cell->IsAttached();
-        }
     }
 
     void Hold(RE::Actor& a_actor, std::string_view a_reason, bool a_shown)
     {
         if (!GameThread::Require("HeldActors::Hold") || IsHeldHandle(a_actor.GetHandle())
-            || !IsInAttachedCell(a_actor))
+            || !LocalPlacement::IsInAttachedCell(a_actor))
         {
             return;
         }
@@ -159,7 +153,7 @@ namespace HeldActors
         // process lists.
         std::erase_if(s_held, [](const Held& a_held) {
             const auto actor = a_held.handle.get();
-            if (actor && IsInAttachedCell(*actor))
+            if (actor && LocalPlacement::IsInAttachedCell(*actor))
             {
                 Hide(*actor, !a_held.shown);
                 return false;

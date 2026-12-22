@@ -34,9 +34,6 @@ namespace DamageSync
         std::vector<Multiplayer::PeerSlot> s_heldPeers;
         std::vector<Multiplayer::PeerSlot> s_nextHeldPeers;
 
-        // How long a sent hit waits for the member's lower health, which returns through the
-        // server, to point the enemy meter at its stand-in.
-        constexpr float kMeterHitSeconds = 2.0F;
         // A received hit older than this is dropped. Hits queue while this game is paused or stalls,
         // and the first pass after it would land them all at once.
         constexpr std::chrono::seconds kHitMaximumAge{ 1 };
@@ -50,13 +47,6 @@ namespace DamageSync
         // Per connection, as the server counts it.
         std::uint32_t s_sequence = 0;
         std::uint64_t s_connectionGeneration = 0;
-
-        const Multiplayer::PartyMember* FindMember(const Multiplayer::PartyState& a_party, Multiplayer::SessionID a_session)
-        {
-            const auto found = std::ranges::find(a_party.members, a_session,
-                [](const Multiplayer::PartyMember& a_member) { return a_member.player.session; });
-            return found != a_party.members.end() ? std::addressof(*found) : nullptr;
-        }
 
         RE::Actor* FindStandIn(Peers& a_peers, Multiplayer::PeerSlot a_slot)
         {
@@ -134,10 +124,10 @@ namespace DamageSync
         {
             if (auto found = std::ranges::find(s_meterHits, a_session, &MeterHit::session); found != s_meterHits.end())
             {
-                found->secondsLeft = kMeterHitSeconds;
+                found->secondsLeft = ActorHealth::kMeterHitSeconds;
                 return;
             }
-            s_meterHits.push_back(MeterHit{ .session = a_session, .secondsLeft = kMeterHitSeconds });
+            s_meterHits.push_back(MeterHit{ .session = a_session, .secondsLeft = ActorHealth::kMeterHitSeconds });
         }
 
         void ReleaseHeldHealth(Peers& a_peers, Multiplayer::PeerSlot a_slot)
@@ -210,7 +200,7 @@ namespace DamageSync
             for (auto& hit : s_captured)
             {
                 const bool enemyTarget = hit.targetEnemy != 0;
-                if (!MayLand(hit, a_inParty, a_friendlyFire) || (!enemyTarget && !FindMember(a_party, hit.session)))
+                if (!MayLand(hit, a_inParty, a_friendlyFire) || (!enemyTarget && !a_party.FindMember(hit.session)))
                 {
                     continue;
                 }
@@ -266,7 +256,7 @@ namespace DamageSync
             Peers& a_peers, const Multiplayer::PartyState& a_party, const Multiplayer::Hit& a_hit, bool a_inParty)
         {
             const auto enemy = a_inParty ? EnemyPublisher::FindEnemy(a_hit.targetEnemy) : RE::NiPointer<RE::Actor>{};
-            const auto* member = FindMember(a_party, a_hit.session);
+            const auto* member = a_party.FindMember(a_hit.session);
             auto* standIn = member ? FindStandIn(a_peers, member->player.playerID) : nullptr;
             if (!enemy || !standIn)
             {
@@ -304,7 +294,7 @@ namespace DamageSync
                     ApplyHitOnEnemy(a_peers, a_party, hit, a_inParty);
                     continue;
                 }
-                const auto* member = FindMember(a_party, hit.session);
+                const auto* member = a_party.FindMember(hit.session);
                 auto* standIn = member ? FindStandIn(a_peers, member->player.playerID) : nullptr;
                 if (!MayLand(hit, a_inParty, a_friendlyFire) || !standIn)
                 {

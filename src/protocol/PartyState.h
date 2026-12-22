@@ -4,9 +4,11 @@
 #include "protocol/FormReference.h"
 #include "protocol/Session.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <variant>
 #include <vector>
 
@@ -158,6 +160,13 @@ namespace Multiplayer
         bool sharedTime{ false };
         bool sharedWeather{ false };
         bool sharedEnemies{ false };
+
+        [[nodiscard]] const PartyMember* FindMember(SessionID a_session) const
+        {
+            const auto found = std::ranges::find(
+                members, a_session, [](const PartyMember& a_member) { return a_member.player.session; });
+            return found != members.end() ? std::addressof(*found) : nullptr;
+        }
     };
 
     // The leader's settings for its party, all of them in each message.

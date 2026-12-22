@@ -705,11 +705,11 @@ namespace Network
                 const auto older = std::ranges::find(a_older.enemies, state.id, &Multiplayer::EnemyState::id);
                 if (older != a_older.enemies.end())
                 {
-                    *older = state;
+                    *older = std::move(state);
                 }
                 else
                 {
-                    a_older.enemies.push_back(state);
+                    a_older.enemies.push_back(std::move(state));
                 }
             }
             a_older.sampleTime = a_newer.sampleTime;

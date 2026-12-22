@@ -292,9 +292,9 @@ player cut, since the member's hit or heal carries it
 ([Damage](damage.md#native-spells)).
 
 Two exceptions for [shared enemies](shared-enemies.md#hits): on a party leader,
-a shared enemy (`HitCapture::IsAttacker`) and a party member's stand-in
-(`HitCapture::FindSession`) pass the hostility and `StartCombat` hooks, so the
-enemy fights the stand-in and its hits are captured for the member; the
+a shared enemy and a party member's stand-in
+(`HitCapture::IsEnemyEngagement`) pass the hostility and `StartCombat` hooks,
+so the enemy fights the stand-in and its hits are captured for the member; the
 leader's followers and other local actors stay isolated. The enemy's hostility
 toward the stand-in is the engine's answer about the local player: the
 stand-in's runtime base has no faction, so the engine would judge it a neutral

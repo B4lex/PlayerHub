@@ -403,6 +403,14 @@ namespace VoicePresentation
         EndShout(a_remote, "released", voiceState);
     }
 
+    void Forget(RemoteActor& a_remote)
+    {
+        if (GameThread::Require("ForgetShout"))
+        {
+            SetOwnership(a_remote, false);
+        }
+    }
+
     bool CastPower(RemoteActor& a_remote, RE::SpellItem& a_power)
     {
         auto actorPtr = a_remote.handle.get();

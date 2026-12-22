@@ -705,6 +705,18 @@ namespace HitCapture
         return FindAttacker(handle) != nullptr;
     }
 
+    bool IsEnemyEngagement(const RE::Actor* a_enemy, const RE::Actor* a_standIn)
+    {
+        if (!a_enemy || !a_standIn || s_attackerCount.load(std::memory_order_relaxed) == 0)
+        {
+            return false;
+        }
+        const auto enemy = const_cast<RE::Actor*>(a_enemy)->GetHandle().native_handle();
+        const auto standIn = const_cast<RE::Actor*>(a_standIn)->GetHandle().native_handle();
+        const std::scoped_lock lock{ s_lock };
+        return FindAttacker(enemy) && FindMemberTarget(standIn);
+    }
+
     void Advance(float a_seconds)
     {
         // Game settings live as long as the game; a plugin may change the value at data load.
@@ -797,7 +809,7 @@ namespace HitCapture
         }
         const auto aggressor = a_hitData.aggressor.get();
         const bool captured = aggressor
-            && (aggressor->IsPlayerRef() ? IsTarget(a_target) : IsAttacker(*aggressor) && FindSession(a_target) != 0);
+            && (aggressor->IsPlayerRef() ? IsTarget(a_target) : IsEnemyEngagement(aggressor.get(), &a_target));
         if (!captured)
         {
             return;

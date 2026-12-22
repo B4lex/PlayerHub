@@ -43,8 +43,6 @@ namespace EnemyCopy
         // Readiness counts once the 3D, controller, and graph exist; this much later the stand-in
         // has been placed and its graph has posed it.
         constexpr float kShowSettleSeconds = 0.1F;
-        // How long a sent hit waits for the leader's lower health, which returns through the server.
-        constexpr float kMeterHitSeconds = 2.0F;
         // A sample is played over the time since the enemy's previous one, within these bounds.
         constexpr float kMinimumMotionSeconds = 0.05F;
         constexpr float kMaximumMotionSeconds = 0.3F;
@@ -497,6 +495,15 @@ namespace EnemyCopy
             }
         }
 
+        void ResetPresentation(State& a_state)
+        {
+            a_state.hidden = false;
+            a_state.awaitingSeat = false;
+            a_state.passable = false;
+            a_state.events.clear();
+            a_state.headRefusedSeconds = 0.0F;
+        }
+
         void Lose(State& a_state, const Multiplayer::EnemyInfo& a_info)
         {
             logs::debug("Enemy stand-in lost its actor: enemy={:08X}", a_info.id);
@@ -820,7 +827,7 @@ namespace EnemyCopy
 
     void AcceptSentHit(State& a_state)
     {
-        a_state.meterHitSeconds = kMeterHitSeconds;
+        a_state.meterHitSeconds = ActorHealth::kMeterHitSeconds;
     }
 
     void Sync(State& a_state, const Multiplayer::EnemyInfo& a_info, std::optional<std::uint32_t> a_leaderTime,
@@ -1013,11 +1020,7 @@ namespace EnemyCopy
 
     void Remove(State& a_state)
     {
-        a_state.hidden = false;
-        a_state.awaitingSeat = false;
-        a_state.passable = false;
-        a_state.events.clear();
-        a_state.headRefusedSeconds = 0.0F;
+        ResetPresentation(a_state);
         if (a_state.actor)
         {
             VoicePresentation::Release(*a_state.actor);
@@ -1028,13 +1031,10 @@ namespace EnemyCopy
 
     void Forget(State& a_state)
     {
-        a_state.hidden = false;
-        a_state.awaitingSeat = false;
-        a_state.passable = false;
-        a_state.events.clear();
-        a_state.headRefusedSeconds = 0.0F;
+        ResetPresentation(a_state);
         if (a_state.actor)
         {
+            VoicePresentation::Forget(*a_state.actor);
             ActorSpawner::Forget(*a_state.actor);
             a_state.actor.reset();
         }
