@@ -120,7 +120,7 @@ OpenActivatedPlayerMenu                   # the latest activated remote actor's 
 inWorld = PresenceSync::SyncPresence
 VoiceChatSync::UpdateLocal(player, inWorld)   # heard only in the world; the player's lip sync
 DamageSync::Sync                          # hit targets, captured hits out, received hits applied (damage.md)
-DestructionSync::Sync                     # the local side's stage rises out, members' applied after the playout delay (remote-actor.md#destruction-stages)
+DestructionSync::Sync                     # the local side's stage rises out, members' applied (remote-actor.md#destruction-stages)
 EnemyPublisher::Sync                      # a leader's scan, infos, states, and graph events (shared-enemies.md)
 if inWorld:
     ShapeshiftSync::ObserveLocalForm       # the local beast form, for the graph input hook

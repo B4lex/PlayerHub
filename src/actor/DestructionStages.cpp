@@ -44,10 +44,18 @@ namespace DestructionStages
             Clock::time_point time{};
         };
 
+        struct Ignored
+        {
+            RE::FormID object{ 0 };
+            RE::FormID actor{ 0 };
+            double secondsLeft{ 0.0 };
+        };
+
         std::atomic_bool s_watching{ false };
         std::mutex s_lock;
         std::vector<Mark> s_marks;
         std::vector<RE::FormID> s_changed;
+        std::vector<Ignored> s_ignored;
         // Set while Apply damages an object: the stage event fires inside the engine call.
         thread_local bool t_applying = false;
 
@@ -170,6 +178,7 @@ namespace DestructionStages
         const std::scoped_lock lock{ s_lock };
         s_marks.clear();
         s_changed.clear();
+        s_ignored.clear();
     }
 
     void NoteDamage(const RE::TESObjectREFR* a_object, const RE::TESObjectREFR* a_cause)
@@ -189,6 +198,39 @@ namespace DestructionStages
             s_marks.erase(s_marks.begin());
         }
         s_marks.push_back(Mark{ .object = id, .time = now });
+    }
+
+    void IgnoreDamage(const RE::TESObjectREFR& a_object, const RE::Actor& a_actor, double a_seconds)
+    {
+        const auto object = a_object.GetFormID();
+        const auto actor = a_actor.GetFormID();
+        const std::scoped_lock lock{ s_lock };
+        const auto found = std::ranges::find_if(s_ignored,
+            [&](const Ignored& a_ignored) { return a_ignored.object == object && a_ignored.actor == actor; });
+        if (found != s_ignored.end())
+        {
+            found->secondsLeft = (std::max)(found->secondsLeft, a_seconds);
+            return;
+        }
+        s_ignored.push_back(Ignored{ .object = object, .actor = actor, .secondsLeft = a_seconds });
+    }
+
+    void AdvanceIgnored(double a_seconds)
+    {
+        const std::scoped_lock lock{ s_lock };
+        std::erase_if(s_ignored, [&](Ignored& a_ignored) {
+            a_ignored.secondsLeft -= a_seconds;
+            return a_ignored.secondsLeft <= 0.0;
+        });
+    }
+
+    bool IsDamageIgnored(const RE::TESObjectREFR& a_object, const RE::Actor& a_actor)
+    {
+        const auto object = a_object.GetFormID();
+        const auto actor = a_actor.GetFormID();
+        const std::scoped_lock lock{ s_lock };
+        return std::ranges::any_of(s_ignored,
+            [&](const Ignored& a_ignored) { return a_ignored.object == object && a_ignored.actor == actor; });
     }
 
     void TakeChanged(std::vector<RE::FormID>& a_objects)

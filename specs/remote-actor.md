@@ -445,32 +445,33 @@ the message is `ObjectDestruction` ([Network](network.md#party)).
   `ExtraObjectHealth` as per mille of `DestructibleObjectData::health`, rounded
   down but 1 while any is left, so a receiver passes every stage the object
   passed (`DestructionStages::ReadHealth`, `Sent object destruction`).
-- **Hold.** A received destruction waits while its sender's stand-in is
-  spawned, until the seconds since it arrived (the clamped frame delta) pass
-  that peer's playout delay (`CheckpointPlayout::GetDelay`) plus 0.3 s
-  (`kHoldMarginSeconds`), at most 64 waiting. The message arrives about one
-  playout delay before the stand-in replays the same moment, so applied at
-  once it would be counted again by the replay's own hit or projectile and
-  could push the object a stage past the member's world; held, the replay
-  lands first and the destruction adds only what it missed. Without a spawned
-  stand-in nothing replays, so it is due at once. One from a player who is no
-  longer a member, or while the local player is out of the party or the
-  world, is dropped.
-- **Apply.** A due destruction resolves the reference. If it is
-  enabled, not deleted, has its 3D, and is above the health,
+- **Apply.** Each member applies a received destruction in the pass that drains
+  it. One from a player who is no longer a member, or while the local player is
+  out of the party or the world, is dropped. It resolves the reference. If it
+  is enabled, not deleted, has its 3D, and is above the health,
   `DestructionStages::Apply` damages it through `DamageObject` (vfunc 0x42)
   until its health is at most the target: half a per mille below the received
   share of the local maximum, or 0 for 0. The engine enters the stages, swaps
   the model, plays the stage's explosion and debris, and sends
   `OnDestructionStageChanged`, as for the local player's damage. The second
-  argument is true, so a stage the member's world allowed is not refused by
-  the reference flag or a next stage's `kIgnoreExternalDamage`. A capping stage
+  argument is true, so a stage the member's world allowed is not refused by the
+  reference flag or a next stage's `kIgnoreExternalDamage`. A capping stage
   (`kCapDamage`) stops one call at its threshold, so the call repeats, at most
   16 times, and stops when one takes no health. The stage events it causes are
-  not queued. Each logs `Applied party object destruction` with the seconds it
-  was held and the result (`applied`, `reached`, `not destructible`,
-  `not loaded`, `refused`); a dropped one and one for a reference the local
-  game lacks log a debug line.
+  not queued. Each logs `Applied party object destruction` with the result
+  (`applied`, `reached`, `not destructible`, `not loaded`, `refused`); a
+  dropped one and one for a reference the local game lacks log a debug line.
+- **Replay.** The message arrives about one playout delay before the sender's
+  stand-in replays the same moment, whose own hit or projectile would count it
+  again and could push the object a stage past the member's world. So once the
+  object was applied or already at the health, a spawned stand-in's damage to
+  it is ignored for that peer's playout delay (`CheckpointPlayout::GetDelay`)
+  plus 0.3 s (`kReplayMarginSeconds`), counted by the clamped frame delta
+  (`DestructionStages::IgnoreDamage`, `Ignored replayed object damage`).
+  `DestructibleHook` drops its queued updates; for melee, whose `DamageObject`
+  call names no attacker, `DamageObjectHook` (`actor/CombatIsolation`) goes by
+  the stand-in whose swing the thread is running. The swing still shows its
+  impact effects.
 - A share carries over modlists with other health values; with another stage
   table the object stops at the same share, which may be another stage.
 
@@ -1332,9 +1333,11 @@ around it.
     `DestructibleObjectData::health`. `DamageObject` (ID 19526, not overridden
     by `Actor`) passes its second argument to it, where true skips the next
     stage's `kIgnoreExternalDamage` stop, and itself skips a reference with
-    flag bit 23 unless it is true. Melee sends `TESHitEvent` (ID 38668) at ID
-    38628 + 0x79D, before its `DamageObject`; projectile impacts (ID 44207)
-    and explosions (ID 43849) send it too (checked by disassembly on 1.7.104).
+    flag bit 23 unless it is true. The swing's hit target calls it through the
+    vtable (38628 + 0x1234, SE 37674 + 0xF9F). Melee sends `TESHitEvent`
+    (ID 38668) at ID 38628 + 0x79D, before its `DamageObject`; projectile
+    impacts (ID 44207) and explosions (ID 43849) send it too (checked by
+    disassembly on 1.7.104).
 
 ## Acceptance criteria
 
@@ -1414,7 +1417,9 @@ around it.
     a new stage in its world moves the local copy to that stage while it is
     loaded, also where the stand-in's replayed swing missed, and the object's
     script reacts as to the local player; the local player's hits do the same
-    in the members' worlds. A stage only a stand-in's replay caused is not sent
+    in the members' worlds. The object changes when the message
+    arrives, before the stand-in's swing, and that swing does not move it
+    further. A stage only a stand-in's replay caused is not sent
     back, and a destruction from a player outside the party changes nothing.
 26. With `[Gameplay] QuestingMode` on, an enemy a party member finishes in the
     leader's world advances the leader's quests and kill statistics as the
@@ -1441,6 +1446,8 @@ around it.
   that world. A replayed hit that trails its checkpoint by more than the 0.3 s
   margin, such as a slow projectile's, lands after the destruction and counts
   that hit's damage twice.
+- An object changes one playout delay (at most 0.5 s) before the member's
+  stand-in is seen to strike it.
 - A destruction reaches only members whose copy of the object is loaded: one
   that loads it later, or another space, keeps it as it was, and no stage is
   sent again.

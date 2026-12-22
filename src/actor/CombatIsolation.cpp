@@ -1,6 +1,7 @@
 #include "actor/CombatIsolation.h"
 #include "actor/ActorConstants.h"
 #include "actor/ActorRegistry.h"
+#include "actor/DestructionStages.h"
 #include "actor/GameplayPolicy.h"
 #include "actor/HeldActors.h"
 #include "actor/HitApplication.h"
@@ -15,6 +16,7 @@
 #include <cstdint>
 #include <span>
 #include <string_view>
+#include <utility>
 
 namespace CombatIsolation
 {
@@ -388,6 +390,27 @@ namespace CombatIsolation
             static inline REL::Relocation<decltype(Thunk)> _original;
         };
 
+        // The party member's stand-in whose swing HitObjects is running on this thread.
+        thread_local const RE::Actor* t_objectSwingAttacker = nullptr;
+
+        // TESObjectREFR::DamageObject (vfunc 0x42, ID 19526, SE 19124), which the swing's hit
+        // target calls on the object it strikes; the call names no attacker.
+        struct DamageObjectHook
+        {
+            static void Thunk(RE::TESObjectREFR* a_object, float a_damage, bool a_force)
+            {
+                if (t_objectSwingAttacker && DestructionStages::IsDamageIgnored(*a_object, *t_objectSwingAttacker))
+                {
+                    logs::debug("Ignored replayed object damage: actor={:08X} object={:08X} damage={:.2f}",
+                        t_objectSwingAttacker->GetFormID(), a_object->GetFormID(), a_damage);
+                    return;
+                }
+                _original(a_object, a_damage, a_force);
+            }
+
+            static inline REL::Relocation<decltype(Thunk)> _original;
+        };
+
         // The swing's hit target returns an actor it strikes at once. Anything else it handles
         // itself: the impulse on the struck body, TESHitEvent, the impact effects, and the
         // reference's DamageObject (vfunc 0x42). So a party member's swing reaches objects
@@ -405,7 +428,9 @@ namespace CombatIsolation
                 _original(a_attacker, a_leftHand, a_hitsTarget);
                 return;
             }
+            const auto* outerAttacker = std::exchange(t_objectSwingAttacker, a_attacker);
             const auto* target = SwingHitTargetHook::_original(a_attacker);
+            t_objectSwingAttacker = outerAttacker;
             static std::atomic_uint32_t count{ 0 };
             if (const auto occurrence = ++count; ShouldLogOccurrence(occurrence))
             {
@@ -576,14 +601,17 @@ namespace CombatIsolation
         SwingTargetGhostHook::_original = CodeDetour::WriteCalleeDetour(REL::ID(RELOCATION_ID(37650, 38603)),
             REL::ID(RELOCATION_ID(36286, 37275)), reinterpret_cast<std::uintptr_t>(&SwingTargetGhostHook::Thunk),
             "swing target ghost check");
+        REL::Relocation<std::uintptr_t> referenceVTable{ RE::VTABLE_TESObjectREFR[0] };
+        DamageObjectHook::_original = referenceVTable.write_vfunc(0x42, DamageObjectHook::Thunk);
         logs::debug(
             "Remote actor combat isolation hooks: hostility={} isHostileToActor={} startCombat={} weaponSwingHit={} "
-            "swingHitTarget={} actorHit={} knockExplosion={} swingTargetGhost={} killMoveCondition={}",
+            "swingHitTarget={} actorHit={} knockExplosion={} swingTargetGhost={} damageObject={} "
+            "killMoveCondition={}",
             HostilityHook::_original.address() != 0, IsHostileToActorHook::_original.address() != 0,
             StartCombatHook::_original.address() != 0, WeaponSwingHitHook::_original.address() != 0,
             SwingHitTargetHook::_original.address() != 0, ActorHitHook::_original.address() != 0,
             KnockExplosionHook::_original.address() != 0, SwingTargetGhostHook::_original.address() != 0,
-            killMoveCondition);
+            DamageObjectHook::_original.address() != 0, killMoveCondition);
     }
 
     void SetInParty(bool a_inParty)

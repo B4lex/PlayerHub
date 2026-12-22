@@ -32,6 +32,14 @@ namespace DestructionStages
     // applies it.
     void NoteDamage(const RE::TESObjectREFR* a_object, const RE::TESObjectREFR* a_cause);
 
+    // Game thread: drops a_actor's damage to a_object for the next a_seconds, which a health
+    // Apply already set includes.
+    void IgnoreDamage(const RE::TESObjectREFR& a_object, const RE::Actor& a_actor, double a_seconds);
+    // Game thread, once per pass: counts the ignored spans down.
+    void AdvanceIgnored(double a_seconds);
+    // Any thread.
+    [[nodiscard]] bool IsDamageIgnored(const RE::TESObjectREFR& a_object, const RE::Actor& a_actor);
+
     // Game thread: the objects whose stage rose since the last call while the local player's side
     // had just damaged them, each once.
     void TakeChanged(std::vector<RE::FormID>& a_objects);

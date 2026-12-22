@@ -7,31 +7,22 @@
 #include "runtime/Profiling.h"
 #include "sync/party/PartySync.h"
 
-#include <cstdint>
+#include <algorithm>
+#include <iterator>
 #include <optional>
-#include <utility>
 #include <vector>
 
 namespace DestructionSync
 {
     namespace
     {
-        // Past the sender's playout delay, so its stand-in's replay of the same moment lands
-        // first and the destruction only adds what the replay missed; the replayed hit frame or
-        // projectile impact may trail the played checkpoint slightly.
-        constexpr double kHoldMarginSeconds = 0.3;
-        constexpr std::size_t kMaximumHeld = 64;
-
-        struct Held
-        {
-            Multiplayer::ObjectDestruction destruction;
-            double waitedSeconds{ 0.0 };
-        };
+        // Past the sender's playout delay: the replayed hit frame or projectile impact may trail
+        // the played checkpoint slightly.
+        constexpr double kReplayMarginSeconds = 0.3;
 
         // Game thread only.
-        std::vector<Held> s_held;
+        std::vector<Multiplayer::ObjectDestruction> s_received;
         std::vector<RE::FormID> s_changed;
-        std::uint64_t s_connectionGeneration = 0;
 
         void SendChanged(bool a_inParty)
         {
@@ -57,20 +48,26 @@ namespace DestructionSync
             }
         }
 
-        // The sender's playout delay while its stand-in is spawned, whose replay can damage the
-        // object too; without one nothing else will, so the destruction is due at once.
-        std::optional<double> GetHoldSeconds(Peers& a_peers, const Multiplayer::PartyMember& a_member)
+        // The sender's stand-in replays the same moment one playout delay after the message, and
+        // its damage would count that moment again.
+        void IgnoreReplay(const Peers& a_peers, const Multiplayer::PartyMember& a_member,
+            const RE::TESObjectREFR& a_object)
         {
             const auto slot = a_member.player.playerID;
             const auto peer = slot != 0 ? a_peers.find(slot) : a_peers.end();
             if (peer == a_peers.end() || !peer->second.lifecycle.actor)
             {
-                return std::nullopt;
+                return;
             }
-            return peer->second.playout.GetDelay() + kHoldMarginSeconds;
+            if (const auto standIn = peer->second.lifecycle.actor->handle.get())
+            {
+                DestructionStages::IgnoreDamage(
+                    a_object, *standIn, peer->second.playout.GetDelay() + kReplayMarginSeconds);
+            }
         }
 
-        void Apply(const Multiplayer::ObjectDestruction& a_destruction, double a_waitedSeconds)
+        void Apply(const Peers& a_peers, const Multiplayer::PartyMember& a_member,
+            const Multiplayer::ObjectDestruction& a_destruction)
         {
             auto* object = FormLookup::ResolveForm<RE::TESObjectREFR>(a_destruction.object);
             if (!object)
@@ -81,51 +78,37 @@ namespace DestructionSync
                 return;
             }
             const auto result = DestructionStages::Apply(*object, a_destruction.health);
-            logs::debug("Applied party object destruction: object={:08X} from={} health={} held={:.2f}s result={}",
+            logs::debug("Applied party object destruction: object={:08X} from={} health={} result={}",
                 object->GetFormID(), static_cast<unsigned long long>(a_destruction.session), a_destruction.health,
-                a_waitedSeconds, DestructionStages::GetApplyResultName(result));
+                DestructionStages::GetApplyResultName(result));
+            using enum DestructionStages::ApplyResult;
+            if (result == kApplied || result == kReached)
+            {
+                IgnoreReplay(a_peers, a_member, *object);
+            }
         }
 
-        void ApplyDue(Peers& a_peers, const Multiplayer::PartyState& a_party, bool a_inParty, float a_seconds)
+        void ApplyReceived(const Peers& a_peers, const Multiplayer::PartyState& a_party, bool a_inParty)
         {
-            std::erase_if(s_held, [&](Held& a_held) {
-                const auto& destruction = a_held.destruction;
+            for (const auto& destruction : s_received)
+            {
                 const auto* member = a_inParty ? a_party.FindMember(destruction.session) : nullptr;
                 if (!member)
                 {
                     logs::debug("Dropped object destruction of {}|{:06X} from {}: inParty={}",
                         destruction.object.plugin, destruction.object.localFormID,
                         static_cast<unsigned long long>(destruction.session), a_inParty);
-                    return true;
+                    continue;
                 }
-                a_held.waitedSeconds += a_seconds;
-                const auto hold = GetHoldSeconds(a_peers, *member);
-                if (hold && a_held.waitedSeconds < *hold)
-                {
-                    return false;
-                }
-                Apply(destruction, a_held.waitedSeconds);
-                return true;
-            });
+                Apply(a_peers, *member, destruction);
+            }
+            s_received.clear();
         }
     }
 
     void QueueNetworkChanges(Network::RemotePlayerChanges& a_changes)
     {
-        if (a_changes.connectionGeneration != s_connectionGeneration)
-        {
-            s_connectionGeneration = a_changes.connectionGeneration;
-            s_held.clear();
-        }
-        for (auto& destruction : a_changes.objectDestructions)
-        {
-            if (s_held.size() >= kMaximumHeld)
-            {
-                logs::warn("Dropped the oldest held object destruction");
-                s_held.erase(s_held.begin());
-            }
-            s_held.push_back(Held{ .destruction = std::move(destruction) });
-        }
+        std::ranges::move(a_changes.objectDestructions, std::back_inserter(s_received));
     }
 
     void Sync(Peers& a_peers, RE::PlayerCharacter* a_player, bool a_inWorld, float a_delta)
@@ -140,6 +123,7 @@ namespace DestructionSync
         const bool inParty = a_player && a_inWorld && party.id != 0;
         DestructionStages::SetWatching(inParty);
         SendChanged(inParty);
-        ApplyDue(a_peers, party, inParty, FrameTime::Clamp(a_delta));
+        DestructionStages::AdvanceIgnored(FrameTime::Clamp(a_delta));
+        ApplyReceived(a_peers, party, inParty);
     }
 }

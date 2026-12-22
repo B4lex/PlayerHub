@@ -419,6 +419,12 @@ namespace SpellIsolation
                 {
                     if (a_ref && !a_ref->As<RE::Actor>() && GameplayPolicy::MayDamageObjects(actor.get()))
                     {
+                        if (DestructionStages::IsDamageIgnored(*a_ref, *actor))
+                        {
+                            logs::debug("Ignored replayed object damage: actor={:08X} object={:08X} damage={:.2f}",
+                                actor->GetFormID(), a_ref->GetFormID(), a_damage);
+                            return;
+                        }
                         static std::atomic_uint32_t damagedCount{ 0 };
                         if (const auto count = ++damagedCount; ShouldLogOccurrence(count))
                         {
