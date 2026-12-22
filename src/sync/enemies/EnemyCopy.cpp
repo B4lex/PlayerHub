@@ -434,7 +434,6 @@ namespace EnemyCopy
             a_state.spellRetryElapsed = kSpellRetrySeconds;
             a_state.scaled = false;
             a_state.scriptsDetached = false;
-            a_state.maximumHealth = 0.0F;
             a_state.sampleApplied = false;
             a_state.equipment = {};
             a_state.look = source ? std::optional{ std::move(source->look) } : std::nullopt;
@@ -957,10 +956,6 @@ namespace EnemyCopy
         if (remote.ready && !a_state.scaled)
         {
             a_state.scaled = true;
-            if (const auto actor = remote.handle.get())
-            {
-                a_state.maximumHealth = ActorHealth::ReadMaximum(*actor);
-            }
             if (const auto actor = remote.handle.get(); actor && std::abs(a_state.scale - 1.0F) > 0.001F)
             {
                 actor->SetScale(a_state.scale);

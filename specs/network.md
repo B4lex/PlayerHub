@@ -1075,11 +1075,10 @@ leader's. The server sets `age_ms`.
 | --- | --- | --- |
 | `sequence` | `uint32` | non-zero; per connection, each above the last accepted (hub) |
 | `session_id` | `uint64` | non-zero, except on a hit on an enemy, where it is 0 |
-| `target_enemy_id`, `attacker_enemy_id` | `uint32`, an enemy's `id` | at most one set; a hit on an enemy has basis `TARGET_HEALTH`, a hit by one `ATTACKER_BASE_HIT`; neither is a `HEAL` (`hitParties`) |
+| `target_enemy_id`, `attacker_enemy_id` | `uint32`, an enemy's `id` | at most one set; a hit with either is not a `HEAL` (`hitParties`) |
 | `kind` | `HitKind`: `MELEE`, `BASH`, `ARROW`, `SPELL` (spells, staves, and shouts), `HEAL` (health restored, [Damage](damage.md#heals)) | known, non-zero; a `SPELL` or `HEAL` hit has at least one effect and no `physical`, `flags`, `stagger`, `weapon`, `weapon_type`, or `items`; a `HEAL` hit's effects are `HEALTH` |
 | `flags` | `HitFlag` bits: `POWER_ATTACK` 1, `LEFT_HAND` 2, `TIMED_BASH` 4, `CRITICAL` 8, `SNEAK` 16 | no other bit; the server clears `SNEAK` |
-| `basis` | `HitBasis`: `REFERENCE_HEALTH` (between players), `TARGET_HEALTH` (the enemy's maximum health), `ATTACKER_BASE_HIT` (the enemy's base hit, [Shared enemies](shared-enemies.md#hits)) | known, non-zero; between players the hub accepts `REFERENCE_HEALTH` only |
-| `physical` | `uint32`, the share × 10000 (`HitShareScale`) | at most `MaximumHitShare`, 10 bases |
+| `physical` | `uint32`, the share of the reference health ([Damage](damage.md#units)) × 10000 (`HitShareScale`) | at most `MaximumHitShare`, 10 reference healths |
 | `effects` | at most 4 (`MaximumHitEffects`, nanopb `max_count`) `HitEffect{type, amount, duration_ms}`; `type` `FIRE`, `FROST`, `SHOCK`, `POISON`, `HEALTH` | known type, `amount` 1..`MaximumHitShare` (the total over the duration, × 10000), `duration_ms` at most 60000 |
 | `stagger` | `uint32`, the engine's stagger magnitude × 1000 | at most 10000 |
 | `weapon`, `weapon_type` | `FormRef`, `uint32` | an optional valid form reference; `weapon_type` at most 9; the victim's impact only |
@@ -1093,7 +1092,7 @@ at most every 5 s (`rejected hits`): `stale_sequence`; `rate_limited`, per
 attacker, melee (swings and bashes) `melee_hits_per_second` (4) burst
 `melee_hit_burst` (6), arrows `arrow_hits_per_second` (2) burst
 `arrow_hit_burst` (3), spells `spell_hits_per_second` (6) burst
-`spell_hit_burst` (10), heals included; `unsupported_basis`; `unknown_target`,
+`spell_hit_burst` (10), heals included; `unknown_target`,
 a session with no listed connection; `self`; `not_in_party`, unless both are
 in one party; `friendly_fire_off`, except for a heal; `not_placed`, unless both are in the world with a
 checkpoint; `other_space`; and `out_of_reach`, when the 3D distance between the
@@ -1132,8 +1131,8 @@ Latency: each WebSocket ping of the session's keepalive
 is 0.
 
 The client rejects a received `Hit` without a sequence or a sender session,
-with enemy fields that do not fit its basis as above,
-with an unknown kind, basis, flag, or effect type, a `HEAL` with an effect
+with enemy fields that do not fit as above,
+with an unknown kind, flag, or effect type, a `HEAL` with an effect
 other than `HEALTH`, with items on a kind other than `MELEE` or `ARROW`, or with a value or item over the limits above
 (`Multiplayer::IsValidHitItem`); `PublishHit` quantizes and clamps, leaves out
 an effect that rounds to 0, and an item that fails the same check. Received hits wait in a queue of 64 that drops the oldest.

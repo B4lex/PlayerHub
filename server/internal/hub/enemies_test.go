@@ -80,13 +80,12 @@ func enemyActions(epoch, time, id uint32, events ...string) *pb.ClientMessage {
 
 func enemyTargetHit(sequence, id uint32, physical uint32) *pb.ClientMessage {
 	return &pb.ClientMessage{Message: &pb.ClientMessage_Hit{Hit: &pb.Hit{Sequence: sequence, TargetEnemyId: id,
-		Kind: pb.HitKind_HIT_KIND_MELEE, Basis: pb.HitBasis_HIT_BASIS_TARGET_HEALTH, Physical: physical}}}
+		Kind: pb.HitKind_HIT_KIND_MELEE, Physical: physical}}}
 }
 
 func enemyAttackerHit(sequence uint32, target uint64, id uint32, physical uint32) *pb.ClientMessage {
 	return &pb.ClientMessage{Message: &pb.ClientMessage_Hit{Hit: &pb.Hit{Sequence: sequence, SessionId: target,
-		AttackerEnemyId: id, Kind: pb.HitKind_HIT_KIND_MELEE, Basis: pb.HitBasis_HIT_BASIS_ATTACKER_BASE_HIT,
-		Physical: physical}}}
+		AttackerEnemyId: id, Kind: pb.HitKind_HIT_KIND_MELEE, Physical: physical}}}
 }
 
 func sharingEnemies(on bool) *pb.ClientMessage {

@@ -35,6 +35,7 @@ namespace EnemyMirror
     struct Attacker
     {
         RE::NiPointer<RE::Actor> standIn;
+        // Its EnemyInfo.level, by which the leader measured its hits.
         std::uint16_t level{ 1 };
     };
     // Game thread: the live stand-in of a_id, which applies its hits on the local player.

@@ -22,15 +22,13 @@ namespace HitCapture
         std::uint32_t actorHandle{ 0 };
         // A party member's stand-in; 0 on a shared enemy's.
         Multiplayer::SessionID session{ 0 };
-        // The member's Appearance.level, which picks the reference health.
+        // The member's Appearance.level or the enemy's EnemyInfo.level, which picks the reference health.
         std::uint16_t level{ 1 };
         // Whether the local player's harm lands: friendly fire is on, or the target is an enemy. A
         // heal lands on every party member's stand-in. A shared enemy's harm lands whatever it says.
         bool damage{ false };
-        // A shared enemy's stand-in in a member's world, and the maximum health its hits are
-        // measured by.
+        // A shared enemy's stand-in in a member's world.
         Multiplayer::EnemyID enemy{ 0 };
-        float maximumHealth{ 0.0F };
     };
 
     // One of the leader's shared enemies, whose hits on party members' stand-ins are captured.
@@ -38,12 +36,13 @@ namespace HitCapture
     {
         std::uint32_t actorHandle{ 0 };
         Multiplayer::EnemyID enemy{ 0 };
+        // Its EnemyInfo.level, which picks the reference health of its hits.
         std::uint16_t level{ 1 };
     };
 
-    // The weapon effects, two populate, and recoil call detours, plus the XP call's pointer.
+    // The weapon effects, two populate, incoming damage, and recoil call detours, plus the XP call's pointer.
     inline constexpr std::size_t kTrampolineSize
-        = 4 * CodeDetour::kCallDetourTrampolineSize + CodeDetour::kIndirectCallDetourTrampolineSize;
+        = 5 * CodeDetour::kCallDetourTrampolineSize + CodeDetour::kIndirectCallDetourTrampolineSize;
 
     void InstallHooks();
 

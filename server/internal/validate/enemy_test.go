@@ -209,12 +209,12 @@ func TestEnemyActions(t *testing.T) {
 func TestEnemyHitParties(t *testing.T) {
 	onEnemy := func() *pb.Hit {
 		h := validHit()
-		h.SessionId, h.TargetEnemyId, h.Basis = 0, 0x100, pb.HitBasis_HIT_BASIS_TARGET_HEALTH
+		h.SessionId, h.TargetEnemyId = 0, 0x100
 		return h
 	}
 	byEnemy := func() *pb.Hit {
 		h := validHit()
-		h.AttackerEnemyId, h.Basis = 0x100, pb.HitBasis_HIT_BASIS_ATTACKER_BASE_HIT
+		h.AttackerEnemyId = 0x100
 		return h
 	}
 	for name, h := range map[string]*pb.Hit{"on enemy": onEnemy(), "by enemy": byEnemy()} {
@@ -225,12 +225,10 @@ func TestEnemyHitParties(t *testing.T) {
 	for name, change := range map[string]func() *pb.Hit{
 		"on enemy with a session":   func() *pb.Hit { h := onEnemy(); h.SessionId = 7; return h },
 		"on enemy by an enemy":      func() *pb.Hit { h := onEnemy(); h.AttackerEnemyId = 0x200; return h },
-		"on enemy by reference":     func() *pb.Hit { h := onEnemy(); h.Basis = pb.HitBasis_HIT_BASIS_REFERENCE_HEALTH; return h },
 		"by enemy without a target": func() *pb.Hit { h := byEnemy(); h.SessionId = 0; return h },
-		"by enemy by target health": func() *pb.Hit { h := byEnemy(); h.Basis = pb.HitBasis_HIT_BASIS_TARGET_HEALTH; return h },
 		"heal on enemy": func() *pb.Hit {
 			h := validHeal()
-			h.SessionId, h.TargetEnemyId, h.Basis = 0, 0x100, pb.HitBasis_HIT_BASIS_TARGET_HEALTH
+			h.SessionId, h.TargetEnemyId = 0, 0x100
 			return h
 		},
 	} {

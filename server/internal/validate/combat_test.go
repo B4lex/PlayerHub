@@ -8,8 +8,8 @@ import (
 
 func validHit() *pb.Hit {
 	return &pb.Hit{Sequence: 1, SessionId: 7, Kind: pb.HitKind_HIT_KIND_MELEE,
-		Flags: uint32(pb.HitFlag_HIT_FLAG_POWER_ATTACK | pb.HitFlag_HIT_FLAG_SNEAK),
-		Basis: pb.HitBasis_HIT_BASIS_REFERENCE_HEALTH, Physical: MaximumHitShare, Stagger: MaximumHitStagger,
+		Flags:    uint32(pb.HitFlag_HIT_FLAG_POWER_ATTACK | pb.HitFlag_HIT_FLAG_SNEAK),
+		Physical: MaximumHitShare, Stagger: MaximumHitStagger,
 		Weapon: &pb.FormRef{Plugin: "Skyrim.esm", FormId: 0x12EB7}, WeaponType: 1,
 		Effects: []*pb.HitEffect{{Type: pb.HitEffectType_HIT_EFFECT_TYPE_FIRE, Amount: 100, DurationMs: 0},
 			{Type: pb.HitEffectType_HIT_EFFECT_TYPE_POISON, Amount: MaximumHitShare,
@@ -36,8 +36,6 @@ func TestHit(t *testing.T) {
 		"age from client": func(h *pb.Hit) { h.AgeMs = 5 },
 		"no kind":         func(h *pb.Hit) { h.Kind = pb.HitKind_HIT_KIND_UNSPECIFIED },
 		"unknown kind":    func(h *pb.Hit) { h.Kind = MaximumHitKind + 1 },
-		"no basis":        func(h *pb.Hit) { h.Basis = pb.HitBasis_HIT_BASIS_UNSPECIFIED },
-		"unknown basis":   func(h *pb.Hit) { h.Basis = MaximumHitBasis + 1 },
 		"unknown flag":    func(h *pb.Hit) { h.Flags = 1 << 5 },
 		"physical":        func(h *pb.Hit) { h.Physical = MaximumHitShare + 1 },
 		"stagger":         func(h *pb.Hit) { h.Stagger = MaximumHitStagger + 1 },
@@ -103,7 +101,6 @@ func TestArrowHitCarriesItems(t *testing.T) {
 
 func validSpellHit() *pb.Hit {
 	return &pb.Hit{Sequence: 1, SessionId: 7, Kind: pb.HitKind_HIT_KIND_SPELL,
-		Basis:   pb.HitBasis_HIT_BASIS_REFERENCE_HEALTH,
 		Effects: []*pb.HitEffect{{Type: pb.HitEffectType_HIT_EFFECT_TYPE_SHOCK, Amount: 250}}}
 }
 
@@ -130,7 +127,6 @@ func TestSpellHitCarriesEffectsOnly(t *testing.T) {
 
 func validHeal() *pb.Hit {
 	return &pb.Hit{Sequence: 1, SessionId: 7, Kind: pb.HitKind_HIT_KIND_HEAL,
-		Basis:   pb.HitBasis_HIT_BASIS_REFERENCE_HEALTH,
 		Effects: []*pb.HitEffect{{Type: pb.HitEffectType_HIT_EFFECT_TYPE_HEALTH, Amount: 900}}}
 }
 

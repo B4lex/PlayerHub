@@ -42,7 +42,7 @@ func (b *bot) hitCommand(args []string) {
 		usage()
 		return
 	}
-	hit := &pb.Hit{Kind: pb.HitKind_HIT_KIND_MELEE, Basis: pb.HitBasis_HIT_BASIS_REFERENCE_HEALTH,
+	hit := &pb.Hit{Kind: pb.HitKind_HIT_KIND_MELEE,
 		Physical: uint32(math.Round(share * validate.HitShareScale))}
 	for _, arg := range args[1:] {
 		if kind, ok := hitKinds[arg]; ok {

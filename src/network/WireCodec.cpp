@@ -90,8 +90,6 @@ namespace Network::Wire
             == sizeof(playerhub_v1_PartyState::members) / sizeof(playerhub_v1_PartyMember));
         static_assert(static_cast<int>(Multiplayer::FriendlyFire::kOn) == playerhub_v1_FriendlyFire_FRIENDLY_FIRE_ON);
         static_assert(static_cast<int>(Multiplayer::HitKind::kHeal) == playerhub_v1_HitKind_HIT_KIND_HEAL);
-        static_assert(static_cast<int>(Multiplayer::HitBasis::kAttackerBaseHit)
-            == playerhub_v1_HitBasis_HIT_BASIS_ATTACKER_BASE_HIT);
         static_assert(static_cast<int>(Multiplayer::HitEffectType::kHealth)
             == playerhub_v1_HitEffectType_HIT_EFFECT_TYPE_HEALTH);
         static_assert(Multiplayer::HitFlags::kPowerAttack == playerhub_v1_HitFlag_HIT_FLAG_POWER_ATTACK);
@@ -939,18 +937,15 @@ namespace Network::Wire
             return Multiplayer::EnemyEvent{ std::move(result) };
         }
 
-        // Whether a hit's enemy fields fit its basis: shares on an enemy are measured by its health,
-        // an enemy's own by its basic attack, and neither is a heal.
+        // A hit names at most one enemy, and a hit on or by one is not a heal.
         bool IsValidEnemyHit(const playerhub_v1_Hit& a_hit)
         {
-            if (a_hit.target_enemy_id != 0)
+            if (a_hit.target_enemy_id == 0 && a_hit.attacker_enemy_id == 0)
             {
-                return a_hit.attacker_enemy_id == 0 && a_hit.basis == playerhub_v1_HitBasis_HIT_BASIS_TARGET_HEALTH
-                    && a_hit.kind != playerhub_v1_HitKind_HIT_KIND_HEAL;
+                return true;
             }
-            return a_hit.attacker_enemy_id == 0
-                || (a_hit.basis == playerhub_v1_HitBasis_HIT_BASIS_ATTACKER_BASE_HIT
-                    && a_hit.kind != playerhub_v1_HitKind_HIT_KIND_HEAL);
+            return (a_hit.target_enemy_id == 0 || a_hit.attacker_enemy_id == 0)
+                && a_hit.kind != playerhub_v1_HitKind_HIT_KIND_HEAL;
         }
 
         // A received hit: the sender's session and the server's age.
@@ -960,8 +955,6 @@ namespace Network::Wire
             if (a_hit.sequence == 0 || a_hit.session_id == 0 || !IsValidEnemyHit(a_hit)
                 || a_hit.kind < playerhub_v1_HitKind_HIT_KIND_MELEE
                 || a_hit.kind > playerhub_v1_HitKind_HIT_KIND_HEAL
-                || a_hit.basis < playerhub_v1_HitBasis_HIT_BASIS_REFERENCE_HEALTH
-                || a_hit.basis > playerhub_v1_HitBasis_HIT_BASIS_ATTACKER_BASE_HIT
                 || (a_hit.flags & ~Multiplayer::HitFlags::kKnown) != 0 || a_hit.physical > maximumShare
                 || a_hit.stagger > Multiplayer::QuantizeHitStagger(Multiplayer::kMaximumHitStagger)
                 || a_hit.weapon_type > Multiplayer::kMaximumHitWeaponType)
@@ -974,7 +967,6 @@ namespace Network::Wire
                 .attackerEnemy = a_hit.attacker_enemy_id,
                 .kind = static_cast<Multiplayer::HitKind>(a_hit.kind),
                 .flags = a_hit.flags,
-                .basis = static_cast<Multiplayer::HitBasis>(a_hit.basis),
                 .physical = Multiplayer::DequantizeHitShare(a_hit.physical),
                 .effectCount = static_cast<std::uint8_t>(a_hit.effects_count),
                 .stagger = Multiplayer::DequantizeHitStagger(a_hit.stagger),
@@ -1957,7 +1949,6 @@ namespace Network::Wire
         hit.attacker_enemy_id = a_hit.attackerEnemy;
         hit.kind = static_cast<playerhub_v1_HitKind>(a_hit.kind);
         hit.flags = a_hit.flags & Multiplayer::HitFlags::kKnown;
-        hit.basis = static_cast<playerhub_v1_HitBasis>(a_hit.basis);
         hit.physical = Multiplayer::QuantizeHitShare(a_hit.physical);
         for (std::size_t i = 0; i < (std::min)(static_cast<std::size_t>(a_hit.effectCount), Multiplayer::kMaximumHitEffects);
              ++i)

@@ -400,7 +400,7 @@ server's `max_players_per_address` need it raised.
 - `ff on|off` sets the party's friendly fire as its leader. `hit [name] <share>
   [melee|bash|arrow|spell|heal] [power] [poison]` sends a
   [`Hit`](network.md#hits) to the target or a named member, the share in
-  reference healths (0.2 is a fifth), with the `REFERENCE_HEALTH` basis and a
+  reference healths (0.2 is a fifth), with a
   sequence per connection; a `spell` hit carries the share as one instant
   `FIRE` effect and a `heal` as one instant `HEALTH` effect, and neither takes
   `power`. `poison`, on a melee hit or arrow, adds a player-made poison item of
@@ -433,7 +433,7 @@ server's `max_players_per_address` need it raised.
   created at run time, so no member hides a reference of its own. They patrol
   rings around the bot, run at the target while it is a party member (`target`
   another bot to fight it), and attack it. Each attack sends graph events the
-  vanilla graph accepts and a `Hit` of one `ATTACKER_BASE_HIT` with
+  vanilla graph accepts and a `Hit` of a tenth of the reference health with
   `attacker_enemy_id`. The bot sends the roster at each audience epoch,
   `EnemyStates` every tick (every 0.5 s while paused), and `EnemyActions` after
   each batch. A member's hit takes its share of health; a stagger or power
@@ -442,7 +442,7 @@ server's `max_players_per_address` need it raised.
   their hits, and the `paused` flag; while paused, enemies freeze and members'
   hits are dropped. A member bot prints its enemy scope and, on a roster or
   pause change, the leader's roster with its rates; `hit enemy <share> [kind]
-  [power]` hits the leader's nearest live enemy with `TARGET_HEALTH`.
+  [power]` hits the leader's nearest live enemy.
 - A bot reconnects 5 s after losing its connection, except after a close that
   would refuse it again or take its session from a new holder (protocol
   mismatch, name taken or invalid, replaced, banned, kicked).

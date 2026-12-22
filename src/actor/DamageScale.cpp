@@ -103,10 +103,4 @@ namespace DamageScale
         const auto slope = (b.health - a.health) / (b.level - a.level);
         return (std::max)(kMinimumHealth, a.health + (level - a.level) * slope);
     }
-
-    float GetBaseHit(std::uint16_t a_level)
-    {
-        constexpr float kReferenceHealthShare = 0.1F;
-        return GetReferenceHealth(a_level) * kReferenceHealthShare;
-    }
 }

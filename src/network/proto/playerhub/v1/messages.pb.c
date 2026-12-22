@@ -236,5 +236,3 @@ PB_BIND(playerhub_v1_ServerMessage, playerhub_v1_ServerMessage, 4)
 
 
 
-
-

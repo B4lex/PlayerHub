@@ -18,8 +18,8 @@
 
 namespace Multiplayer
 {
-    // A hit's shares travel in fixed point: kHitShareScale is one whole basis, such as one
-    // reference health. The ceilings are the server's validate.MaximumHit*.
+    // A hit's shares travel in fixed point: kHitShareScale is one reference health at the hit's
+    // level, the shared enemy's on a hit on or by one and otherwise the target's. The ceilings are the server's validate.MaximumHit*.
     inline constexpr std::uint32_t kHitShareScale = 10000;
     inline constexpr float kMaximumHitShare = 10.0F;
     inline constexpr std::size_t kMaximumHitEffects = 4;
@@ -68,14 +68,6 @@ namespace Multiplayer
         inline constexpr std::uint32_t kSneak = 1U << 4;
         inline constexpr std::uint32_t kKnown = (1U << 5) - 1;
     }
-
-    // What a hit's shares are measured against. The receiver multiplies by the same measure in its world.
-    enum class HitBasis : std::uint8_t
-    {
-        kReferenceHealth = 1,
-        kTargetHealth,
-        kAttackerBaseHit
-    };
 
     enum class HitEffectType : std::uint8_t
     {
@@ -139,7 +131,6 @@ namespace Multiplayer
         EnemyID attackerEnemy{ 0 };
         HitKind kind{ HitKind::kMelee };
         std::uint32_t flags{ 0 };
-        HitBasis basis{ HitBasis::kReferenceHealth };
         // The share before the target's defense.
         float physical{ 0.0F };
         std::array<HitEffect, kMaximumHitEffects> effects{};

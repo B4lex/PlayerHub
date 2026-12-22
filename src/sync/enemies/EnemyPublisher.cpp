@@ -976,14 +976,19 @@ namespace EnemyPublisher
         return s_sharing && !s_tracked.empty();
     }
 
-    RE::NiPointer<RE::Actor> FindEnemy(Multiplayer::EnemyID a_id)
+    std::optional<Enemy> FindEnemy(Multiplayer::EnemyID a_id)
     {
         if (!s_trackedIDs.contains(a_id))
         {
-            return {};
+            return std::nullopt;
         }
         const auto tracked
             = std::ranges::find(s_tracked, a_id, [](const Tracked& a_tracked) { return a_tracked.info.id; });
-        return tracked != s_tracked.end() ? tracked->handle.get() : RE::NiPointer<RE::Actor>{};
+        auto actor = tracked != s_tracked.end() ? tracked->handle.get() : RE::NiPointer<RE::Actor>{};
+        if (!actor)
+        {
+            return std::nullopt;
+        }
+        return Enemy{ .actor = std::move(actor), .level = tracked->info.level };
     }
 }

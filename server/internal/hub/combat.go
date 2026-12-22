@@ -14,16 +14,15 @@ var ErrFriendlyFireUnavailable = errors.New("friendly fire unavailable")
 
 // Why the hub dropped a hit, as counted in metrics.
 const (
-	HitStaleSequence    = "stale_sequence"
-	HitRateLimited      = "rate_limited"
-	HitUnsupportedBasis = "unsupported_basis"
-	HitUnknownTarget    = "unknown_target"
-	HitSelf             = "self"
-	HitNotInParty       = "not_in_party"
-	HitFriendlyFireOff  = "friendly_fire_off"
-	HitNotPlaced        = "not_placed"
-	HitOtherSpace       = "other_space"
-	HitOutOfReach       = "out_of_reach"
+	HitStaleSequence   = "stale_sequence"
+	HitRateLimited     = "rate_limited"
+	HitUnknownTarget   = "unknown_target"
+	HitSelf            = "self"
+	HitNotInParty      = "not_in_party"
+	HitFriendlyFireOff = "friendly_fire_off"
+	HitNotPlaced       = "not_placed"
+	HitOtherSpace      = "other_space"
+	HitOutOfReach      = "out_of_reach"
 )
 
 const (
@@ -190,9 +189,6 @@ func (h *Hub) hitReach(kind pb.HitKind) float64 {
 func (h *Hub) checkHit(m *member, hit *pb.Hit, allowed bool, reach float64) string {
 	if !allowed {
 		return HitRateLimited
-	}
-	if hit.GetBasis() != pb.HitBasis_HIT_BASIS_REFERENCE_HEALTH {
-		return HitUnsupportedBasis
 	}
 	slot, ok := h.sessions[hit.GetSessionId()]
 	target := h.members[slot]

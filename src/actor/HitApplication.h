@@ -28,12 +28,13 @@ namespace HitApplication
     void Update(RE::PlayerCharacter& a_player);
 
     // Game thread. a_hitTime is the hit's estimated time on this client's clock, which picks the
-    // player's block; a_yardstick is the hit's basis in this world.
+    // player's block; a_level is the level the hit was measured by.
     void Apply(RE::PlayerCharacter& a_player, RE::Actor& a_standIn, const Multiplayer::Hit& a_hit,
-        Clock::time_point a_hitTime, float a_yardstick);
-    // Game thread: a member's hit on a_enemy, measured by its maximum health; the enemy's own
-    // block decides.
-    void ApplyToEnemy(RE::Actor& a_enemy, RE::Actor& a_standIn, const Multiplayer::Hit& a_hit);
+        Clock::time_point a_hitTime, std::uint16_t a_level);
+    // Game thread: a member's hit on a_enemy, whose own block decides; a_level is the level it was
+    // published with, by which the member measured the hit.
+    void ApplyToEnemy(
+        RE::Actor& a_enemy, std::uint16_t a_level, RE::Actor& a_standIn, const Multiplayer::Hit& a_hit);
 
     // The actor hit's and hit processing's thread: whether this is the hit Apply runs.
     [[nodiscard]] bool IsNetworkHit(const RE::Actor* a_aggressor, const RE::TESObjectREFR* a_target);

@@ -385,8 +385,8 @@ Each roster enemy with a state gets an `EnemyCopy`:
     37323, checked by disassembly), so a stand-in of a leveled copy is made
     from its leveled list's pick (`GetTemplateBase`) instead
     ([assumption 3](#engine-assumptions)).
-  - The stand-in's maximum health, which measures the member's hits
-    ([Hits](#hits)), is that base's in the member's world.
+  - The stand-in's maximum health and perks are that base's in the member's
+    world; neither enters the member's hits ([Hits](#hits)).
 
   A stand-in made from a copy wears the copy's gear merged with the leader's
   hands (`EnemyLook::Merge`, on every `EnemyInfo`):
@@ -800,12 +800,15 @@ All hits judge in the attacker's world and apply in the victim's, through
 
 - **Member on enemy:** the local player's melee hit, arrow, and spell
   effects on a stand-in are captured as on a party member's stand-in, with
-  `target_enemy_id` and basis `TARGET_HEALTH`: the share of the stand-in's
-  maximum health in the member's world. The member keeps its weapon skill XP.
+  `target_enemy_id`, measured as a hit between members: the share of the member's [reference health](damage.md#units) at the enemy's
+  `EnemyInfo.level`. The member keeps its weapon skill XP.
   The leader applies it to the real enemy with the member's stand-in as the
-  aggressor (`HitApplication::ApplyToEnemy`), measured by the enemy's maximum
-  health, so the enemy staggers, aggroes the member's stand-in, and may die,
-  a kill that counts as the leader's in the leader's questing mode
+  aggressor (`HitApplication::ApplyToEnemy`), measured by its own reference
+  health at that level, with the real enemy's armor, block, resistances, and
+  perks. Only the leader's version of the enemy, its health and gear, decides
+  how much a hit takes off it, whatever the member's version of it is. The
+  enemy staggers, aggroes the member's stand-in, and may die, a kill that
+  counts as the leader's in the leader's questing mode
   ([Remote actor](remote-actor.md#kill-credit)).
   The member drops its hits while the leader is paused; the leader drops
   those that waited out its pause or a stall
@@ -819,17 +822,16 @@ All hits judge in the attacker's world and apply in the victim's, through
   leader ([Remote actor](remote-actor.md#combat-isolation),
   [Detection](remote-actor.md#detection)). Its melee hits,
   arrows, and spell effects on the stand-in are captured with
-  `attacker_enemy_id` and basis `ATTACKER_BASE_HIT`, whatever friendly fire
-  says. The member applies them with the enemy's stand-in as the aggressor,
+  `attacker_enemy_id`, whatever friendly fire says. The member applies them with the enemy's stand-in as the aggressor,
   with its own armor, block at the hit's time, resistances, and perks. The
   leader's enemies keep hitting the stand-in of a member whose game is paused;
   the member drops those hits when it resumes
   ([Damage](damage.md#application)).
-- **Unit:** `ATTACKER_BASE_HIT` is `DamageScale::GetBaseHit` at the enemy's
-  `EnemyInfo.level`, a tenth of the [reference health](damage.md#units) at
-  that level, on both sides. The leader's world sets the damage, not the
-  stand-in's own weapon, which differs with the member's leveled stats and
-  look, and a wisp needs no special case.
+- **Unit:** every hit, either way, is a share of the
+  [reference health](damage.md#units) at the enemy's `EnemyInfo.level`. The
+  leader's world sets the damage of its enemies, not the stand-in's own weapon,
+  which differs with the member's leveled stats and look, and a wisp needs no
+  special case.
 - **Enemy shouts on a member:** a stand-in's shout also acts on the member
   natively (`GameplayPolicy::MayAffectWorld` passes a shared enemy's shouts
   and powers): its push, ragdoll, stagger, and other effects land where the
@@ -980,7 +982,8 @@ land as hits; replay drops paired events ([Replay](#replay)).
    on its stand-in, also when the member did not see the cast.
 4. A member's melee hit, arrow, or spell on a stand-in damages, staggers,
    aggroes, and can kill the real enemy; the member sees and hears its hit
-   natively and gains weapon skill XP.
+   natively and gains weapon skill XP. The damage depends on the leader's
+   version of the enemy, its health, gear, and perks, and not on the member's.
 5. A leader's enemy notices a member who walks or runs near it as it would
    the leader, notices a sneaking member less readily, and attacks a member it
    notices.

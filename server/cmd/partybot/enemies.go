@@ -401,6 +401,9 @@ func (b *bot) patrol(enemy *scriptedEnemy) {
 	enemy.patrolFor = 4 + float64(enemy.slot%3)
 }
 
+// A basic attack takes a tenth of the reference health at the enemy's level.
+const enemyHitShare = validate.HitShareScale / 10
+
 // enemyHits sends one basic attack of the enemy to the target, as the leader's hit capture would.
 func (b *bot) enemyHits(enemy *scriptedEnemy, target uint64, power bool) {
 	if !b.enemies.hits || b.enemies.epoch == 0 || !b.leadsParty() {
@@ -408,7 +411,7 @@ func (b *bot) enemyHits(enemy *scriptedEnemy, target uint64, power bool) {
 	}
 	k := enemy.kind
 	hit := &pb.Hit{SessionId: target, AttackerEnemyId: enemy.id, Kind: pb.HitKind_HIT_KIND_MELEE,
-		Basis: pb.HitBasis_HIT_BASIS_ATTACKER_BASE_HIT, Physical: validate.HitShareScale, Weapon: k.weapon,
+		Physical: enemyHitShare, Weapon: k.weapon,
 		WeaponType: k.weaponType}
 	if power {
 		hit.Flags = uint32(pb.HitFlag_HIT_FLAG_POWER_ATTACK)
@@ -495,7 +498,8 @@ func (b *bot) enemyByID(id uint32) *scriptedEnemy {
 	return nil
 }
 
-// enemyHitTaken applies a member's hit on one of the bot's enemies, measured in its health.
+// enemyHitTaken applies a member's hit on one of the bot's enemies, each of which has the reference
+// health at its level.
 func (b *bot) enemyHitTaken(h *pb.Hit) {
 	attacker := b.sessionName(h.GetSessionId(), &b.party)
 	enemy := b.enemyByID(h.GetTargetEnemyId())
@@ -602,7 +606,8 @@ func (b *bot) handleEnemies(m *pb.ServerMessage) bool {
 	return true
 }
 
-// hitEnemy sends a member's hit on the leader's nearest live enemy, as a share of its health.
+// hitEnemy sends a member's hit on the leader's nearest live enemy, as a share of the reference
+// health at its level.
 func (b *bot) hitEnemy(hit *pb.Hit, share float64) {
 	w := &b.enemyWatch
 	if hit.Kind == pb.HitKind_HIT_KIND_HEAL {
@@ -623,12 +628,11 @@ func (b *bot) hitEnemy(hit *pb.Hit, share float64) {
 		b.say("no live enemy of the leader's to hit")
 		return
 	}
-	hit.Basis = pb.HitBasis_HIT_BASIS_TARGET_HEALTH
 	hit.TargetEnemyId = id
 	b.hitSequence++
 	hit.Sequence = b.hitSequence
 	b.post(&pb.ClientMessage{Message: &pb.ClientMessage_Hit{Hit: hit}})
-	b.say("hit the leader's enemy %08X, %.0f units away, for %.4f of its health", id, nearest, share)
+	b.say("hit the leader's enemy %08X, %.0f units away, for %.4f of the reference health", id, nearest, share)
 }
 
 func (w *enemyWatch) deadCount() int {

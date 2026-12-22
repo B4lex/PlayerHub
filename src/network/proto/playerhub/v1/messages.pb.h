@@ -77,14 +77,6 @@ typedef enum _playerhub_v1_HitFlag {
     playerhub_v1_HitFlag_HIT_FLAG_SNEAK = 16
 } playerhub_v1_HitFlag;
 
-/* What a hit's shares are measured against; the receiver multiplies by the same measure in its world. */
-typedef enum _playerhub_v1_HitBasis {
-    playerhub_v1_HitBasis_HIT_BASIS_UNSPECIFIED = 0,
-    playerhub_v1_HitBasis_HIT_BASIS_REFERENCE_HEALTH = 1,
-    playerhub_v1_HitBasis_HIT_BASIS_TARGET_HEALTH = 2,
-    playerhub_v1_HitBasis_HIT_BASIS_ATTACKER_BASE_HIT = 3
-} playerhub_v1_HitBasis;
-
 typedef enum _playerhub_v1_HitEffectType {
     playerhub_v1_HitEffectType_HIT_EFFECT_TYPE_UNSPECIFIED = 0,
     playerhub_v1_HitEffectType_HIT_EFFECT_TYPE_FIRE = 1,
@@ -386,8 +378,8 @@ typedef struct _playerhub_v1_Hit {
     playerhub_v1_HitKind kind;
     /* HitFlag bits. */
     uint32_t flags;
-    playerhub_v1_HitBasis basis;
-    /* The share before the target's defense, x 10000. */
+    /* The share before the target's defense, x 10000, of the reference health at the enemy's level on a
+ hit on or by an enemy, otherwise at the target's. */
     uint32_t physical;
     pb_size_t effects_count;
     playerhub_v1_HitEffect effects[4];
@@ -832,10 +824,6 @@ extern "C" {
 #define _playerhub_v1_HitFlag_MAX playerhub_v1_HitFlag_HIT_FLAG_SNEAK
 #define _playerhub_v1_HitFlag_ARRAYSIZE ((playerhub_v1_HitFlag)(playerhub_v1_HitFlag_HIT_FLAG_SNEAK+1))
 
-#define _playerhub_v1_HitBasis_MIN playerhub_v1_HitBasis_HIT_BASIS_UNSPECIFIED
-#define _playerhub_v1_HitBasis_MAX playerhub_v1_HitBasis_HIT_BASIS_ATTACKER_BASE_HIT
-#define _playerhub_v1_HitBasis_ARRAYSIZE ((playerhub_v1_HitBasis)(playerhub_v1_HitBasis_HIT_BASIS_ATTACKER_BASE_HIT+1))
-
 #define _playerhub_v1_HitEffectType_MIN playerhub_v1_HitEffectType_HIT_EFFECT_TYPE_UNSPECIFIED
 #define _playerhub_v1_HitEffectType_MAX playerhub_v1_HitEffectType_HIT_EFFECT_TYPE_HEALTH
 #define _playerhub_v1_HitEffectType_ARRAYSIZE ((playerhub_v1_HitEffectType)(playerhub_v1_HitEffectType_HIT_EFFECT_TYPE_HEALTH+1))
@@ -898,7 +886,6 @@ extern "C" {
 
 
 #define playerhub_v1_Hit_kind_ENUMTYPE playerhub_v1_HitKind
-#define playerhub_v1_Hit_basis_ENUMTYPE playerhub_v1_HitBasis
 
 
 
@@ -975,7 +962,7 @@ extern "C" {
 #define playerhub_v1_HitEffect_init_default      {_playerhub_v1_HitEffectType_MIN, 0, 0}
 #define playerhub_v1_ItemEffect_init_default     {false, playerhub_v1_FormRef_init_default, 0, 0, 0, 0}
 #define playerhub_v1_HitItem_init_default        {0, false, playerhub_v1_FormRef_init_default, 0, {playerhub_v1_ItemEffect_init_default, playerhub_v1_ItemEffect_init_default, playerhub_v1_ItemEffect_init_default, playerhub_v1_ItemEffect_init_default, playerhub_v1_ItemEffect_init_default, playerhub_v1_ItemEffect_init_default, playerhub_v1_ItemEffect_init_default, playerhub_v1_ItemEffect_init_default}}
-#define playerhub_v1_Hit_init_default            {0, 0, 0, _playerhub_v1_HitKind_MIN, 0, _playerhub_v1_HitBasis_MIN, 0, 0, {playerhub_v1_HitEffect_init_default, playerhub_v1_HitEffect_init_default, playerhub_v1_HitEffect_init_default, playerhub_v1_HitEffect_init_default}, 0, false, playerhub_v1_FormRef_init_default, 0, 0, 0, {playerhub_v1_HitItem_init_default, playerhub_v1_HitItem_init_default}, 0}
+#define playerhub_v1_Hit_init_default            {0, 0, 0, _playerhub_v1_HitKind_MIN, 0, 0, 0, {playerhub_v1_HitEffect_init_default, playerhub_v1_HitEffect_init_default, playerhub_v1_HitEffect_init_default, playerhub_v1_HitEffect_init_default}, 0, false, playerhub_v1_FormRef_init_default, 0, 0, 0, {playerhub_v1_HitItem_init_default, playerhub_v1_HitItem_init_default}, 0}
 #define playerhub_v1_ObjectDestruction_init_default {0, false, playerhub_v1_FormRef_init_default, 0}
 #define playerhub_v1_EnemyInfo_init_default      {0, 0, false, playerhub_v1_FormRef_init_default, false, playerhub_v1_FormRef_init_default, false, playerhub_v1_FormRef_init_default, 0, 0, 0, false, playerhub_v1_Equipment_init_default, 0, {playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default}, false, playerhub_v1_FormRef_init_default}
 #define playerhub_v1_EnemyRemove_init_default    {0, 0}
@@ -1042,7 +1029,7 @@ extern "C" {
 #define playerhub_v1_HitEffect_init_zero         {_playerhub_v1_HitEffectType_MIN, 0, 0}
 #define playerhub_v1_ItemEffect_init_zero        {false, playerhub_v1_FormRef_init_zero, 0, 0, 0, 0}
 #define playerhub_v1_HitItem_init_zero           {0, false, playerhub_v1_FormRef_init_zero, 0, {playerhub_v1_ItemEffect_init_zero, playerhub_v1_ItemEffect_init_zero, playerhub_v1_ItemEffect_init_zero, playerhub_v1_ItemEffect_init_zero, playerhub_v1_ItemEffect_init_zero, playerhub_v1_ItemEffect_init_zero, playerhub_v1_ItemEffect_init_zero, playerhub_v1_ItemEffect_init_zero}}
-#define playerhub_v1_Hit_init_zero               {0, 0, 0, _playerhub_v1_HitKind_MIN, 0, _playerhub_v1_HitBasis_MIN, 0, 0, {playerhub_v1_HitEffect_init_zero, playerhub_v1_HitEffect_init_zero, playerhub_v1_HitEffect_init_zero, playerhub_v1_HitEffect_init_zero}, 0, false, playerhub_v1_FormRef_init_zero, 0, 0, 0, {playerhub_v1_HitItem_init_zero, playerhub_v1_HitItem_init_zero}, 0}
+#define playerhub_v1_Hit_init_zero               {0, 0, 0, _playerhub_v1_HitKind_MIN, 0, 0, 0, {playerhub_v1_HitEffect_init_zero, playerhub_v1_HitEffect_init_zero, playerhub_v1_HitEffect_init_zero, playerhub_v1_HitEffect_init_zero}, 0, false, playerhub_v1_FormRef_init_zero, 0, 0, 0, {playerhub_v1_HitItem_init_zero, playerhub_v1_HitItem_init_zero}, 0}
 #define playerhub_v1_ObjectDestruction_init_zero {0, false, playerhub_v1_FormRef_init_zero, 0}
 #define playerhub_v1_EnemyInfo_init_zero         {0, 0, false, playerhub_v1_FormRef_init_zero, false, playerhub_v1_FormRef_init_zero, false, playerhub_v1_FormRef_init_zero, 0, 0, 0, false, playerhub_v1_Equipment_init_zero, 0, {playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero}, false, playerhub_v1_FormRef_init_zero}
 #define playerhub_v1_EnemyRemove_init_zero       {0, 0}
@@ -1162,15 +1149,14 @@ extern "C" {
 #define playerhub_v1_Hit_target_enemy_id_tag     3
 #define playerhub_v1_Hit_kind_tag                4
 #define playerhub_v1_Hit_flags_tag               5
-#define playerhub_v1_Hit_basis_tag               6
-#define playerhub_v1_Hit_physical_tag            7
-#define playerhub_v1_Hit_effects_tag             8
-#define playerhub_v1_Hit_stagger_tag             9
-#define playerhub_v1_Hit_weapon_tag              10
-#define playerhub_v1_Hit_weapon_type_tag         11
-#define playerhub_v1_Hit_age_ms_tag              12
-#define playerhub_v1_Hit_items_tag               13
-#define playerhub_v1_Hit_attacker_enemy_id_tag   14
+#define playerhub_v1_Hit_physical_tag            6
+#define playerhub_v1_Hit_effects_tag             7
+#define playerhub_v1_Hit_stagger_tag             8
+#define playerhub_v1_Hit_weapon_tag              9
+#define playerhub_v1_Hit_weapon_type_tag         10
+#define playerhub_v1_Hit_age_ms_tag              11
+#define playerhub_v1_Hit_items_tag               12
+#define playerhub_v1_Hit_attacker_enemy_id_tag   13
 #define playerhub_v1_ObjectDestruction_session_id_tag 1
 #define playerhub_v1_ObjectDestruction_object_tag 2
 #define playerhub_v1_ObjectDestruction_health_tag 3
@@ -1567,15 +1553,14 @@ X(a, STATIC,   SINGULAR, UINT64,   session_id,        2) \
 X(a, STATIC,   SINGULAR, UINT32,   target_enemy_id,   3) \
 X(a, STATIC,   SINGULAR, UENUM,    kind,              4) \
 X(a, STATIC,   SINGULAR, UINT32,   flags,             5) \
-X(a, STATIC,   SINGULAR, UENUM,    basis,             6) \
-X(a, STATIC,   SINGULAR, UINT32,   physical,          7) \
-X(a, STATIC,   REPEATED, MESSAGE,  effects,           8) \
-X(a, STATIC,   SINGULAR, UINT32,   stagger,           9) \
-X(a, STATIC,   OPTIONAL, MESSAGE,  weapon,           10) \
-X(a, STATIC,   SINGULAR, UINT32,   weapon_type,      11) \
-X(a, STATIC,   SINGULAR, UINT32,   age_ms,           12) \
-X(a, STATIC,   REPEATED, MESSAGE,  items,            13) \
-X(a, STATIC,   SINGULAR, UINT32,   attacker_enemy_id,  14)
+X(a, STATIC,   SINGULAR, UINT32,   physical,          6) \
+X(a, STATIC,   REPEATED, MESSAGE,  effects,           7) \
+X(a, STATIC,   SINGULAR, UINT32,   stagger,           8) \
+X(a, STATIC,   OPTIONAL, MESSAGE,  weapon,            9) \
+X(a, STATIC,   SINGULAR, UINT32,   weapon_type,      10) \
+X(a, STATIC,   SINGULAR, UINT32,   age_ms,           11) \
+X(a, STATIC,   REPEATED, MESSAGE,  items,            12) \
+X(a, STATIC,   SINGULAR, UINT32,   attacker_enemy_id,  13)
 #define playerhub_v1_Hit_CALLBACK NULL
 #define playerhub_v1_Hit_DEFAULT NULL
 #define playerhub_v1_Hit_effects_MSGTYPE playerhub_v1_HitEffect
@@ -2192,7 +2177,7 @@ extern const pb_msgdesc_t playerhub_v1_ServerMessage_msg;
 #define playerhub_v1_Exit_size                   0
 #define playerhub_v1_HitEffect_size              14
 #define playerhub_v1_HitItem_size                2650
-#define playerhub_v1_Hit_size                    5705
+#define playerhub_v1_Hit_size                    5703
 #define playerhub_v1_Inspect_size                6
 #define playerhub_v1_Inspection_size             828
 #define playerhub_v1_ItemEffect_size             294

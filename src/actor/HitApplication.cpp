@@ -1,5 +1,5 @@
 #include "actor/HitApplication.h"
-#include "actor/ActorHealth.h"
+#include "actor/DamageScale.h"
 #include "actor/PlayerDown.h"
 #include "forms/DynamicForm.h"
 #include "forms/FormLookup.h"
@@ -522,7 +522,7 @@ namespace HitApplication
     }
 
     void Apply(RE::PlayerCharacter& a_player, RE::Actor& a_standIn, const Multiplayer::Hit& a_hit,
-        Clock::time_point a_hitTime, float a_yardstick)
+        Clock::time_point a_hitTime, std::uint16_t a_level)
     {
         if (!GameThread::Require("HitApplication::Apply"))
         {
@@ -536,12 +536,13 @@ namespace HitApplication
                 ui && ui->GameIsPaused());
             return;
         }
+        const auto yardstick = DamageScale::GetReferenceHealth(a_level);
         const bool effectsOnly = a_hit.kind == Multiplayer::HitKind::kSpell || a_hit.kind == Multiplayer::HitKind::kHeal;
         Context context{ .standIn = &a_standIn,
             .victim = &a_player,
             .player = &a_player,
             .hit = &a_hit,
-            .damage = a_hit.physical * a_yardstick,
+            .damage = a_hit.physical * yardstick,
             .blocked = !effectsOnly && WasBlocking(a_player, a_hitTime) };
 
         const auto healthBefore = a_player.AsActorValueOwner()->GetActorValue(RE::ActorValue::kHealth);
@@ -552,18 +553,19 @@ namespace HitApplication
             t_context = nullptr;
         }
         const auto cast = ApplyItems(a_player, a_standIn, a_hit);
-        ApplyEffects(a_player, a_standIn, a_hit, a_yardstick, cast);
+        ApplyEffects(a_player, a_standIn, a_hit, yardstick, cast);
 
         // A lethal hit leaves its kill queued; PlayerDown catches it and puts the player down.
         const auto healthAfter = a_player.AsActorValueOwner()->GetActorValue(RE::ActorValue::kHealth);
         logs::debug("Applied party hit {} from {}: kind={} share={:.4f} damage={:.2f} yardstick={:.1f} blocked={} "
                     "health={:.1f}->{:.1f} effects={} items={} lethal={}",
             a_hit.sequence, static_cast<unsigned long long>(a_hit.session), Multiplayer::GetHitKindName(a_hit.kind),
-            a_hit.physical, context.damage, a_yardstick, context.blocked, healthBefore, healthAfter,
+            a_hit.physical, context.damage, yardstick, context.blocked, healthBefore, healthAfter,
             Multiplayer::DescribeHitEffects(a_hit), Multiplayer::DescribeHitItems(a_hit), healthAfter <= 0.0F);
     }
 
-    void ApplyToEnemy(RE::Actor& a_enemy, RE::Actor& a_standIn, const Multiplayer::Hit& a_hit)
+    void ApplyToEnemy(
+        RE::Actor& a_enemy, std::uint16_t a_level, RE::Actor& a_standIn, const Multiplayer::Hit& a_hit)
     {
         if (!GameThread::Require("HitApplication::ApplyToEnemy"))
         {
@@ -575,7 +577,7 @@ namespace HitApplication
                 Multiplayer::GetHitKindName(a_hit.kind));
             return;
         }
-        const auto yardstick = ActorHealth::ReadMaximum(a_enemy);
+        const auto yardstick = DamageScale::GetReferenceHealth(a_level);
         const bool effectsOnly = a_hit.kind == Multiplayer::HitKind::kSpell;
         Context context{
             .standIn = &a_standIn, .victim = &a_enemy, .hit = &a_hit, .damage = a_hit.physical * yardstick
@@ -592,7 +594,7 @@ namespace HitApplication
         const auto healthAfter = a_enemy.AsActorValueOwner()->GetActorValue(RE::ActorValue::kHealth);
         logs::debug(
             "Applied member hit {} from {} on enemy {:08X}: kind={} share={:.4f} damage={:.2f} "
-            "maximum={:.1f} health={:.1f}->{:.1f} effects={} items={}",
+            "yardstick={:.1f} health={:.1f}->{:.1f} effects={} items={}",
             a_hit.sequence, static_cast<unsigned long long>(a_hit.session), a_enemy.GetFormID(),
             Multiplayer::GetHitKindName(a_hit.kind), a_hit.physical, context.damage, yardstick, healthBefore,
             healthAfter, Multiplayer::DescribeHitEffects(a_hit), Multiplayer::DescribeHitItems(a_hit));

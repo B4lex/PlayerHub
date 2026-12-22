@@ -11,6 +11,4 @@ namespace DamageScale
 
     // Any thread after Initialize; at least 1.
     [[nodiscard]] float GetReferenceHealth(std::uint16_t a_level);
-    // A shared enemy's hit unit at its level: a tenth of the reference health.
-    [[nodiscard]] float GetBaseHit(std::uint16_t a_level);
 }

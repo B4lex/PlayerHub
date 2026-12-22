@@ -243,23 +243,15 @@ namespace HitCapture
                 Flag::kExplodeLimb, Flag::kCrippleLimb, Flag::kDisarm, Flag::kDisableWeapon, Flag::kSneakAttack);
         }
 
-        struct Yardstick
+        // The shared enemy's level for a hit on or by one, otherwise the target player's.
+        std::uint16_t GetHitLevel(const Target& a_target, const Attacker& a_attacker)
         {
-            float value{ 1.0F };
-            Multiplayer::HitBasis basis{ Multiplayer::HitBasis::kReferenceHealth };
-        };
+            return a_attacker.enemy != 0 ? a_attacker.level : a_target.level;
+        }
 
-        Yardstick GetYardstick(const Target& a_target, const Attacker& a_attacker)
+        float GetYardstick(const Target& a_target, const Attacker& a_attacker)
         {
-            if (a_attacker.enemy != 0)
-            {
-                return { DamageScale::GetBaseHit(a_attacker.level), Multiplayer::HitBasis::kAttackerBaseHit };
-            }
-            if (a_target.enemy != 0)
-            {
-                return { (std::max)(a_target.maximumHealth, 1.0F), Multiplayer::HitBasis::kTargetHealth };
-            }
-            return { DamageScale::GetReferenceHealth(a_target.level), Multiplayer::HitBasis::kReferenceHealth };
+            return DamageScale::GetReferenceHealth(GetHitLevel(a_target, a_attacker));
         }
 
         Multiplayer::Hit MakeHit(const Target& a_target, const Attacker& a_attacker, Multiplayer::HitKind a_kind)
@@ -267,8 +259,7 @@ namespace HitCapture
             return Multiplayer::Hit{ .session = a_target.session,
                 .targetEnemy = a_target.enemy,
                 .attackerEnemy = a_attacker.enemy,
-                .kind = a_kind,
-                .basis = GetYardstick(a_target, a_attacker).basis };
+                .kind = a_kind };
         }
 
         // Under s_lock.
@@ -302,7 +293,7 @@ namespace HitCapture
             {
                 physical /= a_hitData.bonusHealthDamageMult;
             }
-            const auto yardstick = GetYardstick(capture->target, capture->attacker).value;
+            const auto yardstick = GetYardstick(capture->target, capture->attacker);
             auto hit = MakeHit(capture->target, capture->attacker,
                 a_projectile                           ? Multiplayer::HitKind::kArrow
                     : a_hitData.flags.any(Flag::kBash) ? Multiplayer::HitKind::kBash
@@ -338,8 +329,9 @@ namespace HitCapture
                 "Captured party hit: target={} targetEnemy={:08X} attackerEnemy={:08X} kind={} share={:.4f} "
                 "damage={:.2f} yardstick={:.1f} level={} flags={:#x} effects={} items={} stagger={:.2f}",
                 static_cast<unsigned long long>(hit.session), hit.targetEnemy, hit.attackerEnemy,
-                Multiplayer::GetHitKindName(hit.kind), hit.physical, physical, yardstick, capture->target.level,
-                hit.flags, Multiplayer::DescribeHitEffects(hit), Multiplayer::DescribeHitItems(hit), hit.stagger);
+                Multiplayer::GetHitKindName(hit.kind), hit.physical, physical, yardstick,
+                GetHitLevel(capture->target, capture->attacker), hit.flags, Multiplayer::DescribeHitEffects(hit),
+                Multiplayer::DescribeHitItems(hit), hit.stagger);
             const std::scoped_lock lock{ s_lock };
             if (s_queue.size() < kMaximumQueuedHits)
             {
@@ -521,7 +513,7 @@ namespace HitCapture
             {
                 return;
             }
-            const auto yardstick = GetYardstick(*target, attacker).value;
+            const auto yardstick = GetYardstick(*target, attacker);
             auto& open = OpenSpellHitFor(*target, attacker, a_kind);
             if (concentration)
             {
@@ -578,7 +570,7 @@ namespace HitCapture
                 if (auto* capture = t_capture; capture && a_weapon)
                 {
                     capture->weaponEffects = {};
-                    CaptureWeaponEffects(*a_weapon, GetYardstick(capture->target, capture->attacker).value, a_target,
+                    CaptureWeaponEffects(*a_weapon, GetYardstick(capture->target, capture->attacker), a_target,
                         a_aggressor, capture->weaponEffects);
                 }
                 _original(a_aggressor, a_weapon, a_leftHand, a_target);
@@ -614,6 +606,24 @@ namespace HitCapture
                 {
                     Measure(*a_hitData, a_projectile);
                 }
+            }
+
+            static inline REL::Relocation<decltype(Thunk)> _original;
+        };
+
+        // The target's kModIncomingDamage perks at the attack damage step (ID 44016 + 0xB4, SE 42844 +
+        // 0xC3) of both populates, before physicalDamage is set. The real target's run in its own
+        // world. An enemy's stand-in keeps the perks of this game's NPC, unlike a player's.
+        struct IncomingDamageHook
+        {
+            static void Thunk(RE::BGSEntryPoint::ENTRY_POINT a_entryPoint, RE::Actor* a_target,
+                RE::Actor* a_aggressor, RE::TESObjectWEAP* a_weapon, float* a_damage)
+            {
+                if (t_capture && !t_capture->measured)
+                {
+                    return;
+                }
+                _original(a_entryPoint, a_target, a_aggressor, a_weapon, a_damage);
             }
 
             static inline REL::Relocation<decltype(Thunk)> _original;
@@ -670,14 +680,19 @@ namespace HitCapture
             reinterpret_cast<std::uintptr_t>(&PopulateHook::Thunk), "party hit populate");
         ProjectilePopulateHook::_original = CodeDetour::WriteCallDetour(actorHit, REL::Relocate(0x1A8, 0x1B7),
             reinterpret_cast<std::uintptr_t>(&ProjectilePopulateHook::Thunk), "party hit projectile populate");
+        IncomingDamageHook::_original = CodeDetour::WriteCallDetour(REL::ID(RELOCATION_ID(42844, 44016)),
+            REL::Relocate(0xC3, 0xB4), reinterpret_cast<std::uintptr_t>(&IncomingDamageHook::Thunk),
+            "party hit incoming damage");
         RecoilRequestHook::_original = CodeDetour::WriteCallDetour(REL::ID(RELOCATION_ID(37633, 38586)),
             REL::Relocate(0xEAD, 0x10D5), reinterpret_cast<std::uintptr_t>(&RecoilRequestHook::Thunk),
             "remote actor recoil request");
         const bool skill = CodeDetour::WriteIndirectCallDetour(actorHit, REL::Relocate(0x2C8, 0x2D2), kUseSkillCall,
             reinterpret_cast<std::uintptr_t>(&AttackerSkillHook::Thunk), "party hit attacker skill");
-        logs::debug("Party hit capture hooks: weaponEffects={} populate={} projectilePopulate={} recoil={} skill={}",
+        logs::debug("Party hit capture hooks: weaponEffects={} populate={} projectilePopulate={} incomingDamage={} "
+                    "recoil={} skill={}",
             WeaponEffectsHook::_original.address() != 0, PopulateHook::_original.address() != 0,
-            ProjectilePopulateHook::_original.address() != 0, RecoilRequestHook::_original.address() != 0, skill);
+            ProjectilePopulateHook::_original.address() != 0, IncomingDamageHook::_original.address() != 0,
+            RecoilRequestHook::_original.address() != 0, skill);
     }
 
     void SetTargets(std::vector<Target> a_targets)

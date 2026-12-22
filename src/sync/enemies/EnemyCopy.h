@@ -87,8 +87,6 @@ namespace EnemyCopy
         float spellRetryElapsed{ 0.0F };
         bool scaled{ false };
         bool scriptsDetached{ false };
-        // The stand-in's own, read once it is ready: the member's hits are measured by it.
-        float maximumHealth{ 0.0F };
         // Counts the leader's enemy's shouts, so a shout the stand-in already played is told from
         // the next one, which may already be released by then.
         std::uint32_t shoutID{ 0 };

@@ -6,8 +6,9 @@ The `[combat]` defaults are placeholders that await a measurement pass. Spell,
 staff, and shout damage ([Spells](#spells)), the stand-in casting the effect
 spells on the victim, and a party member's native spells and shouts on the
 victim with their health cut ([Native spells](#native-spells)), absorb
-effects, the [weapon items](#weapon-items) cast natively on the victim, and
-[heals](#heals) have not run in game.
+effects, the [weapon items](#weapon-items) cast natively on the victim,
+[heals](#heals), and hits on shared enemies measured by the reference health
+without the stand-in's perks have not run in game.
 
 ## Scope
 
@@ -98,18 +99,22 @@ Non-goals:
 ## Units
 
 A hit carries `O`, its damage divided by a measure both worlds compute for the
-same thing; the receiver multiplies by that measure in its own world. The basis
-names the measure:
+same thing; the receiver multiplies by that measure in its own world. The
+measure is always the [reference health](#reference-health), at a level the
+hit's parties decide:
 
-| Basis | Attacker divides by | Receiver multiplies by |
-| --- | --- | --- |
-| `REFERENCE_HEALTH` (player → player) | the reference health at the victim's `Appearance.level` | its own reference health at its own level, then its defense |
-| `TARGET_HEALTH` (member → leader's enemy) | the enemy stand-in's max health in the member's world | the enemy's max health in the leader's world |
-| `ATTACKER_BASE_HIT` (leader's enemy → member) | `DamageScale::GetBaseHit` at the enemy's `EnemyInfo.level`: a tenth of the reference health at that level | the same, then the member's defense |
+- between players, the victim's: its `Appearance.level` in the attacker's
+  world and its own level in its own;
+- on or by a shared enemy, the enemy's `EnemyInfo.level` in both worlds, so a
+  weak enemy's hit stays weak whatever the member's level is.
 
-`O` is measured before the target's armor, resistances, and block, and without
-either side's difficulty multiplier. The attacker's perks, skill, power attack,
-and critical stay in it.
+The target's defense in its own world then applies.
+
+`O` is measured before the target's armor, resistances, incoming damage perks,
+and block, and without either side's difficulty multiplier. The attacker's
+perks, skill, power attack, and critical stay in it. The stand-in's own health,
+gear, and perks do not change it, so an enemy's defense is the leader's alone,
+even where the member's modlist gives the same enemy other stats.
 
 ### Reference health
 
@@ -126,7 +131,10 @@ yardstick is the Nord race's `startingHealth` plus (level − 1) ×
 
 Rejected yardsticks: the player's own max health, since putting level-ups into
 health would lower the damage the player deals; a running average over real
-fights, which is noisy and inflatable by farming weak targets.
+fights, which is noisy and inflatable by farming weak targets; for a hit on a
+shared enemy, the stand-in's own maximum health, which comes from the member's
+version of that enemy, so a hit grew or shrank by the ratio of the two versions'
+health.
 
 ### Curve
 
@@ -166,6 +174,12 @@ projectile, ID 44002) let `HitData::Populate` run, then:
   sink skips that hit's observation and `GraphRecovery` reverts nothing;
 - queue the hit (32 at most) and log `Captured party hit` with the share,
   damage, yardstick, level, and each effect's type, share, and seconds.
+
+Both populates run the attack damage step (ID 44016, SE 42844), which applies
+the target's `kModIncomingDamage` perks before `physicalDamage` is set. A
+detour of that call (+ 0xB4, SE + 0xC3) skips it during a capture, since the
+target's perks run in its own world: an enemy's stand-in is spawned from an NPC
+record of the member's game and keeps its perks.
 
 The detour only reads, writes the `HitData`, and queues, since the projectile
 path may run off the main thread. `DamageSync` drains the queue each pass,
@@ -280,8 +294,7 @@ frame time `DamageSync` advances (`HitCapture::Advance`). Concentration damage
 collects in the stand-in's open spell hit with 0 seconds, which is due
 `kSpellBatchSeconds` (0.5 s) after it opened.
 
-A due spell hit joins the queue with kind `SPELL`, basis `REFERENCE_HEALTH`, and
-effects only (`Captured party spell hit`, with the target and effects); one
+A due spell hit joins the queue with kind `SPELL` and effects only (`Captured party spell hit`, with the target and effects); one
 whose every effect quantizes to 0 is dropped, since the server refuses a spell
 hit without an effect.
 
@@ -656,29 +669,29 @@ enemies ([Shared enemies](shared-enemies.md#hits)); friendly fire governs
 neither (`DamageSync`'s `MayLand`):
 
 - **Member's capture:** `EnemyMirror::AppendHitTargets` adds each ready,
-  living enemy stand-in to `HitCapture`'s targets with its `enemy` ID and the
-  maximum health read once it is ready, as a damage target and Precision
-  hittable. A melee hit, arrow, or spell effect on it is measured by that
-  maximum (`TARGET_HEALTH`) and sent with `target_enemy_id` and `session_id`
+  living enemy stand-in to `HitCapture`'s targets with its `enemy` ID and its
+  `EnemyInfo.level`, as a damage target and Precision hittable. A melee hit,
+  arrow, or spell effect on it is measured as one on a member, by the reference
+  health at that level, and sent with `target_enemy_id` and `session_id`
   0, unless the leader's game is paused. The attacker skill hook keeps the
   weapon XP of such a hit.
 - **Leader's capture:** `EnemyPublisher` names its shared enemies to
-  `HitCapture::SetAttackers` with their levels. `HitCapture::Begin` takes a
-  melee hit or arrow from one of them on any party member's stand-in, and the
-  magic firewall a spell effect from one (`FindCapturedCaster`), measured by
-  `DamageScale::GetBaseHit` at the enemy's level (`ATTACKER_BASE_HIT`), sent
-  with `attacker_enemy_id` and the member's session. While it shares, every
-  party member's stand-in is Precision hittable, and `OnPreHit` passes a shared
-  enemy's hit on it.
+  `HitCapture::SetAttackers`. `HitCapture::Begin` takes a melee hit or arrow
+  from one of them on any party member's stand-in, and the magic firewall a
+  spell effect from one (`FindCapturedCaster`), measured by the reference
+  health at the enemy's level and sent with `attacker_enemy_id` and the
+  member's session. While it shares, every party member's stand-in is Precision
+  hittable, and `OnPreHit` passes a shared enemy's hit on it.
 - **Application on the member:** `HitApplication::Apply` with the enemy's
-  stand-in as aggressor and the base hit at its level as the yardstick, as a
-  member's hit otherwise.
+  stand-in as aggressor and the enemy's level, as a member's hit otherwise.
 - **Application on the leader:** `HitApplication::ApplyToEnemy` runs the same
   native actor hit on the enemy with the member's stand-in as aggressor,
-  measured by the enemy's maximum health (`ActorHealth::ReadMaximum`); the
-  enemy's own block decides, and its effects and weapon items are cast on it
-  as on the player. `PartySpellHealth` cuts a remote effect's health loss on a
+  measured by the leader's reference health at the level it published
+  (`EnemyPublisher::FindEnemy`); the enemy's own armor, perks, resistances,
+  and block decide, and the hit's effects and weapon items are cast on it as
+  on the player. `PartySpellHealth` cuts a remote effect's health loss on a
   shared enemy as on the player, since the hit's effects carry it.
+- The [curve](#curve) does not run on hits on or by a shared enemy.
 - A member's native spell never harms a shared enemy in the leader's world
   (`GameplayPolicy::MayReach`), and an enemy stand-in's spells never affect the
   member's world. Its shouts act on the member natively, as a party member's
@@ -703,8 +716,8 @@ neither (`DamageSync`'s `MayLand`):
 4. Whether stand-ins collect arrows in their inventory.
 5. What a poise or stagger combat mod acting on `TESHitEvent` or the hit path
    does to the stand-in on a party hit; damage stays guarded.
-6. The stand-in's runtime base has no perks, so its `kModIncomingDamage` does
-   not enter the attacker's measure.
+6. Skipping the `kModIncomingDamage` call in ID 44016 during a capture changes
+   nothing but the measured damage.
 7. The bandit templates' runtime levels and health, in vanilla and an overhaul.
 8. ID 44673's second argument (SE 43467) is the hit actor whose recoil it
    requests, and its return value is unused at that call.
@@ -801,8 +814,8 @@ neither (`DamageSync`'s `MayLand`):
    a ghost for that time, also to peers that show spell effects. Outside a
    party the player dies as in vanilla.
 7. The server drops a hit between non-members, one other than a heal with
-   friendly fire off, across spaces, beyond reach, over the rate, with
-   another basis, or with a stale sequence, and counts each reason; it
+   friendly fire off, across spaces, beyond reach, over the rate, or
+   with a stale sequence, and counts each reason; it
    refuses a `SPELL` or `HEAL` hit with physical damage, flags, stagger, or a
    weapon, or without an effect, and a `HEAL` with an effect other than
    `HEALTH`.

@@ -1091,8 +1091,7 @@ namespace EnemyMirror
         for (const auto& [id, enemy] : s_enemies)
         {
             const auto& actor = enemy.copy.actor;
-            if (!actor || !actor->ready || actor->dead || EnemyCopy::IsConcealed(enemy.copy)
-                || enemy.copy.maximumHealth <= 0.0F)
+            if (!actor || !actor->ready || actor->dead || EnemyCopy::IsConcealed(enemy.copy))
             {
                 continue;
             }
@@ -1100,8 +1099,7 @@ namespace EnemyMirror
             a_targets.push_back(HitCapture::Target{ .actorHandle = actor->handle.native_handle(),
                 .level = enemy.info.level,
                 .damage = true,
-                .enemy = id,
-                .maximumHealth = enemy.copy.maximumHealth });
+                .enemy = id });
         }
     }
 

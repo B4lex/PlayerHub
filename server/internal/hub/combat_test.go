@@ -20,8 +20,7 @@ func partySettings(friendlyFire bool) *pb.ClientMessage {
 
 func hitMessage(sequence uint32, target uint64, kind pb.HitKind, physical uint32) *pb.ClientMessage {
 	return &pb.ClientMessage{Message: &pb.ClientMessage_Hit{Hit: &pb.Hit{Sequence: sequence,
-		SessionId: target, Kind: kind, Basis: pb.HitBasis_HIT_BASIS_REFERENCE_HEALTH,
-		Physical: physical}}}
+		SessionId: target, Kind: kind, Physical: physical}}}
 }
 
 func melee(sequence uint32, target uint64, physical uint32) *pb.ClientMessage {
@@ -158,19 +157,15 @@ func TestHitsThatMayNotLand(t *testing.T) {
 	outsider := f.connectAs("Aela")
 	f.placeAt(outsider, 1, 50)
 	f.drain(outsider)
-	other := hitMessage(3, 2, pb.HitKind_HIT_KIND_MELEE, 100)
-	other.GetHit().Basis = pb.HitBasis_HIT_BASIS_TARGET_HEALTH
 	f.send(p[0], melee(1, 2, 100))
 	f.send(p[0], melee(1, 2, 100))
-	f.send(p[0], other)
 	f.send(p[0], melee(4, 99, 100))
 	f.send(p[0], melee(5, 1, 100))
 	f.send(p[0], melee(6, 3, 100))
 	f.send(outsider, melee(1, 1, 100))
 	expect(t, f.received(p[1]), "roster +3 Aela", "enter 3 state 1", "hit 1 from 1 melee 100")
 	expect(t, f.received(p[0]), "roster +3 Aela", "enter 3 state 1")
-	expect(t, *rejected, HitStaleSequence, HitUnsupportedBasis, HitUnknownTarget, HitSelf, HitNotInParty,
-		HitNotInParty)
+	expect(t, *rejected, HitStaleSequence, HitUnknownTarget, HitSelf, HitNotInParty, HitNotInParty)
 }
 
 func TestHitNeedsFriendlyFireOn(t *testing.T) {

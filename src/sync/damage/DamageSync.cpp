@@ -1,6 +1,5 @@
 #include "sync/damage/DamageSync.h"
 #include "actor/ActorHealth.h"
-#include "actor/DamageScale.h"
 #include "actor/HitApplication.h"
 #include "actor/HitCapture.h"
 #include "actor/PrecisionIsolation.h"
@@ -16,6 +15,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -96,7 +96,7 @@ namespace DamageSync
             const auto same = [](const HitCapture::Target& a_left, const HitCapture::Target& a_right) {
                 return a_left.actorHandle == a_right.actorHandle && a_left.session == a_right.session
                     && a_left.level == a_right.level && a_left.damage == a_right.damage
-                    && a_left.enemy == a_right.enemy && a_left.maximumHealth == a_right.maximumHealth;
+                    && a_left.enemy == a_right.enemy;
             };
             if (!std::ranges::equal(s_nextTargets, s_targets, same) || sharing != s_sharingHittable)
             {
@@ -247,25 +247,24 @@ namespace DamageSync
                     a_hit.attackerEnemy, a_inParty);
                 return;
             }
-            HitApplication::Apply(
-                a_player, *attacker->standIn, a_hit, a_hitTime, DamageScale::GetBaseHit(attacker->level));
+            HitApplication::Apply(a_player, *attacker->standIn, a_hit, a_hitTime, attacker->level);
         }
 
         // A member's hit on one of the local leader's shared enemies.
         void ApplyHitOnEnemy(
             Peers& a_peers, const Multiplayer::PartyState& a_party, const Multiplayer::Hit& a_hit, bool a_inParty)
         {
-            const auto enemy = a_inParty ? EnemyPublisher::FindEnemy(a_hit.targetEnemy) : RE::NiPointer<RE::Actor>{};
+            const auto enemy = a_inParty ? EnemyPublisher::FindEnemy(a_hit.targetEnemy) : std::nullopt;
             const auto* member = a_party.FindMember(a_hit.session);
             auto* standIn = member ? FindStandIn(a_peers, member->player.playerID) : nullptr;
             if (!enemy || !standIn)
             {
                 logs::debug("Dropped member hit {} on enemy {:08X} from {}: enemy={} standIn={}", a_hit.sequence,
-                    a_hit.targetEnemy, static_cast<unsigned long long>(a_hit.session), enemy != nullptr,
+                    a_hit.targetEnemy, static_cast<unsigned long long>(a_hit.session), enemy.has_value(),
                     standIn != nullptr);
                 return;
             }
-            HitApplication::ApplyToEnemy(*enemy, *standIn, a_hit);
+            HitApplication::ApplyToEnemy(*enemy->actor, enemy->level, *standIn, a_hit);
         }
 
         void ApplyReceived(Peers& a_peers, RE::PlayerCharacter& a_player, const Multiplayer::PartyState& a_party,
@@ -304,8 +303,7 @@ namespace DamageSync
                         standIn != nullptr);
                     continue;
                 }
-                HitApplication::Apply(
-                    a_player, *standIn, hit, hitTime, DamageScale::GetReferenceHealth(a_player.GetLevel()));
+                HitApplication::Apply(a_player, *standIn, hit, hitTime, a_player.GetLevel());
             }
             s_received.clear();
         }
