@@ -15,7 +15,12 @@ const (
 	MaximumEnemyHealth          = 1000
 	MinimumEnemyScale           = 0.01
 	MaximumEnemyScale           = 10
-	knownEnemyFlags             = uint32(pb.EnemyFlag_ENEMY_FLAG_GHOST)<<1 - 1
+	// A flying enemy's fly and wing states follow the EnemyFlag bits.
+	EnemyFlyStateShift  = 16
+	enemyFlyStateMask   = 0x7 << EnemyFlyStateShift
+	EnemyWingStateShift = 19
+	enemyWingStateMask  = 0x3 << EnemyWingStateShift
+	knownEnemyFlags     = uint32(pb.EnemyFlag_ENEMY_FLAG_GHOST)<<1 - 1 | enemyFlyStateMask | enemyWingStateMask
 )
 
 var ErrEnemy = errors.New("invalid enemy message")
@@ -55,7 +60,8 @@ func EnemyStates(s *pb.EnemyStates) bool {
 	seen := make(map[uint32]struct{}, len(s.GetEnemies()))
 	for _, e := range s.GetEnemies() {
 		if _, repeated := seen[e.GetId()]; repeated || e.GetId() == 0 || e.GetHeading() > MaximumHeading ||
-			e.GetHealth() > MaximumEnemyHealth || !enemyFlags(e.GetFlags()) ||
+			e.GetHealth() > MaximumEnemyHealth || !enemyFlags(e.GetFlags()) || !enemyFlight(e.GetFlags()) ||
+			e.GetPitch() > MaximumPitch || e.GetPitch() < -MaximumPitch ||
 			(e.GetFlags()&uint32(pb.EnemyFlag_ENEMY_FLAG_SHOUTING) != 0) != (e.Shout != nil) || !optionalFormRef(e.Shout) {
 			return false
 		}
@@ -80,6 +86,14 @@ func enemyFlags(flags uint32) bool {
 		requires(pb.EnemyFlag_ENEMY_FLAG_SHOUT_THREE_WORDS, pb.EnemyFlag_ENEMY_FLAG_SHOUTING) &&
 		requires(pb.EnemyFlag_ENEMY_FLAG_SHOUT_FAILED, pb.EnemyFlag_ENEMY_FLAG_SHOUT_RELEASED) &&
 		flags&words != words
+}
+
+// enemyFlight reports whether the fly state is within FlyState and a wing state comes only with
+// cruising or an action in flight.
+func enemyFlight(flags uint32) bool {
+	fly := flags & enemyFlyStateMask >> EnemyFlyStateShift
+	return fly <= MaximumFlyState && (flags&enemyWingStateMask == 0 ||
+		fly == uint32(pb.FlyState_FLY_STATE_CRUISING) || fly == uint32(pb.FlyState_FLY_STATE_ACTION))
 }
 
 // EnemyActions checks a batch of graph events: each enemy at most once, with at least one event.

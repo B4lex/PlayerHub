@@ -2,6 +2,7 @@
 
 #include "protocol/EffectState.h"
 #include "protocol/EquipmentState.h"
+#include "protocol/FlyState.h"
 #include "protocol/FormReference.h"
 #include "protocol/Session.h"
 
@@ -50,7 +51,35 @@ namespace Multiplayer
         inline constexpr std::uint32_t kInFurniture = 1U << 14;
         // Swings and projectiles pass through it (Actor::IsGhost).
         inline constexpr std::uint32_t kGhost = 1U << 15;
-        inline constexpr std::uint32_t kKnown = (1U << 16) - 1;
+        // A flying race's fly state, and its wing state while it cruises or acts in flight.
+        inline constexpr std::uint32_t kFlyStateShift = 16;
+        inline constexpr std::uint32_t kFlyStateMask = 0x7U << kFlyStateShift;
+        inline constexpr std::uint32_t kWingStateShift = 19;
+        inline constexpr std::uint32_t kWingStateMask = 0x3U << kWingStateShift;
+        inline constexpr std::uint32_t kKnown = (1U << 21) - 1;
+
+        [[nodiscard]] constexpr std::uint32_t MakeFlight(FlyState a_flyState, WingState a_wingState) noexcept
+        {
+            return static_cast<std::uint32_t>(a_flyState) << kFlyStateShift
+                | static_cast<std::uint32_t>(a_wingState) << kWingStateShift;
+        }
+
+        [[nodiscard]] constexpr FlyState GetFlyState(std::uint32_t a_flags) noexcept
+        {
+            return static_cast<FlyState>((a_flags & kFlyStateMask) >> kFlyStateShift);
+        }
+
+        [[nodiscard]] constexpr WingState GetWingState(std::uint32_t a_flags) noexcept
+        {
+            return static_cast<WingState>((a_flags & kWingStateMask) >> kWingStateShift);
+        }
+
+        [[nodiscard]] constexpr bool IsValidFlight(std::uint32_t a_flags) noexcept
+        {
+            const auto flyState = GetFlyState(a_flags);
+            return flyState <= kMaximumFlyState
+                && ((a_flags & kWingStateMask) == 0 || flyState == FlyState::kCruising || flyState == FlyState::kAction);
+        }
 
         [[nodiscard]] constexpr bool IsValid(std::uint32_t a_flags) noexcept
         {
@@ -61,7 +90,7 @@ namespace Multiplayer
             return (a_flags & ~kKnown) == 0 && needs(kCastReleasedLeft, kCastingLeft)
                 && needs(kCastReleasedRight, kCastingRight) && needs(kDualCasting, kCastingLeft)
                 && needs(kShoutReleased, kShouting) && needs(kWords, kShouting) && needs(kShoutFailed, kShoutReleased)
-                && (a_flags & kWords) != kWords;
+                && (a_flags & kWords) != kWords && IsValidFlight(a_flags);
         }
 
         // The words of a shout, 1 to 3 while shouting, else 0.
@@ -88,7 +117,9 @@ namespace Multiplayer
         static_assert(!IsValid(kShouting | kShoutFailed));
         static_assert(!IsValid(kShouting | kShoutTwoWords | kShoutThreeWords));
         static_assert(IsValid(kInFurniture | kGhost));
-        static_assert(!IsValid(1U << 16));
+        static_assert(!IsValid(1U << 21) && !IsValid(kFlyStateMask));
+        static_assert(IsValid(MakeFlight(FlyState::kAction, WingState::kFeathering)));
+        static_assert(!IsValid(MakeFlight(FlyState::kHovering, WingState::kFlapping)));
         static_assert(GetShoutWords(kShouting | MakeShoutWords(2)) == 2 && GetShoutWords(MakeShoutWords(3)) == 0);
     }
 
@@ -111,6 +142,8 @@ namespace Multiplayer
         std::vector<ActiveEffect> effects;
         // The placed furniture it sits or lies in; empty for none, from its stand-up or wake on.
         FormReference furniture;
+        // Its race flies: a dragon.
+        bool flies{ false };
     };
 
     struct EnemyRemove
@@ -132,6 +165,8 @@ namespace Multiplayer
         std::uint32_t flags{ 0 };
         // The shout it shouts; set exactly with EnemyFlags::kShouting.
         FormReference shout;
+        // A flying race's data.angle.x: its body's pitch in flight, its aim on the ground.
+        float pitch{ 0.0F };
     };
 
     // The states of the enemies due since the previous batch.

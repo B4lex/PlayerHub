@@ -61,6 +61,10 @@ namespace ActorFurniture
     // own choice. False when it is not seated or the graph refuses the event.
     bool StartExitWithEvent(RE::Actor& a_actor, RemoteActor& a_remote, const RE::BSFixedString& a_event);
 
+    // Game thread: a dragon's perch poses set the sitting state without a furniture request, and one
+    // that has left its perch sits no more.
+    void EndPerchPose(RE::Actor& a_actor);
+
     [[nodiscard]] bool OccupiesLocalFurniture(RE::Actor& a_actor);
 
     // Game thread: a local actor taken out of its furniture with the engine's instant exit, whose

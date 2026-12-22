@@ -30,6 +30,21 @@ namespace AnimationEvents
 
     static_assert(IsCombatStanceEvent("CombatStanceStart"));
     static_assert(!IsCombatStanceEvent("spitStanceStart"));
+
+    // Flight requests, the events of Skyrim.esm's dragon flight idles (FlyStartTakeOff,
+    // FlyStartCruise, HoverStart, FlyStopDefault, and their variants).
+    constexpr bool IsFlightEvent(std::string_view a_eventName) noexcept
+    {
+        using ASCIICase::StartsWith;
+        return StartsWith(a_eventName, "TakeOff") || StartsWith(a_eventName, "FlyStart")
+            || StartsWith(a_eventName, "FlyStop") || StartsWith(a_eventName, "HoverStart")
+            || StartsWith(a_eventName, "HoverStop") || ASCIICase::Equals(a_eventName, "HoverToCruise");
+    }
+
+    static_assert(IsFlightEvent("FlyStopDefault"));
+    static_assert(IsFlightEvent("takeOff_Vertical"));
+    static_assert(!IsFlightEvent("FlightCruising"));
+
     constexpr bool IsWeaponTransitionEndEvent(std::string_view a_eventName, bool a_weaponDrawn) noexcept
     {
         // Spell hands draw and sheathe through the magic equip branch instead.

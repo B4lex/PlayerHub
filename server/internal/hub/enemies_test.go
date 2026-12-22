@@ -144,14 +144,14 @@ func TestSharingOffAtZeroDistance(t *testing.T) {
 func TestTheLeaderTurnsEnemySharingOnAndOff(t *testing.T) {
 	f, p, _ := enemyParty(t, DefaultEnemies(), 0, 100)
 	f.send(p[0], sharingEnemies(false))
-	expect(t, f.received(p[1]), "party 1 leader 1 1:1 2:2 ff-off")
+	expect(t, f.received(p[1]), "party 1 leader 1 1:1 2:2 ff-off enemies-off")
 	f.hub.UpdateInterest()
 	expect(t, f.enemyLines(p[0]))
 	f.drain(p[1])
 	f.reject(p[1], sharingEnemies(true), ErrNotPartyLeader)
 	f.send(p[0], sharingEnemies(true))
 	expect(t, f.enemyLines(p[0]), "enemy audience 1")
-	expect(t, f.received(p[1]), "party 1 leader 1 1:1 2:2 ff-off enemies-on", "enemy scope 1 epoch 1")
+	expect(t, f.received(p[1]), "party 1 leader 1 1:1 2:2 ff-off", "enemy scope 1 epoch 1")
 	f.send(p[0], enemyInfo(1, 0x100))
 	f.drain(p...)
 	f.send(p[0], sharingEnemies(false))
@@ -163,7 +163,7 @@ func TestTheLeaderTurnsEnemySharingOnAndOff(t *testing.T) {
 	expect(t, f.enemyLines(p[1]), "enemy scope 1 epoch 2")
 }
 
-func TestANewPartyDoesNotShareEnemies(t *testing.T) {
+func TestANewPartySharesEnemies(t *testing.T) {
 	c := clock.NewFake()
 	f := &fixture{t: t, clock: c, boxes: make(map[uint32]*delivery.Outbox),
 		hub: New(Options{Clock: c, Enemies: DefaultEnemies()})}
@@ -172,8 +172,8 @@ func TestANewPartyDoesNotShareEnemies(t *testing.T) {
 	f.placeAt(p[0], 1, 0)
 	f.placeAt(p[1], 1, 100)
 	f.hub.UpdateInterest()
-	expect(t, f.enemyLines(p[0]))
-	expect(t, f.enemyLines(p[1]))
+	expect(t, f.enemyLines(p[0]), "enemy audience 1")
+	expect(t, f.enemyLines(p[1]), "enemy scope 1 epoch 1")
 }
 
 func TestAnInteriorSharesAtAnyDistance(t *testing.T) {
@@ -358,6 +358,28 @@ func TestMemberHitOnAnEnemyReachesTheLeader(t *testing.T) {
 	f.send(p[1], enemyTargetHit(4, 0x100, 500))
 	expect(t, f.enemyLines(p[0]))
 	expect(t, *rejected, HitEnemyUnplaced, HitUnknownTarget, HitOutOfReach)
+}
+
+func TestAFlyingEnemyReachesFartherBothWays(t *testing.T) {
+	f, p, rejected := enemyParty(t, DefaultEnemies(), 0, 100)
+	f.hub.UpdateInterest()
+	dragon := enemyInfo(1, 0x100)
+	dragon.GetEnemyInfo().Flies = true
+	f.send(p[0], dragon)
+	f.send(p[0], enemyInfo(1, 0x200))
+	// Melee reach is 400 plus 200 of checkpoint slack, and a flying enemy adds 600.
+	f.send(p[0], enemyStatesAt(1, 1, 1200, 0x100, 0x200))
+	f.drain(p...)
+	f.send(p[1], enemyTargetHit(1, 0x100, 500))
+	f.send(p[1], enemyTargetHit(2, 0x200, 500))
+	expect(t, f.enemyLines(p[0]), "hit 1 from 2 melee 500 on enemy 100")
+	f.send(p[0], enemyAttackerHit(1, 2, 0x100, 300))
+	f.send(p[0], enemyAttackerHit(2, 2, 0x200, 300))
+	expect(t, f.enemyLines(p[1]), "hit 1 from 1 melee 300 by enemy 100")
+	f.send(p[0], enemyStatesAt(1, 2, 1400, 0x100))
+	f.send(p[1], enemyTargetHit(3, 0x100, 500))
+	expect(t, f.enemyLines(p[0]))
+	expect(t, *rejected, HitOutOfReach, HitOutOfReach, HitOutOfReach)
 }
 
 func TestMemberOutsideTheScopeCannotHitEnemies(t *testing.T) {

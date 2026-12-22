@@ -110,7 +110,9 @@ typedef enum _playerhub_v1_EnemyFlag {
     playerhub_v1_EnemyFlag_ENEMY_FLAG_SHOUT_FAILED = 8192,
     /* In furniture until its exit ends, while EnemyInfo.furniture is already unset. */
     playerhub_v1_EnemyFlag_ENEMY_FLAG_IN_FURNITURE = 16384,
-    /* Swings and projectiles pass through it, as through one a script made a ghost. */
+    /* Swings and projectiles pass through it, as through one a script made a ghost.
+ Bits 16-18 carry a flying race's FlyState, and bits 19-20 its WingState, nonzero only while it
+ cruises or acts in flight. */
     playerhub_v1_EnemyFlag_ENEMY_FLAG_GHOST = 32768
 } playerhub_v1_EnemyFlag;
 
@@ -435,6 +437,8 @@ typedef struct _playerhub_v1_EnemyInfo {
  or wake on, and for furniture created at run time. */
     bool has_furniture;
     playerhub_v1_FormRef furniture;
+    /* Its race flies: a dragon. */
+    bool flies;
 } playerhub_v1_EnemyInfo;
 
 /* From the leader: the enemy is no longer shared. Relayed like EnemyInfo. */
@@ -457,6 +461,9 @@ typedef struct _playerhub_v1_EnemyState {
     /* The shout it shouts; set exactly with ENEMY_FLAG_SHOUTING. */
     bool has_shout;
     playerhub_v1_FormRef shout;
+    /* A flying race's data.angle.x, as Checkpoint.look_pitch: its body's pitch in flight, its aim on
+ the ground. 0 for any other race. */
+    int32_t pitch;
 } playerhub_v1_EnemyState;
 
 /* From the leader: the states of the enemies due since the previous batch. Relayed latest-wins. */
@@ -964,9 +971,9 @@ extern "C" {
 #define playerhub_v1_HitItem_init_default        {0, false, playerhub_v1_FormRef_init_default, 0, {playerhub_v1_ItemEffect_init_default, playerhub_v1_ItemEffect_init_default, playerhub_v1_ItemEffect_init_default, playerhub_v1_ItemEffect_init_default, playerhub_v1_ItemEffect_init_default, playerhub_v1_ItemEffect_init_default, playerhub_v1_ItemEffect_init_default, playerhub_v1_ItemEffect_init_default}}
 #define playerhub_v1_Hit_init_default            {0, 0, 0, _playerhub_v1_HitKind_MIN, 0, 0, 0, {playerhub_v1_HitEffect_init_default, playerhub_v1_HitEffect_init_default, playerhub_v1_HitEffect_init_default, playerhub_v1_HitEffect_init_default}, 0, false, playerhub_v1_FormRef_init_default, 0, 0, 0, {playerhub_v1_HitItem_init_default, playerhub_v1_HitItem_init_default}, 0}
 #define playerhub_v1_ObjectDestruction_init_default {0, false, playerhub_v1_FormRef_init_default, 0}
-#define playerhub_v1_EnemyInfo_init_default      {0, 0, false, playerhub_v1_FormRef_init_default, false, playerhub_v1_FormRef_init_default, false, playerhub_v1_FormRef_init_default, 0, 0, 0, false, playerhub_v1_Equipment_init_default, 0, {playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default}, false, playerhub_v1_FormRef_init_default}
+#define playerhub_v1_EnemyInfo_init_default      {0, 0, false, playerhub_v1_FormRef_init_default, false, playerhub_v1_FormRef_init_default, false, playerhub_v1_FormRef_init_default, 0, 0, 0, false, playerhub_v1_Equipment_init_default, 0, {playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default}, false, playerhub_v1_FormRef_init_default, 0}
 #define playerhub_v1_EnemyRemove_init_default    {0, 0}
-#define playerhub_v1_EnemyState_init_default     {0, 0, 0, 0, 0, 0, 0, false, playerhub_v1_FormRef_init_default}
+#define playerhub_v1_EnemyState_init_default     {0, 0, 0, 0, 0, 0, 0, false, playerhub_v1_FormRef_init_default, 0}
 #define playerhub_v1_EnemyStates_init_default    {0, 0, 0, 0, {playerhub_v1_EnemyState_init_default, playerhub_v1_EnemyState_init_default, playerhub_v1_EnemyState_init_default, playerhub_v1_EnemyState_init_default, playerhub_v1_EnemyState_init_default, playerhub_v1_EnemyState_init_default, playerhub_v1_EnemyState_init_default, playerhub_v1_EnemyState_init_default, playerhub_v1_EnemyState_init_default, playerhub_v1_EnemyState_init_default, playerhub_v1_EnemyState_init_default, playerhub_v1_EnemyState_init_default, playerhub_v1_EnemyState_init_default, playerhub_v1_EnemyState_init_default, playerhub_v1_EnemyState_init_default, playerhub_v1_EnemyState_init_default, playerhub_v1_EnemyState_init_default, playerhub_v1_EnemyState_init_default, playerhub_v1_EnemyState_init_default, playerhub_v1_EnemyState_init_default, playerhub_v1_EnemyState_init_default, playerhub_v1_EnemyState_init_default, playerhub_v1_EnemyState_init_default, playerhub_v1_EnemyState_init_default, playerhub_v1_EnemyState_init_default, playerhub_v1_EnemyState_init_default, playerhub_v1_EnemyState_init_default, playerhub_v1_EnemyState_init_default, playerhub_v1_EnemyState_init_default, playerhub_v1_EnemyState_init_default, playerhub_v1_EnemyState_init_default, playerhub_v1_EnemyState_init_default, playerhub_v1_EnemyState_init_default, playerhub_v1_EnemyState_init_default, playerhub_v1_EnemyState_init_default, playerhub_v1_EnemyState_init_default, playerhub_v1_EnemyState_init_default, playerhub_v1_EnemyState_init_default, playerhub_v1_EnemyState_init_default, playerhub_v1_EnemyState_init_default, playerhub_v1_EnemyState_init_default, playerhub_v1_EnemyState_init_default, playerhub_v1_EnemyState_init_default, playerhub_v1_EnemyState_init_default, playerhub_v1_EnemyState_init_default, playerhub_v1_EnemyState_init_default, playerhub_v1_EnemyState_init_default, playerhub_v1_EnemyState_init_default, playerhub_v1_EnemyState_init_default, playerhub_v1_EnemyState_init_default, playerhub_v1_EnemyState_init_default, playerhub_v1_EnemyState_init_default, playerhub_v1_EnemyState_init_default, playerhub_v1_EnemyState_init_default, playerhub_v1_EnemyState_init_default, playerhub_v1_EnemyState_init_default, playerhub_v1_EnemyState_init_default, playerhub_v1_EnemyState_init_default, playerhub_v1_EnemyState_init_default, playerhub_v1_EnemyState_init_default, playerhub_v1_EnemyState_init_default, playerhub_v1_EnemyState_init_default, playerhub_v1_EnemyState_init_default, playerhub_v1_EnemyState_init_default}}
 #define playerhub_v1_EnemyGraphEvents_init_default {0, 0, {"", "", "", "", "", "", "", "", "", "", "", "", "", "", "", ""}}
 #define playerhub_v1_EnemyActions_init_default   {0, 0, {{NULL}, NULL}}
@@ -1031,9 +1038,9 @@ extern "C" {
 #define playerhub_v1_HitItem_init_zero           {0, false, playerhub_v1_FormRef_init_zero, 0, {playerhub_v1_ItemEffect_init_zero, playerhub_v1_ItemEffect_init_zero, playerhub_v1_ItemEffect_init_zero, playerhub_v1_ItemEffect_init_zero, playerhub_v1_ItemEffect_init_zero, playerhub_v1_ItemEffect_init_zero, playerhub_v1_ItemEffect_init_zero, playerhub_v1_ItemEffect_init_zero}}
 #define playerhub_v1_Hit_init_zero               {0, 0, 0, _playerhub_v1_HitKind_MIN, 0, 0, 0, {playerhub_v1_HitEffect_init_zero, playerhub_v1_HitEffect_init_zero, playerhub_v1_HitEffect_init_zero, playerhub_v1_HitEffect_init_zero}, 0, false, playerhub_v1_FormRef_init_zero, 0, 0, 0, {playerhub_v1_HitItem_init_zero, playerhub_v1_HitItem_init_zero}, 0}
 #define playerhub_v1_ObjectDestruction_init_zero {0, false, playerhub_v1_FormRef_init_zero, 0}
-#define playerhub_v1_EnemyInfo_init_zero         {0, 0, false, playerhub_v1_FormRef_init_zero, false, playerhub_v1_FormRef_init_zero, false, playerhub_v1_FormRef_init_zero, 0, 0, 0, false, playerhub_v1_Equipment_init_zero, 0, {playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero}, false, playerhub_v1_FormRef_init_zero}
+#define playerhub_v1_EnemyInfo_init_zero         {0, 0, false, playerhub_v1_FormRef_init_zero, false, playerhub_v1_FormRef_init_zero, false, playerhub_v1_FormRef_init_zero, 0, 0, 0, false, playerhub_v1_Equipment_init_zero, 0, {playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero, playerhub_v1_ActiveEffect_init_zero}, false, playerhub_v1_FormRef_init_zero, 0}
 #define playerhub_v1_EnemyRemove_init_zero       {0, 0}
-#define playerhub_v1_EnemyState_init_zero        {0, 0, 0, 0, 0, 0, 0, false, playerhub_v1_FormRef_init_zero}
+#define playerhub_v1_EnemyState_init_zero        {0, 0, 0, 0, 0, 0, 0, false, playerhub_v1_FormRef_init_zero, 0}
 #define playerhub_v1_EnemyStates_init_zero       {0, 0, 0, 0, {playerhub_v1_EnemyState_init_zero, playerhub_v1_EnemyState_init_zero, playerhub_v1_EnemyState_init_zero, playerhub_v1_EnemyState_init_zero, playerhub_v1_EnemyState_init_zero, playerhub_v1_EnemyState_init_zero, playerhub_v1_EnemyState_init_zero, playerhub_v1_EnemyState_init_zero, playerhub_v1_EnemyState_init_zero, playerhub_v1_EnemyState_init_zero, playerhub_v1_EnemyState_init_zero, playerhub_v1_EnemyState_init_zero, playerhub_v1_EnemyState_init_zero, playerhub_v1_EnemyState_init_zero, playerhub_v1_EnemyState_init_zero, playerhub_v1_EnemyState_init_zero, playerhub_v1_EnemyState_init_zero, playerhub_v1_EnemyState_init_zero, playerhub_v1_EnemyState_init_zero, playerhub_v1_EnemyState_init_zero, playerhub_v1_EnemyState_init_zero, playerhub_v1_EnemyState_init_zero, playerhub_v1_EnemyState_init_zero, playerhub_v1_EnemyState_init_zero, playerhub_v1_EnemyState_init_zero, playerhub_v1_EnemyState_init_zero, playerhub_v1_EnemyState_init_zero, playerhub_v1_EnemyState_init_zero, playerhub_v1_EnemyState_init_zero, playerhub_v1_EnemyState_init_zero, playerhub_v1_EnemyState_init_zero, playerhub_v1_EnemyState_init_zero, playerhub_v1_EnemyState_init_zero, playerhub_v1_EnemyState_init_zero, playerhub_v1_EnemyState_init_zero, playerhub_v1_EnemyState_init_zero, playerhub_v1_EnemyState_init_zero, playerhub_v1_EnemyState_init_zero, playerhub_v1_EnemyState_init_zero, playerhub_v1_EnemyState_init_zero, playerhub_v1_EnemyState_init_zero, playerhub_v1_EnemyState_init_zero, playerhub_v1_EnemyState_init_zero, playerhub_v1_EnemyState_init_zero, playerhub_v1_EnemyState_init_zero, playerhub_v1_EnemyState_init_zero, playerhub_v1_EnemyState_init_zero, playerhub_v1_EnemyState_init_zero, playerhub_v1_EnemyState_init_zero, playerhub_v1_EnemyState_init_zero, playerhub_v1_EnemyState_init_zero, playerhub_v1_EnemyState_init_zero, playerhub_v1_EnemyState_init_zero, playerhub_v1_EnemyState_init_zero, playerhub_v1_EnemyState_init_zero, playerhub_v1_EnemyState_init_zero, playerhub_v1_EnemyState_init_zero, playerhub_v1_EnemyState_init_zero, playerhub_v1_EnemyState_init_zero, playerhub_v1_EnemyState_init_zero, playerhub_v1_EnemyState_init_zero, playerhub_v1_EnemyState_init_zero, playerhub_v1_EnemyState_init_zero, playerhub_v1_EnemyState_init_zero}}
 #define playerhub_v1_EnemyGraphEvents_init_zero  {0, 0, {"", "", "", "", "", "", "", "", "", "", "", "", "", "", "", ""}}
 #define playerhub_v1_EnemyActions_init_zero      {0, 0, {{NULL}, NULL}}
@@ -1171,6 +1178,7 @@ extern "C" {
 #define playerhub_v1_EnemyInfo_equipment_tag     9
 #define playerhub_v1_EnemyInfo_effects_tag       10
 #define playerhub_v1_EnemyInfo_furniture_tag     11
+#define playerhub_v1_EnemyInfo_flies_tag         12
 #define playerhub_v1_EnemyRemove_epoch_tag       1
 #define playerhub_v1_EnemyRemove_id_tag          2
 #define playerhub_v1_EnemyState_id_tag           1
@@ -1181,6 +1189,7 @@ extern "C" {
 #define playerhub_v1_EnemyState_health_tag       6
 #define playerhub_v1_EnemyState_flags_tag        7
 #define playerhub_v1_EnemyState_shout_tag        8
+#define playerhub_v1_EnemyState_pitch_tag        9
 #define playerhub_v1_EnemyStates_epoch_tag       1
 #define playerhub_v1_EnemyStates_time_tag        2
 #define playerhub_v1_EnemyStates_paused_tag      3
@@ -1586,7 +1595,8 @@ X(a, STATIC,   SINGULAR, UINT32,   level,             7) \
 X(a, STATIC,   SINGULAR, FLOAT,    scale,             8) \
 X(a, STATIC,   OPTIONAL, MESSAGE,  equipment,         9) \
 X(a, STATIC,   REPEATED, MESSAGE,  effects,          10) \
-X(a, STATIC,   OPTIONAL, MESSAGE,  furniture,        11)
+X(a, STATIC,   OPTIONAL, MESSAGE,  furniture,        11) \
+X(a, STATIC,   SINGULAR, BOOL,     flies,            12)
 #define playerhub_v1_EnemyInfo_CALLBACK NULL
 #define playerhub_v1_EnemyInfo_DEFAULT NULL
 #define playerhub_v1_EnemyInfo_reference_MSGTYPE playerhub_v1_FormRef
@@ -1610,7 +1620,8 @@ X(a, STATIC,   SINGULAR, SINT32,   z,                 4) \
 X(a, STATIC,   SINGULAR, UINT32,   heading,           5) \
 X(a, STATIC,   SINGULAR, UINT32,   health,            6) \
 X(a, STATIC,   SINGULAR, UINT32,   flags,             7) \
-X(a, STATIC,   OPTIONAL, MESSAGE,  shout,             8)
+X(a, STATIC,   OPTIONAL, MESSAGE,  shout,             8) \
+X(a, STATIC,   SINGULAR, SINT32,   pitch,             9)
 #define playerhub_v1_EnemyState_CALLBACK NULL
 #define playerhub_v1_EnemyState_DEFAULT NULL
 #define playerhub_v1_EnemyState_shout_MSGTYPE playerhub_v1_FormRef
@@ -2168,11 +2179,11 @@ extern const pb_msgdesc_t playerhub_v1_ServerMessage_msg;
 #define playerhub_v1_ChatSend_size               2065
 #define playerhub_v1_EnemyAudience_size          6
 #define playerhub_v1_EnemyGraphEvents_size       1574
-#define playerhub_v1_EnemyInfo_size              30989
+#define playerhub_v1_EnemyInfo_size              30991
 #define playerhub_v1_EnemyRemove_size            12
 #define playerhub_v1_EnemyScope_size             17
-#define playerhub_v1_EnemyState_size             314
-#define playerhub_v1_EnemyStates_size            20302
+#define playerhub_v1_EnemyState_size             320
+#define playerhub_v1_EnemyStates_size            20686
 #define playerhub_v1_Enter_size                  0
 #define playerhub_v1_Exit_size                   0
 #define playerhub_v1_HitEffect_size              14

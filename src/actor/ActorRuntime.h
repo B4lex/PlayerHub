@@ -15,14 +15,15 @@ namespace ActorMount
 namespace ActorFlight
 {
     struct Flight;
+    struct Request;
 }
 
 namespace ActorRuntime
 {
     // a_presentableState is the network state the actor should show, or none while
-    // furniture owns it.
-    [[nodiscard]] bool Update(
-        RemoteActor& a_remote, float a_deltaTime, std::optional<Multiplayer::AnimationState> a_presentableState);
+    // furniture owns it. a_flight is set for a stand-in of a flying race, on the ground too.
+    [[nodiscard]] bool Update(RemoteActor& a_remote, float a_deltaTime,
+        std::optional<Multiplayer::AnimationState> a_presentableState, const ActorFlight::Request* a_flight = nullptr);
 
     // A flying mount's rider takes no gait.
     [[nodiscard]] bool UpdateRider(RemoteActor& a_remote, ActorMount::Gait& a_gait, float a_mountSpeed,

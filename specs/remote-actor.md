@@ -192,10 +192,10 @@ Skyrim copies each actor's own movement into graph variables during every
 animation update, after main-loop writes. For a registered actor the hooks
 report network values instead: `ActorDirectionChannel` the network direction,
 `ActorTurnDeltaChannel` 0, and `ActorSpeedChannel` the graph Speed
-`ActorAnimation` published, or a mount's or rider's gait speed
+`ActorAnimation` published, or a mount's, rider's, or airborne stand-in's speed
 ([Graph speed](#graph-speed)).
 
-A flying mount's `ActorTurnDeltaChannel` reports its turn rate, and
+A flying mount's or an airborne dragon stand-in's `ActorTurnDeltaChannel` reports its turn rate, and
 `ActorTargetSpeedChannel` and `ActorPitchDeltaChannel` its target speed and
 pitch rate (`ActorRegistry::GetFlightChannels`,
 [Native interactions](native-interactions.md#dragon-flight)); for other
@@ -850,7 +850,8 @@ both; its skeleton bodies are still passed through for the player.
 ## Shared enemy stand-ins
 
 `EnemyCopy` spawns a party leader's shared enemy through `ActorSpawner` from
-its resolved base, or `EncWisp` for a base the game lacks, and runs it through
+its resolved base, or for a base the game lacks `EncWisp`, a vanilla dragon for
+a flying enemy, and runs it through
 `ActorRuntime::Update` like a remote player's actor: readiness, the firewall,
 survival, collision placement, and `ActorMovement`. It differs in that:
 
@@ -884,7 +885,9 @@ survival, collision placement, and `ActorMovement`. It differs in that:
 - its furniture comes from `EnemyInfo.furniture` and links to it as its
   linked reference, which the furniture's idles check, and it resumes there
   through the quick entry without an entry point
-  ([Enemy stand-in seats](native-interactions.md#enemy-stand-in-seats)).
+  ([Enemy stand-in seats](native-interactions.md#enemy-stand-in-seats));
+- a dragon's flies its own graph in the leader's fly state, and takes no
+  furniture ([Dragons](shared-enemies.md#dragons)).
 
 ## Light budget
 

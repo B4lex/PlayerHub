@@ -271,7 +271,7 @@ off.
 
 The same message and state carry `shared_enemies`, the leader's
 [shared enemies](shared-enemies.md#sharing) switch below these two
-(`PartySync::SetSharedEnemies`), off for a new party.
+(`PartySync::SetSharedEnemies`), on for a new party.
 
 ### The leader
 
@@ -427,17 +427,20 @@ server's `max_players_per_address` need it raised.
   server's checks only while the bot is placed. A destruction the bot receives
   is printed with its sender, object, and health.
 - `enemies <n>` (0..64) makes a leading bot a scripted shared-enemy leader, to
-  test the member side alone; its party needs `share enemies on` first. By turns its enemies are `EncBandit01Melee1HTankNordM`
+  test the member side alone; its party must share enemies, as a new one does. By turns its enemies are `EncBandit01Melee1HTankNordM`
   in iron gear, `EncWolf`, and a base and race from `PartyBotEnemies.esp`,
-  which no player has, so members show a wisp. IDs are `0xFF…`, like references
+  which no player has, so members show a wisp, and `EncDragon01Fire`. IDs are `0xFF…`, like references
   created at run time, so no member hides a reference of its own. They patrol
   rings around the bot, run at the target while it is a party member (`target`
-  another bot to fight it), and attack it. Each attack sends graph events the
+  another bot to fight it), and attack it. The dragon instead circles 2500 units
+  out and 1200 up, lands beside the target, or beside the bot without one, bites
+  it for 12 s, and takes off again, with the fly states and flight events of a
+  vanilla dragon. Each attack sends graph events the
   vanilla graph accepts and a `Hit` of a tenth of the reference health with
   `attacker_enemy_id`. The bot sends the roster at each audience epoch,
   `EnemyStates` every tick (every 0.5 s while paused), and `EnemyActions` after
   each batch. A member's hit takes its share of health; a stagger or power
-  attack staggers, and health 0 sets `DEAD`. A corpse is replaced by a new
+  attack staggers any but the dragon, and health 0 sets `DEAD`. A corpse is replaced by a new
   enemy after 20 s. `enemies attack|hits|pause on|off` switch the attacks,
   their hits, and the `paused` flag; while paused, enemies freeze and members'
   hits are dropped. A member bot prints its enemy scope and, on a roster or

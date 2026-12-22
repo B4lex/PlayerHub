@@ -608,6 +608,20 @@ namespace ActorFurniture
         return true;
     }
 
+    void EndPerchPose(RE::Actor& a_actor)
+    {
+        if (!GameThread::Require("EndPerchPose"))
+        {
+            return;
+        }
+        if (const auto state = GetActorSitSleepState(a_actor); state != RE::SIT_SLEEP_STATE::kNormal)
+        {
+            logs::debug("Ended remote actor perch pose: actor={:08X} sitSleepState={} accepted={}",
+                a_actor.GetHandle().native_handle(), static_cast<std::underlying_type_t<RE::SIT_SLEEP_STATE>>(state),
+                SetActorSitSleepState(a_actor, RE::SIT_SLEEP_STATE::kNormal));
+        }
+    }
+
     bool OccupiesLocalFurniture(RE::Actor& a_actor)
     {
         return static_cast<bool>(a_actor.GetOccupiedFurniture().get())

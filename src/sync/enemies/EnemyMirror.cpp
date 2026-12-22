@@ -2,6 +2,7 @@
 #include "actor/ActorDeath.h"
 #include "actor/ActorFurniture.h"
 #include "actor/ActorRegistry.h"
+#include "actor/DragonCorpse.h"
 #include "actor/EnemyHUD.h"
 #include "actor/EnemyRules.h"
 #include "actor/GameplayPolicy.h"
@@ -540,6 +541,23 @@ namespace EnemyMirror
             }
         }
 
+        // The member's own copy gives its soul through its own death, under [Gameplay] QuestingMode; a
+        // dragon without one, or whose copy the member's game does not show, such as every one created
+        // at run time, gives it through its stand-in. Asked only while a stand-in is about to burn.
+        bool MayAbsorbSoul(const Enemy& a_enemy)
+        {
+            const auto& copy = a_enemy.copy;
+            if (!copy.burnsWhenDead || copy.burn.phase != DragonCorpse::Phase::kWaiting || !copy.actor
+                || !copy.actor->dead || !GameplayPolicy::IsQuestingMode())
+            {
+                return false;
+            }
+            const auto* own = a_enemy.info.reference.IsEmpty()
+                ? nullptr
+                : FormLookup::ResolveForm<RE::Actor>(a_enemy.info.reference);
+            return !own || (own->IsDisabled() && !own->IsDead());
+        }
+
         // A stand-in spawned while the member's own copy is still in play stays hidden until it can
         // take the copy's place, so neither a gap nor both show.
         void StartHandoff(EnemyID a_id, Enemy& a_enemy)
@@ -1015,6 +1033,7 @@ namespace EnemyMirror
             }
             const bool hadStandIn = enemy.copy.actor.has_value();
             enemy.copy.deathDeferred = enemy.killWaiting;
+            enemy.copy.absorbsSoul = MayAbsorbSoul(enemy);
             EnemyCopy::Sync(enemy.copy, enemy.info, s_leaderTime, a_delta);
             if (!hadStandIn && enemy.copy.actor)
             {

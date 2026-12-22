@@ -18,7 +18,10 @@ game. Sharing fought actors that are not hostile, moving a local copy without
 a stand-in, stand-ins made from a copy of another base than the leader's
 enemy's ([Look](#stand-ins)), an enemy that enters furniture while it is shared
 ([Furniture](#furniture)), and furniture kept cleared through an exit that
-leaves WantToStand early ([Leader](#leader)) have not run in game. No run has shown a swing
+leaves WantToStand early ([Leader](#leader)) have not run in game. Dragons
+([Dragons](#dragons)) have flown, hovered, perched, and breathed in game; their
+deaths, burning corpses, and souls, a stand-in spawned on a perch, a landing on
+the ground, and members' hits on them have not run. No run has shown a swing
 passing a held copy by ([Hold](#hold)).
 
 ## Scope
@@ -44,8 +47,8 @@ application, which this system extends with enemy targets and attackers, in
 [Remote actor](remote-actor.md#shared-enemy-stand-ins).
 
 Sharing is one way, leader to members: a member's own enemies are never shown
-to the leader or to other members. It is experimental, so a party shares
-enemies only while its leader turns it on ([Sharing](#sharing)).
+to the leader or to other members. It is experimental; a new party
+shares enemies until its leader turns it off ([Sharing](#sharing)).
 
 Goal: party members near their leader see and fight the same enemies as the
 leader, each hit counting once in the leader's world, while each member's own
@@ -55,8 +58,6 @@ dead there too, where those enemies fell ([Local kills](#local-kills)).
 
 Non-goals:
 
-- Flying enemies (dragons, and any race with `RACE_DATA::Flag::kFlies`),
-  which a later version adds.
 - Followers and summons on either side: the leader's are not shared, and a
   member's own followers are held. Summons stay out of party damage.
 - Enemy scaling by party size, shared loot, doors, traps, and world events.
@@ -84,13 +85,15 @@ Non-goals:
 | `actor/LocalPlacement` | A member's own actor moved where its enemy shows: onto the stand-in, into its cell if needed, or to a position in its own cell; never one in furniture |
 | `actor/ActorDeath` | `KillLocal`: a member's own actor killed where it stands by the local player, with its death animation or as an instant ragdoll; `IsGraphActive`: whether the actor's graph takes events |
 | `actor/RagdollTransfer` | Pairs two actors' ragdoll bodies by bone, tells whether a ragdoll is simulated, and writes one actor's body positions, rotations, and velocities into the other's |
+| `actor/ActorFlight` | A flying race's fly and wing state read on the leader, and a stand-in's flight graph driven on a member ([Dragon flight](native-interactions.md#dragon-flight)) |
+| `actor/DragonCorpse` | Member: a dragon stand-in's corpse burnt, with or without its soul |
 | `actor/EnemyHUD` | Member: the fighting stand-ins on the enemy meter and the compass |
 | `equipment/EquipmentSync` | `CaptureActorEquipment`, an enemy's items in a player's equipment shape |
 
 ## Sharing
 
 The leader turns sharing on or off with the shared enemies switch in the
-[party manager](ui-overlay.md#party-manager), off for a new party:
+[party manager](ui-overlay.md#party-manager), on for a new party:
 `PartySync::SetSharedEnemies` sends it in `PartySettings` with the other party
 settings ([Party](party.md#settings)), and every member gets it in
 `PartyState.shared_enemies` ([Network](network.md#party)).
@@ -173,8 +176,9 @@ setting, or a member changes space or leaves the world):
   is the actor base, or for a leveled actor the leveled list's pick
   (`GetTemplateBase`), so a member without its own copy of the reference
   sees the leader's pick ([Look](#stand-ins)).
-  An actor whose base or race cannot be referenced, or whose race flies, is
-  rejected for the rest of the audience.
+  `flies` is set for a race with `RACE_DATA::Flag::kFlies`, which only dragons
+  have in vanilla ([Dragons](#dragons)). An actor whose base or race cannot be
+  referenced is rejected for the rest of the audience.
 - **Info:** race, sex, level, `refScale` / 100, and equipment from
   `EquipmentSync::CaptureActorEquipment` (worn armor, hands, ammunition; no
   default outfit, beast items, or shout). A `TESEquipEvent` on a shared
@@ -211,7 +215,9 @@ setting, or a member changes space or leaves the world):
   [Combat presentation](combat-presentation.md#shout-and-power-capture)) with
   the high process's `currentShout` in `shout`, none for a shout without a
   form reference, `IN_FURNITURE` while a living enemy occupies furniture, its
-  exit included, and `GHOST` while `Actor::IsGhost` holds.
+  exit included, and `GHOST` while `Actor::IsGhost` holds. A flying race's
+  states also carry its fly state, wing state, and pitch, whose change makes
+  them due ([Dragons](#dragons)).
 - **Actions:** `EnemyGraphCapture` queues, from the `AnimationFirewall`
   Character hook (the base graph notify, ID 32901, behind the vfunc 1 thunk ID
   38048 that `Character` and `PlayerCharacter` share), each graph input event a
@@ -348,7 +354,8 @@ Each roster enemy with a state gets an `EnemyCopy`:
   state's position once its cell is loaded, taking a share of
   `[Advanced] SpawnsPerSecond` (`ActorLifecycle::TakeSpawnAllowance`); a failed
   spawn retries after 1 s. Without a copy to make it from, a base this game
-  does not have becomes a wisp (`EncWisp`, Skyrim.esm `0x2C3C7`). The
+  does not have becomes a wisp (`EncWisp`, Skyrim.esm `0x2C3C7`), or for a
+  flying enemy a vanilla dragon ([Dragons](#dragons)). The
   stand-in is registered with `ActorRegistry::SetEnemy`, its Papyrus scripts
   are unbound once it is ready (`ActorSpawner::DetachScripts`), and the
   copy's scale, else the leader's, is applied once.
@@ -547,8 +554,8 @@ Each roster enemy with a state gets an `EnemyCopy`:
   one, spawns it.
 - **Pause:** the leader's paused states repeat the last positions, so the
   stand-ins stand still, and it sends no events to replay.
-- **Furniture:** a stand-in other than a wisp sits or lies in its enemy's
-  furniture ([Furniture](#furniture)).
+- **Furniture:** a stand-in other than a wisp or a dragon sits or lies in its
+  enemy's furniture ([Furniture](#furniture)).
 - A new scope removes every stand-in; `EnemyRemove` removes one; leaving the
   world, a save load, or a loading screen removes them all and later states
   spawn them again. At a save load (`kPreLoadGame`) the stand-ins are only
@@ -612,6 +619,86 @@ game (`FormLookup::ResolveFormID`; 0 when it lacks the plugin), and drives
   stand-in's own get-up runs, then the forced exit, as for a remote player
   (`Enemy stand-in got no furniture exit event from its enemy`, with the
   waiting events).
+
+### Dragons
+
+A shared enemy of a flying race flies, lands, perches, and breathes on its
+members as the leader's does. Its stand-in's base decides
+(`EnemyCopy::State::flies`): the member's copy's or the leader's, else
+`EncDragon01FireNoScript` (Skyrim.esm `0x0F8115`), since every vanilla dragon
+race uses `DragonProject.hkx` and so takes the leader's events.
+
+- **Leader:** each state carries Skyrim's fly state (`ActorFlight::ReadFlyState`,
+  `ActorState::GetFlyState`), the wing stroke while cruising or in a flight
+  action (`ActorFlight::ReadWingState`), none of either once dead, and
+  `data.angle.x` as `pitch`: the body's pitch in flight and the aim on the
+  ground.
+- **Transitions:** takeoffs, landings, hovers, and perch landings are replayed
+  graph events ([Replay](#replay)), so the stand-in plays the variant the
+  leader's dragon chose, such as a crash or a tower landing.
+  `ActorFlight::Apply` runs every pass with the state's fly state
+  (`ActorRuntime::Update`'s `ActorFlight::Request`) and sends no event for a
+  change (`Flight::replaysEvents`), except on its first pass, which brings a
+  stand-in spawned for a flying dragon into flight. A takeoff whose event never
+  came is sent in its place: the graph still on the ground 0.3 s into the state
+  with no flight event taken since 1 s before it (`MissedTakeOff`), as when the
+  leader's dragon takes off before its new stand-in is ready. The check of the
+  graph's own state ([Dragon flight](native-interactions.md#dragon-flight))
+  waits 5 s after a replayed flight event, whose transition may outlast or
+  precede the source's fly state by seconds: a stand-in took up to 4.6 s to its
+  hover, and a source kept its hover state over 2 s after its `HoverStop`.
+- **In flight** (`Multiplayer::IsAirborne`: any fly state but none and
+  `perching`), the stand-in's gait stands, its speed is measured in three
+  dimensions, its heading rate between states banks it, `pitch` tilts it, and
+  the ground probe is off. The flight channels drive its graph
+  (`ActorRegistry::SetFlightChannels`), and `ActorAnimation` leaves its speed
+  and turn variables to them.
+- **On the ground or a perch**, `ActorFlight::Release` clears the channels
+  (`ActorRegistry::ClearFlight`), the gait drives it as any creature, its body
+  levels out, and `pitch` goes to `data.angle.x` alone
+  (`ActorMovement::ApplyFlyerPitch`), since a network-placed actor skips the
+  movement update that would level it.
+- **Perches:** Skyrim's perches, nests, and mounds are furniture, but a
+  stand-in never enters them as furniture: the replayed events land it there,
+  its events are not skipped while its enemy has furniture, and it does not
+  await a seat. The perch's pose sets the sitting state without a furniture
+  request, which the furniture recovery would take for a stuck exit, holding the
+  dragon for 10 s and dropping its takeoff; so `ActorRuntime::Update` runs no
+  furniture for a dragon, and `ActorFurniture::EndPerchPose` clears the state
+  once it is in the air. A stand-in spawned while its enemy is on one, not in flight,
+  gets the instant entry event of that furniture's base (`GetPerchEvent`: word
+  wall, tower, rock, tower attack, nest, mound, trap, and Dawnguard's lake
+  dive), once it is ready. Other furniture leaves it standing at the enemy's
+  position.
+- **Breath:** a shout like any other enemy's ([Stand-ins](#stand-ins)),
+  launched along the stand-in's heading and `data.angle.x`
+  ([assumption 26](#engine-assumptions)).
+- **Equipment:** a dragon's worn armor is the blood and skin effects its script
+  equips, so a stand-in never wears the leader's.
+- **Death:** a dragon is killed as any stand-in. Its base's
+  `dragonActorScript`, which burns a dead dragon and gives its soul, is unbound
+  like every script, so `DragonCorpse` takes its place for a stand-in that had
+  it (`HasDeathScript`, asked before the scripts are unbound). Once the local
+  player is within 1024 units of the corpse, the script's own range, checked
+  every second:
+  - In [questing mode](#local-kills), a dragon whose reference the member's
+    game lacks or has disabled, and every one created at run time, runs
+    `MQKillDragonScript.DeathSequence` on `MQKillDragon` (Skyrim.esm `0x35D56`)
+    for the corpse: the member absorbs a soul, which may also advance `MQ104`
+    in the member's world, and the corpse burns.
+  - Otherwise the corpse only burns: `DragonCorpse` replays the sequence's
+    skin animations, shaders, hand effects, and sounds at the script's times
+    through the script engine, with the forms the quest's script holds as
+    properties, so a mod that changes them changes the burn. The soul, its
+    effects, and the quest stage are left out.
+  - A corpse in the script's `NoDragonAbsorb` faction does neither.
+
+  A questing member's own copy dies as any other ([Local kills](#local-kills)),
+  still has its scripts, and gives its soul itself; until then its stand-in
+  only burns, so one dragon never gives two souls.
+- Logs: `Shared enemy flight changed` on the leader; `Remote flight state
+  changed`, `Enemy stand-in graph took a flight event`, `Enemy stand-in spawned on a perch`, and `Dragon stand-in corpse
+  burns` on a member.
 
 ### Local kills
 
@@ -761,7 +848,8 @@ Each event is sent with the stand-in's `kAttackingDisabled` and
 `kCastingDisabled` cleared for that call only, as `AttackDispatch` does for a
 remote player's attack: the flags keep its AI from fighting, but its graph
 also refuses a replayed attack while they are set. Events reach only a ready,
-living stand-in, not while it is in furniture ([Furniture](#furniture)), in
+living stand-in, not while it is in furniture ([Furniture](#furniture)) but a
+dragon on its perch, in
 arrival order, at most 48 waiting per stand-in (the oldest dropped). A paused
 leader sends none, so events that arrive before the states that end its pause
 are played.
@@ -774,11 +862,12 @@ dropped unplayed: a stalled connection delivers its backlog in one pass, and
 the stand-in would otherwise play seconds of attacks long after its enemy did.
 An event the graph refuses holds the events behind it while it is retried:
 
-- an attack, power attack, bow draw or release (any event naming `attack`), or
-  `blockStart` waits up to 1 s, since the graph refuses it while the
-  stand-in's previous swing or shout still plays, which can end later than
-  its enemy's;
-- an event ending in `Stop` is dropped at once: the
+- an attack, power attack, bow draw or release (any event naming `attack`),
+  `blockStart`, or a dragon's flight event (`AnimationEvents::IsFlightEvent`)
+  waits up to 1 s, since the graph refuses it while the stand-in's previous
+  swing, shout, takeoff, or landing still plays, which can end later than its
+  enemy's;
+- an event ending in `Stop`, but a flight event, is dropped at once: the
   graph is not in the state it stops, as after an idle the stand-in never
   played;
 - any other event, such as an attack while the draw that precedes it still
@@ -855,7 +944,7 @@ land as hits; replay drops paired events ([Replay](#replay)).
 
 ## Party bot
 
-`partybot`'s `share enemies on` turns sharing on as the leader, and
+`partybot`'s `share enemies on|off` turns sharing on or off as the leader, and
 `enemies <n>` makes a bot a scripted leader of up to 64 enemies
 ([Party](party.md#party-bot)).
 
@@ -960,11 +1049,22 @@ land as hits; replay drops paired events ([Replay](#replay)).
     (checked by disassembly on 1.7.104 and 1.5.97). Arvel's package in the web
     (`MS13ArvelWebForcegreetPackage`, `02FFD1`) sets it on its start, and the
     `MS13` quest and its `MS13ArvelRunsScene` clear it.
+24. A perch's instant entry event puts a stand-in's graph in the perch's pose at
+    the enemy's position without the furniture's marker.
+25. A stand-in killed in flight falls as a ragdoll and comes to rest.
+26. A spell cast by any actor but the player launches along the caster's heading
+    and `data.angle.x` (IDs 34410 and 37609, checked by disassembly on
+    1.7.104), and the breath's flames follow it.
+27. The script engine reads a call's arguments before the call returns and never
+    frees them (IDs 104802 and 104804, checked by disassembly on 1.7.104), and
+    binds an actor again when one is passed to it after its scripts were
+    unbound. `Actor.PlaySubGraphAnimation` and `Actor.EquipItem` work on a dead
+    stand-in as on a dead dragon.
 
 ## Acceptance criteria
 
 1. A member near the leader sees each of the leader's loaded hostile humanoids
-   and ground creatures where the leader's game has them, as the member's own
+   and creatures where the leader's game has them, as the member's own
    copy looks when it is loaded, alive, and of the same race or behavior graph,
    wearing the copy's armor and its weapons of the leader's enemy's weapon
    types, else with the leader's enemy's base and gear; a member sees none of
@@ -1006,7 +1106,7 @@ land as hits; replay drops paired events ([Replay](#replay)).
     outside it has no held or spawned actor in a changed state.
 12. 64 shared enemies add no measurable frame time on the leader or a member
     beyond the stand-ins' own rendering.
-13. The leader's party manager has a shared enemies switch, off for a new
+13. The leader's party manager has a shared enemies switch, on for a new
     party. With it off, a member sees none of the leader's enemies and plays
     with its own actors as outside a party; turning it off during a fight
     removes the stand-ins and returns the member's own actors at once, and
@@ -1037,9 +1137,32 @@ land as hits; replay drops paired events ([Replay](#replay)).
     stand-in first; a stand-in is never seen standing inside or beside the
     furniture its enemy lies in. A member's swings and spells at Arvel in his
     web break the web, and hit him once the leader's can.
+18. A member near the leader sees the leader's dragon circle, hover, land,
+    perch, take off, and breathe where the leader's does, banked and pitched
+    along its flight, also when the member arrives while it flies or perches.
+    The member's hits on it, its head, wings, and tail included, and its bites
+    and breath on the member land as other enemies' do.
+19. A shared dragon's corpse burns to a skeleton once the member is near it. In
+    questing mode the member absorbs one soul from it, also from a dragon the
+    leader's game created at run time; otherwise its souls stay as they were.
 
 ## Known limitations
 
+- Only the leader's Dragonrend grounds a shared dragon. A member's native magic
+  never reaches a shared enemy ([Hits](#hits)), so its Dragonrend, like any
+  other control effect, does nothing to the leader's dragon.
+- A dragon's breath and head point along its heading: its neck does not turn
+  to the actor the leader's dragon looks at, so the breath a member sees may
+  miss the one it burns in the leader's world.
+- A landing dragon's stand-in shakes no camera, raises no dust, and knocks no
+  one down, which `dragonActorScript` does from its animation events.
+- A grounded dragon's stand-in stands level on a slope.
+- In questing mode, a soul comes from the member's own copy only once that copy
+  is loaded and dies ([Local kills](#local-kills)); a copy that flew off to
+  another cell may give none before the party ends. An essential, protected, or
+  already dead copy gives none.
+- Miraak does not steal the soul of a dragon without a copy, as he may in a
+  world of its own.
 - A member far from the leader has an enemy-free world it can loot.
 - An enemy the leader's roster removes stays held on the member until the
   party ends.

@@ -1,6 +1,7 @@
 #include "sync/enemies/EnemyCopy.h"
 #include "actor/ActorAnimation.h"
 #include "actor/ActorDeath.h"
+#include "actor/ActorFlight.h"
 #include "actor/ActorFurniture.h"
 #include "actor/ActorHealth.h"
 #include "actor/ActorMovement.h"
@@ -10,6 +11,7 @@
 #include "actor/AnimationEvents.h"
 #include "actor/AnimationFirewall.h"
 #include "actor/CombatIsolation.h"
+#include "actor/DragonCorpse.h"
 #include "actor/GraphProbe.h"
 #include "actor/HandPresentation.h"
 #include "actor/RemoteCollision.h"
@@ -61,6 +63,8 @@ namespace EnemyCopy
         constexpr float kStopHoldSeconds = 0.2F;
         // EncWisp, the floating light of Skyrim.esm, for a base this game does not have.
         const Multiplayer::FormReference kWispBase{ "Skyrim.esm", 0x0002C3C7 };
+        // EncDragon01FireNoScript of Skyrim.esm, for a flying enemy's base this game does not have.
+        const Multiplayer::FormReference kDragonBase{ "Skyrim.esm", 0x000F8115 };
         // A graph may refuse an event while it finishes a transition the stand-in entered later
         // than its source, such as a draw before an attack.
         constexpr float kRefusedEventRetrySeconds = 0.25F;
@@ -125,23 +129,26 @@ namespace EnemyCopy
         // events behind it.
         constexpr bool IsDroppedWhenRefused(std::string_view a_event)
         {
-            return ASCIICase::EndsWith(a_event, "Stop");
+            return ASCIICase::EndsWith(a_event, "Stop") && !AnimationEvents::IsFlightEvent(a_event);
         }
 
-        // Attack starts, power attacks, a bow's draw and release, and blocks.
+        // Attack starts, power attacks, a bow's draw and release, blocks, and a dragon's flight, whose
+        // takeoffs and landings refuse the next one until they end.
         constexpr bool WaitsForGraph(std::string_view a_event)
         {
-            return ASCIICase::Contains(a_event, "attack") || ASCIICase::Equals(a_event, "blockStart");
+            return ASCIICase::Contains(a_event, "attack") || ASCIICase::Equals(a_event, "blockStart")
+                || AnimationEvents::IsFlightEvent(a_event);
         }
 
         static_assert(IsDroppedWhenRefused("IdleStop") && IsDroppedWhenRefused("blockStop"));
-        static_assert(!IsDroppedWhenRefused("staggerStart"));
+        static_assert(!IsDroppedWhenRefused("staggerStart") && !IsDroppedWhenRefused("HoverStop"));
         static_assert(WaitsForGraph("attackStart1HMBackSlash") && WaitsForGraph("bowAttackStart"));
         static_assert(WaitsForGraph("attackRelease") && WaitsForGraph("AttackStartLungeBite"));
         static_assert(!WaitsForGraph("staggerStart") && !WaitsForGraph("IdleSleepLayExitStart"));
 
         static_assert(IsReplayed("attackPowerStartForward"));
         static_assert(IsReplayed("staggerStart"));
+        static_assert(IsReplayed("FlyStartTakeOff") && IsReplayed("FlyStopPerchTower"));
         static_assert(!IsReplayed("Spell_FireForget_LH"));
         static_assert(!IsReplayed("weaponDraw"));
         static_assert(!IsReplayed("combatStanceStart"));
@@ -209,6 +216,12 @@ namespace EnemyCopy
                             a_actor.GetHandle().native_handle(), head.name, a_state.headRefusedSeconds, age);
                     }
                     ++s_counts.replayed;
+                    if (a_state.flies && AnimationEvents::IsFlightEvent(head.name))
+                    {
+                        a_state.flight.sourceEventElapsed = 0.0F;
+                        logs::debug("Enemy stand-in graph took a flight event: actor={:08X} event={} ageSeconds={:.2f}",
+                            a_actor.GetHandle().native_handle(), head.name, age);
+                    }
                 }
                 else
                 {
@@ -256,11 +269,18 @@ namespace EnemyCopy
         {
             return Sample{ .position = { a_enemy.x, a_enemy.y, a_enemy.z },
                 .heading = a_enemy.heading,
+                .pitch = a_enemy.pitch,
                 .health = a_enemy.health,
                 .flags = a_enemy.flags };
         }
 
-        float BlendHeading(float a_from, float a_to, float a_fraction)
+        // Off the ground and off its perch in the leader's world.
+        bool IsAirborne(const State& a_state)
+        {
+            return a_state.flies && Multiplayer::IsAirborne(Multiplayer::EnemyFlags::GetFlyState(a_state.to.flags));
+        }
+
+        float GetTurn(float a_from, float a_to)
         {
             constexpr float kPi = std::numbers::pi_v<float>;
             float turn = std::fmod(a_to - a_from, 2.0F * kPi);
@@ -272,7 +292,12 @@ namespace EnemyCopy
             {
                 turn += 2.0F * kPi;
             }
-            return a_from + turn * a_fraction;
+            return turn;
+        }
+
+        float BlendHeading(float a_from, float a_to, float a_fraction)
+        {
+            return a_from + GetTurn(a_from, a_to) * a_fraction;
         }
 
         Sample Shown(const State& a_state)
@@ -283,6 +308,7 @@ namespace EnemyCopy
             const auto& to = a_state.to;
             return Sample{ .position = from.position + (to.position - from.position) * fraction,
                 .heading = BlendHeading(from.heading, to.heading, fraction),
+                .pitch = std::lerp(from.pitch, to.pitch, fraction),
                 .health = to.health,
                 .flags = to.flags };
         }
@@ -300,7 +326,7 @@ namespace EnemyCopy
 
         // From the oldest sample within the window to the newest; the previous sample alone
         // counts while it is no older than a motion plays, such as an idle enemy's.
-        float MeasureSpeed(const State& a_state)
+        float MeasureSpeed(const State& a_state, bool a_airborne)
         {
             if (a_state.trailSize < 2)
             {
@@ -325,11 +351,17 @@ namespace EnemyCopy
                 return 0.0F;
             }
             const auto travel = newest.position - start->position;
-            return std::hypot(travel.x, travel.y) / (std::max)(seconds, kMinimumMotionSeconds);
+            return std::hypot(travel.x, travel.y, a_airborne ? travel.z : 0.0F) / (std::max)(seconds, kMinimumMotionSeconds);
         }
 
         void UpdateGait(State& a_state, float a_delta)
         {
+            if (IsAirborne(a_state))
+            {
+                a_state.gait = Gait::kStanding;
+                a_state.stillSeconds = 0.0F;
+                return;
+            }
             // A sample's speed counts while its motion plays.
             const float speed = a_state.elapsed < a_state.duration ? a_state.speed : 0.0F;
             const bool moving = a_state.gait != Gait::kStanding;
@@ -352,12 +384,15 @@ namespace EnemyCopy
         RE::TESNPC* ResolveBase(State& a_state, const Multiplayer::EnemyInfo& a_info, RE::TESNPC* a_copyBase)
         {
             auto* base = a_copyBase ? a_copyBase : FormLookup::ResolveForm<RE::TESNPC>(a_info.base);
-            a_state.wisp = !base || base->IsPlayer();
-            if (a_state.wisp)
+            const bool missing = !base || base->IsPlayer();
+            // Any dragon's graph is its enemy's, so it flies and takes its events.
+            a_state.wisp = missing && !a_info.flies;
+            if (missing)
             {
-                base = FormLookup::ResolveForm<RE::TESNPC>(kWispBase);
+                base = FormLookup::ResolveForm<RE::TESNPC>(a_state.wisp ? kWispBase : kDragonBase);
             }
             const auto* race = base ? base->GetRace() : nullptr;
+            a_state.flies = !a_state.wisp && race && race->data.flags.any(RE::RACE_DATA::Flag::kFlies);
             a_state.humanoid = !a_state.wisp && race && race->data.flags.any(RE::RACE_DATA::Flag::kPlayable);
             return base;
         }
@@ -367,7 +402,8 @@ namespace EnemyCopy
         // started wearing them.
         bool UpdateWearsEquipment(State& a_state, const Multiplayer::PlayerEquipment& a_equipment)
         {
-            if (a_state.wearsEquipment || a_state.wisp)
+            // A dragon's armor is its script's blood and skin effects.
+            if (a_state.wearsEquipment || a_state.wisp || a_state.flies)
             {
                 return false;
             }
@@ -421,8 +457,13 @@ namespace EnemyCopy
             a_state.linkedFurniture = 0;
             a_state.exitWaitSeconds = 0.0F;
             a_state.ghost.reset();
-            a_state.awaitingSeat = IsEnemyInFurniture(a_state);
-            if (a_state.furniture != 0)
+            a_state.flight = ActorFlight::Flight{ .replaysEvents = true };
+            a_state.burnsWhenDead = false;
+            a_state.burn = {};
+            // A perch is flown to by its flight events, never entered as furniture.
+            a_state.perchPending = a_state.flies && a_state.furniture != 0;
+            a_state.awaitingSeat = !a_state.flies && IsEnemyInFurniture(a_state);
+            if (a_state.furniture != 0 && !a_state.flies)
             {
                 // Seated or lying as its enemy already is, without an entry idle.
                 ActorFurniture::ResumeFurniture(*a_state.actor, a_state.furniture);
@@ -444,10 +485,10 @@ namespace EnemyCopy
                 StartWearingEquipment(a_state, std::move(equipment));
             }
             logs::debug(
-                "Spawned enemy stand-in: enemy={:08X} base={}|{:06X} resolved={:08X} wisp={} humanoid={} "
+                "Spawned enemy stand-in: enemy={:08X} base={}|{:06X} resolved={:08X} wisp={} flies={} humanoid={} "
                 "wearsEquipment={} copyLook={} furniture={:08X} actor={:08X}",
                 a_info.id, a_info.base.plugin, a_info.base.localFormID, base->GetFormID(), a_state.wisp,
-                a_state.humanoid, a_state.wearsEquipment, a_state.look.has_value(), a_state.furniture,
+                a_state.flies, a_state.humanoid, a_state.wearsEquipment, a_state.look.has_value(), a_state.furniture,
                 a_state.actor->handle.native_handle());
         }
 
@@ -499,6 +540,7 @@ namespace EnemyCopy
             a_state.hidden = false;
             a_state.awaitingSeat = false;
             a_state.passable = false;
+            DragonCorpse::Stop(a_state.burn);
             a_state.events.clear();
             a_state.headRefusedSeconds = 0.0F;
         }
@@ -722,6 +764,51 @@ namespace EnemyCopy
                 a_actor.GetFormID(), ghost, a_actor.IsGhost() == ghost);
         }
 
+        // The instant entries of Skyrim.esm's dragon perches and mounds, which its idles send a dragon
+        // loaded on one; null for any other furniture.
+        const char* GetPerchEvent(RE::FormID a_furniture)
+        {
+            struct Perch
+            {
+                Multiplayer::FormReference base;
+                const char* event;
+            };
+            static const std::array kPerches{
+                Perch{ { "Skyrim.esm", 0x0001CC4A }, "EnterPerchAmpInstant" },
+                Perch{ { "Skyrim.esm", 0x0001E595 }, "EnterPerchTowerInstant" },
+                Perch{ { "Skyrim.esm", 0x000AA934 }, "EnterPerchRockL02Instant" },
+                Perch{ { "Skyrim.esm", 0x0006CF46 }, "EnterPerchTowerAttackInstant" },
+                Perch{ { "Skyrim.esm", 0x000C4E54 }, "EnterFurnitureNestInstant" },
+                Perch{ { "Skyrim.esm", 0x000CAB95 }, "EnterFurnitureMoundInstant" },
+                Perch{ { "Skyrim.esm", 0x0001A315 }, "EnterFurnitureTrapInstant" },
+                Perch{ { "Dawnguard.esm", 0x0000700C }, "EnterPerchLakeDiveInstant" },
+            };
+            const auto* furniture = RE::TESForm::LookupByID<RE::TESObjectREFR>(a_furniture);
+            const auto* base = furniture ? furniture->GetBaseObject() : nullptr;
+            for (const auto& perch : kPerches)
+            {
+                if (base && FormLookup::ResolveFormID(perch.base) == base->GetFormID())
+                {
+                    return perch.event;
+                }
+            }
+            return nullptr;
+        }
+
+        // One perched before the stand-in spawned; later ones come as the flight events that land on
+        // them.
+        void EnterPerch(State& a_state, RE::Actor& a_actor, const Multiplayer::EnemyInfo& a_info)
+        {
+            a_state.perchPending = false;
+            const char* event = a_state.furniture != 0 && !IsAirborne(a_state) ? GetPerchEvent(a_state.furniture)
+                                                                               : nullptr;
+            const bool accepted
+                = event && AnimationFirewall::NotifyNetworkAnimationGraph(a_actor, RE::BSFixedString{ event });
+            logs::debug("Enemy stand-in spawned on a perch: enemy={:08X} actor={:08X} furniture={:08X} event={} "
+                        "accepted={}",
+                a_info.id, a_actor.GetFormID(), a_state.furniture, event ? event : "none", accepted);
+        }
+
         // As a peer's furniture: an entry once the stand-in's locomotion has settled, and an exit with
         // its enemy's. Returns whether the furniture owns the stand-in.
         bool SyncFurniture(State& a_state, RemoteActor& a_remote, RE::Actor& a_actor,
@@ -782,6 +869,7 @@ namespace EnemyCopy
     {
         auto sample = Decode(a_enemy);
         CountShout(a_state, a_enemy, a_state.sampleTime.has_value());
+        a_state.headingRate = 0.0F;
         if (!a_state.sampleTime)
         {
             a_state.from = sample;
@@ -793,10 +881,12 @@ namespace EnemyCopy
             const float since = SecondsBetween(*a_state.sampleTime, a_sampleTime);
             a_state.from = Shown(a_state);
             a_state.duration = std::clamp(since, kMinimumMotionSeconds, kMaximumMotionSeconds);
+            a_state.headingRate
+                = GetTurn(a_state.to.heading, sample.heading) / (std::max)(since, kMinimumMotionSeconds);
         }
         AddToTrail(a_state, sample.position, a_sampleTime);
-        a_state.speed = MeasureSpeed(a_state);
         a_state.to = sample;
+        a_state.speed = MeasureSpeed(a_state, IsAirborne(a_state));
         a_state.elapsed = 0.0F;
         a_state.sampleTime = a_sampleTime;
         a_state.sampleApplied = false;
@@ -867,12 +957,20 @@ namespace EnemyCopy
                 logs::debug("Enemy stand-in revived: enemy={:08X}", a_info.id);
                 Remove(a_state);
             }
+            else if (a_state.burnsWhenDead)
+            {
+                if (const auto corpse = remote.handle.get())
+                {
+                    DragonCorpse::Advance(a_state.burn, *corpse, a_state.absorbsSoul, a_delta);
+                }
+            }
             return;
         }
         if (dead && remote.ready && !a_state.deathDeferred)
         {
             StopAwaitingSeat(a_state, a_info, "enemy died");
             a_state.events.clear();
+            ActorFlight::Release(remote, a_state.flight);
             VoicePresentation::Release(remote);
             const bool killed = ActorDeath::Kill(remote);
             logs::debug("Enemy stand-in died: enemy={:08X} killed={}", a_info.id, killed);
@@ -888,18 +986,23 @@ namespace EnemyCopy
         {
             a_state.sampleApplied = true;
             // An enemy in furniture lies or hangs where the ground probe would not put it, such as a
-            // spider in its ceiling hole.
+            // spider in its ceiling hole, and a dragon flies there.
             ActorMovement::SetTargetMovement(
-                remote, a_state.to.position, a_state.speed, false, !IsEnemyInFurniture(a_state), false);
+                remote, a_state.to.position, a_state.speed, false,
+                !IsEnemyInFurniture(a_state) && !IsAirborne(a_state), false);
         }
         ActorMovement::SetAnimationSample(remote, a_state.speed, 0.0F);
-        ActorMovement::SetTargetTransform(remote, shown.position, shown.heading, 0.0F, 0.0F, a_state.speed);
+        // On foot a turn shows by its samples alone; in flight its rate banks the body too.
+        const float headingRate
+            = IsAirborne(a_state) && a_state.elapsed < a_state.duration ? a_state.headingRate : 0.0F;
+        ActorMovement::SetTargetTransform(
+            remote, shown.position, shown.heading, headingRate, shown.pitch, a_state.speed);
 
         bool furniturePlaying = false;
         if (const auto actor = remote.handle.get(); actor && remote.ready)
         {
             // A wisp's graph has no furniture: it waits concealed until its enemy is out.
-            if (!a_state.wisp)
+            if (!a_state.wisp && !a_state.flies)
             {
                 furniturePlaying = SyncFurniture(a_state, remote, *actor, a_info, a_delta);
             }
@@ -912,7 +1015,11 @@ namespace EnemyCopy
         {
             ActorAnimation::SetAnimationState(remote, target);
         }
-        if (!ActorRuntime::Update(remote, a_delta, furniturePlaying ? std::nullopt : std::optional{ target }))
+        const ActorFlight::Request flight{ .flight = a_state.flight,
+            .state = Multiplayer::EnemyFlags::GetFlyState(shown.flags),
+            .wing = Multiplayer::EnemyFlags::GetWingState(shown.flags) };
+        if (!ActorRuntime::Update(remote, a_delta, furniturePlaying ? std::nullopt : std::optional{ target },
+                a_state.flies ? &flight : nullptr))
         {
             Lose(a_state, a_info);
             return;
@@ -930,10 +1037,17 @@ namespace EnemyCopy
             SyncShout(a_state, remote, shown, a_delta);
             EffectSync::SyncEnemyEffects(a_state.effects, a_info.id, remote, a_delta);
         }
+        if (remote.ready && a_state.perchPending)
+        {
+            if (const auto actor = remote.handle.get())
+            {
+                EnterPerch(a_state, *actor, a_info);
+            }
+        }
         // After the movement update, which may send the step an attack waits for.
         if (remote.ready && !a_state.events.empty())
         {
-            if (a_state.furniture != 0)
+            if (a_state.furniture != 0 && !a_state.flies)
             {
                 // Sent while the enemy stays in its furniture: its exit event comes only after the info
                 // that clears it.
@@ -951,7 +1065,9 @@ namespace EnemyCopy
         }
         if (remote.ready && !a_state.scriptsDetached)
         {
+            const bool burns = DragonCorpse::HasDeathScript(remote);
             a_state.scriptsDetached = ActorSpawner::DetachScripts(remote);
+            a_state.burnsWhenDead = burns && a_state.scriptsDetached;
         }
         if (remote.ready && !a_state.scaled)
         {

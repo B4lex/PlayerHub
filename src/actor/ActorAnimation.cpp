@@ -647,15 +647,20 @@ namespace ActorAnimation
             const auto write = [&rejected](bool a_accepted, VariableBit a_bit) {
                 rejected |= a_accepted ? 0U : a_bit;
             };
-            const bool speedAccepted = a_actor.SetGraphVariableFloat(strings->speed, graphSpeed);
-            write(speedAccepted, kSpeedVariable);
-            write(a_actor.SetGraphVariableFloat(strings->speedSampled, graphSpeed), kSampledSpeedVariable);
-            write(a_actor.SetGraphVariableFloat(speedDampedVariable, graphSpeed), kDampedSpeedVariable);
+            // An airborne stand-in stands on foot, and its flight channels own its speed and turn.
+            const bool flying = ActorRegistry::GetFlightChannels(&a_actor).has_value();
+            const bool speedAccepted = !flying && a_actor.SetGraphVariableFloat(strings->speed, graphSpeed);
+            if (!flying)
+            {
+                write(speedAccepted, kSpeedVariable);
+                write(a_actor.SetGraphVariableFloat(strings->speedSampled, graphSpeed), kSampledSpeedVariable);
+                write(a_actor.SetGraphVariableFloat(speedDampedVariable, graphSpeed), kDampedSpeedVariable);
+                write(a_actor.SetGraphVariableFloat(strings->turnDelta, 0.0F), kTurnVariable);
+            }
             // The source's graph keeps its last Direction while standing, and the
             // directional blend stays active then.
             write(a_actor.SetGraphVariableFloat(strings->direction, a_remote.movement.animationDirection),
                 kDirectionVariable);
-            write(a_actor.SetGraphVariableFloat(strings->turnDelta, 0.0F), kTurnVariable);
             write(a_actor.SetGraphVariableBool(strings->isSprinting, isSprinting), kSprintVariable);
             // The vanilla locomotion, sneak, jump, and landing state machines pick
             // their sprint or non-sprint state from iSyncSprintState when entered,

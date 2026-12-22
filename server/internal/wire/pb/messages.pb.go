@@ -511,6 +511,8 @@ const (
 	// In furniture until its exit ends, while EnemyInfo.furniture is already unset.
 	EnemyFlag_ENEMY_FLAG_IN_FURNITURE EnemyFlag = 16384
 	// Swings and projectiles pass through it, as through one a script made a ghost.
+	// Bits 16-18 carry a flying race's FlyState, and bits 19-20 its WingState, nonzero only while it
+	// cruises or acts in flight.
 	EnemyFlag_ENEMY_FLAG_GHOST EnemyFlag = 32768
 )
 
@@ -2747,7 +2749,9 @@ type EnemyInfo struct {
 	Effects []*ActiveEffect `protobuf:"bytes,10,rep,name=effects,proto3" json:"effects,omitempty"`
 	// The placed furniture it sits or lies in, as Context.furniture: unset for none, from the stand-up
 	// or wake on, and for furniture created at run time.
-	Furniture     *FormRef `protobuf:"bytes,11,opt,name=furniture,proto3" json:"furniture,omitempty"`
+	Furniture *FormRef `protobuf:"bytes,11,opt,name=furniture,proto3" json:"furniture,omitempty"`
+	// Its race flies: a dragon.
+	Flies         bool `protobuf:"varint,12,opt,name=flies,proto3" json:"flies,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2859,6 +2863,13 @@ func (x *EnemyInfo) GetFurniture() *FormRef {
 	return nil
 }
 
+func (x *EnemyInfo) GetFlies() bool {
+	if x != nil {
+		return x.Flies
+	}
+	return false
+}
+
 // From the leader: the enemy is no longer shared. Relayed like EnemyInfo.
 type EnemyRemove struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -2925,7 +2936,10 @@ type EnemyState struct {
 	// EnemyFlag bits.
 	Flags uint32 `protobuf:"varint,7,opt,name=flags,proto3" json:"flags,omitempty"`
 	// The shout it shouts; set exactly with ENEMY_FLAG_SHOUTING.
-	Shout         *FormRef `protobuf:"bytes,8,opt,name=shout,proto3" json:"shout,omitempty"`
+	Shout *FormRef `protobuf:"bytes,8,opt,name=shout,proto3" json:"shout,omitempty"`
+	// A flying race's data.angle.x, as Checkpoint.look_pitch: its body's pitch in flight, its aim on
+	// the ground. 0 for any other race.
+	Pitch         int32 `protobuf:"zigzag32,9,opt,name=pitch,proto3" json:"pitch,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3014,6 +3028,13 @@ func (x *EnemyState) GetShout() *FormRef {
 		return x.Shout
 	}
 	return nil
+}
+
+func (x *EnemyState) GetPitch() int32 {
+	if x != nil {
+		return x.Pitch
+	}
+	return 0
 }
 
 // From the leader: the states of the enemies due since the previous batch. Relayed latest-wins.
@@ -6329,7 +6350,7 @@ const file_playerhub_v1_messages_proto_rawDesc = "" +
 	"\n" +
 	"session_id\x18\x01 \x01(\x04R\tsessionId\x12-\n" +
 	"\x06object\x18\x02 \x01(\v2\x15.playerhub.v1.FormRefR\x06object\x12\x16\n" +
-	"\x06health\x18\x03 \x01(\rR\x06health\"\xa2\x03\n" +
+	"\x06health\x18\x03 \x01(\rR\x06health\"\xb8\x03\n" +
 	"\tEnemyInfo\x12\x14\n" +
 	"\x05epoch\x18\x01 \x01(\rR\x05epoch\x12\x0e\n" +
 	"\x02id\x18\x02 \x01(\rR\x02id\x123\n" +
@@ -6342,10 +6363,11 @@ const file_playerhub_v1_messages_proto_rawDesc = "" +
 	"\tequipment\x18\t \x01(\v2\x17.playerhub.v1.EquipmentR\tequipment\x124\n" +
 	"\aeffects\x18\n" +
 	" \x03(\v2\x1a.playerhub.v1.ActiveEffectR\aeffects\x123\n" +
-	"\tfurniture\x18\v \x01(\v2\x15.playerhub.v1.FormRefR\tfurniture\"3\n" +
+	"\tfurniture\x18\v \x01(\v2\x15.playerhub.v1.FormRefR\tfurniture\x12\x14\n" +
+	"\x05flies\x18\f \x01(\bR\x05flies\"3\n" +
 	"\vEnemyRemove\x12\x14\n" +
 	"\x05epoch\x18\x01 \x01(\rR\x05epoch\x12\x0e\n" +
-	"\x02id\x18\x02 \x01(\rR\x02id\"\xbb\x01\n" +
+	"\x02id\x18\x02 \x01(\rR\x02id\"\xd1\x01\n" +
 	"\n" +
 	"EnemyState\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\rR\x02id\x12\f\n" +
@@ -6355,7 +6377,8 @@ const file_playerhub_v1_messages_proto_rawDesc = "" +
 	"\aheading\x18\x05 \x01(\rR\aheading\x12\x16\n" +
 	"\x06health\x18\x06 \x01(\rR\x06health\x12\x14\n" +
 	"\x05flags\x18\a \x01(\rR\x05flags\x12+\n" +
-	"\x05shout\x18\b \x01(\v2\x15.playerhub.v1.FormRefR\x05shout\"\x83\x01\n" +
+	"\x05shout\x18\b \x01(\v2\x15.playerhub.v1.FormRefR\x05shout\x12\x14\n" +
+	"\x05pitch\x18\t \x01(\x11R\x05pitch\"\x83\x01\n" +
 	"\vEnemyStates\x12\x14\n" +
 	"\x05epoch\x18\x01 \x01(\rR\x05epoch\x12\x12\n" +
 	"\x04time\x18\x02 \x01(\rR\x04time\x12\x16\n" +

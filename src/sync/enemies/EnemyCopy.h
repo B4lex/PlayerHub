@@ -1,5 +1,7 @@
 #pragma once
 
+#include "actor/ActorFlight.h"
+#include "actor/DragonCorpse.h"
 #include "actor/RemoteActor.h"
 #include "protocol/EnemyState.h"
 #include "sync/effects/EffectSync.h"
@@ -18,13 +20,15 @@
 
 // One of the party leader's enemies shown in a member's world: a stand-in spawned from the
 // member's own copy's base, else the leader's resolved base, or a wisp when the member's game
-// lacks it.
+// lacks it, or a vanilla dragon for a flying one.
 namespace EnemyCopy
 {
     struct Sample
     {
         RE::NiPoint3 position{};
         float heading{ 0.0F };
+        // A flying race's.
+        float pitch{ 0.0F };
         std::uint16_t health{ Multiplayer::kMaximumEnemyHealth };
         std::uint32_t flags{ 0 };
     };
@@ -57,6 +61,16 @@ namespace EnemyCopy
         // Of the resolved base: a playable race.
         bool humanoid{ false };
         bool wisp{ false };
+        // Of the resolved base: a flying race, a dragon.
+        bool flies{ false };
+        ActorFlight::Flight flight;
+        // Spawned on its enemy's perch or in its mound: its graph goes there once it is ready.
+        bool perchPending{ false };
+        // Its base's script burns the corpse, which the detached stand-in's cannot.
+        bool burnsWhenDead{ false };
+        DragonCorpse::Burn burn;
+        // The local player absorbs the soul of the burning stand-in; set by the mirror.
+        bool absorbsSoul{ false };
         // Wears the leader's equipment, merged with look, through EquipmentSync; once set, kept
         // until respawn.
         bool wearsEquipment{ false };
@@ -73,8 +87,10 @@ namespace EnemyCopy
         // The latest samples' positions, oldest first, which the speed is measured over.
         std::array<TrailPoint, 8> trail{};
         std::size_t trailSize{ 0 };
-        // Horizontal units per second over the trail's recent samples.
+        // Units per second over the trail's recent samples, horizontal but in flight.
         float speed{ 0.0F };
+        // Radians per second to the newest sample.
+        float headingRate{ 0.0F };
         Gait gait{ Gait::kStanding };
         float stillSeconds{ 0.0F };
         std::optional<std::uint32_t> sampleTime;

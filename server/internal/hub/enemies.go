@@ -31,6 +31,9 @@ const (
 	// The leader sends states and actions at most 20 times a second each.
 	enemyBatchesPerSecond = 25.0
 	enemyBatchBurst       = 40.0
+	// Added to the reach of a hit on or by a flying enemy: a dragon's head, tail, and wingtips are
+	// this far from its position.
+	flyingEnemyReach = 600.0
 	// The hits of all the leader's enemies on the members.
 	enemyHitsPerSecond = 16.0
 	enemyHitBurst      = 32.0
@@ -57,6 +60,8 @@ type enemyScope struct {
 type sharedEnemy struct {
 	// The EnemyInfo as a server message, sent to a member entering the scope.
 	info []byte
+	// Of a flying race.
+	flies bool
 	// The position of its latest state, in game units; placed once it has one.
 	placed  bool
 	x, y, z float64
@@ -225,6 +230,7 @@ func (h *Hub) enemyInfo(m *member, info *pb.EnemyInfo) error {
 		m.enemies[info.GetId()] = e
 	}
 	e.info = wire.Marshal(&pb.ServerMessage{Message: &pb.ServerMessage_EnemyInfo{EnemyInfo: info}})
+	e.flies = info.GetFlies()
 	h.relayEnemies(m, e.info, false)
 	return nil
 }
@@ -290,9 +296,12 @@ func (h *Hub) enemyActions(m *member, actions *pb.EnemyActions) error {
 }
 
 // enemyReach reports whether a player's last checkpoint is within reach of an enemy's last state,
-// widened by the movement both sides' latencies allow.
+// widened by the movement both sides' latencies allow and by a flying enemy's size.
 func (h *Hub) enemyReach(player, leader *member, e *sharedEnemy, reach float64) bool {
 	px, py, pz := wire.Position(player.Checkpoint)
+	if e.flies {
+		reach += flyingEnemyReach
+	}
 	slack := (player.oneWay() + leader.oneWay()).Seconds() + hitCheckpointSlackSeconds
 	return math.Sqrt((px-e.x)*(px-e.x)+(py-e.y)*(py-e.y)+(pz-e.z)*(pz-e.z)) <=
 		reach+h.opts.Combat.ReachSpeed*slack

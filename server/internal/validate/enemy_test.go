@@ -25,7 +25,9 @@ func validEnemyStates() *pb.EnemyStates {
 			pb.EnemyFlag_ENEMY_FLAG_CAST_RELEASED_RIGHT)},
 		{Id: 0x300, Flags: uint32(pb.EnemyFlag_ENEMY_FLAG_SHOUTING | pb.EnemyFlag_ENEMY_FLAG_SHOUT_RELEASED |
 			pb.EnemyFlag_ENEMY_FLAG_SHOUT_THREE_WORDS | pb.EnemyFlag_ENEMY_FLAG_SHOUT_FAILED),
-			Shout: &pb.FormRef{Plugin: "Skyrim.esm", FormId: 0x013E07}}}}
+			Shout: &pb.FormRef{Plugin: "Skyrim.esm", FormId: 0x013E07}},
+		{Id: 0x400, Pitch: -MaximumPitch, Flags: uint32(pb.FlyState_FLY_STATE_ACTION)<<EnemyFlyStateShift |
+			uint32(pb.WingState_WING_STATE_FEATHERING)<<EnemyWingStateShift}}}
 }
 
 func validEnemyActions() *pb.EnemyActions {
@@ -134,7 +136,17 @@ func TestEnemyStates(t *testing.T) {
 		"repeated id":  func(s *pb.EnemyStates) { s.Enemies[1].Id = s.Enemies[0].Id },
 		"heading":      func(s *pb.EnemyStates) { s.Enemies[0].Heading = MaximumHeading + 1 },
 		"health":       func(s *pb.EnemyStates) { s.Enemies[0].Health = MaximumEnemyHealth + 1 },
-		"unknown flag": func(s *pb.EnemyStates) { s.Enemies[0].Flags = 1 << 16 },
+		"unknown flag": func(s *pb.EnemyStates) { s.Enemies[0].Flags = 1 << 21 },
+		"pitch":        func(s *pb.EnemyStates) { s.Enemies[3].Pitch = MaximumPitch + 1 },
+		"pitch below":  func(s *pb.EnemyStates) { s.Enemies[3].Pitch = -MaximumPitch - 1 },
+		"fly state":    func(s *pb.EnemyStates) { s.Enemies[3].Flags = 7 << EnemyFlyStateShift },
+		"wings on the ground": func(s *pb.EnemyStates) {
+			s.Enemies[3].Flags = uint32(pb.WingState_WING_STATE_FLAPPING) << EnemyWingStateShift
+		},
+		"wings while hovering": func(s *pb.EnemyStates) {
+			s.Enemies[3].Flags = uint32(pb.FlyState_FLY_STATE_HOVERING)<<EnemyFlyStateShift |
+				uint32(pb.WingState_WING_STATE_FLAPPING)<<EnemyWingStateShift
+		},
 		"lone release": func(s *pb.EnemyStates) {
 			s.Enemies[0].Flags = uint32(pb.EnemyFlag_ENEMY_FLAG_CAST_RELEASED_RIGHT | pb.EnemyFlag_ENEMY_FLAG_CASTING_LEFT)
 		},

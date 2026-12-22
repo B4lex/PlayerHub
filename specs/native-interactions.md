@@ -458,16 +458,16 @@ flight idle's event from `Skyrim.esm` through the network dispatch:
   still lands. The first update treats the previous state as `none`, so a
   dragon spawned mid-flight starts flying.
 - A rejected event is resent every 0.25 s until the graph takes it (`Remote
-  flying mount graph took a retried flight event`), its state already matches,
+  flight graph took a retried flight event`), its state already matches,
   or the fly state changes; a takeoff refuses `FlyStopDefault` until airborne,
-  so a short hop's landing waits for its takeoff. `Remote flying mount state
+  so a short hop's landing waits for its takeoff. `Remote flight state
   changed` logs each change with its event and result.
 - Once a state has held 1.5 s (or 1.5 s after a retried event was taken) with
   no event pending, every 0.25 s the graph's `iState` is compared with it
   (`iState_DragonFlying`, `iState_DragonHovering`, anything else ground). A
   mismatch sends `FlyStartCruise` or `HoverStop` toward flight, `FlyStartHover`
   or `HoverStart` toward a hover, and `FlyStopDefault` toward the ground
-  (`Corrected remote flying mount graph`). `takeOff` and `landing` are never
+  (`Corrected remote flight graph`). `takeOff` and `landing` are never
   corrected, since their clips last seconds. After a rejected correction the
   next check waits 2 s, since landing keeps `iState_DragonFlying` through the
   touchdown and rejects `FlyStopDefault`.
@@ -493,9 +493,15 @@ standing. Its controller takes the checkpoint's pitch whatever its `kCanPitch`
 flag ([Terrain pitch](#terrain-pitch)), and while flying `data.angle.x` takes
 it too: Skyrim (ID 39548) builds a flying actor's graph `MovementDirection`
 from `data.angle`, and the climb and dive clips blend by its height
-(`MoveDirZ`, `FlightPitchBlend`). While it flies, `Remote flying mount sample`
+(`MoveDirZ`, `FlightPitchBlend`). While it flies, `Remote flight sample`
 logs the graph inputs, channel values, wing stroke and flags, controller pitch,
 `data.angle.x`, `MoveDirZ`, and `FlightPitchBlend` every 2 s.
+
+A shared dragon's stand-in flies through the same module, but its transitions
+come from the leader's replayed events (`Flight::replaysEvents`): only the first
+update and the `iState` check send events of the table, and on the ground its
+channels are released. Its differences are in
+[Shared enemies](shared-enemies.md#dragons).
 
 #### Wing strokes
 

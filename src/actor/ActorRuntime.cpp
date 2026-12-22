@@ -75,7 +75,8 @@ namespace ActorRuntime
         }
     }
 
-    bool Update(RemoteActor& a_remote, float a_deltaTime, std::optional<Multiplayer::AnimationState> a_presentableState)
+    bool Update(RemoteActor& a_remote, float a_deltaTime, std::optional<Multiplayer::AnimationState> a_presentableState,
+        const ActorFlight::Request* a_flight)
     {
         PROFILE_FUNCTION();
         if (!GameThread::Require("UpdateControlledNPC"))
@@ -123,10 +124,32 @@ namespace ActorRuntime
         }
         RemoteCollision::PlaceByNetwork(*actor, a_remote, a_deltaTime);
 
-        // Graph events can reactivate an idle turn machine.
-        ActorAnimation::HoldIdleTurnState(*actor, a_remote);
+        const bool airborne = a_flight && Multiplayer::IsAirborne(a_flight->state);
+        if (!airborne)
+        {
+            // Graph events can reactivate an idle turn machine.
+            ActorAnimation::HoldIdleTurnState(*actor, a_remote);
+        }
         ActorAnimation::ApplyAnimationUpdate(*actor, a_remote, a_deltaTime);
-        if (!furnitureLifecycleActive && ActorFurniture::AdvanceFurnitureInteraction(*actor, a_remote, a_deltaTime))
+        if (a_flight)
+        {
+            ActorFlight::Apply(*actor, a_remote, a_flight->flight, a_flight->state, a_flight->wing,
+                a_remote.movement.groundSpeed, a_deltaTime);
+            ActorMovement::ApplyFlyerPitch(*actor, a_remote, a_deltaTime, airborne);
+            if (airborne)
+            {
+                ActorFurniture::EndPerchPose(*actor);
+                // The flight moves it whatever its gait, which stands.
+                ActorMovement::ApplyTranslation(*actor, a_remote, a_deltaTime,
+                    a_flight->flight.moving ? ActorMovement::TranslationMode::kMoving
+                                            : ActorMovement::TranslationMode::kStanding);
+                return true;
+            }
+        }
+        // A perch pose reads as sitting without furniture, which the furniture recovery would hold and
+        // force out of for seconds.
+        if (!a_flight && !furnitureLifecycleActive
+            && ActorFurniture::AdvanceFurnitureInteraction(*actor, a_remote, a_deltaTime))
         {
             // Network interpolation here would pull the actor off its furniture marker.
             RemoteCollision::ReleaseToEngine(*actor, a_remote, "furniture", false);

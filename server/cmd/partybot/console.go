@@ -33,13 +33,14 @@ Weather and time:
                               as a member, hit the leader's nearest live enemy for a share of
                               its health
 Enemies:
-  share enemies on|off        turn the party's shared enemies on or off, off for a new party; only
+  share enemies on|off        turn the party's shared enemies on or off, on for a new party; only
                               the leader may
   enemies <n>                 as the party's leader, share n scripted enemies (0..64) around the bot,
-                              by turns a Nord bandit, a wolf, and a wisp (a base from a plugin no one
-                              has); they patrol rings, run at the target and attack it, and take,
-                              print, stagger from, and die of members' hits; corpses come back new
-                              after 20 s
+                              by turns a Nord bandit, a wolf, a wisp (a base from a plugin no one
+                              has), and a dragon, which circles, lands by the target, bites, and
+                              takes off again; the others patrol rings, run at the target and attack
+                              it; all take, print, and die of members' hits, and corpses come back
+                              new after 20 s
   enemies attack|hits on|off  whether they attack the target, and whether their attacks send hits
   enemies pause on|off        publish the game as paused: enemies freeze, members' hits are dropped
   enemies                     what the bot shares, or as a member what it receives of the leader's

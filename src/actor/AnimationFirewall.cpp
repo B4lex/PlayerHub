@@ -22,6 +22,7 @@ namespace AnimationFirewall
         using ActorConstants::ShouldLogOccurrence;
         using AnimationEvents::IsCastAnimationEvent;
         using AnimationEvents::IsCombatStanceEvent;
+        using AnimationEvents::IsFlightEvent;
         using AnimationEvents::IsVoiceAnimationEvent;
         using AnimationEvents::IsWeaponTransitionEndEvent;
         using AnimationEvents::IsWeaponTransitionTraceEvent;
@@ -65,21 +66,6 @@ namespace AnimationFirewall
                 || Equals(a_eventName, "turnLeft") || Equals(a_eventName, "turnRight")
                 || Equals(a_eventName, "turnStop") || ASCIICase::StartsWith(a_eventName, "cannedTurn");
         }
-
-        // Flight requests, the events of Skyrim.esm's dragon flight idles (FlyStartTakeOff,
-        // FlyStartCruise, HoverStart, FlyStopDefault, and their variants), which the local AI
-        // may send a remote flying mount.
-        constexpr bool IsFlightEvent(std::string_view a_eventName) noexcept
-        {
-            using ASCIICase::StartsWith;
-            return StartsWith(a_eventName, "TakeOff") || StartsWith(a_eventName, "FlyStart")
-                || StartsWith(a_eventName, "FlyStop") || StartsWith(a_eventName, "HoverStart")
-                || StartsWith(a_eventName, "HoverStop") || ASCIICase::Equals(a_eventName, "HoverToCruise");
-        }
-
-        static_assert(IsFlightEvent("FlyStopDefault"));
-        static_assert(IsFlightEvent("takeOff_Vertical"));
-        static_assert(!IsFlightEvent("FlightCruising"));
 
         static_assert(IsMountGaitEvent("MoveStop"));
         static_assert(IsMountGaitEvent("cannedTurnLeft90"));
@@ -200,7 +186,8 @@ namespace AnimationFirewall
                         = registration->furnitureAnimationOwned || registration->dead || registration->mounted;
                     allowCastEvent = (registration->castAnimationOwned && IsCastAnimationEvent(eventView))
                         || (registration->voiceAnimationOwned && IsVoiceAnimationEvent(eventView));
-                    // A seated rider's riding graph follows its mount.
+                    // A seated rider's riding graph follows its mount. The local AI may ask a remote
+                    // flying actor to take off or land.
                     blockMountGaitEvent = (registration->gaitDriven && !registration->mounted
                                               && IsMountGaitEvent(eventView))
                         || (registration->flightDriven && IsFlightEvent(eventView));

@@ -488,6 +488,12 @@ namespace ActorRegistry
         SetCounted(a_remote, &Registration::flightDriven, s_flightDrivenCount, true);
     }
 
+    void ClearFlight(const RemoteActor& a_remote)
+    {
+        SetCounted(a_remote, &Registration::flightDriven, s_flightDrivenCount, false);
+        SetCounted(a_remote, &Registration::gaitDriven, s_gaitDrivenCount, false);
+    }
+
     std::optional<FlightChannels> GetFlightChannels(const RE::Actor* a_actor)
     {
         if (!a_actor || s_flightDrivenCount.load(std::memory_order_relaxed) == 0)

@@ -1,4 +1,5 @@
 #include "sync/enemies/EnemyPublisher.h"
+#include "actor/ActorFlight.h"
 #include "actor/ActorFurniture.h"
 #include "actor/ActorHealth.h"
 #include "actor/EnemyGraphCapture.h"
@@ -80,7 +81,7 @@ namespace EnemyPublisher
         Multiplayer::EnemyEpoch s_epoch = 0;
         std::vector<Tracked> s_tracked;
         std::unordered_set<EnemyID> s_trackedIDs;
-        // Actors never shared: no referenceable base or race, a flying race, or an info the wire refuses.
+        // Actors never shared: no referenceable base or race, or an info the wire refuses.
         std::unordered_set<RE::FormID> s_rejected;
         // Actors the player's side hit or killed in this epoch, shared hostile or not, alive or dead.
         std::unordered_set<RE::FormID> s_fought;
@@ -385,20 +386,11 @@ namespace EnemyPublisher
             auto* race = a_actor.GetRace();
             const auto base = GetBaseReference(a_actor);
             const auto raceReference = FormLookup::MakeFormReference(race);
-            const char* rejection = nullptr;
             if (!base || !raceReference)
             {
-                rejection = "no referenceable base or race";
-            }
-            else if (race->data.flags.any(RE::RACE_DATA::Flag::kFlies))
-            {
-                rejection = "flying race";
-            }
-            if (rejection)
-            {
                 s_rejected.insert(id);
-                logs::debug(
-                    "Enemy not shared, {}: enemy={:08X} race={:08X}", rejection, id, race ? race->GetFormID() : 0);
+                logs::debug("Enemy not shared, no referenceable base or race: enemy={:08X} race={:08X}", id,
+                    race ? race->GetFormID() : 0);
                 return std::nullopt;
             }
 
@@ -413,7 +405,8 @@ namespace EnemyPublisher
                 .scale = std::clamp(static_cast<float>(a_actor.GetReferenceRuntimeData().refScale) / 100.0F,
                     Multiplayer::kMinimumEnemyScale, Multiplayer::kMaximumEnemyScale),
                 .equipment = CaptureEquipment(a_actor, 1),
-                .furniture = ReadFurniture(a_actor) };
+                .furniture = ReadFurniture(a_actor),
+                .flies = ActorFlight::IsFlyingRace(a_actor) };
             if (!Multiplayer::IsValidEnemyInfo(info))
             {
                 s_rejected.insert(id);
@@ -674,6 +667,16 @@ namespace EnemyPublisher
             flags |= SampleCastFlags(a_actor);
             Multiplayer::FormReference shout;
             flags |= SampleShout(a_actor, shout);
+            float pitch = 0.0F;
+            if (a_tracked.info.flies)
+            {
+                if (!a_actor.IsDead())
+                {
+                    const auto flyState = ActorFlight::ReadFlyState(a_actor);
+                    flags |= EnemyFlags::MakeFlight(flyState, ActorFlight::ReadWingState(a_actor, flyState));
+                }
+                pitch = a_actor.GetAngleX();
+            }
             return Multiplayer::EnemyState{ .id = a_tracked.info.id,
                 .x = position.x,
                 .y = position.y,
@@ -681,7 +684,8 @@ namespace EnemyPublisher
                 .heading = a_actor.GetAngleZ(),
                 .health = ActorHealth::ReadPerMille(a_actor),
                 .flags = flags,
-                .shout = std::move(shout) };
+                .shout = std::move(shout),
+                .pitch = pitch };
         }
 
         // Fighting and moving enemies go in every batch; the rest at the idle interval, unless their
@@ -700,7 +704,8 @@ namespace EnemyPublisher
             }
             const bool moved = std::abs(a_state.x - sent->x) >= kMovedUnits
                 || std::abs(a_state.y - sent->y) >= kMovedUnits || std::abs(a_state.z - sent->z) >= kMovedUnits
-                || Network::QuantizeHeading(a_state.heading) != Network::QuantizeHeading(sent->heading);
+                || Network::QuantizeHeading(a_state.heading) != Network::QuantizeHeading(sent->heading)
+                || Network::Detail::QuantizePitch(a_state.pitch) != Network::Detail::QuantizePitch(sent->pitch);
             return moved || (a_state.flags & EnemyFlags::kInCombat) != 0;
         }
 
@@ -733,6 +738,18 @@ namespace EnemyPublisher
             logs::debug("Shared enemy shout changed: enemy={:08X} flags={:#x} previous={:#x} shout={}|{:06X}",
                 a_tracked.info.id, a_state.flags & kShoutFlags, previous, a_state.shout.plugin,
                 a_state.shout.localFormID);
+        }
+
+        void LogFlightChange(const Tracked& a_tracked, const Multiplayer::EnemyState& a_state)
+        {
+            const auto previous = EnemyFlags::GetFlyState(a_tracked.sent ? a_tracked.sent->flags : 0);
+            const auto current = EnemyFlags::GetFlyState(a_state.flags);
+            if (current != previous)
+            {
+                logs::debug("Shared enemy flight changed: enemy={:08X} flyState={} previous={} z={:.0f} furniture={}",
+                    a_tracked.info.id, Multiplayer::GetFlyStateName(current), Multiplayer::GetFlyStateName(previous),
+                    a_state.z, !a_tracked.info.furniture.IsEmpty());
+            }
         }
 
         void LogGhostChange(const Tracked& a_tracked, const Multiplayer::EnemyState& a_state)
@@ -775,6 +792,7 @@ namespace EnemyPublisher
                 LogCastChange(tracked, state, *actor);
                 LogShoutChange(tracked, state);
                 LogGhostChange(tracked, state);
+                LogFlightChange(tracked, state);
                 tracked.sent = state;
                 tracked.sinceSent = 0.0F;
                 s_states.enemies.push_back(state);

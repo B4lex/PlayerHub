@@ -324,6 +324,8 @@ message EnemyInfo {
   // The placed furniture it sits or lies in, as Context.furniture: unset for none, from the stand-up
   // or wake on, and for furniture created at run time.
   FormRef furniture = 11;
+  // Its race flies: a dragon.
+  bool flies = 12;
 }
 
 // From the leader: the enemy is no longer shared. Relayed like EnemyInfo.
@@ -357,6 +359,8 @@ enum EnemyFlag {
   // In furniture until its exit ends, while EnemyInfo.furniture is already unset.
   ENEMY_FLAG_IN_FURNITURE = 16384;
   // Swings and projectiles pass through it, as through one a script made a ghost.
+  // Bits 16-18 carry a flying race's FlyState, and bits 19-20 its WingState, nonzero only while it
+  // cruises or acts in flight.
   ENEMY_FLAG_GHOST = 32768;
 }
 
@@ -373,6 +377,9 @@ message EnemyState {
   uint32 flags = 7;
   // The shout it shouts; set exactly with ENEMY_FLAG_SHOUTING.
   FormRef shout = 8;
+  // A flying race's data.angle.x, as Checkpoint.look_pitch: its body's pitch in flight, its aim on
+  // the ground. 0 for any other race.
+  sint32 pitch = 9;
 }
 
 // From the leader: the states of the enemies due since the previous batch. Relayed latest-wins.

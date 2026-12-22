@@ -44,9 +44,9 @@ namespace ActorRegistry
     // Skyrim polls the Speed channel from the actor's own movement, which is zero
     // for a mount moved by its transform and for a rider it carries.
     void SetGaitSpeed(const RemoteActor& a_remote, float a_speed);
-    // Only a mount or a rider the gait drives has one.
+    // Only a mount or a rider the gait drives, or an airborne stand-in, has one.
     [[nodiscard]] std::optional<float> GetGaitSpeed(const RE::Actor* a_actor);
-    // A flying mount's graph reads its flight inputs from these instead of its own AI,
+    // A remote flying actor's graph reads its flight inputs from these instead of its own AI,
     // which never flies it; the turn and pitch rates are in degrees per second.
     struct FlightChannels
     {
@@ -55,7 +55,9 @@ namespace ActorRegistry
         float pitchDelta{ 0.0F };
     };
     void SetFlightChannels(const RemoteActor& a_remote, const FlightChannels& a_channels);
-    // Only a flying mount has them.
+    // Once a stand-in lands: its gait drives its graph again, without flight inputs.
+    void ClearFlight(const RemoteActor& a_remote);
+    // Only a flying mount or an airborne stand-in has them.
     [[nodiscard]] std::optional<FlightChannels> GetFlightChannels(const RE::Actor* a_actor);
     void SetNetworkPlaced(const RemoteActor& a_remote, bool a_networkPlaced);
     [[nodiscard]] bool IsNetworkPlaced(const RE::Actor* a_actor);

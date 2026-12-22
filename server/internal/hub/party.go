@@ -24,8 +24,8 @@ type party struct {
 	leader uint64
 	// In joining order, the leader first.
 	seats []*partySeat
-	// Set by the leader; a new party starts with friendly fire and shared time on, shared weather
-	// and enemies off.
+	// Set by the leader; a new party starts with friendly fire, shared time, and shared enemies
+	// on, and shared weather off.
 	friendlyFire  bool
 	sharedTime    bool
 	sharedWeather bool
@@ -193,7 +193,7 @@ func (h *Hub) answerParty(m *member, answer *pb.PartyAnswer) error {
 		if h.nextParty == 0 {
 			h.nextParty++
 		}
-		p = &party{id: h.nextParty, leader: sender.Session, friendlyFire: true, sharedTime: true}
+		p = &party{id: h.nextParty, leader: sender.Session, friendlyFire: true, sharedTime: true, sharedEnemies: true}
 		h.parties[p.id] = p
 		h.addSeat(p, sender)
 		// The sender's other invitations now join the party they formed.

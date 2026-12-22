@@ -59,6 +59,7 @@ type enemyKind struct {
 	stagger    string
 	weapon     *pb.FormRef
 	weaponType uint32
+	flies      bool
 }
 
 func skyrimForm(id uint32) *pb.FormRef {
@@ -76,6 +77,9 @@ var enemyKinds = []*enemyKind{
 	{name: "wisp", base: &pb.FormRef{Plugin: missingEnemyPlugin, FormId: 0x800},
 		race: &pb.FormRef{Plugin: missingEnemyPlugin, FormId: 0x801}, level: 10, walk: 90, run: 300, reach: 140,
 		attacks: []enemyAttack{{"", false}}},
+	{name: "dragon", base: skyrimForm(0x1CA03), race: skyrimForm(0x12E82), level: 10, reach: 700, flies: true,
+		attacks: []enemyAttack{{"attackStartBite", false}, {"attackStartBiteLeft", false},
+			{"attackStartWingRight", false}}},
 }
 
 // banditEquipment is EncBandit01Melee1HTankNordM's look: iron armor, sword, and shield.
@@ -98,6 +102,10 @@ const (
 	enemyAttacking
 	enemyStaggered
 	enemyDead
+	// A dragon's, which circles in enemyPatrol.
+	enemyLanding
+	enemyGrounded
+	enemyTakingOff
 )
 
 type scriptedEnemy struct {
@@ -106,6 +114,10 @@ type scriptedEnemy struct {
 	slot    int
 	pos     vec
 	heading float64
+	// A dragon's.
+	pitch   float64
+	fly     pb.FlyState
+	landing vec
 	// Per mille of the maximum.
 	health float64
 	phase  enemyPhase
@@ -212,6 +224,9 @@ func (b *bot) spawnEnemy(slot int) *scriptedEnemy {
 		infoDue: true, patrolFor: 4 + float64(slot%3)}
 	e.nextID++
 	enemy.pos = e.ringPoint(slot)
+	if enemy.kind.flies {
+		enemy.pos, enemy.patrolFor = e.dragonPoint(slot, 0), dragonCircleSeconds
+	}
 	return enemy
 }
 
@@ -271,6 +286,9 @@ func (b *bot) anchorEnemies() {
 			enemy.pos = vec{enemy.pos.x + shift.x, enemy.pos.y + shift.y, enemy.pos.z + shift.z}
 		} else {
 			enemy.pos = e.ringPoint(enemy.slot)
+			if enemy.kind.flies {
+				enemy.pos = e.dragonPoint(enemy.slot, 0)
+			}
 		}
 	}
 	e.placed = true
@@ -337,6 +355,10 @@ func (b *bot) attackTarget() (uint64, bool) {
 func (b *bot) advanceEnemy(enemy *scriptedEnemy, now time.Time, dt float64) {
 	e := &b.enemies
 	k := enemy.kind
+	if k.flies && enemy.phase != enemyDead {
+		b.advanceDragon(enemy, dt)
+		return
+	}
 	enemy.elapsed += dt
 	target, ok := b.attackTarget()
 	t := b.target.pos
@@ -399,6 +421,9 @@ func (b *bot) patrol(enemy *scriptedEnemy) {
 	enemy.enter(enemyPatrol)
 	enemy.target = 0
 	enemy.patrolFor = 4 + float64(enemy.slot%3)
+	if enemy.kind.flies {
+		enemy.patrolFor = dragonCircleSeconds
+	}
 }
 
 // A basic attack takes a tenth of the reference health at the enemy's level.
@@ -439,7 +464,7 @@ func (b *bot) sendEnemies(now time.Time) {
 		}
 		k := enemy.kind
 		info := &pb.EnemyInfo{Epoch: e.epoch, Id: enemy.id, Base: k.base, Race: k.race, Level: k.level, Scale: 1,
-			Equipment: &pb.Equipment{Revision: 1}}
+			Flies: k.flies, Equipment: &pb.Equipment{Revision: 1}}
 		if k.equipment != nil {
 			info.Equipment = k.equipment()
 		}
@@ -460,14 +485,18 @@ func (b *bot) sendEnemies(now time.Time) {
 		if enemy.infoDue {
 			continue
 		}
-		c := wire.Quantize(wire.Sample{X: enemy.pos.x, Y: enemy.pos.y, Z: enemy.pos.z, Heading: enemy.heading}, 0)
+		c := wire.Quantize(wire.Sample{X: enemy.pos.x, Y: enemy.pos.y, Z: enemy.pos.z, Heading: enemy.heading,
+			Pitch: enemy.pitch}, 0)
 		state := &pb.EnemyState{Id: enemy.id, X: c.GetX(), Y: c.GetY(), Z: c.GetZ(), Heading: c.GetHeading(),
-			Health: uint32(math.Ceil(enemy.health))}
+			Health: uint32(math.Ceil(enemy.health)), Pitch: c.GetPitch()}
 		switch {
 		case enemy.phase == enemyDead:
 			state.Flags = uint32(pb.EnemyFlag_ENEMY_FLAG_DEAD)
 		case enemy.target != 0:
 			state.Flags = uint32(pb.EnemyFlag_ENEMY_FLAG_IN_COMBAT | pb.EnemyFlag_ENEMY_FLAG_WEAPON_DRAWN)
+		}
+		if enemy.kind.flies && enemy.phase != enemyDead {
+			state.Flags |= enemy.flightFlags(now)
 		}
 		states.Enemies = append(states.Enemies, state)
 		if len(enemy.events) != 0 {
@@ -529,8 +558,13 @@ func (b *bot) enemyHitTaken(h *pb.Hit) {
 	case enemy.health <= 0:
 		enemy.setMoving(false)
 		enemy.target = 0
+		if enemy.kind.flies {
+			enemy.pos.z, enemy.pitch, enemy.fly = b.enemies.anchor.z, 0, pb.FlyState_FLY_STATE_NONE
+		}
 		enemy.enter(enemyDead)
 		line += ", dead"
+	case enemy.kind.flies:
+		// Neither a hit nor a power attack interrupts a dragon.
 	case h.GetStagger() != 0 || h.GetFlags()&uint32(pb.HitFlag_HIT_FLAG_POWER_ATTACK) != 0:
 		enemy.setMoving(false)
 		enemy.event(enemy.kind.stagger)

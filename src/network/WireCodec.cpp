@@ -76,6 +76,8 @@ namespace Network::Wire
             == static_cast<std::uint32_t>(playerhub_v1_EnemyFlag_ENEMY_FLAG_SHOUT_TWO_WORDS));
         static_assert(Multiplayer::EnemyFlags::kShoutFailed
             == static_cast<std::uint32_t>(playerhub_v1_EnemyFlag_ENEMY_FLAG_SHOUT_FAILED));
+        static_assert(Multiplayer::EnemyFlags::kGhost
+            == static_cast<std::uint32_t>(playerhub_v1_EnemyFlag_ENEMY_FLAG_GHOST));
         static_assert(static_cast<int>(Multiplayer::kMaximumFlyState) == playerhub_v1_FlyState_FLY_STATE_ACTION);
         static_assert(static_cast<int>(Multiplayer::FlyState::kHovering) == playerhub_v1_FlyState_FLY_STATE_HOVERING);
         static_assert(static_cast<int>(Multiplayer::kMaximumWingState) == playerhub_v1_WingState_WING_STATE_FEATHERING);
@@ -879,7 +881,8 @@ namespace Network::Wire
                 .id = a_info.id,
                 .female = a_info.female,
                 .level = static_cast<std::uint16_t>((std::min)(a_info.level, 0xFFFFU)),
-                .scale = a_info.scale };
+                .scale = a_info.scale,
+                .flies = a_info.flies };
             if (!a_info.has_base || !a_info.has_race || !a_info.has_equipment
                 || !ReadOptionalFormReference(a_info.has_reference, a_info.reference, result.reference)
                 || !ReadFormReference(a_info.base, result.base) || !ReadFormReference(a_info.race, result.race)
@@ -914,7 +917,8 @@ namespace Network::Wire
                 const auto& state = a_states.enemies[i];
                 const bool shouting = (state.flags & Multiplayer::EnemyFlags::kShouting) != 0;
                 if (state.heading >= kHeadingSteps || state.health > Multiplayer::kMaximumEnemyHealth
-                    || !Multiplayer::EnemyFlags::IsValid(state.flags) || state.has_shout != shouting)
+                    || !Multiplayer::EnemyFlags::IsValid(state.flags) || state.has_shout != shouting
+                    || !Detail::IsValidQuantizedPitch(state.pitch))
                 {
                     return std::unexpected("enemy state");
                 }
@@ -924,7 +928,8 @@ namespace Network::Wire
                     .z = DequantizePosition(state.z),
                     .heading = DequantizeHeading(state.heading),
                     .health = static_cast<std::uint16_t>(state.health),
-                    .flags = state.flags });
+                    .flags = state.flags,
+                    .pitch = static_cast<float>(state.pitch) / kPitchScale });
                 if (!ReadOptionalFormReference(state.has_shout, state.shout, enemy.shout))
                 {
                     return std::unexpected("enemy state shout");
@@ -1997,6 +2002,7 @@ namespace Network::Wire
         info->female = a_info.female;
         info->level = a_info.level;
         info->scale = a_info.scale;
+        info->flies = a_info.flies;
         info->has_base = true;
         info->has_race = true;
         info->has_equipment = true;
@@ -2043,7 +2049,8 @@ namespace Network::Wire
                 .z = QuantizePosition(state.z),
                 .heading = QuantizeHeading(state.heading),
                 .health = (std::min)(state.health, Multiplayer::kMaximumEnemyHealth),
-                .flags = state.flags & Multiplayer::EnemyFlags::kKnown };
+                .flags = state.flags & Multiplayer::EnemyFlags::kKnown,
+                .pitch = Detail::QuantizePitch(state.pitch) };
             if (!WriteOptionalFormReference(state.shout, states->enemies[i].has_shout, states->enemies[i].shout))
             {
                 return {};
