@@ -436,6 +436,10 @@ namespace Config
             a_visitor.Bool("ShowShoutEffects", ID::kGameplayShowShoutEffects, a_settings.showShoutEffects,
                 ID::kGameplayShowShoutEffectsComment);
 
+            a_visitor.Comment(ID::kGameplayGroupParty);
+            a_visitor.Bool("QuestingMode", ID::kGameplayQuestingMode, a_settings.questingMode,
+                ID::kGameplayQuestingModeComment);
+
             a_visitor.Comment(ID::kGameplayGroupIsolation);
 
             a_visitor.UnsyncedLocations(ID::kGameplayUnsyncedLocationsManage, ID::kGameplayUnsyncedLocationsComment);

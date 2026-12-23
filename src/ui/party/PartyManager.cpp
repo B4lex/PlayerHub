@@ -46,7 +46,9 @@ namespace UI
         if (PartySync::CopyView(revision, view))
         {
             requestedFriendlyFire.reset();
-            requestedSharedWeatherTime.reset();
+            requestedSharedTime.reset();
+            requestedSharedWeather.reset();
+            requestedSharedEnemies.reset();
         }
         if (!view.localLeader)
         {
@@ -84,14 +86,33 @@ namespace UI
         }
     }
 
-    void PartyManager::DrawSharedWeatherTime()
+    void PartyManager::DrawSharedTime()
     {
-        bool on = requestedSharedWeatherTime.value_or(view.sharedWeatherTime);
-        if (DrawSwitch(Text::ID::kPartySharedWeatherTime, Text::ID::kPartySharedWeatherTimeHint,
-                "##PartySharedWeatherTime", on))
+        bool on = requestedSharedTime.value_or(view.sharedTime);
+        if (DrawSwitch(Text::ID::kPartySyncTimeOfDay, Text::ID::kPartySyncTimeOfDayHint, "##PartySharedTime", on))
         {
-            requestedSharedWeatherTime = on;
-            PartySync::SetSharedWeatherTime(on);
+            requestedSharedTime = on;
+            PartySync::SetSharedTime(on);
+        }
+    }
+
+    void PartyManager::DrawSharedWeather()
+    {
+        bool on = requestedSharedWeather.value_or(view.sharedWeather);
+        if (DrawSwitch(Text::ID::kPartySyncWeather, Text::ID::kPartySyncWeatherHint, "##PartySharedWeather", on))
+        {
+            requestedSharedWeather = on;
+            PartySync::SetSharedWeather(on);
+        }
+    }
+
+    void PartyManager::DrawSharedEnemies()
+    {
+        bool on = requestedSharedEnemies.value_or(view.sharedEnemies);
+        if (DrawSwitch(Text::ID::kPartySyncEnemies, Text::ID::kPartySyncEnemiesHint, "##PartySharedEnemies", on))
+        {
+            requestedSharedEnemies = on;
+            PartySync::SetSharedEnemies(on);
         }
     }
 
@@ -115,6 +136,8 @@ namespace UI
         }
         ImGui::SetCursorPosY((std::max)(titleBottom, ImGui::GetCursorPosY()));
         DrawFriendlyFire();
-        DrawSharedWeatherTime();
+        DrawSharedTime();
+        DrawSharedWeather();
+        DrawSharedEnemies();
     }
 }

@@ -28,7 +28,14 @@ struct RemoteActor
     RemoteCollision::State collision;
     // The peer is in the local player's party.
     bool partyMember{ false };
+    // A stand-in for one of the party leader's enemies, not a peer's character.
+    bool enemy{ false };
+    // An enemy stand-in whose race is not playable: its graph may lack the equip and unequip
+    // clips whose exit annotations end a weapon transition.
+    bool creature{ false };
     // A party member's own health and maximum; otherwise full health of the base record's maximum.
     ActorHealth::Target health;
+    // Engine update passes left before it may die, once taken out of its furniture for it.
+    std::uint32_t deathWaitPasses{ 0 };
     bool dead{ false };
 };

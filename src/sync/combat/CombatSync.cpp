@@ -187,37 +187,6 @@ namespace CombatSync
             }
         }
 
-        struct HandCast
-        {
-            bool casting{ false };
-            bool released{ false };
-            // The spell's delivery is Target Actor.
-            bool targetsActor{ false };
-        };
-
-        HandCast GetHandCast(RE::PlayerCharacter& a_player, bool a_leftHand)
-        {
-            // A staff stays a weapon and casts on the same caster.
-            const auto* equipped = a_player.GetEquippedObject(a_leftHand);
-            if (!equipped
-                || !(equipped->Is(RE::FormType::Spell) || equipped->Is(RE::FormType::Scroll)
-                    || StaffSpell::GetSpell(a_player, a_leftHand)))
-            {
-                return {};
-            }
-            const auto* caster = a_player.GetMagicCaster(
-                a_leftHand ? RE::MagicSystem::CastingSource::kLeftHand : RE::MagicSystem::CastingSource::kRightHand);
-            if (!caster)
-            {
-                return {};
-            }
-            const auto state = caster->state.get();
-            const auto* spell = caster->currentSpell;
-            return { .casting = IsCastingState(state),
-                .released = IsReleasedCastState(state),
-                .targetsActor = spell && spell->GetDelivery() == RE::MagicSystem::Delivery::kTargetActor };
-        }
-
         // FindTargets (ID 34410) aims the player's Target Actor spell at the crosshair's target
         // (ID 34457 reads CrosshairPickData::target). A party member's stand-in is sent as its
         // member's session, which the receivers aim the native spell at.
@@ -269,8 +238,8 @@ namespace CombatSync
             }
             const auto* rightHand = a_player.GetEquippedObject(false);
             const auto* weapon = rightHand ? rightHand->As<RE::TESObjectWEAP>() : nullptr;
-            const auto leftCast = GetHandCast(a_player, true);
-            const auto rightCast = GetHandCast(a_player, false);
+            const auto leftCast = ReadHandCast(a_player, true);
+            const auto rightCast = ReadHandCast(a_player, false);
             return Multiplayer::HandPresentation{ .bowDrawn
                 = IsLauncherDrawn(a_player, weapon, actorState->GetAttackState()),
                 .castingLeft = leftCast.casting,
@@ -284,6 +253,29 @@ namespace CombatSync
                 .blocking = IsBlocking(a_player, actorState->GetAttackState()),
                 .castTarget = GetCastTarget(leftCast, rightCast) };
         }
+    }
+
+    HandCast ReadHandCast(RE::Actor& a_actor, bool a_leftHand)
+    {
+        // A staff stays a weapon and casts on the same caster.
+        const auto* equipped = a_actor.GetEquippedObject(a_leftHand);
+        if (!equipped
+            || !(equipped->Is(RE::FormType::Spell) || equipped->Is(RE::FormType::Scroll)
+                || StaffSpell::GetSpell(a_actor, a_leftHand)))
+        {
+            return {};
+        }
+        const auto* caster = a_actor.GetMagicCaster(
+            a_leftHand ? RE::MagicSystem::CastingSource::kLeftHand : RE::MagicSystem::CastingSource::kRightHand);
+        if (!caster)
+        {
+            return {};
+        }
+        const auto state = caster->state.get();
+        const auto* spell = caster->currentSpell;
+        return { .casting = IsCastingState(state),
+            .released = IsReleasedCastState(state),
+            .targetsActor = spell && spell->GetDelivery() == RE::MagicSystem::Delivery::kTargetActor };
     }
 
     namespace

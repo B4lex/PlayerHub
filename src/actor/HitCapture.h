@@ -10,34 +10,55 @@
 #include <cstdint>
 #include <vector>
 
-// The local player's hits on party members' stand-ins: melee hits and arrows let
-// through to the native actor hit for the attacker's own feedback, spell, staff,
-// and shout effects measured at the magic firewall, each made harmless to the
-// stand-in, and heals measured as they land; all queued for DamageSync.
+// Hits on stand-ins, queued for DamageSync: the local player's on party members' stand-ins and,
+// in a member's world, on the leader's shared enemies' stand-ins; and, in the leader's world, its
+// shared enemies' hits on party members' stand-ins. Melee hits and arrows are let through to the
+// native actor hit for the attacker's own feedback, spell, staff, and shout effects are measured
+// at the magic firewall, each made harmless to the stand-in, and heals are measured as they land.
 namespace HitCapture
 {
     struct Target
     {
         std::uint32_t actorHandle{ 0 };
+        // A party member's stand-in; 0 on a shared enemy's.
         Multiplayer::SessionID session{ 0 };
-        // The member's Appearance.level, which picks the reference health.
+        // The member's Appearance.level or the enemy's EnemyInfo.level, which picks the reference health.
         std::uint16_t level{ 1 };
-        // Whether harm lands: friendly fire is on. A heal lands on every target.
+        // Whether the local player's harm lands: friendly fire is on, or the target is an enemy. A
+        // heal lands on every party member's stand-in. A shared enemy's harm lands whatever it says.
         bool damage{ false };
+        // A shared enemy's stand-in in a member's world.
+        Multiplayer::EnemyID enemy{ 0 };
     };
 
-    // The weapon effects, two populate, and recoil call detours, plus the XP call's pointer.
+    // One of the leader's shared enemies, whose hits on party members' stand-ins are captured.
+    struct Attacker
+    {
+        std::uint32_t actorHandle{ 0 };
+        Multiplayer::EnemyID enemy{ 0 };
+        // Its EnemyInfo.level, which picks the reference health of its hits.
+        std::uint16_t level{ 1 };
+    };
+
+    // The weapon effects, two populate, incoming damage, and recoil call detours, plus the XP call's pointer.
     inline constexpr std::size_t kTrampolineSize
-        = 4 * CodeDetour::kCallDetourTrampolineSize + CodeDetour::kIndirectCallDetourTrampolineSize;
+        = 5 * CodeDetour::kCallDetourTrampolineSize + CodeDetour::kIndirectCallDetourTrampolineSize;
 
     void InstallHooks();
 
     // Game thread: the party members' stand-ins, which a heal may land on, and a hit while
-    // friendly fire is on.
+    // friendly fire is on, and the shared enemies' stand-ins.
     void SetTargets(std::vector<Target> a_targets);
+    // Game thread, on the party leader: its shared enemies; empty when it shares none.
+    void SetAttackers(std::vector<Attacker> a_attackers);
+    // Any thread: whether a_actor is one of those enemies.
+    [[nodiscard]] bool IsAttacker(const RE::Actor& a_actor);
+    // Any thread: whether a_enemy is one of those enemies and a_standIn a party member's stand-in, which
+    // fight each other.
+    [[nodiscard]] bool IsEnemyEngagement(const RE::Actor* a_enemy, const RE::Actor* a_standIn);
     // Any thread: whether a hit may land on a_target, one of those stand-ins while friendly fire is on.
     [[nodiscard]] bool IsTarget(const RE::Actor& a_target);
-    // Any thread: the member session of one of those stand-ins, or 0.
+    // Any thread: the member session of a party member's stand-in, or 0.
     [[nodiscard]] Multiplayer::SessionID FindSession(const RE::Actor& a_standIn);
     // Any thread: the stand-in of a member session, or an empty handle.
     [[nodiscard]] RE::ObjectRefHandle FindStandIn(Multiplayer::SessionID a_session);
@@ -47,9 +68,14 @@ namespace HitCapture
     void DrainHits(std::vector<Multiplayer::Hit>& a_hits);
 
     // The magic firewall's thread, for an effect it keeps off a remote actor: a hostile health
-    // effect of the local player's spell, staff, or shout on one of the stand-ins, added to the
-    // target's open spell hit.
+    // effect of the local player's spell, staff, or shout on one of the stand-ins, or of a shared
+    // enemy's spell or staff on a party member's stand-in, added to the target's open spell hit.
     void CaptureSpellEffect(RE::MagicTarget& a_target, const RE::MagicTarget::AddTargetData& a_data);
+    // The magic firewall's thread: whether an effect comes from the local player on one of the
+    // stand-ins while its harm lands there, or from a shared enemy on a party member's stand-in.
+    // Unlike the captures above, it also holds for a weapon's enchantment and poison and for a
+    // shared enemy's shout.
+    [[nodiscard]] bool IsCapturedHarm(RE::MagicTarget& a_target, const RE::MagicTarget::AddTargetData& a_data);
     // The magic firewall's thread, for an effect it lets onto an actor: a heal effect of the local
     // player's spell, staff, or shout on one of the stand-ins, added to the target's open heal.
     void CaptureHealEffect(RE::MagicTarget& a_target, const RE::MagicTarget::AddTargetData& a_data);

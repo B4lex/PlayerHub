@@ -4,7 +4,8 @@
 
 The dragon's `PitchDelta` [flight channel](#dragon-flight) is unconfirmed, so
 its bending may not match the source's. Retried flight events have not run in
-game.
+game, nor has the [death](#death) of a remote player in furniture; that of enemy
+stand-ins has.
 
 ## Scope
 
@@ -158,7 +159,13 @@ When the checkpoint changes to zero or another reference:
   WantToWake, or the furniture is not released within 5 s of WantToStand or
   12 s of WantToWake, the receiver sets the state and sends
   `IdleFurnitureExit`, which leaves the furniture node without an exit clip,
-  retrying once per second. No get-up package is installed:
+  retrying once per second. A creature graph lacks it: the draugr, troll, and
+  dwarven graphs take `forceFurnExit` and most others, the frostbite spider's
+  included, only `ReturnToDefault`, so the first of the three the graph takes
+  is sent (`ForceFurnitureExitGraph`). Where this section forces
+  `IdleForceDefaultState`, a graph that refuses it is sent `ReturnToDefault`
+  (`ForceFurnitureDefaultGraph`). The event lists are read from the vanilla
+  behavior files. No get-up package is installed:
   `InitiateGetUpPackage`'s run-once package can never finish once the actor has
   left the furniture, and it outranks and survives the do-nothing package.
 - **Entry idle still playing:** an exit during WaitingForSitAnim lets the entry
@@ -184,6 +191,42 @@ When the checkpoint changes to zero or another reference:
 
 Changing directly between references exits the old one first. A started entry
 Skyrim drops holds ownership at most 10 s before it is released and retried.
+
+### Enemy stand-in seats
+
+A [shared enemy's stand-in](shared-enemies.md#furniture) uses the same
+receiver with three differences, all limited to `RemoteActor::enemy`:
+
+- **Quick entry without an entry point:** when it resumes and ID 39923 offers
+  no entry point, the nearest marker goes to the quick entry (ID 37324)
+  directly, as Skyrim's reseat of an actor whose 3D loads in furniture
+  (ID 29122) does after its marker probe. A coffin, an alcove, a ceiling hole,
+  or a web has only `Idle*EnterInstant` entries, which need
+  IsEnteringInteractionQuick (ID 39925), set only by the quick entry, so ID
+  39923 never chooses one.
+- **Seat over the member's copy:** when it resumes and the marker probe finds
+  none available, it still enters unless the local player occupies the
+  furniture: the member's own held copy may lie on the marker, and the quick
+  entry seats over its reservation.
+- **Exit with the enemy's event:** `ActorFurniture::StartExitWithEvent`
+  sends a seated stand-in its enemy's exit idle event in place of the get-up,
+  then sets WantToStand or WantToWake and continues as a native exit (the
+  release waits, forced exit, and completion above). It logs `Animation sync
+  started furniture exit from a graph event`. A stand-in without such an
+  event uses the get-up.
+
+The receiver writes this and every other sit or sleep state it sets itself
+through `SetActorSitSleepState`, which also resumes the graph of an actor
+leaving IsSleeping, since Skyrim stops it soon after the actor lies down
+([assumption 14](#engine-assumptions)). A graph left stopped accepts the exit
+event but stays in the lying pose. The get-up resumes it itself.
+
+### Hits in furniture
+
+A hit makes Skyrim stand up any actor that sits or lies. For a remote actor
+that call is skipped
+([Reaction suppression](remote-actor.md#reaction-suppression)), so it stays
+seated until its source leaves the furniture.
 
 ### Shared furniture
 
@@ -416,16 +459,16 @@ flight idle's event from `Skyrim.esm` through the network dispatch:
   still lands. The first update treats the previous state as `none`, so a
   dragon spawned mid-flight starts flying.
 - A rejected event is resent every 0.25 s until the graph takes it (`Remote
-  flying mount graph took a retried flight event`), its state already matches,
+  flight graph took a retried flight event`), its state already matches,
   or the fly state changes; a takeoff refuses `FlyStopDefault` until airborne,
-  so a short hop's landing waits for its takeoff. `Remote flying mount state
+  so a short hop's landing waits for its takeoff. `Remote flight state
   changed` logs each change with its event and result.
 - Once a state has held 1.5 s (or 1.5 s after a retried event was taken) with
   no event pending, every 0.25 s the graph's `iState` is compared with it
   (`iState_DragonFlying`, `iState_DragonHovering`, anything else ground). A
   mismatch sends `FlyStartCruise` or `HoverStop` toward flight, `FlyStartHover`
   or `HoverStart` toward a hover, and `FlyStopDefault` toward the ground
-  (`Corrected remote flying mount graph`). `takeOff` and `landing` are never
+  (`Corrected remote flight graph`). `takeOff` and `landing` are never
   corrected, since their clips last seconds. After a rejected correction the
   next check waits 2 s, since landing keeps `iState_DragonFlying` through the
   touchdown and rejects `FlyStopDefault`.
@@ -451,9 +494,15 @@ standing. Its controller takes the checkpoint's pitch whatever its `kCanPitch`
 flag ([Terrain pitch](#terrain-pitch)), and while flying `data.angle.x` takes
 it too: Skyrim (ID 39548) builds a flying actor's graph `MovementDirection`
 from `data.angle`, and the climb and dive clips blend by its height
-(`MoveDirZ`, `FlightPitchBlend`). While it flies, `Remote flying mount sample`
+(`MoveDirZ`, `FlightPitchBlend`). While it flies, `Remote flight sample`
 logs the graph inputs, channel values, wing stroke and flags, controller pitch,
 `data.angle.x`, `MoveDirZ`, and `FlightPitchBlend` every 2 s.
+
+A shared dragon's stand-in flies through the same module, but its transitions
+come from the leader's replayed events (`Flight::replaysEvents`): only the first
+update and the `iState` check send events of the table, and on the ground its
+channels are released. Its differences are in
+[Shared enemies](shared-enemies.md#dragons).
 
 #### Wing strokes
 
@@ -549,14 +598,23 @@ stage that drives the actor:
 3. A killed actor whose checkpoint is alive again (console `resurrect`, a
    reviving mod) is retired and respawned standing.
 
+An actor that occupies furniture, seated or exiting, leaves it alive first:
+`ActorDeath::PrepareKill`, which both callers ask before `Kill`, ends the
+occupancy through the engine's own state change (`ActorFurniture::EndOccupancy`,
+[assumption 20](#engine-assumptions)) and holds the kill for 2 engine update
+passes (`kFurnitureEndPasses`), as at a
+[local kill](shared-enemies.md#local-kills). The change sends the graph no
+event, so the actor keeps its pose and its ragdoll starts from there.
+
 `ActorDeath::Kill` hands the actor to Skyrim:
 
-- Its furniture is released first, including the hold published to the local
-  activation hook.
+- Any furniture request, reservation, and the hold published to the local
+  activation hook are released first.
 - `RemoteCollision` releases placement (`owner=death`).
 - `ActorRegistry::SetDead` marks the registration dead: the `KillImpl`,
-  `KillDying`, `HandleHealthDamage`, and health `ModActorValue` guards let calls
-  through, and the firewall admits every graph event.
+  `KillDying`, `HandleHealthDamage`, health `ModActorValue`, and `DoDamage`
+  health write guards let calls through, and the firewall admits every graph
+  event.
 - `kEssential` and `kProtected` are cleared.
 - `Actor::KillImpl(nullptr, 0, false, true)` kills it with no attacker and no
   death event, so no local quest, script, crime, or statistic observes it, and
@@ -624,16 +682,30 @@ Furniture, traced in the 1.7.104 binary:
     the process's marker on the occupied reference for it (ID 20159, SE 19764)
     before clearing the occupancy; without it the reservation stays. Every
     receiver call passes the remote actor.
+13. The quick entry (ID 37324) calls ID 37325, which reserves the marker
+    (ID 20159 with its fifth argument 1, skipping the owner check, result
+    ignored), sets IsEnteringInteractionQuick (ID 39925), sets WantToSit or
+    WantToSleep (ID 39912), and performs `ActionActivate` (default object 55)
+    on the furniture through ID 39291; it then snaps the actor (ID 37326) when
+    the furniture has 3D. Its callers are IDs 28317, 28919, 28992, 29122,
+    29132, and 40438; ID 29122 reaches it after the marker probe (ID 20162)
+    and ID 39955 without choosing an entry point.
+14. An actor's graph advances only while `kShouldAnimGraphUpdate` is set in its
+    `boolFlags` (ID 37985) or an update is forced. ID 39912 starts a 5 s timer
+    when it sets IsSleeping, after which ID 39942 clears the flag, and sets the
+    flag again when it leaves IsSleeping. `ActorState::DoSetSitSleepState`
+    (ID 38395) writes only the state. A graph that is not advanced still
+    accepts events. On SE: 36960 (37985), 38871 (39912), 38896 (39942).
 
 Dragon flight:
 
-13. `dragonbehavior.hkx` takes `TakeOff`, `FlyStartCruise`, `FlyStartHover`,
+15. `dragonbehavior.hkx` takes `TakeOff`, `FlyStartCruise`, `FlyStartHover`,
     `HoverStart`, `HoverStop`, and `FlyStopDefault`, the `ENAM` events of the
     `Skyrim.esm` idles `FlyStartTakeOff` (`03B553`), `FlyStartCruise`
     (`03BDA6`), `FlyStartHover` (`03BDA7`), `HoverStart` (`017183`),
     `HoverStop` (`03B559`), and `FlyStopDefault` (`040B4A`). Which state each
     transition leaves from is inferred from the idle names.
-14. Its modifiers derive the wing state as in [Wing strokes](#wing-strokes),
+16. Its modifiers derive the wing state as in [Wing strokes](#wing-strokes),
     bank from `TurnDelta`, and bend from `PitchDelta`, both scaled by
     `TimeStep` and `TurnDeltaScale`, so both are rates.
     `ActorTargetSpeedChannel` (ID 38331) reads ID 37959 and
@@ -645,12 +717,12 @@ Dragon flight:
     direction of `data.angle` composed with the middle-high process's rotation
     (`+0xB0`, ID 91804) as `MovementDirection`; that a remote dragon reaches it
     is assumed.
-15. The graph's flight notifications (`FlightTakeOff`, `FlightCruising`,
+17. The graph's flight notifications (`FlightTakeOff`, `FlightCruising`,
     `FlightHovering`, `FlightLanding`, `FlightLanded`) reach Skyrim's
     `Flight*Handler`s, which set the fly state; a network-placed dragon needs
     nothing else to stay airborne, since the skipped movement update never
     applies gravity.
-16. The quick start (ID 41530) runs the interaction's start (vfunc 0x70,
+18. The quick start (ID 41530) runs the interaction's start (vfunc 0x70,
     ID 40351), which processes `ActionMount` at once and fails (result 2) when
     the idle tree yields no idle. Under `DragonEvents` (`02017715`) the quick
     branch picks `DragonMountInstant` (`02017716`, event
@@ -659,12 +731,23 @@ Dragon flight:
 
 Mount gait:
 
-17. `BSSpeedSamplerModifier` overrides only vfuncs 0, 5 (`Update`, ID 63306),
+19. `BSSpeedSamplerModifier` overrides only vfuncs 0, 5 (`Update`, ID 63306),
     and 0xC; `Update` reads `state`, `direction`, and `goalSpeed` at 0x50, 0x54,
     and 0x58 and writes `speedOut` at 0x5C. A `BShkbAnimationGraph` builds its
     `hkbContext` from its `characterInstance` at 0xC0 (IDs 63562, 63563) and
     keeps its `Actor` at 0x210. The same layout is assumed on SE (vtable from
     CommonLib ID 282071).
+
+Furniture at death:
+
+20. Entering furniture (ID 40063) puts the actor's bone bodies on the
+    `kBipedNoCC` layer and sets the linked-group bit of its character body. On
+    the way to Normal, ID 39912 undoes both for a living actor through queued
+    tasks, resets its ragdoll (`BSIRagdollDriver::ResetRagdoll`), and sets the
+    ragdoll's world again; for a dying one, `KillImpl` only sets the world. Both
+    test the sit state, so writing Normal with `DoSetSitSleepState` before a
+    kill skips them, and the corpse gets no proper ragdoll. Which of the steps
+    the ragdoll needs is not known.
 
 ## Acceptance criteria
 

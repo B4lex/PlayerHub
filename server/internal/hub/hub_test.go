@@ -348,6 +348,9 @@ func describe(m *pb.ServerMessage) string {
 		return s
 	case *pb.ServerMessage_Hit:
 		return describeHit(body.Hit)
+	case *pb.ServerMessage_ObjectDestruction:
+		d := body.ObjectDestruction
+		return fmt.Sprintf("destruction %x from %d health %d", d.Object.FormId, d.SessionId, d.Health)
 	case *pb.ServerMessage_Roster:
 		s := "roster"
 		for _, e := range body.Roster.Joined {
@@ -358,7 +361,7 @@ func describe(m *pb.ServerMessage) string {
 		}
 		return s
 	}
-	return "unknown"
+	return describeEnemyMessage(m)
 }
 
 // describeParty lists members as slot:session, with the health unless full, the maximum
@@ -397,8 +400,14 @@ func describeParty(state *pb.PartyState) string {
 	case pb.FriendlyFire_FRIENDLY_FIRE_UNAVAILABLE:
 		s += " ff-unavailable"
 	}
-	if !state.SharedWeatherTime {
-		s += " shared-off"
+	if !state.SharedTime {
+		s += " time-off"
+	}
+	if state.SharedWeather {
+		s += " weather-on"
+	}
+	if !state.SharedEnemies {
+		s += " enemies-off"
 	}
 	return s
 }

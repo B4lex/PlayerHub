@@ -1,9 +1,11 @@
 # PlayerHub
 
-Non-intrusive multiplayer for Skyrim. Each player keeps their own world and sees
+Non-intrusive multiplayer for TES V: Skyrim. Each player keeps their own world and sees
 other players as remote actors: movement, animations, combat, appearance, and
-equipment are shared, while loot, quests, and enemies stay local. Players can
-trade items, chat, and talk to the players near them.
+equipment are shared, while loot, quests, and enemies stay local. Players can trade
+items, chat, and talk to the players near them. In a party,
+members' actions also play out in each other's worlds, so each player's game
+moves quests forward from what the party does together.
 
 - `src/` — SKSE plugin (C++23, built with [XMake](https://xmake.io): `xmake`)
 - `server/` — Go server ([server/README.md](server/README.md))

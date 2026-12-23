@@ -18,7 +18,8 @@ const help = `Party:
 Combat:
   ff on|off                   turn the party's friendly fire on or off; only the leader may
 Weather and time:
-  share on|off                turn the party's shared weather and time on or off; only the leader may
+  share time|weather on|off   turn the party's shared time of day or weather on or off; only the
+                              leader may
   sky <hour> [weather] [class]
                               as the leader, send this hour every 5 s, running at timescale 20,
                               and while outdoors a Skyrim.esm weather (hex form ID) and its class
@@ -28,6 +29,28 @@ Weather and time:
                               hit the target, or the named member, for a share of a reference
                               enemy's health (0.2 is a fifth; a spell's is fire damage);
                               received hits are printed
+  hit enemy <share> [melee|bash|arrow|spell] [power]
+                              as a member, hit the leader's nearest live enemy for a share of
+                              its health
+Enemies:
+  share enemies on|off        turn the party's shared enemies on or off, on for a new party; only
+                              the leader may
+  enemies <n>                 as the party's leader, share n scripted enemies (0..64) around the bot,
+                              by turns a Nord bandit, a wolf, a stranger (a base and race from a
+                              plugin no one has), a dragon, which circles, lands by the target,
+                              bites, and takes off again, a troll, and a Nord bandit (both with a base
+                              no one has); all but the dragon patrol rings, run at the target and
+                              attack it; all take, print, and die of members' hits, and corpses come
+                              back new after 20 s
+  enemies attack|hits on|off  whether they attack the target, and whether their attacks send hits
+  enemies pause on|off        publish the game as paused: enemies freeze, members' hits are dropped
+  enemies                     what the bot shares, or as a member what it receives of the leader's
+Objects:
+  destroy <id> [health] [plugin]
+                              send that the bot's side moved a placed reference (hex form ID in
+                              the plugin, Skyrim.esm by default) to a destruction stage, leaving it
+                              health per mille of its maximum (0, destroyed, by default); members'
+                              destructions are printed
 Health:
   health <percent>            the health the party sees, 0..100 (stops drain)
   drain on|off                health falls to 10 % and refills, over and over
@@ -120,16 +143,20 @@ func (b *bot) command(name string, args []string) {
 		}
 		b.setFriendlyFire(on)
 	case "share":
-		on, ok := parseSwitch(args)
-		if !ok {
-			b.say("usage: share on|off")
+		on, ok := parseSwitch(args[min(1, len(args)):])
+		if !ok || (args[0] != "time" && args[0] != "weather" && args[0] != "enemies") {
+			b.say("usage: share time|weather|enemies on|off")
 			return
 		}
-		b.setSharedWeatherTime(on)
+		b.setShared(args[0], on)
 	case "sky":
 		b.skyCommand(args)
 	case "hit":
 		b.hitCommand(args)
+	case "enemies":
+		b.enemiesCommand(args)
+	case "destroy":
+		b.destroyCommand(args)
 	case "health":
 		percent, err := strconv.ParseFloat(argAt(args, 0), 64)
 		if err != nil || len(args) != 1 || percent < 0 || percent > 100 {
@@ -212,6 +239,9 @@ func (b *bot) status() {
 	}
 	if b.leaderEnvironment != nil {
 		b.say("leader's weather and time: %s", describeEnvironment(b.leaderEnvironment))
+	}
+	if len(b.enemies.list) != 0 || b.enemyWatch.epoch != 0 {
+		b.describeEnemies()
 	}
 	if b.received != nil {
 		b.say("holds an invitation from %s", b.received.GetSender().GetName())

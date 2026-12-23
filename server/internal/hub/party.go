@@ -24,9 +24,12 @@ type party struct {
 	leader uint64
 	// In joining order, the leader first.
 	seats []*partySeat
-	// Set by the leader; a new party starts with both on.
-	friendlyFire      bool
-	sharedWeatherTime bool
+	// Set by the leader; a new party starts with friendly fire, shared time, and shared enemies
+	// on, and shared weather off.
+	friendlyFire  bool
+	sharedTime    bool
+	sharedWeather bool
+	sharedEnemies bool
 }
 
 // A member's place in its party, kept by session while it is disconnected.
@@ -190,7 +193,7 @@ func (h *Hub) answerParty(m *member, answer *pb.PartyAnswer) error {
 		if h.nextParty == 0 {
 			h.nextParty++
 		}
-		p = &party{id: h.nextParty, leader: sender.Session, friendlyFire: true, sharedWeatherTime: true}
+		p = &party{id: h.nextParty, leader: sender.Session, friendlyFire: true, sharedTime: true, sharedEnemies: true}
 		h.parties[p.id] = p
 		h.addSeat(p, sender)
 		// The sender's other invitations now join the party they formed.
@@ -258,7 +261,7 @@ func (h *Hub) partyVitals(m *member, vitals *pb.PartyVitals) error {
 func (h *Hub) partyState(p *party, change pb.PartyChange, subject uint64) []byte {
 	state := &pb.PartyState{PartyId: p.id, Leader: p.leader, Change: change, Subject: subject,
 		Members: make([]*pb.PartyMember, 0, len(p.seats)), FriendlyFire: h.friendlyFire(p),
-		SharedWeatherTime: p.sharedWeatherTime}
+		SharedTime: p.sharedTime, SharedWeather: p.sharedWeather, SharedEnemies: p.sharedEnemies}
 	for _, s := range p.seats {
 		state.Members = append(state.Members, &pb.PartyMember{
 			Player: &pb.PlayerIdentity{Slot: s.slot, Name: s.name, SessionId: s.session, Role: s.role},
@@ -288,6 +291,7 @@ func (h *Hub) removeSeat(p *party, session uint64, change pb.PartyChange) {
 	if m := h.members[seat.slot]; seat.slot != 0 && m != nil {
 		m.party = nil
 		h.closePartyInvitesFrom(m, p, pb.PartyInviteCloseReason_PARTY_INVITE_CLOSE_REASON_CANCELLED)
+		h.endEnemySharing(m)
 		h.sendParty(m, noParty(change, session))
 	}
 	if session == p.leader {
@@ -299,6 +303,7 @@ func (h *Hub) removeSeat(p *party, session uint64, change pb.PartyChange) {
 		return
 	}
 	h.broadcastParty(p, change, session)
+	h.updateEnemies(p)
 }
 
 func (h *Hub) endParty(p *party, change pb.PartyChange, subject uint64) {
@@ -311,6 +316,7 @@ func (h *Hub) endParty(p *party, change pb.PartyChange, subject uint64) {
 		if m := h.members[s.slot]; s.slot != 0 && m != nil {
 			m.party = nil
 			h.closePartyInvitesFrom(m, p, pb.PartyInviteCloseReason_PARTY_INVITE_CLOSE_REASON_CANCELLED)
+			h.endEnemySharing(m)
 			h.sendParty(m, message)
 		}
 	}
@@ -363,6 +369,10 @@ func (h *Hub) disconnectParty(m *member, replaced bool) {
 	m.party = nil
 	seat := p.seat(m.Session)
 	seat.slot = 0
+	// The connection is gone: its sharing ends untold, and the members it shared with are told.
+	m.enemyScope, m.enemyEpoch = enemyScope{}, 0
+	clear(m.enemies)
+	h.updateEnemies(p)
 	if replaced {
 		return
 	}

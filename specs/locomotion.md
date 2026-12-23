@@ -369,7 +369,8 @@ source walks) until the source changes state again.
 - `ReconcileGraphStance` samples every 0.1 s while the dispatch is latched on
   the target and nothing else owns the graph: grounded, not sprinting, no
   attack or reassert pending, no unsettled weapon transition, no bow draw,
-  cast, block, or idle.
+  cast, block, or idle, and not in flight, since `dragonbehavior.hkx` tags its
+  hover states with `iState` 2.
   - A sneak disagreement held 0.5 s, longer than a `sneakStop` blend through
     the variable fallback, re-latches the opposite sneak variant
     (`ToggleSneak`).
@@ -412,7 +413,8 @@ drives them.
 - A beast's draw and sheathe have no clip exit annotation, so the transition
   completes when Skyrim's weapon state reaches drawn or sheathed, or at the
   2.5 s bound; `IdleForceDefaultState`, which the beast graphs lack, is never
-  sent.
+  sent. A [shared enemy stand-in](remote-actor.md#shared-enemy-stand-ins) of a
+  race that is not playable (`RemoteActor::creature`) is treated the same way.
 - The idle turn machines number states as the human ones do, so the
   [idle turn hold](#turning) applies unchanged.
 

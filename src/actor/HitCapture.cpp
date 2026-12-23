@@ -3,6 +3,7 @@
 #include "actor/ActorRegistry.h"
 #include "actor/DamageScale.h"
 #include "actor/GameplayPolicy.h"
+#include "actor/SkillUse.h"
 #include "actor/SpellIsolation.h"
 #include "forms/FormLookup.h"
 #include "forms/RuntimeMagicItem.h"
@@ -35,6 +36,8 @@ namespace HitCapture
         struct Capture
         {
             Target target;
+            // A shared enemy's hit on a party member's stand-in; empty for the local player's.
+            Attacker attacker;
             // Only effects, effectCount, and items: the melee weapon's, read before the engine spends them.
             Multiplayer::Hit weaponEffects;
             bool measured{ false };
@@ -45,6 +48,8 @@ namespace HitCapture
         struct Contact
         {
             std::uint32_t actorHandle{ 0 };
+            // 0 for the local player's.
+            Multiplayer::EnemyID attackerEnemy{ 0 };
             const RE::MagicItem* spell{ nullptr };
             const RE::Effect* effect{ nullptr };
             double at{ 0.0 };
@@ -62,6 +67,9 @@ namespace HitCapture
 
         std::mutex s_lock;
         std::vector<Target> s_targets;
+        // Sorted by actorHandle.
+        std::vector<Attacker> s_attackers;
+        std::atomic<std::size_t> s_attackerCount{ 0 };
         std::vector<Multiplayer::Hit> s_queue;
         std::vector<Contact> s_contacts;
         std::vector<OpenSpellHit> s_spellHits;
@@ -238,6 +246,40 @@ namespace HitCapture
                 Flag::kExplodeLimb, Flag::kCrippleLimb, Flag::kDisarm, Flag::kDisableWeapon, Flag::kSneakAttack);
         }
 
+        // The shared enemy's level for a hit on or by one, otherwise the target player's.
+        std::uint16_t GetHitLevel(const Target& a_target, const Attacker& a_attacker)
+        {
+            return a_attacker.enemy != 0 ? a_attacker.level : a_target.level;
+        }
+
+        float GetYardstick(const Target& a_target, const Attacker& a_attacker)
+        {
+            return DamageScale::GetReferenceHealth(GetHitLevel(a_target, a_attacker));
+        }
+
+        Multiplayer::Hit MakeHit(const Target& a_target, const Attacker& a_attacker, Multiplayer::HitKind a_kind)
+        {
+            return Multiplayer::Hit{ .session = a_target.session,
+                .targetEnemy = a_target.enemy,
+                .attackerEnemy = a_attacker.enemy,
+                .kind = a_kind };
+        }
+
+        // Under s_lock.
+        const Attacker* FindAttacker(std::uint32_t a_actorHandle)
+        {
+            const auto found = std::ranges::lower_bound(s_attackers, a_actorHandle, {}, &Attacker::actorHandle);
+            return found != s_attackers.end() && found->actorHandle == a_actorHandle ? std::addressof(*found) : nullptr;
+        }
+
+        // Under s_lock: a party member's stand-in, which a shared enemy's hit lands on whatever
+        // friendly fire says.
+        const Target* FindMemberTarget(std::uint32_t a_actorHandle)
+        {
+            const auto found = std::ranges::find(s_targets, a_actorHandle, &Target::actorHandle);
+            return found != s_targets.end() && found->session != 0 ? std::addressof(*found) : nullptr;
+        }
+
         // After HitData::Populate: physicalDamage is the attacker's damage with its perks,
         // skill, power attack, critical, and sneak multiplier (+0x70), before the target's
         // armor and block, and without difficulty.
@@ -254,15 +296,14 @@ namespace HitCapture
             {
                 physical /= a_hitData.bonusHealthDamageMult;
             }
-            const auto yardstick = DamageScale::GetReferenceHealth(capture->target.level);
-            Multiplayer::Hit hit{ .session = capture->target.session,
-                .kind = a_projectile                                   ? Multiplayer::HitKind::kArrow
+            const auto yardstick = GetYardstick(capture->target, capture->attacker);
+            auto hit = MakeHit(capture->target, capture->attacker,
+                a_projectile                           ? Multiplayer::HitKind::kArrow
                     : a_hitData.flags.any(Flag::kBash) ? Multiplayer::HitKind::kBash
-                                                                       : Multiplayer::HitKind::kMelee,
-                .flags = ReadFlags(a_hitData),
-                .basis = Multiplayer::HitBasis::kReferenceHealth,
-                .physical = (std::max)(0.0F, physical) / yardstick,
-                .stagger = a_hitData.stagger };
+                                                       : Multiplayer::HitKind::kMelee);
+            hit.flags = ReadFlags(a_hitData);
+            hit.physical = (std::max)(0.0F, physical) / yardstick;
+            hit.stagger = a_hitData.stagger;
             if (const auto* weapon = a_hitData.weapon)
             {
                 hit.weapon = FormLookup::MakeFormReference(weapon);
@@ -287,10 +328,12 @@ namespace HitCapture
             {
                 ActorRegistry::MarkPartyHit(target);
             }
-            logs::debug("Captured party hit: target={} kind={} share={:.4f} damage={:.2f} yardstick={:.1f} level={} "
-                        "flags={:#x} effects={} items={} stagger={:.2f}",
-                static_cast<unsigned long long>(hit.session), Multiplayer::GetHitKindName(hit.kind), hit.physical,
-                physical, yardstick, capture->target.level, hit.flags, Multiplayer::DescribeHitEffects(hit),
+            logs::debug(
+                "Captured party hit: target={} targetEnemy={:08X} attackerEnemy={:08X} kind={} share={:.4f} "
+                "damage={:.2f} yardstick={:.1f} level={} flags={:#x} effects={} items={} stagger={:.2f}",
+                static_cast<unsigned long long>(hit.session), hit.targetEnemy, hit.attackerEnemy,
+                Multiplayer::GetHitKindName(hit.kind), hit.physical, physical, yardstick,
+                GetHitLevel(capture->target, capture->attacker), hit.flags, Multiplayer::DescribeHitEffects(hit),
                 Multiplayer::DescribeHitItems(hit), hit.stagger);
             const std::scoped_lock lock{ s_lock };
             if (s_queue.size() < kMaximumQueuedHits)
@@ -318,11 +361,6 @@ namespace HitCapture
             }
         }
 
-        bool IsPlayer(const RE::Actor& a_actor)
-        {
-            return a_actor.IsPlayerRef();
-        }
-
         struct SpellEffectStrength
         {
             float magnitude{ 0.0F };
@@ -337,7 +375,7 @@ namespace HitCapture
         // ID 34053) runs the caster's kModSpellDuration and kModSpellMagnitude with (spell,
         // target), followed by the target's incoming entry points, which the victim runs.
         SpellEffectStrength MeasureSpellEffect(
-            const RE::MagicTarget::AddTargetData& a_data, RE::Actor& a_player, RE::Actor& a_target)
+            const RE::MagicTarget::AddTargetData& a_data, RE::Actor& a_caster, RE::Actor& a_target)
         {
             using EffectFlag = RE::EffectSetting::EffectSettingData::Flag;
             const auto& item = a_data.effect->effectItem;
@@ -357,9 +395,9 @@ namespace HitCapture
             }
             using EntryPoint = RE::BGSEntryPoint::ENTRY_POINT;
             RE::BGSEntryPoint::HandleEntryPoint(
-                EntryPoint::kModSpellDuration, &a_player, a_data.magicItem, &a_target, &strength.seconds);
+                EntryPoint::kModSpellDuration, &a_caster, a_data.magicItem, &a_target, &strength.seconds);
             RE::BGSEntryPoint::HandleEntryPoint(
-                EntryPoint::kModSpellMagnitude, &a_player, a_data.magicItem, &a_target, &strength.magnitude);
+                EntryPoint::kModSpellMagnitude, &a_caster, a_data.magicItem, &a_target, &strength.magnitude);
             return strength;
         }
 
@@ -371,37 +409,39 @@ namespace HitCapture
 
         // Under s_lock: the seconds a concentration or cloak contact adds, the time since its last
         // fire, or one refresh interval for a new contact.
-        ContactCredit CreditContact(
-            std::uint32_t a_actorHandle, const RE::MagicItem* a_spell, const RE::Effect* a_effect)
+        ContactCredit CreditContact(std::uint32_t a_actorHandle, const Attacker& a_attacker,
+            const RE::MagicItem* a_spell, const RE::Effect* a_effect)
         {
             const auto found = std::ranges::find_if(s_contacts, [&](const Contact& a_contact) {
-                return a_contact.actorHandle == a_actorHandle && a_contact.spell == a_spell
-                    && a_contact.effect == a_effect;
+                return a_contact.actorHandle == a_actorHandle && a_contact.attackerEnemy == a_attacker.enemy
+                    && a_contact.spell == a_spell && a_contact.effect == a_effect;
             });
             if (found == s_contacts.end())
             {
-                s_contacts.push_back(
-                    Contact{ .actorHandle = a_actorHandle, .spell = a_spell, .effect = a_effect, .at = s_clock });
+                s_contacts.push_back(Contact{ .actorHandle = a_actorHandle,
+                    .attackerEnemy = a_attacker.enemy,
+                    .spell = a_spell,
+                    .effect = a_effect,
+                    .at = s_clock });
                 return { .seconds = s_refreshSeconds, .started = true };
             }
             return { .seconds = std::clamp(s_clock - std::exchange(found->at, s_clock), 0.0, kContactGapSeconds) };
         }
 
-        // Under s_lock: the stand-in's open spell hit or heal.
-        OpenSpellHit& OpenSpellHitFor(const Target& a_target, Multiplayer::HitKind a_kind)
+        // Under s_lock: the stand-in's open spell hit or heal from the local player or a_attacker.
+        OpenSpellHit& OpenSpellHitFor(const Target& a_target, const Attacker& a_attacker, Multiplayer::HitKind a_kind)
         {
             if (auto found = std::ranges::find_if(s_spellHits,
                     [&](const OpenSpellHit& a_open) {
-                        return a_open.actorHandle == a_target.actorHandle && a_open.hit.kind == a_kind;
+                        return a_open.actorHandle == a_target.actorHandle && a_open.hit.kind == a_kind
+                            && a_open.hit.attackerEnemy == a_attacker.enemy;
                     });
                 found != s_spellHits.end())
             {
                 return *found;
             }
             return s_spellHits.emplace_back(OpenSpellHit{ .actorHandle = a_target.actorHandle,
-                .hit = Multiplayer::Hit{ .session = a_target.session,
-                    .kind = a_kind,
-                    .basis = Multiplayer::HitBasis::kReferenceHealth },
+                .hit = MakeHit(a_target, a_attacker, a_kind),
                 .openedAt = s_clock });
         }
 
@@ -416,30 +456,51 @@ namespace HitCapture
             return std::addressof(*found);
         }
 
-        // An effect of the local player's spell, staff, or shout on one of the stand-ins, measured
-        // into the stand-in's open hit of a_kind.
-        void CaptureEffect(RE::MagicTarget& a_target, const RE::MagicTarget::AddTargetData& a_data,
+        // Under s_lock: the target a hit of a_kind from a_caster may land on: the local player's on
+        // a target, or a shared enemy's harm on a party member's stand-in, which sets a_attacker.
+        const Target* FindCasterTarget(
+            std::uint32_t a_actorHandle, const RE::Actor& a_caster, Multiplayer::HitKind a_kind, Attacker& a_attacker)
+        {
+            if (a_caster.IsPlayerRef())
+            {
+                a_attacker = {};
+                return FindTarget(a_actorHandle, a_kind);
+            }
+            const auto* attacker = a_kind != Multiplayer::HitKind::kHeal
+                ? FindAttacker(const_cast<RE::Actor&>(a_caster).GetHandle().native_handle())
+                : nullptr;
+            const auto* target = attacker ? FindMemberTarget(a_actorHandle) : nullptr;
+            if (target)
+            {
+                a_attacker = *attacker;
+            }
+            return target;
+        }
+
+        // An effect of the local player's or a shared enemy's spell, staff, or shout on one of the
+        // stand-ins, measured into the stand-in's open hit of a_kind.
+        void CaptureEffect(RE::MagicTarget& a_target, const RE::MagicTarget::AddTargetData& a_data, RE::Actor& a_caster,
             Multiplayer::HitKind a_kind, Multiplayer::HitEffectType a_type)
         {
             const auto* item = a_data.magicItem;
             const auto* base = a_data.effect->baseEffect;
             auto* targetRef = a_target.GetTargetStatsObject();
             auto* standIn = targetRef ? targetRef->As<RE::Actor>() : nullptr;
-            auto* player = RE::PlayerCharacter::GetSingleton();
-            if (!standIn || !player)
+            if (!standIn)
             {
                 return;
             }
             const auto handle = standIn->GetHandle().native_handle();
+            Attacker attacker;
             {
                 const std::scoped_lock lock{ s_lock };
-                if (!FindTarget(handle, a_kind))
+                if (!FindCasterTarget(handle, a_caster, a_kind, attacker))
                 {
                     return;
                 }
             }
             PROFILE_HOOK(s_captureProfile);
-            if (!ConditionsPass(*a_data.effect, standIn, player))
+            if (!ConditionsPass(*a_data.effect, standIn, &a_caster))
             {
                 static std::atomic_uint32_t skippedCount{ 0 };
                 if (const auto count = ++skippedCount; ActorConstants::ShouldLogOccurrence(count))
@@ -449,26 +510,27 @@ namespace HitCapture
                 }
                 return;
             }
-            const auto strength = MeasureSpellEffect(a_data, *player, *standIn);
+            const auto strength = MeasureSpellEffect(a_data, a_caster, *standIn);
             const bool concentration = item->GetCastingType() == RE::MagicSystem::CastingType::kConcentration;
 
             const std::scoped_lock lock{ s_lock };
-            const auto* target = FindTarget(handle, a_kind);
+            const auto* target = FindCasterTarget(handle, a_caster, a_kind, attacker);
             if (!target || !(strength.magnitude > 0.0F))
             {
                 return;
             }
-            const auto yardstick = DamageScale::GetReferenceHealth(target->level);
-            auto& open = OpenSpellHitFor(*target, a_kind);
+            const auto yardstick = GetYardstick(*target, attacker);
+            auto& open = OpenSpellHitFor(*target, attacker, a_kind);
             if (concentration)
             {
-                const auto credit = CreditContact(handle, item, a_data.effect);
+                const auto credit = CreditContact(handle, attacker, item, a_data.effect);
                 if (credit.started)
                 {
-                    logs::debug("Started party concentration contact: target={} kind={} spell={:08X} effect={:08X} "
-                                "magnitude={:.2f}",
-                        static_cast<unsigned long long>(target->session), Multiplayer::GetHitKindName(a_kind),
-                        item->GetFormID(), base->GetFormID(), strength.magnitude);
+                    logs::debug(
+                        "Started party concentration contact: target={} targetEnemy={:08X} attackerEnemy={:08X} "
+                        "kind={} spell={:08X} effect={:08X} magnitude={:.2f}",
+                        static_cast<unsigned long long>(target->session), target->enemy, attacker.enemy,
+                        Multiplayer::GetHitKindName(a_kind), item->GetFormID(), base->GetFormID(), strength.magnitude);
                 }
                 if (const auto seconds = static_cast<float>(credit.seconds); seconds > 0.0F)
                 {
@@ -483,14 +545,23 @@ namespace HitCapture
             }
         }
 
-        bool IsCapturedSpellEffect(const RE::MagicTarget::AddTargetData& a_data)
+        bool IsLocalOrAttacker(const RE::Actor& a_actor)
+        {
+            return a_actor.IsPlayerRef() || IsAttacker(a_actor);
+        }
+
+        // The local player or shared enemy that cast a captured effect.
+        RE::NiPointer<RE::Actor> FindCapturedCaster(const RE::MagicTarget::AddTargetData& a_data)
         {
             using EffectFlag = RE::EffectSetting::EffectSettingData::Flag;
             const auto* item = a_data.magicItem;
             const auto* base = a_data.effect ? a_data.effect->baseEffect : nullptr;
-            return item && base && IsCapturedSpellType(item->GetSpellType())
-                && base->data.flags.none(EffectFlag::kNoMagnitude)
-                && SpellIsolation::FindSourceActor(a_data.caster, IsPlayer);
+            if (!item || !base || !IsCapturedSpellType(item->GetSpellType())
+                || base->data.flags.any(EffectFlag::kNoMagnitude))
+            {
+                return {};
+            }
+            return SpellIsolation::FindSourceActor(a_data.caster, IsLocalOrAttacker);
         }
 
         // The melee weapon's enchantment and poison cast at the actor hit (ID 38627 + 0x194, SE
@@ -505,7 +576,7 @@ namespace HitCapture
                 if (auto* capture = t_capture; capture && a_weapon)
                 {
                     capture->weaponEffects = {};
-                    CaptureWeaponEffects(*a_weapon, DamageScale::GetReferenceHealth(capture->target.level), a_target,
+                    CaptureWeaponEffects(*a_weapon, GetYardstick(capture->target, capture->attacker), a_target,
                         a_aggressor, capture->weaponEffects);
                 }
                 _original(a_aggressor, a_weapon, a_leftHand, a_target);
@@ -546,6 +617,24 @@ namespace HitCapture
             static inline REL::Relocation<decltype(Thunk)> _original;
         };
 
+        // The target's kModIncomingDamage perks at the attack damage step (ID 44016 + 0xB4, SE 42844 +
+        // 0xC3) of both populates, before physicalDamage is set. The real target's run in its own
+        // world. An enemy's stand-in keeps the perks of this game's NPC, unlike a player's.
+        struct IncomingDamageHook
+        {
+            static void Thunk(RE::BGSEntryPoint::ENTRY_POINT a_entryPoint, RE::Actor* a_target,
+                RE::Actor* a_aggressor, RE::TESObjectWEAP* a_weapon, float* a_damage)
+            {
+                if (t_capture && !t_capture->measured)
+                {
+                    return;
+                }
+                _original(a_entryPoint, a_target, a_aggressor, a_weapon, a_damage);
+            }
+
+            static inline REL::Relocation<decltype(Thunk)> _original;
+        };
+
         // The recoil request in hit processing (ID 38586 + 0x10D5, SE 37633 + 0xEAD): a
         // recoil (kind 0x1D) flagged from the damage-to-health ratio or by chance, through
         // ID 44673 (SE 43467) with the hit actor second. Hit processing reaches a remote
@@ -567,24 +656,20 @@ namespace HitCapture
 
         // Actor::UseSkill (vfunc 0xF7), the attacker's weapon skill XP at the actor hit
         // (ID 38627 + 0x2D2, SE 37673 + 0x2C8). A party hit never kills, so its XP would
-        // let two members level each other without end.
+        // let two members level each other without end; a hit on a shared enemy's stand-in
+        // keeps it, as a hit on the enemy would.
         struct AttackerSkillHook
         {
             static void Thunk(
                 RE::Actor* a_actor, RE::ActorValue a_skill, float a_points, RE::TESForm* a_advance, std::uint32_t a_arg5)
             {
-                if (t_capture)
+                if (t_capture && t_capture->target.enemy == 0)
                 {
                     return;
                 }
-                using func_t = void(RE::Actor*, RE::ActorValue, float, RE::TESForm*, std::uint32_t);
-                constexpr std::size_t kUseSkill = 0xF7;
-                const auto* vtable = *reinterpret_cast<func_t* const* const*>(a_actor);
-                vtable[kUseSkill](a_actor, a_skill, a_points, a_advance, a_arg5);
+                SkillUse::CallOriginal(a_actor, a_skill, a_points, a_advance, a_arg5);
             }
         };
-
-        constexpr std::array<std::uint8_t, 6> kUseSkillCall{ 0xFF, 0x90, 0xB8, 0x07, 0x00, 0x00 }; // call [rax+7B8h]
     }
 
     void InstallHooks()
@@ -596,20 +681,56 @@ namespace HitCapture
             reinterpret_cast<std::uintptr_t>(&PopulateHook::Thunk), "party hit populate");
         ProjectilePopulateHook::_original = CodeDetour::WriteCallDetour(actorHit, REL::Relocate(0x1A8, 0x1B7),
             reinterpret_cast<std::uintptr_t>(&ProjectilePopulateHook::Thunk), "party hit projectile populate");
+        IncomingDamageHook::_original = CodeDetour::WriteCallDetour(REL::ID(RELOCATION_ID(42844, 44016)),
+            REL::Relocate(0xC3, 0xB4), reinterpret_cast<std::uintptr_t>(&IncomingDamageHook::Thunk),
+            "party hit incoming damage");
         RecoilRequestHook::_original = CodeDetour::WriteCallDetour(REL::ID(RELOCATION_ID(37633, 38586)),
             REL::Relocate(0xEAD, 0x10D5), reinterpret_cast<std::uintptr_t>(&RecoilRequestHook::Thunk),
             "remote actor recoil request");
-        const bool skill = CodeDetour::WriteIndirectCallDetour(actorHit, REL::Relocate(0x2C8, 0x2D2), kUseSkillCall,
+        const bool skill = CodeDetour::WriteIndirectCallDetour(actorHit, REL::Relocate(0x2C8, 0x2D2), SkillUse::kCall,
             reinterpret_cast<std::uintptr_t>(&AttackerSkillHook::Thunk), "party hit attacker skill");
-        logs::debug("Party hit capture hooks: weaponEffects={} populate={} projectilePopulate={} recoil={} skill={}",
+        logs::debug("Party hit capture hooks: weaponEffects={} populate={} projectilePopulate={} incomingDamage={} "
+                    "recoil={} skill={}",
             WeaponEffectsHook::_original.address() != 0, PopulateHook::_original.address() != 0,
-            ProjectilePopulateHook::_original.address() != 0, RecoilRequestHook::_original.address() != 0, skill);
+            ProjectilePopulateHook::_original.address() != 0, IncomingDamageHook::_original.address() != 0,
+            RecoilRequestHook::_original.address() != 0, skill);
     }
 
     void SetTargets(std::vector<Target> a_targets)
     {
         const std::scoped_lock lock{ s_lock };
         s_targets = std::move(a_targets);
+    }
+
+    void SetAttackers(std::vector<Attacker> a_attackers)
+    {
+        std::ranges::sort(a_attackers, {}, &Attacker::actorHandle);
+        const std::scoped_lock lock{ s_lock };
+        s_attackers = std::move(a_attackers);
+        s_attackerCount.store(s_attackers.size(), std::memory_order_relaxed);
+    }
+
+    bool IsAttacker(const RE::Actor& a_actor)
+    {
+        if (s_attackerCount.load(std::memory_order_relaxed) == 0)
+        {
+            return false;
+        }
+        const auto handle = const_cast<RE::Actor&>(a_actor).GetHandle().native_handle();
+        const std::scoped_lock lock{ s_lock };
+        return FindAttacker(handle) != nullptr;
+    }
+
+    bool IsEnemyEngagement(const RE::Actor* a_enemy, const RE::Actor* a_standIn)
+    {
+        if (!a_enemy || !a_standIn || s_attackerCount.load(std::memory_order_relaxed) == 0)
+        {
+            return false;
+        }
+        const auto enemy = const_cast<RE::Actor*>(a_enemy)->GetHandle().native_handle();
+        const auto standIn = const_cast<RE::Actor*>(a_standIn)->GetHandle().native_handle();
+        const std::scoped_lock lock{ s_lock };
+        return FindAttacker(enemy) && FindMemberTarget(standIn);
     }
 
     void Advance(float a_seconds)
@@ -655,23 +776,44 @@ namespace HitCapture
 
     void CaptureSpellEffect(RE::MagicTarget& a_target, const RE::MagicTarget::AddTargetData& a_data)
     {
-        if (!IsCapturedSpellEffect(a_data))
+        const auto caster = FindCapturedCaster(a_data);
+        // A shared enemy's shout harms the member where the member's own world has it.
+        if (!caster || (!caster->IsPlayerRef() && GameplayPolicy::IsShoutSpell(a_data.magicItem)))
         {
             return;
         }
         if (const auto type = ClassifyEffect(*a_data.effect->baseEffect))
         {
-            CaptureEffect(a_target, a_data, Multiplayer::HitKind::kSpell, *type);
+            CaptureEffect(a_target, a_data, *caster, Multiplayer::HitKind::kSpell, *type);
         }
+    }
+
+    bool IsCapturedHarm(RE::MagicTarget& a_target, const RE::MagicTarget::AddTargetData& a_data)
+    {
+        auto* standIn = a_target.GetTargetAsActor();
+        const auto caster
+            = standIn ? SpellIsolation::FindSourceActor(a_data.caster, IsLocalOrAttacker) : RE::NiPointer<RE::Actor>{};
+        if (!caster)
+        {
+            return false;
+        }
+        const auto handle = standIn->GetHandle().native_handle();
+        Attacker attacker;
+        const std::scoped_lock lock{ s_lock };
+        return FindCasterTarget(handle, *caster, Multiplayer::HitKind::kSpell, attacker) != nullptr;
     }
 
     void CaptureHealEffect(RE::MagicTarget& a_target, const RE::MagicTarget::AddTargetData& a_data)
     {
         // Every effect on every actor passes here, so the cheap test comes first.
         const auto* base = a_data.effect ? a_data.effect->baseEffect : nullptr;
-        if (base && GameplayPolicy::IsHealEffect(*base) && IsCapturedSpellEffect(a_data))
+        if (base && GameplayPolicy::IsHealEffect(*base))
         {
-            CaptureEffect(a_target, a_data, Multiplayer::HitKind::kHeal, Multiplayer::HitEffectType::kHealth);
+            if (const auto caster = FindCapturedCaster(a_data); caster && caster->IsPlayerRef())
+            {
+                CaptureEffect(
+                    a_target, a_data, *caster, Multiplayer::HitKind::kHeal, Multiplayer::HitEffectType::kHealth);
+            }
         }
     }
 
@@ -698,7 +840,9 @@ namespace HitCapture
                 return;
         }
         const auto aggressor = a_hitData.aggressor.get();
-        if (!aggressor || !aggressor->IsPlayerRef() || !IsTarget(a_target))
+        const bool captured = aggressor
+            && (aggressor->IsPlayerRef() ? IsTarget(a_target) : IsEnemyEngagement(aggressor.get(), &a_target));
+        if (!captured)
         {
             return;
         }
@@ -739,7 +883,8 @@ namespace HitCapture
 
     bool Begin(const RE::Actor* a_aggressor, const RE::TESObjectREFR* a_target, const RE::Projectile* a_projectile)
     {
-        if (!a_aggressor || !a_target || !a_aggressor->IsPlayerRef() || t_capture
+        const bool local = a_aggressor && a_aggressor->IsPlayerRef();
+        if (!a_aggressor || !a_target || t_capture || (!local && s_attackerCount.load(std::memory_order_relaxed) == 0)
             || (a_projectile && !a_projectile->As<RE::ArrowProjectile>()))
         {
             return false;
@@ -747,12 +892,25 @@ namespace HitCapture
         const auto handle = const_cast<RE::TESObjectREFR*>(a_target)->GetHandle().native_handle();
         {
             const std::scoped_lock lock{ s_lock };
-            const auto* found = FindTarget(handle, Multiplayer::HitKind::kMelee);
-            if (!found)
+            if (local)
             {
-                return false;
+                const auto* found = FindTarget(handle, Multiplayer::HitKind::kMelee);
+                if (!found)
+                {
+                    return false;
+                }
+                t_storage = Capture{ .target = *found };
             }
-            t_storage = Capture{ .target = *found };
+            else
+            {
+                const auto* attacker = FindAttacker(const_cast<RE::Actor*>(a_aggressor)->GetHandle().native_handle());
+                const auto* found = attacker ? FindMemberTarget(handle) : nullptr;
+                if (!found)
+                {
+                    return false;
+                }
+                t_storage = Capture{ .target = *found, .attacker = *attacker };
+            }
         }
         t_capture = &t_storage;
         return true;

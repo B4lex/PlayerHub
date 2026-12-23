@@ -7,9 +7,10 @@ import (
 )
 
 const (
-	// A hit's shares are fixed point: 10000 is one whole basis, such as one reference health.
+	// A hit's shares are fixed point: 10000 is one reference health at the
+	// shared enemy's level on a hit on or by one, otherwise at the target's.
 	HitShareScale = 10000
-	// The validation ceiling of a hit's physical share and of each effect's: 10 bases.
+	// The validation ceiling of a hit's physical share and of each effect's: 10 reference healths.
 	MaximumHitShare          = 10 * HitShareScale
 	MaximumHitEffects        = 4
 	MaximumHitEffectDuration = 60000 // milliseconds
@@ -17,7 +18,6 @@ const (
 	MaximumHitStagger        = 10 * HitStaggerScale
 	knownHitFlags            = uint32(pb.HitFlag_HIT_FLAG_SNEAK)<<1 - 1
 	MaximumHitKind           = pb.HitKind_HIT_KIND_HEAL
-	MaximumHitBasis          = pb.HitBasis_HIT_BASIS_ATTACKER_BASE_HIT
 	MaximumHitEffectType     = pb.HitEffectType_HIT_EFFECT_TYPE_HEALTH
 	MaximumHitWeaponType     = MaximumWeaponType
 	// A weapon's enchantment and its poison.
@@ -41,9 +41,8 @@ func combat(m *pb.ClientMessage) (bool, error) {
 
 // Hit checks a client's hit fields; whether it may land is the hub's rule.
 func Hit(h *pb.Hit) error {
-	if h.GetSequence() == 0 || h.GetSessionId() == 0 || h.GetAgeMs() != 0 ||
+	if h.GetSequence() == 0 || h.GetAgeMs() != 0 || !hitParties(h) ||
 		h.GetKind() <= pb.HitKind_HIT_KIND_UNSPECIFIED || h.GetKind() > MaximumHitKind ||
-		h.GetBasis() <= pb.HitBasis_HIT_BASIS_UNSPECIFIED || h.GetBasis() > MaximumHitBasis ||
 		h.GetFlags()&^knownHitFlags != 0 || h.GetPhysical() > MaximumHitShare ||
 		h.GetStagger() > MaximumHitStagger || h.GetWeaponType() > MaximumHitWeaponType ||
 		!optionalFormRef(h.GetWeapon()) || len(h.GetEffects()) > MaximumHitEffects ||
@@ -77,6 +76,18 @@ func Hit(h *pb.Hit) error {
 		}
 	}
 	return nil
+}
+
+// hitParties checks who a hit is between: a player hits a player, a member the leader's enemy, or
+// the leader's enemy a member. A hit on or by an enemy is not a heal.
+func hitParties(h *pb.Hit) bool {
+	switch {
+	case h.GetTargetEnemyId() != 0:
+		return h.GetSessionId() == 0 && h.GetAttackerEnemyId() == 0 && h.GetKind() != pb.HitKind_HIT_KIND_HEAL
+	case h.GetAttackerEnemyId() != 0:
+		return h.GetSessionId() != 0 && h.GetKind() != pb.HitKind_HIT_KIND_HEAL
+	}
+	return h.GetSessionId() != 0
 }
 
 // hitItem checks a plugin's enchantment or poison, or the effects of one a player made.

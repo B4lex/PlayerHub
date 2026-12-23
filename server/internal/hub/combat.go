@@ -14,16 +14,15 @@ var ErrFriendlyFireUnavailable = errors.New("friendly fire unavailable")
 
 // Why the hub dropped a hit, as counted in metrics.
 const (
-	HitStaleSequence    = "stale_sequence"
-	HitRateLimited      = "rate_limited"
-	HitUnsupportedBasis = "unsupported_basis"
-	HitUnknownTarget    = "unknown_target"
-	HitSelf             = "self"
-	HitNotInParty       = "not_in_party"
-	HitFriendlyFireOff  = "friendly_fire_off"
-	HitNotPlaced        = "not_placed"
-	HitOtherSpace       = "other_space"
-	HitOutOfReach       = "out_of_reach"
+	HitStaleSequence   = "stale_sequence"
+	HitRateLimited     = "rate_limited"
+	HitUnknownTarget   = "unknown_target"
+	HitSelf            = "self"
+	HitNotInParty      = "not_in_party"
+	HitFriendlyFireOff = "friendly_fire_off"
+	HitNotPlaced       = "not_placed"
+	HitOtherSpace      = "other_space"
+	HitOutOfReach      = "out_of_reach"
 )
 
 const (
@@ -94,13 +93,26 @@ func (h *Hub) setPartySettings(m *member, settings *pb.PartySettings) error {
 		h.opts.Logger.Info("party friendly fire", "party", p.id, "on", p.friendlyFire)
 		changed = true
 	}
-	if p.sharedWeatherTime != settings.GetSharedWeatherTime() {
-		p.sharedWeatherTime = settings.GetSharedWeatherTime()
-		h.opts.Logger.Info("party shared weather and time", "party", p.id, "on", p.sharedWeatherTime)
+	if p.sharedTime != settings.GetSharedTime() {
+		p.sharedTime = settings.GetSharedTime()
+		h.opts.Logger.Info("party shared time", "party", p.id, "on", p.sharedTime)
 		changed = true
 	}
-	if changed {
+	if p.sharedWeather != settings.GetSharedWeather() {
+		p.sharedWeather = settings.GetSharedWeather()
+		h.opts.Logger.Info("party shared weather", "party", p.id, "on", p.sharedWeather)
+		changed = true
+	}
+	enemies := p.sharedEnemies != settings.GetSharedEnemies()
+	if enemies {
+		p.sharedEnemies = settings.GetSharedEnemies()
+		h.opts.Logger.Info("party shared enemies", "party", p.id, "on", p.sharedEnemies)
+	}
+	if changed || enemies {
 		h.broadcastParty(p, pb.PartyChange_PARTY_CHANGE_NONE, m.Session)
+	}
+	if enemies {
+		h.updateEnemies(p)
 	}
 	return nil
 }
@@ -116,7 +128,8 @@ func (m *member) oneWay() time.Duration {
 	return min(m.roundTrip, 2*maximumHitLatency) / 2
 }
 
-// hit relays a hit between party members. received is when the session read it.
+// hit relays a hit between party members, or on or by a leader's shared enemy (enemies.go).
+// received is when the session read it.
 func (h *Hub) hit(m *member, hit *pb.Hit, received time.Time) error {
 	if !m.listed() {
 		return nil
@@ -127,16 +140,25 @@ func (h *Hub) hit(m *member, hit *pb.Hit, received time.Time) error {
 	}
 	m.hitSequence = hit.GetSequence()
 	now := h.opts.Clock.Now()
+	// The leader's enemies share one rate of their own.
+	if hit.GetAttackerEnemyId() != 0 {
+		h.enemyHit(m, hit, now, received)
+		return nil
+	}
 	c := &h.opts.Combat
 	var allowed bool
-	var reach float64
 	switch hit.GetKind() {
 	case pb.HitKind_HIT_KIND_ARROW:
-		allowed, reach = m.arrowHits.Allow(now, c.ArrowHitsPerSecond, c.ArrowHitBurst), c.ArrowReach
+		allowed = m.arrowHits.Allow(now, c.ArrowHitsPerSecond, c.ArrowHitBurst)
 	case pb.HitKind_HIT_KIND_SPELL, pb.HitKind_HIT_KIND_HEAL:
-		allowed, reach = m.spellHits.Allow(now, c.SpellHitsPerSecond, c.SpellHitBurst), c.SpellReach
+		allowed = m.spellHits.Allow(now, c.SpellHitsPerSecond, c.SpellHitBurst)
 	default:
-		allowed, reach = m.meleeHits.Allow(now, c.MeleeHitsPerSecond, c.MeleeHitBurst), c.MeleeReach
+		allowed = m.meleeHits.Allow(now, c.MeleeHitsPerSecond, c.MeleeHitBurst)
+	}
+	reach := h.hitReach(hit.GetKind())
+	if hit.GetTargetEnemyId() != 0 {
+		h.hitEnemy(m, hit, allowed, reach, now, received)
+		return nil
 	}
 	if reason := h.checkHit(m, hit, allowed, reach); reason != "" {
 		h.rejectHit(reason)
@@ -148,20 +170,25 @@ func (h *Hub) hit(m *member, hit *pb.Hit, received time.Time) error {
 	if hit.GetKind() != pb.HitKind_HIT_KIND_HEAL {
 		scaleHit(hit, c.PvP)
 	}
-	hit.Target = &pb.Hit_SessionId{SessionId: m.Session}
-	age := m.oneWay() + max(0, now.Sub(received))
-	hit.AgeMs = uint32(min(age.Milliseconds(), math.MaxUint32))
-	h.sendParty(target, &pb.ServerMessage{Message: &pb.ServerMessage_Hit{Hit: hit}})
+	hit.SessionId = m.Session
+	h.sendHit(target, m, hit, now, received)
 	return nil
+}
+
+func (h *Hub) hitReach(kind pb.HitKind) float64 {
+	switch kind {
+	case pb.HitKind_HIT_KIND_ARROW:
+		return h.opts.Combat.ArrowReach
+	case pb.HitKind_HIT_KIND_SPELL, pb.HitKind_HIT_KIND_HEAL:
+		return h.opts.Combat.SpellReach
+	}
+	return h.opts.Combat.MeleeReach
 }
 
 // checkHit returns why the hit may not land, or "" when it may.
 func (h *Hub) checkHit(m *member, hit *pb.Hit, allowed bool, reach float64) string {
 	if !allowed {
 		return HitRateLimited
-	}
-	if hit.GetBasis() != pb.HitBasis_HIT_BASIS_REFERENCE_HEALTH {
-		return HitUnsupportedBasis
 	}
 	slot, ok := h.sessions[hit.GetSessionId()]
 	target := h.members[slot]

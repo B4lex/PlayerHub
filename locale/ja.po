@@ -440,6 +440,21 @@ msgid ""
 "always show."
 msgstr "パーティー外のプレイヤーのシャウトのブレス、衝撃波、投射物と、シャウトやパワーが本人に与える効果を表示します。パーティーメンバーのシャウトは常に表示されます。"
 
+msgctxt "GameplayGroupParty"
+msgid "Party"
+msgstr "パーティー"
+
+msgctxt "GameplayQuestingMode"
+msgid "Questing mode"
+msgstr "クエストモード"
+
+msgctxt "GameplayQuestingModeComment"
+msgid ""
+"Counts your party's kills as your own, for your quests and cleared\n"
+"locations. Your own copies of your party leader's enemies lose health as\n"
+"they do, and die where they fall."
+msgstr "パーティーの撃破を自分の撃破として、クエストや制圧済みの場所に反映します。自分の世界の同じ敵も、パーティーリーダーの敵に合わせて体力が減り、同じ場所で倒れます。"
+
 msgctxt "GameplayGroupIsolation"
 msgid "Isolation"
 msgstr "隔離"
@@ -1778,13 +1793,29 @@ msgctxt "PartyFriendlyFireHint"
 msgid "Party members can damage each other."
 msgstr "パーティーメンバー同士でダメージを与えられます。"
 
-msgctxt "PartySharedWeatherTime"
-msgid "Sync time and weather"
-msgstr "時刻と天候を同期"
+msgctxt "PartySyncTimeOfDay"
+msgid "Sync time of day"
+msgstr "時刻を同期"
 
-msgctxt "PartySharedWeatherTimeHint"
-msgid "Party members follow the leader's weather and time of day."
-msgstr "パーティーメンバーはリーダーの天候と時刻に合わせます。"
+msgctxt "PartySyncTimeOfDayHint"
+msgid "Party members follow the leader's time of day."
+msgstr "パーティーメンバーはリーダーの時刻に合わせます。"
+
+msgctxt "PartySyncWeather"
+msgid "Sync weather"
+msgstr "天候を同期"
+
+msgctxt "PartySyncWeatherHint"
+msgid "Party members follow the leader's weather while both are outdoors in the same world."
+msgstr "同じワールドの屋外にいるとき、パーティーメンバーはリーダーの天候に合わせます。"
+
+msgctxt "PartySyncEnemies"
+msgid "Sync enemies (Experimental)"
+msgstr "敵を同期（実験的）"
+
+msgctxt "PartySyncEnemiesHint"
+msgid "Party members near the leader see and fight its enemies."
+msgstr "リーダーの近くにいるパーティーメンバーは、リーダーの敵を見て戦えます。"
 
 msgctxt "PartyDisband"
 msgid "Disband"

@@ -304,10 +304,13 @@ buttons in the game's language.
 ### `[Gameplay]`
 
 How other players' actions show, in the Effects group (`ShowSpellEffects`,
-`ShowShoutEffects`); the Isolation group (`ID::kGameplayGroupIsolation`) holds
-the unsynced locations button below. Each setting applies to what this client
-shows of remote players outside its party; a party member's spells and shouts
-always show ([Combat presentation](combat-presentation.md#spell-world-isolation)).
+`ShowShoutEffects`); what the party does for this world's quests, in the
+Party group (`ID::kGameplayGroupParty`, `QuestingMode`); the Isolation
+group (`ID::kGameplayGroupIsolation`) holds the unsynced locations button
+below. Each Effects setting applies to what this client shows of remote
+players outside its party; a party member's spells and shouts,
+and a shared enemy's shouts, always show
+([Combat presentation](combat-presentation.md#spell-world-isolation)).
 How far remote actions reach into the local world
 follows party membership and friendly fire, not a setting: remote weapon
 attacks always hit nothing ([Remote actor](remote-actor.md#combat-isolation)),
@@ -320,6 +323,7 @@ and collision follows membership ([Party](party.md#collision)).
 | --- | --- | --- |
 | `ShowSpellEffects` | Remote hands may hold the receiver's own spell, and remote staves cast the receiver's own enchantment ([Combat presentation](combat-presentation.md#staves)), whose fire shows natively; off, every hand holds or casts a stand-in, which shows the cast and the spell's look in hand only ([Combat presentation](combat-presentation.md#spells)). It also governs the lasting effects shown on remote players from their active effects ([Combat presentation](combat-presentation.md#active-effects)) | `true` |
 | `ShowShoutEffects` | Remote shouts and powers fire their spells; off, a shout still charges, speaks its words, and plays its release, without its breath, wave, projectile, or self effects, and a power casts nothing ([Combat presentation](combat-presentation.md#shout-and-power-receiver)) | `true` |
+| `QuestingMode` | The party's kills count for this world's quests and cleared locations. A kill by a remote player's stand-in in this world, such as a member's on the leader's enemy, is the local player's ([Remote actor](remote-actor.md#kill-credit)). As a party member sharing its leader's enemies, this world's own copy of an enemy that dies in the leader's world dies too, where its stand-in fell, killed by the local player ([Shared enemies](shared-enemies.md#local-kills)); until then the copy's health follows the enemy's ([Shared enemies](shared-enemies.md#copy-health)), and a living copy takes its stand-in's place when that goes, as at the party's end ([Shared enemies](shared-enemies.md#takeover)). A shared dragon gives the player its soul ([Shared enemies](shared-enemies.md#dragons)). Off, a stand-in's kill stays its own and the copies return alive, where they were held and at the health they had, after the party | `true` |
 
 The page ends with a button that opens the
 [unsynced locations](sync-pipeline.md#unsynced-locations)
@@ -359,7 +363,7 @@ its enter radius (8192 by default), so 15000 leaves room for a larger one. A fil
 | --- | --- | --- |
 | `Gateway` | The route to the official server: `Primary`, `Secondary`, or `Cloudflare` ([Gateways](#gateways)); applies on the next connection attempt and only while `CustomServer` is `false` | `Primary` |
 | `ViewRadius` | Game units within which other players are shown, `0..15000`, slider step `100`; sent in `Hello` and clamped by the server ([Interest and delivery](interest-and-delivery.md#subscriptions)); applies on the next connection | `0`, the server's range |
-| `SpawnsPerSecond` | Remote actor and mount spawns started per second at most, `0..100`; `0` is unlimited and shown by the schema's zero name ([Sync pipeline](sync-pipeline.md#actor-lifecycle)) | `20` |
+| `SpawnsPerSecond` | Remote actor, mount, and [shared enemy](shared-enemies.md#stand-ins) spawns started per second at most, `0..100`; `0` is unlimited and shown by the schema's zero name ([Sync pipeline](sync-pipeline.md#actor-lifecycle)) | `20` |
 | `LightsLimit` | Lights on remote actors that light the scene at most, nearest to the camera first, `0..8` (`AdvancedSettings::kMaximumRemoteLights`); `0` leaves every one dark and has no zero name; the effects stay ([Remote actor](remote-actor.md#light-budget)) | `0` |
 | `StatusPanel` | Shows the [status panel](ui-overlay.md#status-panel), a debugging readout | `false` |
 
@@ -376,7 +380,7 @@ revision before the snapshot never misses a change.
 | --- | --- | --- |
 | `ActorLifecycle` | main loop | reading `SpawnsPerSecond` once per pass in `RefillSpawnAllowance` |
 | `RemoteLights` | main loop | reading `LightsLimit` in the first pass after the revision changes |
-| `GameplayPolicy` | main loop | reading `[Gameplay]` first in `SyncCoordinator::OnFrame` after the revision changes, into atomics the spell hooks read on any thread |
+| `GameplayPolicy` | main loop | reading `[Gameplay]` first in `SyncCoordinator::OnFrame` after the revision changes, into atomics the spell and kill hooks read on any thread |
 | `EquipmentSync` hands | main loop | resolving a remote actor's hands again when whether its spells show (`ShowSpellEffects`, or its party membership) differs from the value they were resolved with |
 | `DefaultLook` | main loop | `Refresh`, first in `SyncCoordinator::OnFrame`, resolving every item again when `[DefaultLook]` differs |
 | `EquipmentSync` | main loop | the next capture selecting from the new outfit and publishing a new revision |
@@ -421,9 +425,10 @@ on its edges ([UI overlay](ui-overlay.md#size)) or one that moves it
 
 `Config::GetDirectory` is the directory of `PlayerHub.ini`, which also holds
 `PlayerHub.session` ([Network](network.md#session)), `PlayerHub.players`
-([Network](network.md#player-filters)), and the `PlayerHub/fonts/`,
+([Network](network.md#player-filters)), the `PlayerHub/fonts/`,
 `PlayerHub/frame/`, and `PlayerHub/locale/` assets
-([UI overlay](ui-overlay.md#themed-faces)).
+([UI overlay](ui-overlay.md#themed-faces)), and the `PlayerHub/shared-actors/`
+lists ([Shared enemies](shared-enemies.md#shared-actor-list)).
 
 ## Acceptance criteria
 

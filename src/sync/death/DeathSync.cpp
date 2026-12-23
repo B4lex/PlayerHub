@@ -55,6 +55,10 @@ namespace DeathSync
 
         // Attacks queued before the death must not play on the body.
         CombatSync::ClearRemoteActions(a_peer.combat);
+        if (!ActorDeath::PrepareKill(actor))
+        {
+            return true;
+        }
         const bool killed = ActorDeath::Kill(actor);
         logs::debug("Remote player {} died: actor={:08X} killed={} sequence={}", a_remote.playerID,
             actor.handle.native_handle(), killed, static_cast<unsigned long long>(a_remote.checkpoint.sequence));

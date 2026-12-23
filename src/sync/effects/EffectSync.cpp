@@ -14,6 +14,7 @@
 #include <iterator>
 #include <limits>
 #include <string>
+#include <string_view>
 #include <utility>
 
 namespace EffectSync
@@ -37,57 +38,77 @@ namespace EffectSync
             return text.empty() ? "<none>" : text;
         }
 
-        // At most one entry per effect, ordered by reference; a stronger copy wins.
-        std::vector<Multiplayer::ActiveEffect> CaptureLocalEffects(RE::PlayerCharacter& a_player, std::uint32_t& a_skipped)
+        // Names whose effects a log line is about.
+        struct Source
         {
-            std::vector<Multiplayer::ActiveEffect> captured;
-            auto* magicTarget = a_player.AsMagicTarget();
-            auto* activeEffects = magicTarget ? magicTarget->GetActiveEffectList() : nullptr;
-            if (!activeEffects)
-            {
-                return captured;
-            }
-            for (const auto* activeEffect : *activeEffects)
-            {
-                if (!activeEffect
-                    || activeEffect->flags.any(RE::ActiveEffect::Flag::kInactive, RE::ActiveEffect::Flag::kDispelled))
-                {
-                    continue;
-                }
-                const auto* effect = activeEffect->GetBaseObject();
-                if (!effect || !SelfEffects::IsPresented(*effect))
-                {
-                    continue;
-                }
-                auto reference = FormLookup::MakeFormReference(effect);
-                if (!reference)
-                {
-                    ++a_skipped;
-                    continue;
-                }
-                const float magnitude = std::isfinite(activeEffect->magnitude)
-                    ? std::clamp(activeEffect->magnitude, -Multiplayer::PlayerEffects::kMaximumMagnitude,
-                          Multiplayer::PlayerEffects::kMaximumMagnitude)
-                    : 0.0F;
-                auto& entry = captured.emplace_back();
-                entry.effect = std::move(*reference);
-                entry.magnitude = magnitude;
-            }
-            std::ranges::sort(captured, [](const auto& a_left, const auto& a_right) {
-                return a_left.effect != a_right.effect ? a_left.effect < a_right.effect
-                                                       : a_left.magnitude > a_right.magnitude;
-            });
-            const auto duplicates = std::ranges::unique(captured, {}, &Multiplayer::ActiveEffect::effect);
-            captured.erase(duplicates.begin(), duplicates.end());
-            if (captured.size() > Multiplayer::PlayerEffects::kMaximumEffects)
-            {
-                a_skipped += static_cast<std::uint32_t>(captured.size() - Multiplayer::PlayerEffects::kMaximumEffects);
-                captured.resize(Multiplayer::PlayerEffects::kMaximumEffects);
-            }
-            return captured;
+            std::string_view kind;
+            std::uint64_t id{ 0 };
+        };
+
+        Source PlayerSource(Multiplayer::PeerSlot a_playerID)
+        {
+            return { .kind = "player", .id = a_playerID };
         }
 
-        void Resolve(RemoteState& a_remote, Multiplayer::PeerSlot a_playerID, bool a_showing)
+        Source EnemySource(Multiplayer::EnemyID a_enemyID)
+        {
+            return { .kind = "enemy", .id = a_enemyID };
+        }
+    }
+
+    // A stronger copy of an effect wins.
+    std::vector<Multiplayer::ActiveEffect> CaptureEffects(RE::Actor& a_actor, std::uint32_t& a_skipped)
+    {
+        std::vector<Multiplayer::ActiveEffect> captured;
+        auto* magicTarget = a_actor.AsMagicTarget();
+        auto* activeEffects = magicTarget ? magicTarget->GetActiveEffectList() : nullptr;
+        if (!activeEffects)
+        {
+            return captured;
+        }
+        for (const auto* activeEffect : *activeEffects)
+        {
+            if (!activeEffect
+                || activeEffect->flags.any(RE::ActiveEffect::Flag::kInactive, RE::ActiveEffect::Flag::kDispelled))
+            {
+                continue;
+            }
+            const auto* effect = activeEffect->GetBaseObject();
+            if (!effect || !SelfEffects::IsPresented(*effect))
+            {
+                continue;
+            }
+            auto reference = FormLookup::MakeFormReference(effect);
+            if (!reference)
+            {
+                ++a_skipped;
+                continue;
+            }
+            const float magnitude = std::isfinite(activeEffect->magnitude)
+                ? std::clamp(activeEffect->magnitude, -Multiplayer::PlayerEffects::kMaximumMagnitude,
+                      Multiplayer::PlayerEffects::kMaximumMagnitude)
+                : 0.0F;
+            auto& entry = captured.emplace_back();
+            entry.effect = std::move(*reference);
+            entry.magnitude = magnitude;
+        }
+        std::ranges::sort(captured, [](const auto& a_left, const auto& a_right) {
+            return a_left.effect != a_right.effect ? a_left.effect < a_right.effect
+                                                   : a_left.magnitude > a_right.magnitude;
+        });
+        const auto duplicates = std::ranges::unique(captured, {}, &Multiplayer::ActiveEffect::effect);
+        captured.erase(duplicates.begin(), duplicates.end());
+        if (captured.size() > Multiplayer::PlayerEffects::kMaximumEffects)
+        {
+            a_skipped += static_cast<std::uint32_t>(captured.size() - Multiplayer::PlayerEffects::kMaximumEffects);
+            captured.resize(Multiplayer::PlayerEffects::kMaximumEffects);
+        }
+        return captured;
+    }
+
+    namespace
+    {
+        void Resolve(RemoteState& a_remote, Source a_source, bool a_showing)
         {
             const auto revision = a_remote.latest ? a_remote.latest->revision : 0;
             if (a_remote.resolved && a_remote.resolvedRevision == revision && a_remote.resolvedShowing == a_showing)
@@ -108,8 +129,8 @@ namespace EffectSync
                 auto* effect = FormLookup::ResolveForm<RE::EffectSetting>(entry.effect);
                 if (!effect || !SelfEffects::IsPresented(*effect))
                 {
-                    logs::debug("Effect sync skipped remote effect: player={} revision={} effect={}|{:06X} reason={}",
-                        a_playerID, static_cast<unsigned long long>(revision), entry.effect.plugin,
+                    logs::debug("Effect sync skipped remote effect: {}={:X} revision={} effect={}|{:06X} reason={}",
+                        a_source.kind, a_source.id, static_cast<unsigned long long>(revision), entry.effect.plugin,
                         entry.effect.localFormID, effect ? "not-presented" : "missing");
                     continue;
                 }
@@ -123,7 +144,7 @@ namespace EffectSync
             return found != a_effects.end() ? std::addressof(*found) : nullptr;
         }
 
-        void Reconcile(RemoteState& a_remote, Multiplayer::PeerSlot a_playerID, RE::Actor& a_actor, bool a_verify)
+        void Reconcile(RemoteState& a_remote, Source a_source, RE::Actor& a_actor, bool a_verify)
         {
             for (auto it = a_remote.applied.begin(); it != a_remote.applied.end();)
             {
@@ -134,8 +155,8 @@ namespace EffectSync
                     continue;
                 }
                 EffectPresentation::Remove(a_actor, *it->effect);
-                logs::debug("Effect sync removed remote effect: player={} actor={:08X} effect={:08X}", a_playerID,
-                    a_actor.GetFormID(), it->effect->GetFormID());
+                logs::debug("Effect sync removed remote effect: {}={:X} actor={:08X} effect={:08X}", a_source.kind,
+                    a_source.id, a_actor.GetFormID(), it->effect->GetFormID());
                 it = a_remote.applied.erase(it);
             }
 
@@ -153,20 +174,46 @@ namespace EffectSync
                     // own replayed action breaks invisibility.
                     ++applied->reapplies;
                     const bool reapplied = EffectPresentation::Apply(a_actor, *applied->effect, applied->magnitude);
-                    logs::debug("Effect sync reapplied remote effect: player={} actor={:08X} effect={:08X} attempt={}/{} "
+                    logs::debug("Effect sync reapplied remote effect: {}={:X} actor={:08X} effect={:08X} attempt={}/{} "
                                 "applied={}",
-                        a_playerID, a_actor.GetFormID(), applied->effect->GetFormID(), applied->reapplies,
+                        a_source.kind, a_source.id, a_actor.GetFormID(), applied->effect->GetFormID(),
+                        applied->reapplies,
                         kMaximumReapplies, reapplied);
                     continue;
                 }
                 const bool added = EffectPresentation::Apply(a_actor, *wanted.effect, wanted.magnitude);
-                logs::debug("Effect sync applied remote effect: player={} actor={:08X} effect={:08X} archetype={} "
+                logs::debug("Effect sync applied remote effect: {}={:X} actor={:08X} effect={:08X} archetype={} "
                             "magnitude={:.1f} applied={}",
-                    a_playerID, a_actor.GetFormID(), wanted.effect->GetFormID(),
+                    a_source.kind, a_source.id, a_actor.GetFormID(), wanted.effect->GetFormID(),
                     static_cast<std::int32_t>(wanted.effect->GetArchetype()), wanted.magnitude, added);
                 // A failed application spends a reapplication, so the budget bounds it too.
                 a_remote.applied.push_back(
                     { .effect = wanted.effect, .magnitude = wanted.magnitude, .reapplies = added ? 0U : 1U });
+            }
+        }
+
+        void Sync(RemoteState& a_remote, Source a_source, RemoteActor& a_remoteActor, bool a_showing, float a_delta)
+        {
+            Resolve(a_remote, a_source, a_showing);
+            a_remote.checkElapsed += FrameTime::Clamp(a_delta);
+            const bool verify = a_remote.checkElapsed >= kCheckIntervalSeconds;
+            if (!a_remote.dirty && !verify)
+            {
+                return;
+            }
+            auto actorPtr = a_remoteActor.handle.get();
+            auto* actor = actorPtr.get();
+            // Shaders and art attach to loaded 3D.
+            if (!actor || !a_remoteActor.ready || !actor->Is3DLoaded())
+            {
+                return;
+            }
+            PROFILE_FUNCTION();
+            Reconcile(a_remote, a_source, *actor, verify);
+            a_remote.dirty = false;
+            if (verify)
+            {
+                a_remote.checkElapsed = 0.0F;
             }
         }
     }
@@ -199,7 +246,7 @@ namespace EffectSync
         pollElapsed = 0.0F;
 
         std::uint32_t skipped = 0;
-        auto captured = CaptureLocalEffects(a_local.player, skipped);
+        auto captured = CaptureEffects(a_local.player, skipped);
         if (published ? published->effects == captured : captured.empty())
         {
             return;
@@ -283,26 +330,29 @@ namespace EffectSync
 
     void SyncEffects(RemoteState& a_remote, Multiplayer::PeerSlot a_playerID, RemoteActor& a_remoteActor, float a_delta)
     {
-        Resolve(a_remote, a_playerID, GameplayPolicy::ShowsSpellEffects(a_remoteActor.partyMember));
-        a_remote.checkElapsed += FrameTime::Clamp(a_delta);
-        const bool verify = a_remote.checkElapsed >= kCheckIntervalSeconds;
-        if (!a_remote.dirty && !verify)
+        Sync(a_remote, PlayerSource(a_playerID), a_remoteActor,
+            GameplayPolicy::ShowsSpellEffects(a_remoteActor.partyMember), a_delta);
+    }
+
+    void AcceptEnemyEffects(
+        RemoteState& a_remote, Multiplayer::EnemyID a_enemyID, const std::vector<Multiplayer::ActiveEffect>& a_effects)
+    {
+        if (a_remote.latest ? a_remote.latest->effects == a_effects : a_effects.empty())
         {
             return;
         }
-        auto actorPtr = a_remoteActor.handle.get();
-        auto* actor = actorPtr.get();
-        // Shaders and art attach to loaded 3D.
-        if (!actor || !a_remoteActor.ready || !actor->Is3DLoaded())
-        {
-            return;
-        }
-        PROFILE_FUNCTION();
-        Reconcile(a_remote, a_playerID, *actor, verify);
-        a_remote.dirty = false;
-        if (verify)
-        {
-            a_remote.checkElapsed = 0.0F;
-        }
+        // The revision only tells Resolve that the list changed.
+        Multiplayer::PlayerEffects effects{ .revision = a_remote.latest ? a_remote.latest->revision + 1 : 1,
+            .effects = a_effects };
+        logs::debug("Effect sync accepted enemy effects: enemy={:08X} revision={} effects={}", a_enemyID,
+            static_cast<unsigned long long>(effects.revision), FormatEffects(effects));
+        a_remote.latest = std::move(effects);
+    }
+
+    // An enemy's effects show whatever [Gameplay] ShowSpellEffects says, as the leader sees them.
+    void SyncEnemyEffects(
+        RemoteState& a_remote, Multiplayer::EnemyID a_enemyID, RemoteActor& a_remoteActor, float a_delta)
+    {
+        Sync(a_remote, EnemySource(a_enemyID), a_remoteActor, true, a_delta);
     }
 }

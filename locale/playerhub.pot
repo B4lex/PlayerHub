@@ -431,6 +431,21 @@ msgid ""
 "always show."
 msgstr ""
 
+msgctxt "GameplayGroupParty"
+msgid "Party"
+msgstr ""
+
+msgctxt "GameplayQuestingMode"
+msgid "Questing mode"
+msgstr ""
+
+msgctxt "GameplayQuestingModeComment"
+msgid ""
+"Counts your party's kills as your own, for your quests and cleared\n"
+"locations. Your own copies of your party leader's enemies lose health as\n"
+"they do, and die where they fall."
+msgstr ""
+
 msgctxt "GameplayGroupIsolation"
 msgid "Isolation"
 msgstr ""
@@ -1750,12 +1765,28 @@ msgctxt "PartyFriendlyFireHint"
 msgid "Party members can damage each other."
 msgstr ""
 
-msgctxt "PartySharedWeatherTime"
-msgid "Sync time and weather"
+msgctxt "PartySyncTimeOfDay"
+msgid "Sync time of day"
 msgstr ""
 
-msgctxt "PartySharedWeatherTimeHint"
-msgid "Party members follow the leader's weather and time of day."
+msgctxt "PartySyncTimeOfDayHint"
+msgid "Party members follow the leader's time of day."
+msgstr ""
+
+msgctxt "PartySyncWeather"
+msgid "Sync weather"
+msgstr ""
+
+msgctxt "PartySyncWeatherHint"
+msgid "Party members follow the leader's weather while both are outdoors in the same world."
+msgstr ""
+
+msgctxt "PartySyncEnemies"
+msgid "Sync enemies (Experimental)"
+msgstr ""
+
+msgctxt "PartySyncEnemiesHint"
+msgid "Party members near the leader see and fight its enemies."
 msgstr ""
 
 msgctxt "PartyDisband"

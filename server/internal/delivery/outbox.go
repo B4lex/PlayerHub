@@ -38,6 +38,7 @@ const (
 	ReplaceAppearance Replaceable = iota
 	ReplaceEquipment
 	ReplaceEffects
+	ReplaceEnemyStates
 )
 
 type replaceKey struct {

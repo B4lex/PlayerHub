@@ -128,6 +128,11 @@ func run(ctx context.Context, c config.Config, log *slog.Logger, profile bool) e
 		sessions.UseBudget(delivery.NewBudget(c.Budget.UplinkBytesPerSecond, c.Budget.PerRecipientBytesPerSecond))
 		entersPerSecond = c.Budget.EntersPerSecond
 	}
+	// Sharing is off at a zero distance.
+	enemies := hub.EnemyOptions{}
+	if c.Enemies.Enabled {
+		enemies.ShareDistance = c.Enemies.ShareDistance
+	}
 	h := hub.New(hub.Options{
 		EntersPerSecond:       entersPerSecond,
 		ChatNearbyRadius:      c.Chat.NearbyRadius,
@@ -152,6 +157,7 @@ func run(ctx context.Context, c config.Config, log *slog.Logger, profile bool) e
 			SpellHitsPerSecond: c.Combat.SpellHitsPerSecond,
 			SpellHitBurst:      c.Combat.SpellHitBurst,
 		},
+		Enemies:          enemies,
 		OnHitRejected:    recorder.HitRejected,
 		ActionsPerSecond: c.Limits.ActionsPerSecond,
 		ActionBurst:      c.Limits.ActionBurst,

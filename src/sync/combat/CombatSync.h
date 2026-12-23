@@ -9,6 +9,11 @@
 
 struct RemoteActor;
 
+namespace RE
+{
+    class Actor;
+}
+
 namespace CombatSync
 {
     struct PendingAnimationAction
@@ -27,6 +32,17 @@ namespace CombatSync
         float attackSpeedScale{ 1.0F };
         float attackCatchUpPeakScale{ 1.0F };
     };
+
+    struct HandCast
+    {
+        bool casting{ false };
+        bool released{ false };
+        // The spell's delivery is Target Actor.
+        bool targetsActor{ false };
+    };
+
+    // The cast of a hand that holds a spell, scroll, or staff.
+    [[nodiscard]] HandCast ReadHandCast(RE::Actor& a_actor, bool a_leftHand);
 
     [[nodiscard]] std::optional<Network::Attack> CaptureLocalAttack(const LocalFrame& a_local);
     [[nodiscard]] bool CaptureLocalHandPresentation(const LocalFrame& a_local);

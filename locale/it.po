@@ -457,6 +457,21 @@ msgid ""
 "always show."
 msgstr "Mostra il soffio, l'onda o il proiettile degli urli dei giocatori fuori dal tuo gruppo e ciò che i loro urli e poteri fanno su di loro. Gli urli dei membri del tuo gruppo sono sempre mostrati."
 
+msgctxt "GameplayGroupParty"
+msgid "Party"
+msgstr "Gruppo"
+
+msgctxt "GameplayQuestingMode"
+msgid "Questing mode"
+msgstr "Modalità missioni"
+
+msgctxt "GameplayQuestingModeComment"
+msgid ""
+"Counts your party's kills as your own, for your quests and cleared\n"
+"locations. Your own copies of your party leader's enemies lose health as\n"
+"they do, and die where they fall."
+msgstr "Conta le uccisioni del tuo gruppo come tue, per le tue missioni e i luoghi ripuliti. Le tue copie dei nemici del capo del tuo gruppo perdono salute insieme a loro e muoiono dove cadono."
+
 msgctxt "GameplayGroupIsolation"
 msgid "Isolation"
 msgstr "Isolamento"
@@ -1807,13 +1822,29 @@ msgctxt "PartyFriendlyFireHint"
 msgid "Party members can damage each other."
 msgstr "I membri del gruppo possono ferirsi a vicenda."
 
-msgctxt "PartySharedWeatherTime"
-msgid "Sync time and weather"
-msgstr "Sincronizza ora e meteo"
+msgctxt "PartySyncTimeOfDay"
+msgid "Sync time of day"
+msgstr "Sincronizza ora del giorno"
 
-msgctxt "PartySharedWeatherTimeHint"
-msgid "Party members follow the leader's weather and time of day."
-msgstr "I membri del gruppo seguono il meteo e l'ora del giorno del capo."
+msgctxt "PartySyncTimeOfDayHint"
+msgid "Party members follow the leader's time of day."
+msgstr "I membri del gruppo seguono l'ora del giorno del capo."
+
+msgctxt "PartySyncWeather"
+msgid "Sync weather"
+msgstr "Sincronizza meteo"
+
+msgctxt "PartySyncWeatherHint"
+msgid "Party members follow the leader's weather while both are outdoors in the same world."
+msgstr "I membri del gruppo seguono il meteo del capo quando entrambi sono all'aperto nello stesso mondo."
+
+msgctxt "PartySyncEnemies"
+msgid "Sync enemies (Experimental)"
+msgstr "Sincronizza nemici (sperimentale)"
+
+msgctxt "PartySyncEnemiesHint"
+msgid "Party members near the leader see and fight its enemies."
+msgstr "I membri del gruppo vicini al capo vedono e combattono i suoi nemici."
 
 msgctxt "PartyDisband"
 msgid "Disband"

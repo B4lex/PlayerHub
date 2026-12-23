@@ -16,6 +16,7 @@ namespace GameplayPolicy
         // Each flag stands alone, so relaxed order is enough.
         std::atomic_bool s_showSpellEffects{ kDefaults.showSpellEffects };
         std::atomic_bool s_showShoutEffects{ kDefaults.showShoutEffects };
+        std::atomic_bool s_questingMode{ kDefaults.questingMode };
 
         std::optional<std::uint64_t> s_configRevision;
         std::optional<Config::GameplaySettings> s_applied;
@@ -47,8 +48,9 @@ namespace GameplayPolicy
         s_applied = settings;
         Store(s_showSpellEffects, settings.showSpellEffects);
         Store(s_showShoutEffects, settings.showShoutEffects);
-        logs::debug("Gameplay policy: showSpellEffects={} showShoutEffects={}", settings.showSpellEffects,
-            settings.showShoutEffects);
+        Store(s_questingMode, settings.questingMode);
+        logs::debug("Gameplay policy: showSpellEffects={} showShoutEffects={} questingMode={}",
+            settings.showSpellEffects, settings.showShoutEffects, settings.questingMode);
     }
 
     bool ShowsSpellEffects(bool a_partyMember)
@@ -63,7 +65,22 @@ namespace GameplayPolicy
 
     bool ShowsShoutEffects(const RE::Actor* a_actor)
     {
-        return ActorRegistry::IsPartyMember(a_actor) || Load(s_showShoutEffects);
+        return Load(s_showShoutEffects) || ActorRegistry::IsPartyMember(a_actor) || ActorRegistry::IsEnemy(a_actor);
+    }
+
+    bool IsQuestingMode()
+    {
+        return Load(s_questingMode);
+    }
+
+    RE::Actor* GetCountedKiller(RE::Actor* a_killer)
+    {
+        if (!IsQuestingMode() || !ActorRegistry::IsRegistered(a_killer) || ActorRegistry::IsEnemy(a_killer))
+        {
+            return a_killer;
+        }
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        return player ? player : a_killer;
     }
 
     bool IsHealEffect(const RE::EffectSetting& a_effect)
@@ -105,6 +122,11 @@ namespace GameplayPolicy
             heals = heals || IsHealEffect(*base);
         }
         return heals;
+    }
+
+    bool IsShoutSpell(const RE::MagicItem* a_item)
+    {
+        return a_item && a_item->GetSpellType() == RE::MagicSystem::SpellType::kVoicePower;
     }
 
     Source Classify(const RE::MagicItem* a_item)
@@ -183,15 +205,29 @@ namespace GameplayPolicy
         {
             return false;
         }
-        return a_source == Source::kHeal ? ActorRegistry::IsPartyMember(a_actor) : HitCapture::IsTarget(*a_actor);
+        if (ActorRegistry::IsPartyMember(a_actor))
+        {
+            return a_source == Source::kHeal || HitCapture::IsTarget(*a_actor);
+        }
+        return a_source == Source::kShout && ActorRegistry::IsEnemy(a_actor);
     }
 
-    // Actor::IsHostileToActor (ID 37537) is also true for an actor whose combat group
-    // targets the player (ID 38571), such as a neutral one the player attacked. A heal
-    // lands on the players alone: on the local player, and on remote actors for show.
-    bool MayReach(Source a_source, RE::TESObjectREFR* a_target)
+    bool MayDamageObjects(const RE::Actor* a_actor)
+    {
+        return ActorRegistry::IsPartyMember(a_actor);
+    }
+
+    bool MayReach(Source a_source, const RE::Actor* a_caster, RE::TESObjectREFR* a_target)
     {
         auto* actor = a_target ? a_target->As<RE::Actor>() : nullptr;
+        // A shared enemy's allies and the party's stand-ins take its shout in their own worlds,
+        // and the member's own hostile actors are held; the world around the player takes its
+        // impacts.
+        if (ActorRegistry::IsEnemy(a_caster))
+        {
+            return !actor || actor->IsPlayerRef();
+        }
+        // A heal lands on the players alone: on the local player, and on remote actors for show.
         if (a_source == Source::kHeal)
         {
             return actor && (actor->IsPlayerRef() || ActorRegistry::IsRegistered(actor));
@@ -200,8 +236,11 @@ namespace GameplayPolicy
         {
             return true;
         }
+        // A leader's shared enemy takes a member's harm from the member's own hit on its stand-in.
         auto* player = RE::PlayerCharacter::GetSingleton();
-        return player && actor->IsHostileToActor(player);
+        // Actor::IsHostileToActor (ID 37537) is also true for an actor whose combat group targets
+        // the player (ID 38571), such as a neutral one the player attacked.
+        return player && !HitCapture::IsAttacker(*actor) && actor->IsHostileToActor(player);
     }
 
     bool ShowsNativeFire(const RE::MagicItem* a_spell, const RE::Actor* a_actor)

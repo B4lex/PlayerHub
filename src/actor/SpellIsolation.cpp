@@ -1,8 +1,10 @@
 #include "actor/SpellIsolation.h"
 #include "actor/ActorConstants.h"
 #include "actor/ActorRegistry.h"
+#include "actor/DestructionStages.h"
 #include "actor/EffectPresentation.h"
 #include "actor/GameplayPolicy.h"
+#include "actor/HeldActors.h"
 #include "actor/HitApplication.h"
 #include "actor/HitCapture.h"
 #include "actor/SelfEffects.h"
@@ -100,6 +102,40 @@ namespace SpellIsolation
             }
         }
 
+        void LogHeldSuppressed(std::atomic_uint32_t& a_counter, std::string_view a_path, const RE::TESForm* a_source,
+            const RE::TESForm* a_target, const RE::TESForm* a_effect)
+        {
+            const auto count = ++a_counter;
+            if (ShouldLogOccurrence(count))
+            {
+                logs::debug(
+                    "Suppressed magic involving held actor: path={} source={:08X} target={:08X} effect={:08X} count={}",
+                    a_path, a_source ? a_source->GetFormID() : 0, a_target ? a_target->GetFormID() : 0,
+                    a_effect ? a_effect->GetFormID() : 0, count);
+            }
+        }
+
+        // A held actor takes no harmful effect from another caster, such as an area spell, a cloak,
+        // a rune, or a hazard; its own abilities stay.
+        bool IsHarmToHeld(RE::MagicTarget* a_target, const RE::MagicTarget::AddTargetData& a_data)
+        {
+            const auto* effect = a_data.effect;
+            if (!effect || !a_target
+                || !(effect->IsHostile() || (effect->baseEffect && effect->baseEffect->IsDetrimental())))
+            {
+                return false;
+            }
+            auto* targetRef = a_target->GetTargetStatsObject();
+            auto* target = targetRef ? targetRef->As<RE::Actor>() : nullptr;
+            if (a_data.caster == targetRef || !HeldActors::IsHeld(target))
+            {
+                return false;
+            }
+            static std::atomic_uint32_t suppressedCount{ 0 };
+            LogHeldSuppressed(suppressedCount, "ActorTarget", a_data.caster, target, effect->baseEffect);
+            return true;
+        }
+
         bool IsRemoteCause(const RE::ActorCause* a_cause)
         {
             return a_cause && ActorRegistry::IsRegistered(a_cause->actor);
@@ -135,12 +171,12 @@ namespace SpellIsolation
 
         // A presented effect on a remote actor comes from the source's active effects
         // alone, so a native cast, ability, or enchantment does not add a second copy
-        // or outlast the source's.
+        // or outlast the source's. A shared enemy's effects always show.
         bool IsPresentedElsewhere(
             const RE::Actor& a_caster, const RE::EffectSetting& a_effect, const RE::MagicItem* a_item)
         {
-            return GameplayPolicy::ShowsSpellEffects(&a_caster) && SelfEffects::IsPresented(a_effect)
-                && !EffectPresentation::IsPresentationSpell(a_item);
+            return SelfEffects::IsPresented(a_effect) && !EffectPresentation::IsPresentationSpell(a_item)
+                && (ActorRegistry::IsEnemy(&a_caster) || GameplayPolicy::ShowsSpellEffects(&a_caster));
         }
 
         // A summoned creature or reanimated thrall would be a local actor under the
@@ -150,6 +186,17 @@ namespace SpellIsolation
             using Archetype = RE::EffectSetting::Archetype;
             const auto archetype = a_effect.GetArchetype();
             return archetype == Archetype::kSummonCreature || archetype == Archetype::kReanimate;
+        }
+
+        // Scripts give some creatures their look, such as an atronach's
+        // FXAtronachStormSCRIPT and FlameAtronachEffectScript. An explosion such a
+        // script places has no owner, so it acts on the local world natively.
+        bool IsEnemyAbilityEffect(
+            const RE::Actor& a_caster, const RE::EffectSetting& a_effect, const RE::MagicItem* a_item)
+        {
+            return a_item && a_item->GetSpellType() == RE::MagicSystem::SpellType::kAbility
+                && ActorRegistry::IsEnemy(&a_caster) && !IsCreatureEffect(a_effect)
+                && !SelfEffects::IsPresentationOwned(a_effect);
         }
 
         // Returns false when a remote actor's magic must not attach to the target.
@@ -190,13 +237,15 @@ namespace SpellIsolation
             {
                 if (baseEffect
                     && (SelfEffects::IsSelfContained(*baseEffect, a_data.magicItem)
+                        || IsEnemyAbilityEffect(*casterActor, *baseEffect, a_data.magicItem)
                         || (mayAffectWorld && !SelfEffects::IsPresentationOwned(*baseEffect)
                             && !SelfEffects::IsScripted(*baseEffect, a_data.magicItem))))
                 {
                     return true;
                 }
             }
-            else if (mayAffectWorld && GameplayPolicy::MayReach(source, a_target->GetTargetStatsObject()))
+            else if (mayAffectWorld
+                && GameplayPolicy::MayReach(source, sourceActor.get(), a_target->GetTargetStatsObject()))
             {
                 return true;
             }
@@ -225,7 +274,7 @@ namespace SpellIsolation
             static bool Thunk(RE::MagicTarget* a_target, RE::MagicTarget::AddTargetData& a_data)
             {
                 PROFILE_HOOK(s_magicTargetProfile);
-                if (!MayAddTarget(a_target, a_data, "ActorTarget"))
+                if (IsHarmToHeld(a_target, a_data) || !MayAddTarget(a_target, a_data, "ActorTarget"))
                 {
                     return false;
                 }
@@ -290,10 +339,10 @@ namespace SpellIsolation
                 : Source::kSpell;
         }
 
-        // A party member's spell hit on the local player keeps its stagger and reaction;
-        // its health damage is the member's synced hit alone. With no damage, hit
-        // processing skips Actor::DoDamage (ID 38586 + 0x464 tests totalDamage, then the
-        // limb damage), as it does for an ordinary spell hit.
+        // A party member's spell hit on the local player keeps its stagger and reaction; its
+        // health damage is the synced hit alone. With no damage, hit processing skips
+        // Actor::DoDamage (ID 38586 + 0x464 tests totalDamage, then the limb damage), as it
+        // does for an ordinary spell hit.
         void ClearPlayerHealthDamage(const RE::Actor& a_aggressor, RE::HitData& a_hitData)
         {
             if (a_hitData.totalDamage == 0.0F && a_hitData.targetedLimbDamage == 0.0F)
@@ -315,26 +364,33 @@ namespace SpellIsolation
         // Processes a HitData against an actor (ID 38586, SE 37633): damage, stagger,
         // impulses, hit effects, and the target's TESHitEvent. Spell projectiles,
         // beams, and explosions reach it without the actor hit (ID 38627) that
-        // CombatIsolation filters.
+        // CombatIsolation filters. A held actor neither takes nor deals one.
         struct HitDataHook
         {
             static void Thunk(RE::Actor* a_target, RE::HitData& a_hitData)
             {
                 PROFILE_HOOK(s_hitDataProfile);
                 const auto aggressor = a_hitData.aggressor.get();
+                if (HeldActors::IsHeld(a_target) || HeldActors::IsHeld(aggressor.get()))
+                {
+                    static std::atomic_uint32_t heldCount{ 0 };
+                    LogHeldSuppressed(heldCount, "HitData", aggressor.get(), a_target, nullptr);
+                    return;
+                }
                 if (ActorRegistry::IsRegistered(aggressor.get())
                     && !HitApplication::IsNetworkHit(aggressor.get(), a_target))
                 {
                     const auto source = ClassifyHit(a_hitData);
                     if (ActorRegistry::IsRegistered(a_target)
                         || !GameplayPolicy::MayAffectWorld(source, aggressor.get())
-                        || !GameplayPolicy::MayReach(source, a_target))
+                        || !GameplayPolicy::MayReach(source, aggressor.get(), a_target))
                     {
                         static std::atomic_uint32_t suppressedCount{ 0 };
                         LogSuppressed(suppressedCount, "HitData", nullptr, a_target);
                         return;
                     }
-                    if (a_target && a_target->IsPlayerRef())
+                    // A shared enemy's shout deals its damage here, not by a synced hit.
+                    if (a_target && a_target->IsPlayerRef() && !ActorRegistry::IsEnemy(aggressor.get()))
                     {
                         ClearPlayerHealthDamage(*aggressor, a_hitData);
                     }
@@ -350,18 +406,40 @@ namespace SpellIsolation
         };
 
         // TaskQueueInterface::QueueUpdateDestructibleObject (ID 36909, SE 35934):
-        // damages a destructible reference on behalf of a cause.
+        // damages a destructible reference on behalf of a cause. Its task runs
+        // Actor::DoDamage (ID 37335) for an actor, else the reference's DamageObject
+        // (vfunc 0x42). ProcessImpacts passes the projectile's shooter as the cause.
         struct DestructibleHook
         {
             static void Thunk(RE::TaskQueueInterface* a_queue, RE::TESObjectREFR* a_ref, float a_damage, bool a_arg4,
                 RE::TESObjectREFR* a_cause)
             {
                 PROFILE_HOOK(s_projectileProfile);
-                if (GetRemoteSourceActor(a_cause) && !MayAffectWorld(*a_cause))
+                DestructionStages::NoteDamage(a_ref, a_cause);
+                if (const auto actor = GetRemoteSourceActor(a_cause))
                 {
-                    static std::atomic_uint32_t suppressedCount{ 0 };
-                    LogSuppressed(suppressedCount, "Destructible", a_cause, a_ref);
-                    return;
+                    if (a_ref && !a_ref->As<RE::Actor>() && GameplayPolicy::MayDamageObjects(actor.get()))
+                    {
+                        if (DestructionStages::IsDamageIgnored(*a_ref, *actor))
+                        {
+                            logs::debug("Ignored replayed object damage: actor={:08X} object={:08X} damage={:.2f}",
+                                actor->GetFormID(), a_ref->GetFormID(), a_damage);
+                            return;
+                        }
+                        static std::atomic_uint32_t damagedCount{ 0 };
+                        if (const auto count = ++damagedCount; ShouldLogOccurrence(count))
+                        {
+                            logs::debug("Remote party member damaged object: cause={:08X} actor={:08X} "
+                                        "object={:08X} damage={:.2f} count={}",
+                                a_cause->GetFormID(), actor->GetFormID(), a_ref->GetFormID(), a_damage, count);
+                        }
+                    }
+                    else if (!MayAffectWorld(*a_cause))
+                    {
+                        static std::atomic_uint32_t suppressedCount{ 0 };
+                        LogSuppressed(suppressedCount, "Destructible", a_cause, a_ref);
+                        return;
+                    }
                 }
                 PROFILE_HOOK_ORIGINAL(_original(a_queue, a_ref, a_damage, a_arg4, a_cause));
             }
@@ -406,8 +484,10 @@ namespace SpellIsolation
             static inline REL::Relocation<decltype(Thunk)> _original;
         };
 
-        // The source of the remote explosion whose targets pass runs on this thread.
+        // The source of the remote explosion whose targets pass runs on this thread, and its
+        // actor, which the explosion holds for the call.
         thread_local std::optional<Source> t_remoteExplosionSource;
+        thread_local const RE::Actor* t_remoteExplosionActor{ nullptr };
 
         // The explosion's pass over the references it found (ID 43849, SE 42677):
         // for each, its actor cause, HitData damage and stagger, the enchantment,
@@ -432,9 +512,12 @@ namespace SpellIsolation
                     LogSuppressed(suppressedCount, "ExplosionTargets", a_explosion, nullptr);
                     return;
                 }
+                const auto actor = GetRemoteSourceActor(a_explosion);
                 t_remoteExplosionSource = GameplayPolicy::Classify(*a_explosion);
+                t_remoteExplosionActor = actor.get();
                 PROFILE_HOOK_ORIGINAL(_original(a_explosion));
                 t_remoteExplosionSource.reset();
+                t_remoteExplosionActor = nullptr;
             }
 
             static inline REL::Relocation<decltype(Thunk)> _original;
@@ -504,7 +587,8 @@ namespace SpellIsolation
         {
             if (!IsRemoteProjectile(a_projectile)
                 || (MayAffectWorld(*a_projectile)
-                    && GameplayPolicy::MayReach(GameplayPolicy::Classify(*a_projectile), a_target)))
+                    && GameplayPolicy::MayReach(GameplayPolicy::Classify(*a_projectile),
+                        GetRemoteSourceActor(a_projectile).get(), a_target)))
             {
                 return false;
             }
@@ -882,7 +966,8 @@ namespace SpellIsolation
 
     bool MayKnock(RE::Actor& a_actor)
     {
-        if (!t_remoteExplosionSource || GameplayPolicy::MayReach(*t_remoteExplosionSource, &a_actor))
+        if (!t_remoteExplosionSource
+            || GameplayPolicy::MayReach(*t_remoteExplosionSource, t_remoteExplosionActor, &a_actor))
         {
             return true;
         }

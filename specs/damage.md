@@ -6,8 +6,9 @@ The `[combat]` defaults are placeholders that await a measurement pass. Spell,
 staff, and shout damage ([Spells](#spells)), the stand-in casting the effect
 spells on the victim, and a party member's native spells and shouts on the
 victim with their health cut ([Native spells](#native-spells)), absorb
-effects, the [weapon items](#weapon-items) cast natively on the victim, and
-[heals](#heals) have not run in game.
+effects, the [weapon items](#weapon-items) cast natively on the victim,
+[heals](#heals), and harmful effects
+[shown on a party member's stand-in](#shown-effects) have not run in game.
 
 ## Scope
 
@@ -29,7 +30,10 @@ each hit, applies the balance curve, and relays it.
 
 This system owns the hit and the heal: their units and yardstick, the capture
 on the attacker's stand-in, the server's rules and curve, the application to
-the local player, the party down, and members' health on their stand-ins. The friendly
+the local player, the party down, and members' health on their stand-ins. It
+also carries hits on and by a party leader's shared enemies
+([Shared enemies](#shared-enemies)), whose routing and rules belong to
+[Shared enemies](shared-enemies.md#hits). The friendly
 fire setting belongs to [Party](party.md#friendly-fire); the messages and
 validation are in [Network](network.md#hits); the exception to the stand-in's
 hit isolation is in [Remote actor](remote-actor.md#combat-isolation); the
@@ -63,17 +67,17 @@ Non-goals:
   health loss, or the reverse.
 - The victim's spell absorption or reflection against the synced damage: it
   stops only the native spell.
-- The spell's effect shader on the attacker's stand-in: the attacker sees its
-  own projectile's impact only.
-- Open PvP outside a party, and enemies owned by the party leader: the
-  `Hit` message, its units, and the server's checks are shaped for both
-  (`target.enemy_id` is reserved, `TARGET_HEALTH` and `ATTACKER_BASE_HIT`
-  bases exist), but only party hits on players are accepted now.
+- Control effects on the attacker's stand-in, such as paralysis or fear, and
+  effects of any archetype but the [shown ones](#shown-effects): the stand-in
+  only replays its source.
+- Open PvP outside a party: the `Hit` message, its units, and the server's
+  checks would carry it, but only party hits between players are accepted.
 - A sneak bonus between players: a remote player's stand-in never really
   detects anyone, so the bonus would apply to nearly every hit. The attacker
   removes it, and the server drops the flag.
 - Skill XP from party hits: they never kill, so two members could level weapon
-  skills on each other without end.
+  skills on each other without end. A hit on a shared enemy's stand-in keeps
+  it ([Shared enemies](#shared-enemies)).
 - A notice to members when the leader changes friendly fire.
 
 ## Components
@@ -84,30 +88,35 @@ Non-goals:
 | `actor/HitCapture` | The attacker's party hit: the pass-through decision, the measure after `HitData::Populate`, the weapon's enchantment and poison as items, the stand-in's neutralization, the recoil and XP detours, spell effects and heals measured at the magic firewall with concentration contact time, the queue; the members' stand-ins by session |
 | `actor/HitApplication` | The victim's side: block history, conversion, the native actor hit with the stand-in as aggressor and its detours, the weapon items the stand-in casts natively, player-made ones rebuilt, the damage and heal spells the stand-in casts on the player, silent where a native spell or item presents the hit |
 | `forms/RuntimeMagicItem` | A player-made enchantment's or poison's effects to send, and the runtime item rebuilt from them |
-| `actor/PartySpellHealth` | The health cut on the local player for a remote actor's native effects: their health loss and the health a heal effect restores |
+| `actor/HarmPresentation` | Which harmful effects of a captured hit attach to a stand-in for show, which of their value changes are cut, and the skill XP withheld for a party member's stand-in ([Shown effects](#shown-effects)) |
+| `actor/PartySpellHealth` | The `ModifyActorValue` hook: the cut on a stand-in that `HarmPresentation` decides, and the health cut on the local player for a remote actor's native effects, a shared enemy's shouts excepted: their health loss and the health a heal effect restores |
 | `actor/ActorHealth` | Holding an actor's maximum health and its health at a share of it, the stale mark and below-maximum flag a direct write needs, the enemy meter's target message |
 | `actor/PlayerDown` | The local player's protection while in a party and until it is back up: the dropped kill, the essential flag held through the engine's flag update, the paralysis knock-out and its hold, the downtime, the protected get-up, its health and ghost look |
 | `sync/damage/DamageSync` | Each pass: the members' stand-ins for `HitCapture` and the damage targets for `PrecisionIsolation`, the capture's clock, each member's health share on its stand-in, the meter after a sent hit, sending captured hits with sequences, applying received hits |
 | `protocol/HitState.h` | Plain hit values and their quantization |
 | `server/internal/validate/combat.go` | The `Hit` fields ([Network](network.md#hits)) |
 | `server/internal/hub/combat.go` | Party settings, the hit rules, the curve, latency, rejection counts |
-| `server/cmd/partybot` | `ff` and `hit` commands and printed received hits ([Party bot](party.md#party-bot)) |
+| `server/cmd/partybot` | `ff`, `hit`, and `hit enemy` commands, printed received hits, and a scripted leader's enemy hits ([Party bot](party.md#party-bot)) |
 
 ## Units
 
 A hit carries `O`, its damage divided by a measure both worlds compute for the
-same thing; the receiver multiplies by that measure in its own world. The basis
-names the measure:
+same thing; the receiver multiplies by that measure in its own world. The
+measure is always the [reference health](#reference-health), at a level the
+hit's parties decide:
 
-| Basis | Attacker divides by | Receiver multiplies by |
-| --- | --- | --- |
-| `REFERENCE_HEALTH` (player → player, the only one accepted) | the reference health at the victim's `Appearance.level` | its own reference health at its own level, then its defense |
-| `TARGET_HEALTH` (player → enemy, later) | that enemy's max health | the enemy's max health in the owner's world |
-| `ATTACKER_BASE_HIT` (enemy → player, later) | the enemy's basic attack damage | that enemy's basic attack in the victim's world |
+- between players, the victim's: its `Appearance.level` in the attacker's
+  world and its own level in its own;
+- on or by a shared enemy, the enemy's `EnemyInfo.level` in both worlds, so a
+  weak enemy's hit stays weak whatever the member's level is.
 
-`O` is measured before the target's armor, resistances, and block, and without
-either side's difficulty multiplier. The attacker's perks, skill, power attack,
-and critical stay in it.
+The target's defense in its own world then applies.
+
+`O` is measured before the target's armor, resistances, incoming damage perks,
+and block, and without either side's difficulty multiplier. The attacker's
+perks, skill, power attack, and critical stay in it. The stand-in's own health,
+gear, and perks do not change it, so an enemy's defense is the leader's alone,
+even where the member's modlist gives the same enemy other stats.
 
 ### Reference health
 
@@ -124,7 +133,10 @@ yardstick is the Nord race's `startingHealth` plus (level − 1) ×
 
 Rejected yardsticks: the player's own max health, since putting level-ups into
 health would lower the damage the player deals; a running average over real
-fights, which is noisy and inflatable by farming weak targets.
+fights, which is noisy and inflatable by farming weak targets; for a hit on a
+shared enemy, the stand-in's own maximum health, which comes from the member's
+version of that enemy, so a hit grew or shrank by the ratio of the two versions'
+health.
 
 ### Curve
 
@@ -165,6 +177,12 @@ projectile, ID 44002) let `HitData::Populate` run, then:
 - queue the hit (32 at most) and log `Captured party hit` with the share,
   damage, yardstick, level, and each effect's type, share, and seconds.
 
+Both populates run the attack damage step (ID 44016, SE 42844), which applies
+the target's `kModIncomingDamage` perks before `physicalDamage` is set. A
+detour of that call (+ 0xB4, SE + 0xC3) skips it during a capture, since the
+target's perks run in its own world: an enemy's stand-in is spawned from an NPC
+record of the member's game and keeps its perks.
+
 The detour only reads, writes the `HitData`, and queues, since the projectile
 path may run off the main thread. `DamageSync` drains the queue each pass,
 drops hits for a member who left and, but for heals, while friendly fire went
@@ -181,7 +199,8 @@ to the stand-in is cut where the hit decides it:
 - crime and assault: the runtime base has no factions;
 - hit lines and grunts: `ReactionSuppression`;
 - knockbacks: the `KnockExplosion` hook;
-- poisons and harmful enchantment effects: the magic firewall;
+- poisons and harmful enchantment effects: the magic firewall, or the value
+  cut for those it [shows](#shown-effects);
 - the recoil hit processing requests (ID 38586 + 0x10D5, SE 37633 + 0xEAD,
   through ID 44673, SE 43467, kind `0x1D`, the hit actor second): skipped for
   any registered actor, which hit processing reaches only through a party hit;
@@ -190,7 +209,8 @@ to the stand-in is cut where the hit decides it:
   `call [rip+disp]` to a thunk that skips it during a capture and otherwise
   makes the same vcall.
 
-The stand-in's own replayed swing still hits nothing (ID 38603 is unchanged).
+The stand-in's own replayed swing still hits no actor; it reaches objects alone
+([Object damage](remote-actor.md#object-damage)).
 
 ### Precision
 
@@ -269,35 +289,74 @@ A concentration spell fires again every `fMagicCasterTargetUpdateInterval`
 (0.25 s; ID 34430 sets the next fire from the spell fire, ID 34407), and a cloak
 every `fCloakEffectUpdateInterval` (0.5 s, read by ID 34243). Each fire adds the
 effect to the target again, which refreshes it there, and its magnitude is per
-second. The capture keeps a contact per stand-in, spell, and effect: each add
-counts the magnitude × the time since the contact's last add, at most
+second. The capture keeps a contact per stand-in, caster (the local player or a
+shared enemy), spell, and effect: each add counts the magnitude × the time since
+the contact's last add, at most
 `kContactGapSeconds` (1 s), or × `fMagicCasterTargetUpdateInterval` for a new
 contact. A contact not renewed within 1 s has ended. The time is the clamped
 frame time `DamageSync` advances (`HitCapture::Advance`). Concentration damage
 collects in the stand-in's open spell hit with 0 seconds, which is due
 `kSpellBatchSeconds` (0.5 s) after it opened.
 
-A due spell hit joins the queue with kind `SPELL`, basis `REFERENCE_HEALTH`, and
-effects only (`Captured party spell hit`, with the target and effects); one
+A due spell hit joins the queue with kind `SPELL` and effects only (`Captured party spell hit`, with the target and effects); one
 whose every effect quantizes to 0 is dropped, since the server refuses a spell
 hit without an effect.
 
-The refused effect leaves no `ActiveEffect` on the stand-in, so it shows no
-effect shader. A spell projectile or explosion reaches hit processing (ID
-38586) without the actor hit; for one from the local player on a listed
-stand-in, `SpellIsolation`'s hook there calls `HitCapture::NeutralizeSpellHit`,
-which neutralizes the `HitData` and marks the stand-in as for a captured melee
-hit.
+Measured or not, the effect then attaches to the stand-in only when it is a
+[shown effect](#shown-effects). A spell projectile or explosion reaches hit
+processing (ID 38586) without the actor hit; for one from the local player on a
+listed stand-in, `SpellIsolation`'s hook there calls
+`HitCapture::NeutralizeSpellHit`, which neutralizes the `HitData` and marks the
+stand-in as for a captured melee hit.
+
+### Shown effects
+
+Goal: the attacker sees and hears its spell's, enchantment's, and poison's
+effects on the stand-in as on any target, and an absorb effect feeds it.
+
+- **Which.** Before the magic firewall refuses a harmful effect, it asks
+  `HarmPresentation::MayPresent`, which passes an effect that is a plain, dual,
+  or peak value modifier or an absorb, from a source whose harm is captured on
+  that stand-in (`HitCapture::IsCapturedHarm`): the local player's on a damage
+  target, or a shared enemy's on a member's stand-in, with the weapon's
+  enchantment and poison as well as spells. These archetypes act on their
+  target through `ValueModifierEffect::ModifyActorValue` alone. The effect
+  attaches natively, so its shader, art, sounds, duration, conditions, and
+  scripts are the engine's: the stream an absorb effect draws from its target is
+  its script's (`magicAbsorbFXScript`), which a copy of the effect would lack.
+- **Refused ones.** `kRefusedEffects` lists value modifiers whose scripts do
+  more: Wabbajack's, which transforms or removes its target, and those that
+  leave an ash pile in the cell when the target dies.
+- **Cut.** `PartySpellHealth`'s hook skips every value change, health or not,
+  that such an effect from anyone else would make to a registered actor
+  (`HarmPresentation::CutChange`), so a slow or a stamina drain leaves the
+  stand-in as its source has it. The dispel pass leaves these effects alone,
+  since the cut holds whatever let them in. Without the hook none is shown.
+- **Absorb.** `AbsorbEffect` pays its caster in a second `ModifyActorValue`
+  call (IDs 34019 and 34020, SE 33246 and 33247), which is not cut, so the
+  attacker gains health, stamina, or magicka at once, at the effect's magnitude
+  with its own perks and the stand-in's resistance. For a value other than
+  health the engine caps it at what the stand-in has (ID 35078, SE 34278).
+- **Skill XP.** An effect that attaches gives its caster skill XP: a
+  fire-and-forget one through `UseSkill` in ID 34526 (+ 0x27F, SE 33742 +
+  0x25C), others as they update (ID 34100), scaled by
+  `ValueModifierEffect::value`. On a shared enemy's stand-in the player keeps
+  it, as for weapons, so a cut change still sets `value`. On a party member's
+  `SkillGuard` withholds the first through a detour of that call, and `value`
+  stays 0 for the second; without the detour a member's stand-in shows none.
 
 ## Application
 
 `DamageSync` applies each received hit on the game thread, from the attacker's
 stand-in; a hit from someone who is not a member, one other than a heal while
 friendly fire is off, or one without a spawned stand-in is dropped with a debug
-line. `HitApplication::Apply` drops it while the player is dead, the game is
-paused by a menu, or the player is [down](#down). Otherwise it converts it, and
-for any kind but `SPELL` and `HEAL` decides block and runs the native hit;
-every kind then applies its effects:
+line, and so is any hit, also on or by a shared enemy, whose estimated time
+(below) is more than 1 s ago (`kHitMaximumAge`): hits received while the game
+is paused or stalls queue in `ServerClient`, and would otherwise all land in the
+first pass after it. `HitApplication::Apply` drops it while the player is dead,
+the game is paused by a menu, or the player is [down](#down). Otherwise it
+converts it, and for any kind but `SPELL` and `HEAL` decides block and runs the
+native hit; every kind then applies its effects:
 
 - Block: the player's block at the hit's estimated time — its receipt less the
   server's `age_ms` and half the client's measured round trip — from a history
@@ -376,8 +435,8 @@ the local player is cut, since the member's `SPELL` hit carries it:
   effect restores nothing when it ends. Logged as `Cut remote spell health
   change on the player` (throttled).
 - `SpellIsolation`'s hit processing hook clears `totalDamage`,
-  `physicalDamage`, and `targetedLimbDamage` of a remote party member's
-  `HitData` on the local player, such as an explosion's own damage, so hit
+  `physicalDamage`, and `targetedLimbDamage` of a remote actor's `HitData` on
+  the local player, such as an explosion's own damage, so hit
   processing skips `DoDamage` (ID 38586 + 0x464 tests them) as for any spell
   hit and keeps the stagger, the hit reaction, and `TESHitEvent` (`Cleared
   remote party member hit damage on the player`, throttled).
@@ -390,6 +449,11 @@ the local player is cut, since the member's `SPELL` hit carries it:
   incoming perk conditions; they are cast with `noHitEffectArt`. A melee
   hit's or arrow's are silent only beside the weapon item that presents them
   ([Weapon items](#weapon-items)); otherwise they keep the vanilla effects.
+
+A [shared enemy's](shared-enemies.md#hits) stand-in's shouts act on the local
+player natively too, whatever friendly fire says, and on no other actor. Their
+health damage is not cut, their `HitData`'s included, since no hit carries it
+([Shared enemies](#shared-enemies)).
 
 A member's spells and shouts fire natively whatever `[Gameplay]
 ShowSpellEffects` and `ShowShoutEffects` say
@@ -640,6 +704,42 @@ party hit's own damage never lands on the stand-in, so after sending a hit
 drop and then sends the message itself (`ActorHealth::TargetEnemyMeter`), and
 the meter shows a member the local player hit out of the crosshair too.
 
+## Shared enemies
+
+The same capture and application carry hits on and by a party leader's shared
+enemies ([Shared enemies](shared-enemies.md#hits)); friendly fire governs
+neither (`DamageSync`'s `MayLand`):
+
+- **Member's capture:** `EnemyMirror::AppendHitTargets` adds each ready,
+  living enemy stand-in to `HitCapture`'s targets with its `enemy` ID and its
+  `EnemyInfo.level`, as a damage target and Precision hittable. A melee hit,
+  arrow, or spell effect on it is measured as one on a member, by the reference
+  health at that level, and sent with `target_enemy_id` and `session_id`
+  0, unless the leader's game is paused. The attacker skill hook keeps the
+  weapon XP of such a hit.
+- **Leader's capture:** `EnemyPublisher` names its shared enemies to
+  `HitCapture::SetAttackers`. `HitCapture::Begin` takes a melee hit or arrow
+  from one of them on any party member's stand-in, and the magic firewall a
+  spell effect from one (`FindCapturedCaster`), but no shout's
+  (`GameplayPolicy::IsShoutSpell`: a `kVoicePower` spell), measured by the reference
+  health at the enemy's level and sent with `attacker_enemy_id` and the
+  member's session. While it shares, every party member's stand-in is Precision
+  hittable, and `OnPreHit` passes a shared enemy's hit on it.
+- **Application on the member:** `HitApplication::Apply` with the enemy's
+  stand-in as aggressor and the enemy's level, as a member's hit otherwise.
+- **Application on the leader:** `HitApplication::ApplyToEnemy` runs the same
+  native actor hit on the enemy with the member's stand-in as aggressor,
+  measured by the leader's reference health at the level it published
+  (`EnemyPublisher::FindEnemy`); the enemy's own armor, perks, resistances,
+  and block decide, and the hit's effects and weapon items are cast on it as
+  on the player. `PartySpellHealth` cuts a remote effect's health loss on a
+  shared enemy as on the player, since the hit's effects carry it.
+- The [curve](#curve) does not run on hits on or by a shared enemy.
+- A member's native spell never harms a shared enemy in the leader's world
+  (`GameplayPolicy::MayReach`), and an enemy stand-in's spells never affect the
+  member's world. Its shouts act on the member natively and whole, health damage
+  included ([Enemy shouts on a member](shared-enemies.md#hits)).
+
 ## Engine assumptions
 
 1. A party hit on a stand-in shows sound and blood, and no stagger, recoil,
@@ -658,8 +758,8 @@ the meter shows a member the local player hit out of the crosshair too.
 4. Whether stand-ins collect arrows in their inventory.
 5. What a poise or stagger combat mod acting on `TESHitEvent` or the hit path
    does to the stand-in on a party hit; damage stays guarded.
-6. The stand-in's runtime base has no perks, so its `kModIncomingDamage` does
-   not enter the attacker's measure.
+6. Skipping the `kModIncomingDamage` call in ID 44016 during a capture changes
+   nothing but the measured damage.
 7. The bandit templates' runtime levels and health, in vanilla and an overhaul.
 8. ID 44673's second argument (SE 43467) is the hit actor whose recoil it
    requests, and its return value is unused at that call.
@@ -727,6 +827,10 @@ the meter shows a member the local player hit out of the crosshair too.
     magnitude per second over the spell's duration, or at once without one.
 31. The local player's heal on a stand-in reaches `Character`'s `AddTarget`
     on each fire, as a damage effect does (21).
+32. A harmful value modifier or absorb effect that attaches to a stand-in
+    changes nothing on it outside ID 35086, and the "attacked" reaction it
+    queues (ID 38626 through task type 0x62) does no more to a stand-in than
+    the same call from a captured melee hit.
 
 ## Acceptance criteria
 
@@ -756,8 +860,8 @@ the meter shows a member the local player hit out of the crosshair too.
    a ghost for that time, also to peers that show spell effects. Outside a
    party the player dies as in vanilla.
 7. The server drops a hit between non-members, one other than a heal with
-   friendly fire off, across spaces, beyond reach, over the rate, with
-   another basis, or with a stale sequence, and counts each reason; it
+   friendly fire off, across spaces, beyond reach, over the rate, or
+   with a stale sequence, and counts each reason; it
    refuses a `SPELL` or `HEAL` hit with physical damage, flags, stagger, or a
    weapon, or without an effect, and a `HEAL` with an effect other than
    `HEALTH`.
@@ -781,8 +885,8 @@ the meter shows a member the local player hit out of the crosshair too.
     such as Vampiric Drain included. A concentration
     spell held on the stand-in sends one hit per half second whose damage
     matches the time held; vanilla Sparks without the Disintegrate perk sends
-    8 shock per second. The stand-in shows no effect shader and does not
-    stagger; the attacker's impact plays as for any target.
+    8 shock per second. The stand-in shows the spell's shader and art, keeps its
+    values, and does not stagger; the attacker's impact plays as for any target.
 12. With friendly fire on, a member's spell or shout on the local player shows
     its native impact, shader, art, and sounds, staggers and pushes as native,
     and applies its stamina and magicka damage, paralysis, and slow natively;
@@ -799,6 +903,12 @@ the meter shows a member the local player hit out of the crosshair too.
     health matches the time held. A player who is down gains nothing until the
     get-up, and a player outside the party never heals a member or is healed
     by one.
+14. A melee hit or arrow with an absorb enchantment, or an absorb spell, on a
+    shared enemy's stand-in, or on a member's with friendly fire on, shows the
+    drain and raises the attacker's health, stamina, or magicka; a fire, frost,
+    or shock one shows its shader for its duration. The stand-in's health,
+    stamina, magicka, and speed do not change. The attacker gains the spell's
+    skill XP from an enemy and none from a member.
 
 ## Known limitations
 
@@ -818,8 +928,13 @@ the meter shows a member the local player hit out of the crosshair too.
   not have; past 256 rebuilt items in a session, new ones are
   not cast. A scripted effect of a weapon item runs its script in the victim's
   world.
-- An absorb effect does not heal the attacker: its native heal lands on the
-  victim's stand-in of the attacker, whose health follows the member's.
+- An absorb effect feeds the attacker by its own world's measure, not by what
+  the victim lost: the curve, the victim's resistances, and a hit the server
+  drops do not lower the gain.
+- A mod's value modifier effect whose script does more than change a value runs
+  that script on the attacker's stand-in.
+- Only the attacker sees an effect on the stand-in; other members, and the
+  leader for a spell on a shared enemy, do not.
 - Non-goal: carrying Respite's stamina restore in a heal. The member's native
   spell restores it in the healed world, where its `HasPerk` condition on the
   player reads the healed player's perk, at the stand-in's magnitude; the
@@ -838,6 +953,12 @@ the meter shows a member the local player hit out of the crosshair too.
   victim's world, which may strike where the hit in the attacker's world did
   not, or the reverse: a burn without health loss, or health loss without
   the spell.
+- The victim's difficulty scales the health damage of a hit's effects, a `SPELL`
+  hit's included, but not its physical part: a value modifier effect calls
+  `DoDamage` (ID 37335, from ID 35086 + 0x232) with `dontAdjustDifficulty` clear,
+  and only the hit processing call has it set
+  ([Application](#application)). A `SPELL` hit took 1.5 times its share's damage
+  on a member in game.
 - A script's health damage from a member's scripted effect is not cut and
   lands beside the hit. So does a native effect whose stand-in despawned, since
   its caster then resolves to nothing.

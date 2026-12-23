@@ -6,8 +6,11 @@ Not run in game: [face](#face) blinks; the server's
 [skeleton pose](#skeleton-pose) limit with more posed players than
 `interest.max_posed`; dropping edge probes before a window;
 [reaction windows](#source-window) for staggers and kill moves (a paralysis
-knockdown has run); [knock isolation](#knockdowns);
-[solid remote actors](#solid-remote-actors).
+knockdown has run); [knock isolation](#knockdowns); sending
+[destruction stages](#destruction-stages) from 1.7.104;
+[solid remote actors](#solid-remote-actors); [kill credit](#kill-credit);
+[detection](#detection) of a
+remote actor's movement and sneaking.
 
 ## Scope
 
@@ -20,6 +23,12 @@ animations through the [skeleton pose](#skeleton-pose) and [face](#face), and
 the engine side of
 its [voice](#voice). The local world neither fights, moves, nor is moved by a
 remote actor, and the actor's own AI does not react to the local world.
+
+A party leader's shared enemy is shown on a member as the same kind of actor,
+spawned from the enemy's base ([Shared enemy stand-ins](#shared-enemy-stand-ins)),
+and a member's own hostile actors and followers are held out of play by
+`HeldActors` ([Shared enemies](shared-enemies.md#hold)), which the combat
+isolation treats like remote actors.
 
 What the actor presents comes from [Locomotion](locomotion.md),
 [Combat presentation](combat-presentation.md),
@@ -38,14 +47,17 @@ is decided by the [sync pipeline](sync-pipeline.md#actor-lifecycle).
 | `actor/AnimationFirewall` | Rejects locally injected graph events; network dispatch bypasses it |
 | `actor/GraphRecovery` | Detects a local hit reaction and reverts the graph or resets 3D |
 | `actor/SurvivalPolicy` | Actor flags, combat sanitization, package takeover, damage, kill, and magic guards |
-| `actor/CombatIsolation` | Hostility, combat start, melee and actor hit, knock, and arrow release hooks |
+| `actor/CombatIsolation` | Hostility, combat start, melee and actor hit, knock, and arrow release hooks, and the kill move condition in a party |
 | `actor/SpellIsolation` | Spell fire and cast hooks ([Combat presentation](combat-presentation.md#isolation)) |
+| `actor/DestructionStages` | Marks objects the local player's side damages, queues their stage rises, reads and applies an object's destruction health ([Destruction stages](#destruction-stages)) |
+| `sync/destruction/DestructionSync` | Sends the local side's stage rises to the party and applies the members' |
 | `actor/PrecisionIsolation` | Excludes remote actors from Precision through its interface |
 | `actor/RaceMenuOverlays` | Applies and releases a peer's RaceMenu overlays ([Appearance and equipment](appearance-and-equipment.md#overlays)) |
 | `actor/RaceMenuBodyMorphs` | Replaces a remote actor's body morphs with the peer's, keeps them after a 3D rebuild, and releases them ([Appearance and equipment](appearance-and-equipment.md#body-morphs)) |
-| `actor/ReactionSuppression` | Dialogue, flee, and detection hooks |
+| `actor/ReactionSuppression` | Dialogue, flee, detection, and hit stand-up hooks |
+| `actor/DetectionPresentation` | The movement and sneaking local detection hears from a remote actor ([Detection](#detection)) |
 | `actor/ScenePackageSuppression` | Scene package action hooks |
-| `actor/RemoteCollision` | Placement ownership, the skipped movement update, collision, support, Speed channel |
+| `actor/RemoteCollision` | Placement ownership, the skipped movement update, collision, support, controller step time, Speed channel |
 | `actor/RemoteLights` | Keeps the configured number of remote actors' scene lights lit and culls the rest |
 | `actor/ActorLipSync`, `actor/VoiceOcclusion` | Mouth openness and head-to-head occlusion rays ([Voice](#voice)) |
 | `runtime/RemoteActorActivation` | The local player's activation of a remote actor: the dead body's prompt and the player menu request |
@@ -132,6 +144,8 @@ and exclusively to change anything else. Per actor it holds:
   magic hooks, which see every actor, find a remote actor without scanning;
 - ownership flags that open the firewall: furniture, cast, voice, mounted
   rider, dead;
+- `partyMember`, and `enemy` for a [shared enemy's stand-in](#shared-enemy-stand-ins),
+  each stored on the `RemoteActor` too so a new registration keeps it;
 - `networkPlaced`, the published graph Speed, mount gait speed, flight
   channels, attack speed scale;
 - the furniture each actor holds, for the local activation hook
@@ -158,6 +172,7 @@ the saved graph function directly.
 | `SwimStart`, `swimStop` | Skyrim manages swimming locally | [Locomotion](locomotion.md#swimming) |
 | `WeapOutRightReplaceForceEquip`, `WeapOutLeftReplaceForceEquip` | Equipping over a drawn weapon | [Combat presentation](combat-presentation.md#weapon-stance) |
 | `torchEquip`, `torchUnequip` | A carried torch's arm | [Appearance and equipment](appearance-and-equipment.md#equipment) |
+| `combatStanceStart`, `combatStanceStop` | A creature stand-in's native draw and sheathe | [Shared enemy stand-ins](#shared-enemy-stand-ins) |
 | every event | While furniture, a mount, or death owns the actor | [Native interactions](native-interactions.md) |
 
 - Names compare case-insensitively, as graph events do: the string pool keeps
@@ -177,10 +192,10 @@ Skyrim copies each actor's own movement into graph variables during every
 animation update, after main-loop writes. For a registered actor the hooks
 report network values instead: `ActorDirectionChannel` the network direction,
 `ActorTurnDeltaChannel` 0, and `ActorSpeedChannel` the graph Speed
-`ActorAnimation` published, or a mount's or rider's gait speed
+`ActorAnimation` published, or a mount's, rider's, or airborne stand-in's speed
 ([Graph speed](#graph-speed)).
 
-A flying mount's `ActorTurnDeltaChannel` reports its turn rate, and
+A flying mount's or an airborne dragon stand-in's `ActorTurnDeltaChannel` reports its turn rate, and
 `ActorTargetSpeedChannel` and `ActorPitchDeltaChannel` its target speed and
 pitch rate (`ActorRegistry::GetFlightChannels`,
 [Native interactions](native-interactions.md#dragon-flight)); for other
@@ -207,6 +222,12 @@ pauses until graph and controller have been ready for two consecutive passes;
 then the newest checkpoint is replayed and a held idle re-entered
 ([Idle presentation](idle-presentation.md#re-entry)).
 
+An enemy stand-in recovers only from ragdoll, knock state, or paralysis: its
+stagger and recoil variables are set by the leader's replayed reaction
+([Shared enemies](shared-enemies.md#replay)), and a revert would leave its
+graph in the sheathed default state while `ActorState` stays drawn, so the
+graph would refuse every later attack.
+
 ## Survival and AI policy
 
 - `ApplyRemoteReplicaPolicy`, every update, clears `kPlayerTeammate`,
@@ -220,9 +241,16 @@ then the newest checkpoint is replayed and a held idle re-entered
   stops alarms, resets a fear emotion, takes back any engine-selected package
   ([Package takeover](#package-takeover)), and clears the do-nothing
   procedure's target ([Do-nothing procedure target](#do-nothing-procedure-target)).
-- Guards on `KillImpl`, `KillDying`, `HandleHealthDamage`, and health
-  `ModActorValue` keep the actor alive. Each update also holds its health at
-  `RemoteActor::health` through `ActorHealth::HoldTarget`: full health of the
+- Guards on `KillImpl`, `KillDying`, `HandleHealthDamage`, health
+  `ModActorValue`, and `DoDamage`'s health write keep the actor alive.
+  `Actor::DoDamage` (ID 37335, SE 36345), which a hit's health damage goes
+  through, writes it with a direct call to the actor value modifier write
+  (ID 38468, SE 37523) that the `ActorValueOwner` vtable hook never sees, and
+  `HandleHealthDamage` only follows that write; a call detour there drops a
+  health loss of a living registered actor or a held actor, so a local hit
+  never lowers a stand-in's health, not even for a moment. Each update also
+  holds its health at `RemoteActor::health` through
+  `ActorHealth::HoldTarget`: full health of the
   base record's maximum, or a party member's own health and maximum
   ([Damage](damage.md#member-health)).
   Raising it back counts as an intervention; a drop to the share, such as
@@ -230,10 +258,14 @@ then the newest checkpoint is replayed and a held idle re-entered
   `MagicTarget::AddTarget` on `Character`, refuses a hostile or detrimental
   effect, and any shout's (`kVoicePower`) effect unless the actor cast it on
   itself, since effects through projectiles or explosions do not always keep
-  their caster. An effect of the local player's spell, staff, or shout that it
+  their caster. A shared enemy's stand-in keeps the hostile and detrimental
+  effects it casts on itself, such as its base's abilities
+  ([Shared enemies](shared-enemies.md#stand-ins)). An effect of the local player's spell, staff, or shout that it
   refuses on a party member's stand-in is measured as a party hit first
-  ([Damage](damage.md#spells)). Each update dispels an effect the hook missed
-  by the same rule
+  ([Damage](damage.md#spells)), and one that only changes values attaches to the
+  stand-in of a captured hit for show, its changes cut
+  ([Shown effects](damage.md#shown-effects)). Each update dispels an effect the
+  hook missed by the same rule, but for those harmless ones
   (`Dispelling magic effect that bypassed the remote actor firewall`). A dead
   registration lets these through and stops reasserting the policy
   ([Native interactions](native-interactions.md#death)).
@@ -241,17 +273,18 @@ then the newest checkpoint is replayed and a held idle re-entered
 ## Combat isolation
 
 Local actors never become hostile to a remote actor, target it, or start combat
-with it. Its replicated attacks hit nothing and the local player's attacks on
-it do not land, whatever the `[Gameplay]` settings, except a party hit: with
-friendly fire on, the local player's melee hit or arrow on a party member's
-stand-in runs the native actor hit, made harmless to the stand-in, its spell
+with it. Its replicated weapon attacks hit no actor, and only a party
+member's swings and spells damage objects ([Object damage](#object-damage)). The local
+player's attacks on it do not land, whatever the `[Gameplay]` settings, except
+a party hit: with friendly fire on, the local player's melee hit or arrow on
+a party member's stand-in runs the native actor hit, made harmless to the stand-in, its spell
 damage on the stand-in is measured at the magic firewall, and the member's hit
 on the local player runs the actor hit with the stand-in as aggressor or, for a
 spell, only the stand-in's damage spells ([Damage](damage.md#capture)); at any
 friendly fire, a member's heal is measured on the stand-in and cast on the
 local player as a heal spell ([Damage](damage.md#heals)). Nothing local staggers or
 knocks it down ([Knockdowns](#knockdowns)). Its native spells show their
-projectiles but act on nothing
+projectiles but act on nothing beyond the damage above
 ([Combat presentation](combat-presentation.md#spell-world-isolation)), except a
 party member's while friendly fire is on, which act on the local player,
 objects, and local actors hostile to the player, and a party member's heal,
@@ -259,6 +292,25 @@ which acts on the local player whatever friendly fire says
 ([Reach](combat-presentation.md#reach)), their health change on the local
 player cut, since the member's hit or heal carries it
 ([Damage](damage.md#native-spells)).
+
+Two exceptions for [shared enemies](shared-enemies.md#hits): on a party leader,
+a shared enemy and a party member's stand-in
+(`HitCapture::IsEnemyEngagement`) pass the hostility and `StartCombat` hooks,
+so the enemy fights the stand-in and its hits are captured for the member; the
+leader's followers and other local actors stay isolated. The enemy's hostility
+toward the stand-in is the engine's answer about the local player: the
+stand-in's runtime base has no faction, so the engine would judge it a neutral
+stranger, which only a very aggressive actor attacks on sight. The stand-in's
+own hostility toward the enemy and `StartCombat` between them are the engine's.
+On a member, an actor `HeldActors` holds is treated like a remote actor in
+those hooks, so nothing fights it and it fights nothing, and the actor hit,
+swing, and knock hooks drop any hit with a held actor on either side
+([Hold](shared-enemies.md#hold)). A shared enemy's stand-in on a member
+(`ActorRegistry::IsEnemy`) is isolated like any remote actor, except that the
+hostility decision and `IsHostileToActor` answer true between it and the local
+player, in either order, without asking the engine; `StartCombat` still refuses
+it. The member's hits on it are captured as on a party member's stand-in
+([Damage](damage.md#shared-enemies)).
 
 In 1.7.104 the hostility decision (ID 37534) replaces a `kPlayerTeammate`
 target with the player, so with the flag every actor hostile to the player
@@ -273,21 +325,23 @@ answer:
 
 | ID | Function | Moved entry bytes | A remote actor on either side |
 | --- | --- | --- | --- |
-| 37534 | Hostility decision `(actor, target, aggression, mode)` | `mov [rsp+20h], r9b` | returns false |
-| 37537 | `Actor::IsHostileToActor` (faction-reaction path) | `mov [rsp+10h], rbx` | returns false |
+| 37534 | Hostility decision `(actor, target, aggression, mode)` | `mov [rsp+20h], r9b` | returns false; true for a shared enemy's stand-in and the local player; for a shared enemy asking about a party member's stand-in, the original with the local player as target |
+| 37537 | `Actor::IsHostileToActor` (faction-reaction path) | `mov [rsp+10h], rbx` | returns false; true for a shared enemy's stand-in and the local player; for a shared enemy asking about a party member's stand-in, the original with the local player as target |
 | 38561 | `Actor::StartCombat` (also reached from hits) | `mov r11, rsp; push rbp; push rsi` | returns false |
 
 The wrappers 37532 and 37533 tail-call 37534, which also holds the frenzy
 check, so frenzied actors ignore remote actors.
 
 Remote attack animations play natively, so their `HitFrame` annotations run the
-local hit pipeline. Three more hooks drop hits:
+local hit pipeline. Three more hooks drop hits, and a fourth makes a swing pass
+a held actor by:
 
 | ID | Function | Hook | Drops when |
 | --- | --- | --- | --- |
-| 38603 | Melee hit frame `(attacker, leftHand, flag)`: reach sweep, the swing's target (38628), the actor hit (38627) for each swept actor and the target, or the object hit (38620) | entry, `mov rax, rsp; mov [rax+10h], dl` | the attacker is remote; returns without sweeping |
-| 38628 | Swing hit target `(attacker)` (Precision's `CalculateCurrentHitTargetForWeaponSwing`) | entry, `mov rax, rsp; mov [rax+8], rcx` | the same; returns null |
+| 38603 | Melee hit frame `(attacker, leftHand, hitsTarget)`: the power attack's stamina, then with `hitsTarget` the swing's target, the actor hit (38627) for each actor the sweep perk reaches and for the target, or 38620 when there is no target. The target is 38608's (one the attacker's extra data names, else the closest loaded actor within reach and angle, ID 47272, whatever its collision), or 38628's when 38608 finds none or ID 37275 holds for its find | entry, `mov rax, rsp; mov [rax+10h], dl` | the attacker is remote; returns without sweeping. A party member's swing with `hitsTarget` runs 38628's original alone ([Object damage](#object-damage)) |
+| 38628 | Swing hit target `(attacker)` (Precision's `CalculateCurrentHitTargetForWeaponSwing`): casts the weapon's reach, returns an actor it strikes, and handles any other reference itself | entry, `mov rax, rsp; mov [rax+8], rcx` | the same; returns null |
 | 38627 | Actor hit `(aggressor, target, projectile, leftHand)`: damage, stagger, hit effects, `TESHitEvent` | at +9, `mov rax, rsp; mov [rax+8], rcx` | the target is remote, or the aggressor is and the hit has no projectile, `GameplayPolicy::MayAffectWorld` refuses its source, or `GameplayPolicy::MayReach` refuses the target ([Reach](combat-presentation.md#reach)); never for `HitApplication::IsNetworkHit` or a hit `HitCapture::Begin` takes, which run the original ([Damage](damage.md)) |
+| 37275 | `Actor::IsGhost` as the melee hit frame (38603) first asks it, about 38608's find | call detour in 38603 | returns true for a held actor, so the frame uses 38628's reach cast, as for a ghost |
 
 The melee hook also covers the queued path (ID 36915 defers to task ID 36991,
 which calls 38603 again); bashes and power attacks reach the same hit frame.
@@ -297,6 +351,159 @@ are 38603 and the projectile impact (ID 44218 + 0x90), so a local arrow
 striking a remote actor is dropped too. 38627 opens with a `test rdx, rdx; je`
 guard whose relative jump cannot move into a gateway, so the detour sits after
 it.
+
+### Kill moves
+
+While the local player is in a party, no kill move starts in the local world
+([Party](party.md#kill-moves)). `CombatIsolation::SetInParty` holds the
+membership in an atomic, which `PartySync` sets.
+
+- Every vanilla kill move root idle (`KillMoveFrontSideRoot`,
+  `KillMoveBackSideRoot`, and the dragon, werewolf, vampire lord, and
+  Dragonborn ones) requires the `ShouldAttackKill` condition on the attacker,
+  with the victim as its parameter; the condition (ID 21744 on 1.7.104) asks
+  ID 38559 whether the attack would kill. `CombatIsolation` replaces the
+  condition's function in the script command table
+  (`SCRIPT_FUNCTION::LocateScriptCommand`), keeping the previous one as the
+  original, and answers 0 in a party. It runs on any thread, as condition
+  evaluation does. ID 38559's other callers (IDs 44284 and 48846) are left
+  alone.
+- The front and back roots do not check the victim's `IsEssential`, so the
+  essential flag the survival policy keeps on a remote actor does not keep it
+  out. The bleedout kill moves (`KillMoveBleedOutRoot`) have no
+  `ShouldAttackKill` and require a victim that is not essential, and a
+  remote actor and the local player in a party are.
+- Outside a party, the [animation firewall](#animation-firewall) rejects a
+  kill move's pair on a remote actor's graph, as it rejects every event the
+  engine sends there, so that swing lands nothing.
+
+### Object damage
+
+Goal: a party member's actions break and damage objects in the local world as
+the local player's would, and a destruction stage a member's world reaches is
+reached in every member's world, so object scripts react and quests advance in
+each player's own world from what the members do there, without quest state on
+the network. The Bleak Falls Barrow web (`MS13FXspiderWebKitDestructible`), whose
+`MS13WebDestructibleSCRIPT` sets the quest stage from
+`OnDestructionStageChanged`, breaks when a member cuts or burns it.
+Non-goals: a setting for it, or gating by friendly fire, which governs harm to
+players; damage to objects from a remote player outside the party or from a
+shared enemy's stand-in; quest state sent over the network; the health an
+object loses short of its next stage, and stage recovery (a reset cell,
+`ClearDestruction`), since only a rise changes what players and scripts see.
+
+`GameplayPolicy::MayDamageObjects` is true for a party member's remote actor
+(`ActorRegistry::IsPartyMember`), on any thread.
+
+- **Melee.** The weapon swing hook runs, for a party member's swing with
+  `hitsTarget`, only the original swing hit target (38628), which handles a
+  struck reference that is not an actor itself: the impulse on its body,
+  `TESHitEvent` with the stand-in as cause, the impact effects, and its
+  `DamageObject` (vfunc 0x42). The actor it returns is dropped, and the rest
+  of the hit frame (the power attack's stamina, the actor hits) does not run.
+  The hit frame runs on animation job threads; where
+  `TaskQueueInterface::ShouldUseTaskQueue` (ID 39033) holds, the hook calls the
+  original hit frame, which only queues itself as a task (ID 36915) that calls
+  it again on a thread that may run it. Bashes reach objects the same way.
+  With [Precision](#precision), a stand-in still takes this vanilla path: an
+  excluded one has no attack collision, and a hittable one's own Precision
+  hits, on objects too, are dropped by the pre-hit callback, so an object takes
+  one hit per swing, decided by the vanilla reach cast.
+- **Spells.** The destructible damage hook
+  ([Spell world isolation](combat-presentation.md#spell-world-isolation))
+  passes a party member's damage to a reference that is not an actor, whatever
+  friendly fire says; `Projectile::ProcessImpacts` passes the shooter, not the
+  projectile, as the cause, so the decision goes by the actor alone. Damage to
+  an actor through it (the task runs `Actor::DoDamage`) keeps the
+  `MayAffectWorld` decision. Each passed damage logs `Remote party member
+  damaged object` and each object-only swing `Remote party member swing hit
+  objects only`, throttled.
+
+#### Destruction stages
+
+Each world decides a member's object hit on its own: the stand-in's vanilla
+reach cast at an interpolated position, or a spell's own path, can miss what
+the member's world hit. So a stage the member's world reaches through its own
+side is also sent, and every member's world follows it. `DestructionSync` runs
+each pass after `DamageSync` ([Frame sequence](sync-pipeline.md#frame-sequence));
+the message is `ObjectDestruction` ([Network](network.md#party)).
+
+- **Marks.** While the local player is in the world and in a party,
+  `DestructionStages` watches (`SetWatching`). Damage is the local side's when
+  its cause, or the owner of the projectile, explosion, or hazard that caused
+  it (`SpellIsolation::FindSourceActor`), is on the player's side
+  (`EnemyRules::IsPlayerSide`: the player, its followers, and its summons).
+  Two sources report it, either may fire off the main-loop thread: a
+  `TESHitEvent` sink, which melee (ID 38628, before its `DamageObject`),
+  projectile impacts, and explosions send, and `DestructibleHook` for queued
+  destructible updates (`NoteDamage`). Each marks the object, a reference that
+  is not an actor and whose base has destruction data with health, for 5 s
+  (`kDamageMarkTime`), at most 32 at once.
+- **Capture.** A `TESDestructionStageChangedEvent` sink queues a marked object
+  whose stage rose, at most 64 between passes (`Local side moved object`). A
+  stand-in's replayed hit is not on the player's side, so the stages it causes
+  stay in that world. `DestructionSync` sends each queued object with its form
+  reference, unless it has none (created at run time), and its health:
+  `ExtraObjectHealth` as per mille of `DestructibleObjectData::health`, rounded
+  down but 1 while any is left, so a receiver passes every stage the object
+  passed (`DestructionStages::ReadHealth`, `Sent object destruction`).
+- **Apply.** Each member applies a received destruction in the pass that drains
+  it. One from a player who is no longer a member, or while the local player is
+  out of the party or the world, is dropped. It resolves the reference. If it
+  is enabled, not deleted, has its 3D, and is above the health,
+  `DestructionStages::Apply` damages it through `DamageObject` (vfunc 0x42)
+  until its health is at most the target: half a per mille below the received
+  share of the local maximum, or 0 for 0. The engine enters the stages, swaps
+  the model, plays the stage's explosion and debris, and sends
+  `OnDestructionStageChanged`, as for the local player's damage. The second
+  argument is true, so a stage the member's world allowed is not refused by the
+  reference flag or a next stage's `kIgnoreExternalDamage`. A capping stage
+  (`kCapDamage`) stops one call at its threshold, so the call repeats, at most
+  16 times, and stops when one takes no health. The stage events it causes are
+  not queued. Each logs `Applied party object destruction` with the result
+  (`applied`, `reached`, `not destructible`, `not loaded`, `refused`); a
+  dropped one and one for a reference the local game lacks log a debug line.
+- **Replay.** The message arrives about one playout delay before the sender's
+  stand-in replays the same moment, whose own hit or projectile would count it
+  again and could push the object a stage past the member's world. So once the
+  object was applied or already at the health, a spawned stand-in's damage to
+  it is ignored for that peer's playout delay (`CheckpointPlayout::GetDelay`)
+  plus 0.3 s (`kReplayMarginSeconds`), counted by the clamped frame delta
+  (`DestructionStages::IgnoreDamage`, `Ignored replayed object damage`).
+  `DestructibleHook` drops its queued updates; for melee, whose `DamageObject`
+  call names no attacker, `DamageObjectHook` (`actor/CombatIsolation`) goes by
+  the stand-in whose swing the thread is running. The swing still shows its
+  impact effects.
+- A share carries over modlists with other health values; with another stage
+  table the object stops at the same share, which may be another stage.
+
+### Kill credit
+
+Goal: a kill a remote player's stand-in makes in the local world counts for
+the local player's quests, since vanilla quests and statistics know one player
+and ignore a kill by anyone else. While `[Gameplay] QuestingMode` is on
+([Configuration](configuration.md#gameplay)), the `KillImpl` hook on
+`Character` passes the local player as the killer in place of a registered
+actor that is not a shared enemy's stand-in
+(`GameplayPolicy::GetCountedKiller`), whatever dealt the damage: a party
+member's hit on the leader's shared enemy
+([Damage](damage.md#shared-enemies)), its effects, or a native spell on a local
+hostile actor.
+
+- Skyrim credits followers the same way: the kill handler (ID 37896, SE 36872)
+  starts by replacing a killer that has `kPlayerTeammate` with the player, and
+  only then stores `myKiller`, sends the death and kill events and the story
+  manager's kill event, applies the player's perks on a death, and checks for a
+  murder. A stand-in's teammate flag is kept clear
+  ([Survival and AI policy](#survival-and-ai-policy)), so the hook does it.
+- Damage reaches the hook with its killer: `Actor::Kill` (ID 37316) stores the
+  attacker in `myKiller`, and the queued kill task (ID 36991) passes it to
+  `KillImpl` (both checked by disassembly on 1.7.104).
+- The handler lets only the player kill a protected actor (ID 37229), so a
+  member's killing blow on one passes that check too.
+- Only the death changes: the enemy's aggression, the hit events, and the
+  damage keep the stand-in as their source.
+- Logged as `Counted remote player's kill for the local player`.
 
 ### Knockdowns
 
@@ -329,7 +536,7 @@ vanilla hit frame, which the hooks drop:
   module nothing else runs; without V3 a warning is logged and the actor hit
   hook is the only guard.
 - `ActorSpawner::Spawn` excludes each remote actor and mount, and `Remove`
-  releases it; a disabled actor is never added to Precision's world, so it gets
+  or `Forget` releases it; a disabled actor is never added to Precision's world, so it gets
   neither attack collisions nor bodies Precision's weapons can hit.
 - Party hit targets are the exception: while a member's stand-in is one of
   [`HitCapture`'s damage targets](damage.md#capture), `DamageSync` passes it to
@@ -338,8 +545,22 @@ vanilla hit frame, which the hooks drop:
   could not hit a party member at all. Such a stand-in also gets attack
   collisions from its replayed swings; the pre-hit callback drops every
   Precision hit with a remote actor on either side, except the local player's
-  hit on a `HitCapture` target, before Precision's hit stop, impulse, and hit
-  events. If Precision refuses the callback, no stand-in is made hittable.
+  hit on a `HitCapture` target and a shared enemy's hit on a party member's
+  stand-in, before Precision's hit stop, impulse, and hit events. A shared
+  enemy's stand-in on a member is hittable as a target, and every party
+  member's stand-in on a leader sharing enemies. It also drops every hit with a
+  [held actor](shared-enemies.md#hold) on either side. If Precision refuses the
+  callback, no stand-in is made hittable.
+- Precision processes a contact after the physics step that found it, so a
+  stand-in removed in between is still its attacker or target, though no longer
+  registered. The callback therefore first drops a stale hit
+  (`CombatIsolation::IsStaleHit`): a deleted attacker or target, or an attacker
+  without a process, which 38628 reads unchecked. An enemy that dies during its
+  own swing reaches this: its local copy is released into Precision's world
+  where the stand-in still swings, just before the stand-in goes
+  ([Ragdoll transfer](shared-enemies.md#ragdoll-transfer)). The 38628 and
+  38627 hooks drop the same hits, the latter only without a projectile, which
+  may outlive its shooter.
 - Precision clears its disabled actors when the player's `bhkWorld` changes and
   re-adds actors after `fWorldChangedWaitTime` (0.4 s), so
   `PrecisionIsolation::Update` reasserts every exclusion except the hittable
@@ -379,14 +600,15 @@ count, throttled.
 A remote actor keeps full actor processing, so its AI still evaluates the local
 world. Flags reasserted from the main loop remove a reaction only after the
 engine chose it, and some paths ignore them (a hit remote actor spoke hit lines
-with `kCanSpeak` cleared), so three functions are hooked where the reaction is
+with `kCanSpeak` cleared), so four functions are hooked where the reaction is
 decided:
 
-| ID | Function | Moved entry bytes | Registered remote actor |
+| ID | Function | Hook | Registered remote actor |
 | --- | --- | --- | --- |
 | 39643 | AI process dialogue response `(process, DialogueItem by value, speaker, listener, flag)` | `mov rax, rsp; mov [rax+10h], rdx` | as speaker: returns without starting it and releases the item, except a shouted word ([Combat presentation](combat-presentation.md#voice-state)): subtypes `kVoicePowerStartShort`, `kVoicePowerStartLong`, `kVoicePowerEndShort`, `kVoicePowerEndLong` |
 | 37577 | `Actor::IsFleeing` | `push rbx; sub rsp, 20h` | returns false |
 | 42704 | `ActorKnowledge::SetDetectionState(state)` | `push rbx; sub rsp, 20h` | as knowledge owner: returns without storing or notifying |
+| 38697 | `Actor::StopInteractingQuick(instant)` as the hit reaction (ID 38626) calls it | call detour in 38626 | returns without standing the actor up |
 
 - The dialogue thunk forwards all five arguments. The item is a by-value copy
   the caller (ID 39642) took a reference for, so a blocked call releases it
@@ -396,6 +618,11 @@ decided:
 - `IsFleeing` calls the original and logs only calls that would return true.
 - 42704 takes its own reference to the state, so skipping releases nothing.
   The owner is compared by handle; the remote actor detects no one.
+- The hit reaction calls 38697 without `instant` for any actor that sits or
+  lies. It sets WantToStand or WantToWake (ID 39912) before it tries an exit
+  idle through `ActionActivate`, and keeps that state when no idle passes its
+  conditions. The actor would then no longer count as seated, and its source's
+  exit would be forced instead of played. Its other callers are not hooked.
 
 `ApplyRemoteReplicaPolicy` and the combat sanitization stay beside these hooks:
 each flag they clear also guards paths the hooks do not touch.
@@ -460,6 +687,21 @@ scene package`, with scene, quest, alias, and package); the start hook resolves
 the alias through `TESQuest::GetAliasedRef` and treats a remote actor like an
 alias without an actor.
 
+## Detection
+
+Local detection measures a target's movement noise from its movement
+controller and its sneaking from its `ActorState`. A network-placed remote
+actor is moved by its transform, so it would always be heard as standing still
+and never sneaking, and a leader's enemy would not hear a member approach.
+`DetectionPresentation` detours three calls in the detection
+calculation (ID 37774, SE 36758), the target's `Actor::IsMoving` (ID 37953),
+`Actor::IsRunning` (ID 37234), and its sneak check (ID 24917, SE 19632), and
+answers them for a living network-placed remote actor from its source's
+movement state (`ActorRegistry::GetMovementState`, set with each animation
+state): moving unless standing, running when running, sprinting, or running
+while sneaking, and sneaking in the sneaking states. Other actors keep the
+engine's answer. Its sight, light, and line of sight are the engine's.
+
 ## World isolation
 
 The network transform is the only thing that places a remote actor. If each
@@ -486,7 +728,11 @@ publishes it (`networkPlaced`):
 
 The hook on the movement update call (ID 37350 + 0xFB, the only call of
 ID 37356; SE 36359 + 0xF0 calling 36365) skips it for a network-placed actor
-and passes through for any other remote actor. ID 37356:
+and for a frozen held local actor
+([Shared enemies](shared-enemies.md#hold)), and passes through for any other
+actor. The movement job (ID 41306) queues every actor of the high process list,
+and neither it nor the update checks `kProcessMe`, so disabled AI does not stop
+it (checked by disassembly on 1.7.104). ID 37356:
 
 1. reads root motion and the movement controller's output through
    `ModifyMovementData` (vfunc 0x11A) and stores the process movement speed
@@ -568,10 +814,12 @@ actor` and `no longer places the actor` log each change.
 ### Solid remote actors
 
 Goal: a network-placed remote actor or mount whose player is in the local
-player's [party](party.md#collision) collides as a local NPC does: it blocks
-the local player and NPCs, stops arrows and spells, pushes clutter, and sets
-off local traps, pressure plates, and trigger volumes, an exception to world
-isolation that party membership brings. Every other remote actor is passable.
+player's [party](party.md#collision), and every
+[shared enemy stand-in](#shared-enemy-stand-ins), collides as a local NPC
+does: it blocks the local player and NPCs, stops arrows and spells, pushes
+clutter, and sets off local traps, pressure plates, and trigger volumes, an
+exception to world isolation that party play brings. Every other remote actor
+is passable.
 Non-goal: colliding with only the player and arrows, which would need a detour
 at each of the collision comparison's seven callers and a per-group registry.
 
@@ -582,11 +830,28 @@ at each of the collision comparison's seven callers and a per-group registry.
   network-placed actor's body and sets it on a passable one's. A rider stays
   isolated; furniture and dead actors are Skyrim's.
 - The body still does not place the actor (`kNoSim`), and `SetPosition` warps
-  it to the network position every pass, so a push moves only the body until
-  the next pass.
+  it to the network position on each pass that moves the actor, so a push
+  moves only the body until the actor moves again.
 - The player's arrows stop on the actor through that body (`L_PROJECTILE`
   collides with `L_CHARCONTROLLER`, not a live actor's `L_BIPED` bones), and
   the actor hit hook drops their hit ([Hooks](#hooks)).
+- `RemoteCollision::PlaceByNetwork` writes the frame delta, clamped with
+  `FrameTime::Clamp`, to the controller's `stepInfo.deltaTime` and
+  `invDeltaTime`, which only the skipped movement update writes otherwise; a
+  paused pass keeps the last value. Havok's
+  `hkpCharacterRigidBody::setLinearVelocity` (`0xB99710` on 1.7.104), called
+  from the controller's `SetLinearVelocityImpl` (`0x109B1C0`), stores the
+  body's `acceleration` as the velocity change over that delta, and
+  `hkpCharacterRigidBodyListener::considerCollisionEntryForMassModification`
+  (`0x10E0580`) scales the character's inverse mass in a contact with a dynamic
+  body by the other body's mass times `acceleration` · normal over `maxForce`
+  (1000) when that ratio exceeds 1. A delta of 0 made both infinite, after
+  which nearly every awake body nearby, touched or not, kept drifting at one
+  shared velocity. A `maxForce` of 0 would avoid the factor but makes Havok give
+  the other body a zero inverse-mass factor, so clutter stops the character
+  instead of moving.
+- The body has no velocity of its own, since `SetPosition` moves it, so it
+  pushes clutter only by overlap and more weakly than the local player does.
 
 ### Pass-through for the local player
 
@@ -597,6 +862,54 @@ player walk through a seated rider's legs
 body any moving controller bumped is ignored for that update when either side
 is a passable remote actor. A solid actor's character body is left out of
 both; its skeleton bodies are still passed through for the player.
+
+## Shared enemy stand-ins
+
+`EnemyCopy` spawns a party leader's shared enemy through `ActorSpawner` from
+its resolved base, or for a base the game lacks one of the same race or a
+substitute ([Missing base](shared-enemies.md#missing-base)), and runs it through
+`ActorRuntime::Update` like a remote player's actor: readiness, the firewall,
+survival, collision placement, and `ActorMovement`. It differs in that:
+
+- the registry marks it `enemy` (`ActorRegistry::SetEnemy`), and its
+  `ActorHealth::Target` holds the leader's health share;
+- it is [solid](#solid-remote-actors) from its spawn
+  (`RemoteCollision::SetSolid`), so the member bumps into it and its arrows
+  stop on it as on a local enemy, except while it is hidden or awaits its seat
+  ([Furniture](shared-enemies.md#furniture)) or while the
+  member's own copy's corpse takes its ragdoll, when it is passable and its
+  bone bodies lose collision (`RemoteCollision::SetSkeletonIsolated`,
+  [Ragdoll transfer](shared-enemies.md#ragdoll-transfer));
+- its base's Papyrus scripts are unbound once it is ready
+  (`ActorSpawner::DetachScripts`, `RemoveAllBoundObjects` on its handle, as the
+  engine does for a deleted reference), so that no save keeps them. The script
+  engine saves every bound script under its actor's form ID without asking
+  whether the actor is saved (`SaveFileHandleReaderWriter::SaveHandle`, ID
+  53522), while the stand-in itself is left out of saves, and no check that the
+  actor exists was found where scripts are loaded (disassembly on 1.7.104): a
+  script left bound could attach to whatever the loaded game creates under that
+  ID. What a script shows is replayed instead, as for
+  [dragons](shared-enemies.md#dragons);
+- its movement state comes from the speed between the leader's samples, its
+  weapon stance from the leader's `WEAPON_DRAWN` (a creature's as well as a
+  humanoid's), its spell casts from the leader's cast flags through
+  `HandPresentation::ApplySpellCast`, and the rest of its graph from the
+  leader's raw graph events, through
+  `AnimationFirewall::NotifyNetworkAnimationGraph`
+  ([Shared enemies](shared-enemies.md#replay));
+- a stand-in of a race that is not playable is marked `creature`, so its
+  weapon transitions complete as a
+  [beast's](locomotion.md#beast-graphs) do, and the firewall admits the
+  `combatStanceStart` and `combatStanceStop` its native draw and sheathe send
+  before `weaponDraw` and `weaponSheathe`: the frostbite spider's graph leaves
+  its `NonCombatState` only on `combatStanceStart`, and its attacks need the
+  `iCombatStance` it sets;
+- its furniture comes from `EnemyInfo.furniture` and links to it as its
+  linked reference, which the furniture's idles check, and it resumes there
+  through the quick entry without an entry point
+  ([Enemy stand-in seats](native-interactions.md#enemy-stand-in-seats));
+- a dragon's flies its own graph in the leader's fly state, and takes no
+  furniture ([Dragons](shared-enemies.md#dragons)).
 
 ## Light budget
 
@@ -908,7 +1221,12 @@ around it.
    `rcx` and the target in `rdx`; 38561 returns in `al` and false on its own
    early rejects.
 2. ID 38603 takes the attacker in `rcx`, is the only caller of 38628, treats a
-   null result as no target, and calls 38627 twice. ID 38627 takes aggressor,
+   null result as no target, and calls 38627 twice. Where ID 39033 holds it
+   only queues itself (ID 36915) and returns. ID 38628 returns at once with an
+   actor it strikes and otherwise applies the object hit itself (`DamageObject`
+   at ID 38628 + 0x1234, SE 37674 + 0xF9F), and nothing in it needs the rest of
+   the hit frame to have run. A remote swing reaches objects through no other
+   function. ID 38627 takes aggressor,
    target, and optional projectile in `rcx`, `rdx`, `r8`; its callers are 38603
    and 44218 (the actor resolved from the shooter). Its first 9 bytes return on
    a null target, and no branch targets bytes +9 to +0x10.
@@ -928,23 +1246,30 @@ around it.
    `GetActivateText` (vfunc 0x4C; `TESNPC`'s is ID 24716, SE 24212) and shows
    no prompt when it returns false. The local player's crosshair Activate on a
    remote actor or mount reaches ID 19796 with the player as activator.
-6. With its movement update skipped and `kNoSim` set, a network-placed actor
+6. Precision's patches inside ID 38628 (its point collector cast and hit data
+   populate calls) change nothing for a call made outside its own pending hit,
+   when its cached attack data is clear. Precision's update fills that data on
+   the main thread, so a stand-in's swing that runs 38628 on a job thread at
+   that moment can skip its cast and hit nothing.
+7. With its movement update skipped and `kNoSim` set, a network-placed actor
    stays exactly where `SetPosition(..., true)` puts it, with no other writer.
-7. No combat path adds a remote actor to a local combat group's targets without
+8. No combat path adds a remote actor to a local combat group's targets without
    passing 37532/37534 or `StartCombat`, and clearing `kPlayerTeammate` starts
    no crime or assault reaction (the runtime base has no factions).
-8. Bashes and unarmed attacks land through 38603.
-9. Every other bark starts through 39642/39643; otherwise voice playback
+9. Bashes and unarmed attacks land through 38603.
+10. Every other bark starts through 39642/39643; otherwise voice playback
    (ID 37542) is the fallback.
-10. Suppressing detection has no visible side effect, such as missing head
+11. Suppressing detection has no visible side effect, such as missing head
     tracking.
-11. A graph driven by the published Speed plays at the speed the actor's own
+12. A graph driven by the published Speed plays at the speed the actor's own
     movement would drive; `kSupport` set outside `Move` is not overwritten while
     `Move` is skipped; trigger volumes detect actors only through the character
     body.
-12. The death items path (ID 37198) needs no guard; damage (ID 37335) is
-    covered by the `HandleHealthDamage` guard.
-13. Precision (read from its source): `RequestPluginAPI` returns the same
+13. The death items path (ID 37198) needs no guard. `Actor::DoDamage` (ID
+    37335, SE 36345) changes health only through its one call to ID 38468 (SE
+    37523), with the modifier, actor value, negated damage, and attacker
+    (checked by disassembly on 1.7.104 and 1.5.97).
+14. Precision (read from its source): `RequestPluginAPI` returns the same
     `IVPrecision4` object for V3; its interfaces declare no virtual destructor,
     so `AddPreHitCallback` is slot 0 and `ToggleDisableActor` slot 23; a
     disabled actor gets no attack collisions and no hittable bodies; the
@@ -952,10 +1277,12 @@ around it.
     on the main thread, and the callback's `std::function` and returned
     `std::vector` match across the two DLLs (both MSVC STL, no iterator
     debugging).
-14. The SE 1.5.97 counterparts, matched by instruction sequence and callees:
+15. The SE 1.5.97 counterparts, matched by instruction sequence and callees:
     combat 36534 (37534), 36537 (37537), 37608 (38561), 37650 (38603), 37674
     (38628), 37673 (38627), 38858 (39895); spell fire 33629 (34407); reactions
-    38612 (39643), 34414 (35221), 102158 (109588), 36575 (37577), 41626 (42704).
+    38612 (39643), 34414 (35221), 102158 (109588), 36575 (37577), 41626 (42704),
+    37672 (38626) calling 37752 (38697); ghosts 36286 (37275), which 37650 calls
+    first about its target too, and 36287 (37276).
     Hostility, IsHostileToActor, spell fire, the swing target, and the reaction
     detours have the same entry bytes on SE; StartCombat and the hit frame open
     with `mov r11/rax, rsp; push rsi; push rdi` (5 bytes), the actor hit with
@@ -963,7 +1290,7 @@ around it.
     and the knock with `mov rax, rsp; push rbp; push rdi` (5 bytes). No branch
     targets the interior of a replaced SE prologue. On SE the hit frame calls
     the actor hit once (+0x38B).
-15. [Light budget](#light-budget), 1.7.104: `ShadowSceneNode`'s light update
+16. [Light budget](#light-budget), 1.7.104: `ShadowSceneNode`'s light update
     (ID 106342, for each light queued by ID 106335) and per-pass dynamic point
     light update (ID 106392) detach a light from every geometry (ID 108285)
     while its `NiLight` has `kHidden` (flags +0xF4 bit 0) or fade (+0x134)
@@ -972,23 +1299,23 @@ around it.
     `lightQueueLock` (+0x1A8). A spell's hand light is
     `TESObjectLIGH::GenDynamic` (ID 17610) on the caster's magic node with
     forced dynamic (ID 34151), stored in `ActorMagicCaster::light`.
-16. A torch's light, like the hand light, is an `NiLight` under the actor's 3D,
+17. A torch's light, like the hand light, is an `NiLight` under the actor's 3D,
     whose first `userData` above is the actor, updated every pass as a dynamic
     point light; the engine never app-culls an actor's `NiLight` itself; SE
     treats the flag and fade the same way.
-17. [Skeleton pose](#skeleton-pose): Pandora, Nemesis, and FNIS never reorder
+18. [Skeleton pose](#skeleton-pose): Pandora, Nemesis, and FNIS never reorder
     or remove the first 1217 events of the vanilla `0_master` list; a patch
     names its machines and states differently from every vanilla one (a modded
     behavior in a vanilla-named state holds a window only its first second);
     `kIsInKillMove` is set on attacker and victim, and the victim is `kDying`
     from the clip's start.
-18. [Solid remote actors](#solid-remote-actors), read from both executables: a
+19. [Solid remote actors](#solid-remote-actors), read from both executables: a
     controller colliding with a remote character body is blocked as by a local
     NPC's, and the warped body does not drift; an arrow's collision with an
     actor pairs its `kProjectile` body with the actor's `kCharController` body
     (`L_PROJECTILE` collides with `L_CHARCONTROLLER` and `L_BIPED_NO_CC`, not
     `L_BIPED`).
-19. [Do-nothing procedure target](#do-nothing-procedure-target), 1.7.104: the
+20. [Do-nothing procedure target](#do-nothing-procedure-target), 1.7.104: the
     procedure update (ID 39637) picks the procedure per package type, the
     do-nothing type's only entry being ID 39268. It calls
     `DrawWeaponMagicHands(false)` and returns while `WEAPON_STATE` is not
@@ -999,7 +1326,7 @@ around it.
     (ID 37279) leaves `kWantToSheathe` when the sheathe is refused and turns it
     into `kDrawn` on a draw request. SE is assumed to share this procedure.
 
-20. [Face](#face): the face update (ID 26598, SE 25983) takes the face data
+21. [Face](#face): the face update (ID 26598, SE 25983) takes the face data
     in `rcx`, the frame delta in `xmm1`, and whether to blink in `r8b`, holds
     the data's `lock` itself, and returns in `al` whether the finals changed.
     It writes the blink into `modifier3`'s values 0 and 1 before copying the
@@ -1008,6 +1335,35 @@ around it.
     +0x160 flags is clear. In first person the player's third-person head keeps
     updating its finals.
 
+22. [Detection](#detection): the detection calculation (ID 37774, SE 36758)
+    reads the target's movement and sneaking only through its single calls to
+    ID 37953 (SE 36928), ID 37234 (SE 36252), and the first call to ID 24917
+    (SE 19632), which pass the target and feed the sneak formula (ID 26365);
+    the later sneak check passes the detector. `IsMoving` and `IsRunning` ask
+    the movement controller (+0x150), which never moves a network-placed
+    actor, and the sneak check reads the `ActorState` sneaking bit, which
+    nothing sets on a remote actor (checked by disassembly on 1.7.104 and
+    1.5.97).
+
+23. [Destruction stages](#destruction-stages): the destructible damage function
+    (ID 14158) stores `ExtraObjectHealth`, then sends
+    `TESDestructionStageChangedEvent` `{NiPointer<TESObjectREFR> target @0,
+    uint32 oldStage @8, uint32 newStage @0xC}` once per call that raises the
+    stage, whatever the number of stages crossed, on the calling thread. It
+    enters a stage when the rounded-up percent of the health left is at most
+    the stage's `healthPercentage`, reaches 0 only when the damage covers the
+    whole health, returns at once for a disabled or deleted reference, one
+    without 3D (vfunc 0x70), zero damage, or no health left, and stops at a
+    `kCapDamage` stage. Without `ExtraObjectHealth` the health is
+    `DestructibleObjectData::health`. `DamageObject` (ID 19526, not overridden
+    by `Actor`) passes its second argument to it, where true skips the next
+    stage's `kIgnoreExternalDamage` stop, and itself skips a reference with
+    flag bit 23 unless it is true. The swing's hit target calls it through the
+    vtable (38628 + 0x1234, SE 37674 + 0xF9F). Melee sends `TESHitEvent`
+    (ID 38668) at ID 38628 + 0x79D, before its `DamageObject`; projectile
+    impacts (ID 44207) and explosions (ID 43849) send it too (checked by
+    disassembly on 1.7.104).
+
 ## Acceptance criteria
 
 1. Bandits, draugr, and predators never detect, draw on, or attack a remote
@@ -1015,71 +1371,89 @@ around it.
    Followers do not attack it.
 2. A local actor hit by a remote swing does not enter combat with it. A remote
    melee, bash, unarmed attack, or arrow deals no damage, stagger, hit reaction,
-   or impulse to anyone or anything, also with Precision installed (`Precision
-   interface V3 found`).
-3. Combat between local actors and the local player is otherwise unchanged.
-4. Hitting a remote actor produces no hit line or grunt; near a fight, crime,
+   or impulse to any actor, also with Precision installed (`Precision
+   interface V3 found`), nor, unless it is a party member's, to any object.
+3. A party member who cuts or burns the Bleak Falls Barrow web breaks it in
+   the local world too, and the local game sets the quest stage and plays
+   Arvel's scene; whatever friendly fire says, its swing at a barrel or a
+   destructible object damages it, while a local actor it strikes takes
+   nothing. A remote player outside the party breaks nothing.
+4. Combat between local actors and the local player is otherwise unchanged.
+5. Hitting a remote actor produces no hit line or grunt; near a fight, crime,
    or sneaking player it speaks no combat, alarm, or detection line, and never
    flees or cowers.
-5. Local NPCs still greet, look at, and detect remote actors.
-6. Hitting a drawn remote actor does not replay its equip animation; the actor
+6. Local NPCs still greet, look at, and detect remote actors.
+7. Hitting a drawn remote actor does not replay its equip animation; the actor
    stays on the do-nothing package (27) and still uses furniture.
-7. A remote actor walking through NPCs, a doorway, or clutter, or idling inside
+8. A remote actor walking through NPCs, a doorway, or clutter, or idling inside
    an object, moves without shaking, also after a dismount. Outside the party,
    the local player walks through it on foot and riding, and nothing local is
    pushed.
-8. A swimming remote actor swims (`supported=false`) and leaves swimming when
+9. A swimming remote actor swims (`supported=false`) and leaves swimming when
    its player wades out (`supported=true`), also up a shallow shore.
-9. Placement owners log `owner=furniture`, `owner=mount`, `owner=death`, and
+10. Placement owners log `owner=furniture`, `owner=mount`, `owner=death`, and
    `owner=network` around each interaction; a dying actor ragdolls onto the
    ground. A remote actor outside the party on a pressure plate does not
    trigger it.
-10. With more remote torches or flame spells than `[Advanced] LightsLimit`,
+11. With more remote torches or flame spells than `[Advanced] LightsLimit`,
     only that many nearest the camera light their surroundings, the rest still
     show their flames, and players at about the same distance do not trade the
     light. At `0` none lights anything; a freed slot goes to the next light. The
     world's own lights stop flickering.
-11. A source gliding with Paraglider and climbing with SkyParkour shows its
+12. A source gliding with Paraglider and climbing with SkyParkour shows its
     glide and climb on viewers with and without the mods: the actor blends into
     the pose, follows the source's positions without sinking under a climb, and
     blends back after landing. Between windows, checkpoints carry no pose.
-12. A modded emote held by the source shows on a viewer who joins during it.
-13. With more posed players than `interest.max_posed`, the nearest that many
+13. A modded emote held by the source shows on a viewer who joins during it.
+14. With more posed players than `interest.max_posed`, the nearest that many
     show their poses and the others their vanilla reproduction, without
     trading places.
-14. Sitting, mounting, dying, and transforming during a window hand the actor
+15. Sitting, mounting, dying, and transforming during a window hand the actor
     back to its graph without a lasting wrong pose.
-15. A source in first person shows its climb on peers as in third person.
-16. A staggered source shows its stagger on peers, and the JellyFish SnowAngel
+16. A source in first person shows its climb on peers as in third person.
+17. A staggered source shows its stagger on peers, and the JellyFish SnowAngel
     power shows on viewers with and without the mod; each window closes with
     `reaction-ended`.
-17. A source's kill move shows the source's side on peers; a source killed by a
+18. A source's kill move shows the source's side on peers; a source killed by a
     kill move ragdolls on peers as soon as it dies.
-18. A source knocked down by Unrelenting Force or a giant shows the fall,
+19. A source knocked down by Unrelenting Force or a giant shows the fall,
     ragdoll, and get-up on peers.
-19. Solid or passable, a remote actor's swing, bash, and bow shot do nothing
+20. Solid or passable, a remote actor's swing, bash, and bow shot do nothing
     locally (the bow launches no arrow), and the local player's attacks on it
     show no damage, sound, blood, stagger, or reaction, unless friendly fire
     lets a party hit land ([Damage](damage.md)). The player's arrow stops on a
     solid remote actor.
-20. A standing party member's actor blocks the player and a walking NPC, stops
+21. A standing party member's actor blocks the player and a walking NPC, stops
     arrows and spells, and sets off a pressure plate; through any other remote
     actor all pass. Joining or leaving the party applies on the actor's next
     pass.
-21. A remote actor that shouts, then draws and attacks or casts, draws once and
+22. A remote actor that shouts, then draws and attacks or casts, draws once and
     plays every attack and cast, without `MotionDrivenIdle` blocked every pass
     or repeated `Remote actor weapon state opposes the network` lines.
-22. Pushing a remote actor or its mount with Get Out of My Way, or catching it
+23. Pushing a remote actor or its mount with Get Out of My Way, or catching it
     in a local explosion, neither staggers nor ragdolls it (`Suppressed knock of
     remote actor`); local NPCs are still pushed.
-23. A source whose animation or MFG console call sets an expression, brows, or
+24. A source whose animation or MFG console call sets an expression, brows, or
     mouth shapes during a pose window shows them on viewers with and without
     the animation mod, blended in and out with the pose; the viewer's actor
     blinks with the source, speaks over the mouth shapes while its player
     talks, and returns to its own face after the window.
+25. A party member whose swing, arrow, or spell moves a destructible object to
+    a new stage in its world moves the local copy to that stage while it is
+    loaded, also where the stand-in's replayed swing missed, and the object's
+    script reacts as to the local player; the local player's hits do the same
+    in the members' worlds. The object changes when the message
+    arrives, before the stand-in's swing, and that swing does not move it
+    further. A stage only a stand-in's replay caused is not sent
+    back, and a destruction from a player outside the party changes nothing.
+26. With `[Gameplay] QuestingMode` on, an enemy a party member finishes in the
+    leader's world advances the leader's quests and kill statistics as the
+    leader's own kill would; with it off, the kill is the stand-in's.
 
 ## Known limitations
 
+- A solid remote actor pushes clutter more weakly than the local player
+  ([Solid remote actors](#solid-remote-actors)).
 - The skeleton pose's COM translation is the source skeleton's, so an actor of
   another height, race, or skeleton stands slightly too high or low during a
   window. A kill move shows only the source's side; a reaction shows the
@@ -1087,11 +1461,36 @@ around it.
   of a modded animation without its props, sounds, or contrails.
 - Weapon hits between the local player and a remote actor show nothing, not
   even impact sound or blood. A remote bow or crossbow draws and releases but
-  launches no arrow or bolt.
+  launches no arrow or bolt, so a member's arrows and bolts reach objects only
+  through its [destruction stages](#destruction-stages).
+- Each world decides a member's object hit on its own (with Precision, the
+  source's by the weapon's collision and the others by the stand-in's vanilla
+  reach cast), so a stand-in's replay can damage an object more or less than
+  the member did. A stage the member's world reaches follows on the others; a
+  stage only the replay reached, and health lost short of a stage, stay in
+  that world. A replayed hit that trails its checkpoint by more than the 0.3 s
+  margin, such as a slow projectile's, lands after the destruction and counts
+  that hit's damage twice.
+- An object changes one playout delay (at most 0.5 s) before the member's
+  stand-in is seen to strike it.
+- A destruction reaches only members whose copy of the object is loaded: one
+  that loads it later, or another space, keeps it as it was, and no stage is
+  sent again.
+- A member's actions advance a quest only where the object's script does not
+  test the player: a trigger that compares its actor with `Game.GetPlayer()`,
+  such as the web's `SpiderWebAnimationsSCRIPT`, ignores a stand-in. A member's
+  spell explosion breaks nothing beyond what its projectile strikes while
+  friendly fire is off, since a remote projectile then makes no explosion
+  ([Spell world isolation](combat-presentation.md#spell-world-isolation)).
 - [Solid remote actors](#solid-remote-actors) set off local traps, pressure
   plates, and trigger volumes, including quest and scene triggers, and push
-  clutter, so a party member can change the local world. An actor turned solid while overlapping a body collides with it only
+  clutter, so a party member or a shared enemy stand-in can change the local
+  world. An actor turned solid while overlapping a body collides with it only
   once they separate.
+- A member's kill that Skyrim counts as a murder is the local player's murder
+  while questing mode is on ([Kill credit](#kill-credit)). A kill whose
+  stand-in is gone by then, such as by a burn that outlasts it, counts for
+  nobody.
 - Skeleton (bone) bodies are not isolated: local spells, melee, traps that test
   them, and the crosshair still find the actor. Isolating them would need the
   bit on every bone body, reapplied after a 3D rebuild and restored on death.

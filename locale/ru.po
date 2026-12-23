@@ -453,6 +453,21 @@ msgid ""
 "always show."
 msgstr "Показывает дыхание, волну или снаряд криков игроков вне вашей группы и действие их криков и сил на них самих. Крики участников вашей группы показываются всегда."
 
+msgctxt "GameplayGroupParty"
+msgid "Party"
+msgstr "Группа"
+
+msgctxt "GameplayQuestingMode"
+msgid "Questing mode"
+msgstr "Режим заданий"
+
+msgctxt "GameplayQuestingModeComment"
+msgid ""
+"Counts your party's kills as your own, for your quests and cleared\n"
+"locations. Your own copies of your party leader's enemies lose health as\n"
+"they do, and die where they fall."
+msgstr "Засчитывает убийства группы как ваши собственные для ваших заданий и зачищенных локаций. Ваши собственные копии врагов лидера вашей группы теряют здоровье вместе с ними и погибают там, где те пали."
+
 msgctxt "GameplayGroupIsolation"
 msgid "Isolation"
 msgstr "Изоляция"
@@ -1802,13 +1817,29 @@ msgctxt "PartyFriendlyFireHint"
 msgid "Party members can damage each other."
 msgstr "Участники группы могут наносить друг другу урон."
 
-msgctxt "PartySharedWeatherTime"
-msgid "Sync time and weather"
-msgstr "Синхронизировать время и погоду"
+msgctxt "PartySyncTimeOfDay"
+msgid "Sync time of day"
+msgstr "Синхронизировать время суток"
 
-msgctxt "PartySharedWeatherTimeHint"
-msgid "Party members follow the leader's weather and time of day."
-msgstr "Участники группы видят погоду и время суток лидера."
+msgctxt "PartySyncTimeOfDayHint"
+msgid "Party members follow the leader's time of day."
+msgstr "Участники группы видят время суток лидера."
+
+msgctxt "PartySyncWeather"
+msgid "Sync weather"
+msgstr "Синхронизировать погоду"
+
+msgctxt "PartySyncWeatherHint"
+msgid "Party members follow the leader's weather while both are outdoors in the same world."
+msgstr "Участники группы видят погоду лидера, когда находятся с ним снаружи в одном мире."
+
+msgctxt "PartySyncEnemies"
+msgid "Sync enemies (Experimental)"
+msgstr "Синхронизировать врагов (экспериментально)"
+
+msgctxt "PartySyncEnemiesHint"
+msgid "Party members near the leader see and fight its enemies."
+msgstr "Участники группы рядом с лидером видят его врагов и сражаются с ними."
 
 msgctxt "PartyDisband"
 msgid "Disband"

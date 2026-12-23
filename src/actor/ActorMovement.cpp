@@ -400,4 +400,25 @@ namespace ActorMovement
             a_actor.data.angle.x = pitch;
         }
     }
+
+    void ApplyFlyerPitch(RE::Actor& a_actor, const RemoteActor& a_remote, float a_deltaTime, bool a_airborne)
+    {
+        if (a_airborne)
+        {
+            ApplyPitch(a_actor, a_remote, a_deltaTime, true);
+            return;
+        }
+        const float deltaTime = FrameTime::Clamp(a_deltaTime);
+        const float blend = 1.0F - std::exp(-deltaTime / kPitchSmoothingSeconds);
+        // A network-placed actor skips the movement update that would level it.
+        if (auto* controller = a_actor.GetCharController())
+        {
+            float& pitch = controller->pitchAngle;
+            pitch = std::isfinite(pitch) ? pitch * (1.0F - blend) : 0.0F;
+        }
+        // A spell projectile of any actor but the player launches along data.angle (IDs 34410 and
+        // 37609).
+        float& aim = a_actor.data.angle.x;
+        aim = std::isfinite(aim) ? aim + (a_remote.movement.targetPitch - aim) * blend : 0.0F;
+    }
 }

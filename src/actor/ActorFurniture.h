@@ -54,6 +54,27 @@ namespace ActorFurniture
     // every entry point on that furniture to a replacement actor until it expires.
     void ReleaseFurniture(RE::Actor& a_actor, RemoteActor& a_remote);
 
+    // Game thread: ends a living actor's occupancy where it is, seated or exiting, and puts its
+    // bodies back in the world over its next updates. False when it occupies nothing.
+    bool EndOccupancy(RE::Actor& a_actor, RemoteActor& a_remote);
+
+    // Seated or lying in the furniture it entered, not exiting.
+    [[nodiscard]] bool IsSeated(RE::Actor& a_actor, const RemoteActor& a_remote);
+
+    // Game thread: a seated actor's exit idle event, which the graph plays in place of the get-up's
+    // own choice. False when it is not seated or the graph refuses the event.
+    bool StartExitWithEvent(RE::Actor& a_actor, RemoteActor& a_remote, const RE::BSFixedString& a_event);
+
+    // Game thread: a dragon's perch poses set the sitting state without a furniture request, and one
+    // that has left its perch sits no more.
+    void EndPerchPose(RE::Actor& a_actor);
+
+    [[nodiscard]] bool OccupiesLocalFurniture(RE::Actor& a_actor);
+
+    // Game thread: a local actor taken out of its furniture with the engine's instant exit, whose
+    // graph must be active. True when it no longer occupies any.
+    bool LeaveLocalFurniture(RE::Actor& a_actor);
+
     [[nodiscard]] bool HoldsFurniture(RE::Actor& a_actor, const RemoteActor& a_remote, RE::TESObjectREFR& a_furniture);
 
     [[nodiscard]] bool HasMarkerReservation(RE::Actor& a_actor, RE::TESObjectREFR& a_furniture);

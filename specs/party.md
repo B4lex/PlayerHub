@@ -28,9 +28,15 @@ the channel's controls are in [UI overlay](ui-overlay.md#party-panel).
 The party is scaffolding for later shared play. Outside
 [friendly fire](#friendly-fire), which lets members damage each other through
 [Damage](damage.md), a [ragdoll down](damage.md#down) in place of every death
-while in a party, [collision](#collision) between members, and
+while in a party, [collision](#collision) between members,
 [shared weather and time](#shared-weather-and-time), which sets a member's
-clock and sky to the leader's, it changes nothing in a player's world.
+clock and sky to the leader's, [shared enemies](shared-enemies.md), which,
+while the leader turns it on, holds a member's own hostile actors and followers
+out of play and shows it the leader's enemies near the leader, and members'
+swings and spells, which damage objects in each other's worlds, with each
+destruction stage a member's side reaches reached in the others' worlds, so
+object scripts advance quests there ([Object damage](remote-actor.md#object-damage)),
+and no [kill moves](#kill-moves), it changes nothing in a player's world.
 
 Goal: a player can form a party with up to four other connected players, see
 who is in it, who leads it, and who is away, see each member's health, talk
@@ -44,7 +50,7 @@ Non-goals:
 - A party that survives a server restart, or a reconnect after
   `party.reconnect_seconds`.
 - A notice to members when the leader changes friendly fire.
-- Shared quests, experience, loot, or enemies; a party marker on the map or
+- Shared quests, experience, or loot; a party marker on the map or
   the compass; nameplates marked by party; magicka, stamina, or place in the
   panel.
 
@@ -63,10 +69,12 @@ Non-goals:
 | `ui/party/PartyPosition` | The panel's place on screen and the drag that moves it ([UI overlay](ui-overlay.md#party-panel-position)) |
 | `ui/party/PartyManage` | The buttons in the panel framed for the open chat: manage, for the leader, and leave or disband ([UI overlay](ui-overlay.md#party-panel)) |
 | `ui/party/PartyManager` | The leader's party manager window that manage opens ([UI overlay](ui-overlay.md#party-manager)) |
-| `server/internal/hub/combat.go` | The leader's `PartySettings`: friendly fire and shared weather and time, which each `PartyState` carries ([Friendly fire](#friendly-fire)) |
+| `server/internal/hub/combat.go` | The leader's `PartySettings`: friendly fire, shared time, shared weather, and shared enemies, which each `PartyState` carries ([Friendly fire](#friendly-fire)) |
 | `server/internal/hub/environment.go` | The leader's `PartyEnvironment` relayed to the other members ([Shared weather and time](#shared-weather-and-time)) |
 | `sync/environment/EnvironmentSync` | The leader's weather and hour sent, a member's clock and weather following them ([Shared weather and time](#shared-weather-and-time)) |
+| `server/internal/hub/destruction.go` | A member's `ObjectDestruction` relayed to the other members in its space ([Destruction stages](remote-actor.md#destruction-stages)) |
 | `sync/environment/SkyControl` | The engine side: the game hour read and moved, the sky's weather read, classified, and held as its override, and the held override kept in the SKSE co-save |
+| `actor/CombatIsolation` | The kill move condition, refused in a party ([Kill moves](#kill-moves)) |
 | `server/cmd/partybot` | Scripted party members ([Party bot](#party-bot)) |
 
 ## Invitation
@@ -232,9 +240,10 @@ governs harm alone: members heal each other whatever it says
 ## Shared weather and time
 
 Goal: party members play under the same sky and the same time of day, so a
-party travels at night together and sees the same storm. While the party
-shares them, every member follows the leader's game hour wherever it is, and
-the leader's weather while both stand outdoors in the same worldspace.
+party travels at night together and sees the same storm. Time and weather are
+shared separately: while the party shares time, every member follows the
+leader's game hour wherever it is; while it shares weather, every member
+follows the leader's weather while both stand outdoors in the same worldspace.
 
 Non-goals:
 
@@ -243,27 +252,35 @@ Non-goals:
   midnight or more than two hours.
 - Weather between different worldspaces, or for a leader indoors: the member's
   own weather runs then.
-- A notice when the leader changes the setting, as for friendly fire.
+- A notice when the leader changes a setting, as for friendly fire.
 
-### Setting
+### Settings
 
-The leader turns it on or off from the
-[party manager](ui-overlay.md#party-manager); a new party starts with it on.
-`PartySync::SetSharedWeatherTime` sends `PartySettings` with both settings,
-the requested one changed and the other as the last state had it (or as last
-requested before that state's answer), and the server takes it from the
-leader only. Every member gets it in `PartyState.shared_weather_time`
+The leader turns shared time and shared weather on or off with two switches
+in the [party manager](ui-overlay.md#party-manager); a new party starts with
+shared time on and shared weather off, since a held weather overrides the
+member's own region and quest weather, which is the more intrusive of the two.
+`PartySync::SetSharedTime` and `SetSharedWeather` send `PartySettings`
+(`Multiplayer::PartySettings`) with all settings, the requested one changed
+and the others as the last state had them (or as last requested before that
+state's answer), and the server takes it from the leader only. Every member
+gets them in `PartyState.shared_time` and `shared_weather`
 ([Network](network.md#party)); a change is logged at debug
-(`Party <id> shared weather and time`). Unlike friendly fire, no server option
-turns it off.
+(`Party <id> shared time`). Unlike friendly fire, no server option turns them
+off.
+
+The same message and state carry `shared_enemies`, the leader's
+[shared enemies](shared-enemies.md#sharing) switch below these two
+(`PartySync::SetSharedEnemies`), on for a new party.
 
 ### The leader
 
 `EnvironmentSync::Sync` runs right after `PartySync::Sync` every pass
 ([Sync pipeline](sync-pipeline.md#frame-sequence)). While the local player
-leads a party that shares weather and time, has another connected member, is
+leads a party that shares time or weather, has another connected member, is
 connected, and stands in a cell, it sends `PartyEnvironment`: the game hour
-(`GameHour`, wrapped into `0..24`), and while outdoors the worldspace, the
+(`GameHour`, wrapped into `0..24`), and while outdoors in a party that shares
+weather the worldspace, the
 sky's current weather (`Sky::currentWeather`, the weather it is moving to
 during a transition) as a form reference, unset for a dynamic weather, and the
 weather's class by its lowest flag (pleasant, cloudy, rainy, snow, or none).
@@ -275,11 +292,11 @@ All intervals are of clamped frame time.
 
 ### A member
 
-While the local player is in a party that shares weather and time and does
+While the local player is in a party that shares time or weather and does
 not lead it, `EnvironmentSync` takes the latest `PartyEnvironment` of the pass
 (`PartySync::TakeLeaderEnvironment`) and resolves its worldspace and weather.
 
-- **Clock**, once per message: from the member's hour to the leader's, a gap
+- **Clock**, once per message while the party shares time: from the member's hour to the leader's, a gap
   within 2 game minutes (`kDeadbandHours`) either way is left. A member ahead
   by at most 2 h (`kBackwardLimitHours`) is set back, unless that would pass
   midnight, which waits for a message after it; one further ahead, or behind,
@@ -289,7 +306,8 @@ not lead it, `EnvironmentSync` takes the latest `PartyEnvironment` of the pass
   `SkyControl::MoveClock` writes `GameHour` alone: `Calendar::Update` (AE
   36291) sets `GameDaysPassed` from its own day count and `GameHour` every
   update and rolls the day, month, and year once `GameHour` passes 24.
-- **Weather**, every pass while the member stands in an exterior: when the
+- **Weather**, every pass while the party shares weather and the member
+  stands in an exterior: when the
   leader's message names the member's worldspace, the member holds the
   leader's weather, or for one it does not have (a missing plugin or a
   dynamic weather) the most likely weather of the same class in its own
@@ -298,7 +316,7 @@ not lead it, `EnvironmentSync` takes the latest `PartyEnvironment` of the pass
   the usual one. Without such a weather, outside that worldspace, or when the
   leader is indoors, the member's own weather returns. Indoors the held
   weather stays as it is until the member steps out.
-- A leader not heard from for 15 s (`kStaleSeconds`), the setting turned off,
+- A leader not heard from for 15 s (`kStaleSeconds`), shared weather turned off,
   leaving or the end of the party, and a lost connection let the member's own
   weather return. The clock stays where it was.
 - `SkyControl::HoldWeather` holds the weather as the sky's override
@@ -329,6 +347,23 @@ Each pass, `SyncCoordinator` hands `PartySync::IsMember` for the peer to
 actor's next network placement
 ([Remote actor](remote-actor.md#solid-remote-actors)). Joining, leaving, a
 removal, and the party ending change it on the next pass.
+
+## Kill moves
+
+Goal: a lethal attack lands as a hit in every member's world, so the members
+see the same fight. Non-goal: showing a kill move on peers. A peer cannot
+replay one: the paired idle needs both actors' graphs, a stand-in's graph
+refuses the engine's events ([Animation firewall](remote-actor.md#animation-firewall)),
+and enemy replay drops paired events ([Shared enemies](shared-enemies.md#replay)).
+A leader's kill move on its enemy would show on members as a lone attack and
+a death, and a member's kill move on a stand-in would spend the swing on a
+pair the stand-in refuses, landing nothing.
+
+While the local player is in a party, no kill move starts in its world, on or
+by any actor; the attack runs as a plain swing. `PartySync` hands the
+membership to `CombatIsolation::SetInParty` whenever it publishes the party
+view, and the `ShouldAttackKill` condition answers 0 while it holds
+([Remote actor](remote-actor.md#kill-moves)).
 
 ## Party bot
 
@@ -365,7 +400,7 @@ server's `max_players_per_address` need it raised.
 - `ff on|off` sets the party's friendly fire as its leader. `hit [name] <share>
   [melee|bash|arrow|spell|heal] [power] [poison]` sends a
   [`Hit`](network.md#hits) to the target or a named member, the share in
-  reference healths (0.2 is a fifth), with the `REFERENCE_HEALTH` basis and a
+  reference healths (0.2 is a fifth), with a
   sequence per connection; a `spell` hit carries the share as one instant
   `FIRE` effect and a `heal` as one instant `HEALTH` effect, and neither takes
   `power`. `poison`, on a melee hit or arrow, adds a player-made poison item of
@@ -375,13 +410,45 @@ server's `max_players_per_address` need it raised.
   stagger, and age.
   A bot is placed only while it follows a target in the world, so its hits pass
   the server's checks only then.
-- `share on|off` sets the party's [shared weather and time](#shared-weather-and-time)
-  as its leader. `sky <hour> [weather] [class]` makes a leading bot send
-  `PartyEnvironment` with that hour every 5 s while the party shares them, the
-  hour running at timescale 20, and while the bot is outdoors (in the target's
-  worldspace) a `Skyrim.esm` weather by hex form ID and its class; `sky off`
+- `share time|weather|enemies on|off` sets the party's shared time, weather,
+  or enemies ([Shared weather and time](#shared-weather-and-time),
+  [Shared enemies](shared-enemies.md#sharing)) as its leader.
+  `sky <hour> [weather] [class]` makes a leading bot send
+  `PartyEnvironment` with that hour every 5 s while the party shares either, the
+  hour running at timescale 20, and while the party shares weather and the bot
+  is outdoors (in the target's worldspace) a `Skyrim.esm` weather by hex form
+  ID and its class; `sky off`
   stops. A bot in another's party prints the leader's weather and time when its
   place or weather changes, and `status` shows both.
+- `destroy <id> [health] [plugin]` sends an
+  [`ObjectDestruction`](network.md#party) for the placed reference with that
+  hex form ID in the plugin (`Skyrim.esm` by default) at that health per mille
+  (0, destroyed, by default), to test the receiving side alone; it passes the
+  server's checks only while the bot is placed. A destruction the bot receives
+  is printed with its sender, object, and health.
+- `enemies <n>` (0..64) makes a leading bot a scripted shared-enemy leader, to
+  test the member side alone; its party must share enemies, as a new one does. By turns its enemies are `EncBandit01Melee1HTankNordM`
+  in iron gear, `EncWolf`, a base and race from `PartyBotEnemies.esp`,
+  which no player has, `EncDragon01Fire`, and a `TrollRace` and an iron-geared
+  `NordRace` enemy whose bases are from that plugin, so members show the third
+  and the last two as for a [missing
+  base](shared-enemies.md#missing-base). IDs are `0xFF…`, like references
+  created at run time, so no member hides a reference of its own. They patrol
+  rings around the bot, run at the target while it is a party member (`target`
+  another bot to fight it), and attack it. The dragon instead circles 2500 units
+  out and 1200 up, lands beside the target, or beside the bot without one, bites
+  it for 12 s, and takes off again, with the fly states and flight events of a
+  vanilla dragon. Each attack sends graph events the
+  vanilla graph accepts and a `Hit` of a tenth of the reference health with
+  `attacker_enemy_id`. The bot sends the roster at each audience epoch,
+  `EnemyStates` every tick (every 0.5 s while paused), and `EnemyActions` after
+  each batch. A member's hit takes its share of health; a stagger or power
+  attack staggers any but the dragon, and health 0 sets `DEAD`. A corpse is replaced by a new
+  enemy after 20 s. `enemies attack|hits|pause on|off` switch the attacks,
+  their hits, and the `paused` flag; while paused, enemies freeze and members'
+  hits are dropped. A member bot prints its enemy scope and, on a roster or
+  pause change, the leader's roster with its rates; `hit enemy <share> [kind]
+  [power]` hits the leader's nearest live enemy.
 - A bot reconnects 5 s after losing its connection, except after a close that
   would refuse it again or take its session from a new holder (protocol
   mismatch, name taken or invalid, replaced, banned, kicked).
@@ -439,19 +506,29 @@ server's `max_players_per_address` need it raised.
 15. A member's actor and mount block the local player, stop the player's
     arrows, and are blocked by a walking NPC; a player outside the party,
     and a member after leaving or being removed, is walked through.
-16. The leader's party manager has a shared weather and time switch, on for a
-    new party. With it on, a member joining at another hour has the leader's
-    hour within a few seconds; the leader sleeping 8 hours moves every
-    member's clock 8 hours on; a member 30 minutes ahead is set back.
-17. With it on and both outdoors in the same worldspace, a member sees the
-    leader's weather and its changes; with the leader indoors, in another
+16. The leader's party manager has a shared time switch, on for a new party.
+    With it on, a member joining at another hour has the leader's hour within
+    a few seconds; the leader sleeping 8 hours moves every member's clock 8
+    hours on; a member 30 minutes ahead is set back. With it off, no member's
+    clock moves.
+17. The leader's party manager has a shared weather switch, off for a new
+    party. With it on and both outdoors in the same worldspace, a member sees
+    the leader's weather and its changes; with the leader indoors, in another
     worldspace, or the switch off, the member's own weather returns. A member
     without the leader's weather mod gets a vanilla weather of the same kind.
+    Either switch works without the other.
 18. A member who saves while holding the leader's weather and loads that save
     outside a party gets its own weather back.
+19. In a party, a lethal melee attack by the local player or by a local
+    actor, on any actor, lands as a hit and never starts a kill move; outside
+    a party kill moves play as in vanilla.
 
 ## Known limitations
 
+- A bleedout kill move (`KillMoveBleedOutRoot`), which needs no
+  `ShouldAttackKill`, can still finish an actor in bleedout that is not
+  essential, which in vanilla only a protected NPC is
+  ([Remote actor](remote-actor.md#kill-moves)).
 - A member's solid actor sets off local traps, pressure plates, and trigger
   volumes and pushes clutter, so it can change the other members' worlds
   ([Remote actor](remote-actor.md#known-limitations)).

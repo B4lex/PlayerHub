@@ -50,7 +50,8 @@ namespace EnvironmentSync
 
         struct Target
         {
-            // Null while the leader is indoors or in a worldspace this game does not have.
+            // Null while the leader is indoors, its party does not share weather, or its worldspace is
+            // missing in this game.
             const RE::TESWorldSpace* worldspace{ nullptr };
             // Null when the leader's weather is missing here; the class picks a local one.
             RE::TESWeather* weather{ nullptr };
@@ -85,7 +86,7 @@ namespace EnvironmentSync
 
         Role ReadRole(const Multiplayer::PartyState& a_party, Multiplayer::SessionID a_local)
         {
-            if (a_party.id == 0 || !a_party.sharedWeatherTime || a_local == 0)
+            if (a_party.id == 0 || !(a_party.sharedTime || a_party.sharedWeather) || a_local == 0)
             {
                 return Role::kNone;
             }
@@ -102,7 +103,7 @@ namespace EnvironmentSync
             return count;
         }
 
-        void PublishLeader(RE::PlayerCharacter& a_player, float a_seconds)
+        void PublishLeader(RE::PlayerCharacter& a_player, bool a_weather, float a_seconds)
         {
             s_sinceSent += a_seconds;
             const auto hour = SkyControl::ReadHour();
@@ -110,7 +111,7 @@ namespace EnvironmentSync
             {
                 return;
             }
-            const auto* worldspace = GetOutdoorWorldspace(a_player);
+            const auto* worldspace = a_weather ? GetOutdoorWorldspace(a_player) : nullptr;
             const auto* weather = worldspace ? SkyControl::GetCurrentWeather() : nullptr;
             const bool moved = !s_sent || s_sent->worldspace != worldspace || s_sent->weather != weather;
             const bool jumped = s_sent
@@ -215,8 +216,13 @@ namespace EnvironmentSync
             return s_fallback;
         }
 
-        void FollowWeather(const RE::PlayerCharacter& a_player)
+        void FollowWeather(const RE::PlayerCharacter& a_player, bool a_shared)
         {
+            if (!a_shared)
+            {
+                SkyControl::ReleaseWeather();
+                return;
+            }
             const auto* cell = a_player.GetParentCell();
             if (!cell || cell->IsInteriorCell())
             {
@@ -263,11 +269,11 @@ namespace EnvironmentSync
             Stop();
             if (role == Role::kMember)
             {
-                logs::info("Following party {} leader's weather and time", party.id);
+                logs::info("Following party {} leader's time of day or weather", party.id);
             }
             else if (s_role == Role::kMember)
             {
-                logs::info("Stopped following the party leader's weather and time");
+                logs::info("Stopped following the party leader's time of day and weather");
             }
             s_role = role;
         }
@@ -286,7 +292,7 @@ namespace EnvironmentSync
                 s_onlineMembers = online;
                 if (a_player && online != 0)
                 {
-                    PublishLeader(*a_player, seconds);
+                    PublishLeader(*a_player, party.sharedWeather, seconds);
                 }
                 break;
             }
@@ -294,7 +300,7 @@ namespace EnvironmentSync
                 if (environment)
                 {
                     TakeTarget(*environment);
-                    if (a_player)
+                    if (a_player && party.sharedTime)
                     {
                         FollowClock(environment->hour);
                     }
@@ -310,7 +316,7 @@ namespace EnvironmentSync
                 }
                 if (a_player)
                 {
-                    FollowWeather(*a_player);
+                    FollowWeather(*a_player, party.sharedWeather);
                 }
                 break;
         }

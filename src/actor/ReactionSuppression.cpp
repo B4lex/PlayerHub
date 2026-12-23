@@ -37,7 +37,7 @@ namespace ReactionSuppression
 
         static_assert(EntryDetourTrampolineSize(kProcessResponsePrologue.size())
                 + EntryDetourTrampolineSize(kIsFleeingPrologue.size())
-                + EntryDetourTrampolineSize(kSetDetectionStatePrologue.size())
+                + EntryDetourTrampolineSize(kSetDetectionStatePrologue.size()) + CodeDetour::kCallDetourTrampolineSize
             == kTrampolineSize);
 
         // The comments below name 1.7.104 IDs. Each SE ID was matched against the
@@ -80,6 +80,7 @@ namespace ReactionSuppression
         PROFILE_HOOK_COUNTER(s_dialogueProfile, "dialogue responses");
         PROFILE_HOOK_COUNTER(s_fleeingProfile, "IsFleeing");
         PROFILE_HOOK_COUNTER(s_detectionProfile, "detection state");
+        PROFILE_HOOK_COUNTER(s_hitStandUpProfile, "hit stand-up");
 
         // The AI process starting a dialogue item (ID 39643), reached only from
         // ID 39642 once it has chosen a topic response for the speaker. Skyrim's own
@@ -161,6 +162,31 @@ namespace ReactionSuppression
 
             static inline REL::Relocation<decltype(Thunk)> _original;
         };
+
+        // Actor::StopInteractingQuick (ID 38697), called without its instant flag by the hit reaction
+        // (ID 38626) for any actor that sits or lies. It sets WantToStand or WantToWake before trying
+        // an exit idle and keeps that state when none passes its conditions, so the actor stays in its
+        // seated pose while no longer counting as seated.
+        struct HitStandUpHook
+        {
+            static void Thunk(RE::Actor* a_actor, bool a_instant)
+            {
+                PROFILE_HOOK(s_hitStandUpProfile);
+                if (ActorRegistry::IsRegistered(a_actor))
+                {
+                    static std::atomic_uint32_t suppressedCount{ 0 };
+                    if (const auto count = CountSuppression(suppressedCount))
+                    {
+                        logs::debug("Suppressed remote actor stand-up on a hit: actor={:08X} count={}",
+                            a_actor->GetFormID(), count);
+                    }
+                    return;
+                }
+                PROFILE_HOOK_ORIGINAL(_original(a_actor, a_instant));
+            }
+
+            static inline REL::Relocation<decltype(Thunk)> _original;
+        };
     }
 
     void InstallHooks()
@@ -173,8 +199,12 @@ namespace ReactionSuppression
         SetDetectionStateHook::_original
             = WriteEntryDetour(REL::ID(RELOCATION_ID(41626, 42704)), kSetDetectionStatePrologue,
                 reinterpret_cast<std::uintptr_t>(&SetDetectionStateHook::Thunk), "detection state");
-        logs::debug("Remote actor reaction suppression hooks: dialogueResponse={} isFleeing={} detectionState={}",
+        HitStandUpHook::_original = CodeDetour::WriteCalleeDetour(REL::ID(RELOCATION_ID(37672, 38626)),
+            REL::ID(RELOCATION_ID(37752, 38697)), reinterpret_cast<std::uintptr_t>(&HitStandUpHook::Thunk),
+            "hit stand-up");
+        logs::debug("Remote actor reaction suppression hooks: dialogueResponse={} isFleeing={} detectionState={} "
+                    "hitStandUp={}",
             ProcessResponseHook::_original.address() != 0, IsFleeingHook::_original.address() != 0,
-            SetDetectionStateHook::_original.address() != 0);
+            SetDetectionStateHook::_original.address() != 0, HitStandUpHook::_original.address() != 0);
     }
 }

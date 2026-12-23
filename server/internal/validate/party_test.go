@@ -20,6 +20,9 @@ func TestPartyMessages(t *testing.T) {
 		environment(func(e *pb.PartyEnvironment) { e.Weather = nil }),
 		environment(func(e *pb.PartyEnvironment) { e.WeatherClass = pb.WeatherClass_WEATHER_CLASS_NONE }),
 		environment(func(e *pb.PartyEnvironment) { *e = pb.PartyEnvironment{Hour: 0} }),
+		destruction(func(*pb.ObjectDestruction) {}),
+		destruction(func(d *pb.ObjectDestruction) { d.Health = 0 }),
+		destruction(func(d *pb.ObjectDestruction) { d.Health = MaximumObjectHealth }),
 	}
 	for _, m := range valid {
 		if err := Message(m); err != nil {
@@ -42,6 +45,11 @@ func TestPartyMessages(t *testing.T) {
 		environment(func(e *pb.PartyEnvironment) { e.Worldspace, e.Weather = nil, nil }),
 		environment(func(e *pb.PartyEnvironment) { e.Worldspace = &pb.FormRef{FormId: 0x3C} }),
 		environment(func(e *pb.PartyEnvironment) { e.Weather = &pb.FormRef{Plugin: "Skyrim.esm", FormId: 1 << 24} }),
+		destruction(func(d *pb.ObjectDestruction) { d.SessionId = 2 }),
+		destruction(func(d *pb.ObjectDestruction) { d.Object = nil }),
+		destruction(func(d *pb.ObjectDestruction) { d.Object = &pb.FormRef{FormId: 0x10} }),
+		destruction(func(d *pb.ObjectDestruction) { d.Object.FormId = 1 << 24 }),
+		destruction(func(d *pb.ObjectDestruction) { d.Health = MaximumObjectHealth + 1 }),
 	}
 	for _, m := range invalid {
 		if err := Message(m); err != ErrParty {
@@ -54,6 +62,13 @@ func TestPartyMessages(t *testing.T) {
 	if _, err := Chat(&pb.ChatSend{Text: "hi", Channel: pb.ChatChannel_CHAT_CHANNEL_PARTY, Recipient: 2}); err == nil {
 		t.Error("party chat with a recipient accepted")
 	}
+}
+
+// destruction changes a valid ObjectDestruction.
+func destruction(change func(*pb.ObjectDestruction)) *pb.ClientMessage {
+	d := &pb.ObjectDestruction{Object: &pb.FormRef{Plugin: "Skyrim.esm", FormId: 0x1000F5}, Health: 500}
+	change(d)
+	return &pb.ClientMessage{Message: &pb.ClientMessage_ObjectDestruction{ObjectDestruction: d}}
 }
 
 // environment changes a valid outdoor PartyEnvironment.
