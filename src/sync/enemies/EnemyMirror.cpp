@@ -12,14 +12,14 @@
 #include "actor/RagdollTransfer.h"
 #include "actor/SharedActorList.h"
 #include "forms/FormLookup.h"
-#include "protocol/EnemyState.h"
+#include "protocol/SharedActorState.h"
 #include "runtime/FrameTime.h"
 #include "runtime/GameThread.h"
 #include "runtime/PluginTime.h"
 #include "runtime/Profiling.h"
 #include "sync/chat/ChatRoster.h"
-#include "sync/enemies/EnemyCopy.h"
 #include "sync/party/PartySync.h"
+#include "sync/sharedactors/SharedActorCopy.h"
 
 #include <algorithm>
 #include <atomic>
@@ -39,7 +39,7 @@ namespace EnemyMirror
 {
     namespace
     {
-        using Multiplayer::EnemyID;
+        using Multiplayer::SharedActorID;
 
         constexpr float kHoldScanIntervalSeconds = 0.5F;
         constexpr float kSummaryIntervalSeconds = 5.0F;
@@ -48,6 +48,9 @@ namespace EnemyMirror
         // A hidden stand-in takes the place of the member's own copy that still shows by then, ready
         // or not.
         constexpr float kHandoffMaximumSeconds = 2.0F;
+        // The member's companions fight an enemy this long after the member's side last hit it, though
+        // it is in no combat, such as one that flees.
+        constexpr float kHitEngagedSeconds = 10.0F;
         // Engine update passes, not time, that a woken copy lives where it was moved. A held
         // copy's graph does not drive its bone bodies, so they stay where it was last in play, and
         // a copy killed in the pass it moved started its ragdoll there. StopInteractingQuick queues
@@ -67,8 +70,8 @@ namespace EnemyMirror
 
         struct Enemy
         {
-            Multiplayer::EnemyInfo info;
-            EnemyCopy::State copy;
+            Multiplayer::SharedActorInfo info;
+            SharedActorCopy::State copy;
             LocalDeath localDeath{ LocalDeath::kWaiting };
             // The leader's enemy is dead and its copy was tried; hold scans retry a copy not loaded.
             bool deathSeen{ false };
@@ -82,11 +85,13 @@ namespace EnemyMirror
             // health it was last given; none since it was held.
             RE::ActorHandle heldCopy;
             std::optional<std::uint16_t> copyHealth;
+            // Left of kHitEngagedSeconds.
+            float hitSeconds{ 0.0F };
         };
 
         std::uint64_t s_connectionGeneration = 0;
-        Multiplayer::EnemyScope s_scope;
-        std::unordered_map<EnemyID, Enemy> s_enemies;
+        Multiplayer::SharedActorScope s_scope;
+        std::unordered_map<SharedActorID, Enemy> s_enemies;
         // Copies of enemies that died while their copy was not loaded and that left the roster; they
         // die once loaded, while the member still holds.
         std::vector<Multiplayer::FormReference> s_pendingKills;
@@ -98,8 +103,8 @@ namespace EnemyMirror
             RE::ActorHandle copy;
             Multiplayer::FormReference reference;
             // 0 for a copy without an enemy in the roster.
-            EnemyID enemy{ 0 };
-            Multiplayer::EnemyEpoch epoch{ 0 };
+            SharedActorID enemy{ 0 };
+            Multiplayer::RosterEpoch epoch{ 0 };
             float elapsed{ 0.0F };
             // Out of any furniture and in the stand-in's place, alive until its graph has run there.
             bool placed{ false };
@@ -118,7 +123,7 @@ namespace EnemyMirror
         struct Takeover
         {
             RE::ActorHandle copy;
-            std::unordered_map<EnemyID, Enemy>::node_type enemy;
+            std::unordered_map<SharedActorID, Enemy>::node_type enemy;
             float elapsed{ 0.0F };
             bool placed{ false };
             std::uint32_t placedPasses{ 0 };
@@ -126,7 +131,7 @@ namespace EnemyMirror
         std::vector<Takeover> s_takeovers;
 
         // The wait's enemy in the current roster, or the end.
-        std::unordered_map<EnemyID, Enemy>::iterator FindEnemy(const KillWait& a_wait)
+        std::unordered_map<SharedActorID, Enemy>::iterator FindEnemy(const KillWait& a_wait)
         {
             return a_wait.enemy != 0 && a_wait.epoch == s_scope.epoch ? s_enemies.find(a_wait.enemy) : s_enemies.end();
         }
@@ -135,7 +140,7 @@ namespace EnemyMirror
         std::atomic<bool> s_holdScanRequested{ false };
         bool s_excludedFromSaves = false;
         bool s_paused = false;
-        // The sample time of the leader's newest EnemyStates or EnemyActions, which the replay
+        // The sample time of the leader's newest SharedActorStates or SharedActorActions, which the replay
         // measures its events' age by.
         std::optional<std::uint32_t> s_leaderTime;
         float s_summaryElapsed = 0.0F;
@@ -173,15 +178,15 @@ namespace EnemyMirror
             kForget,
         };
 
-        void RemoveStandIn(EnemyCopy::State& a_copy, CopyRemoval a_removal)
+        void RemoveStandIn(SharedActorCopy::State& a_copy, CopyRemoval a_removal)
         {
             if (a_removal == CopyRemoval::kForget)
             {
-                EnemyCopy::Forget(a_copy);
+                SharedActorCopy::Forget(a_copy);
             }
             else
             {
-                EnemyCopy::Remove(a_copy);
+                SharedActorCopy::Remove(a_copy);
             }
         }
 
@@ -196,9 +201,24 @@ namespace EnemyMirror
             EnemyHUD::SetFighting({});
         }
 
-        bool IsDeadForLeader(const EnemyCopy::State& a_copy)
+        bool IsDeadForLeader(const SharedActorCopy::State& a_copy)
         {
-            return a_copy.sampleTime && (a_copy.to.flags & Multiplayer::EnemyFlags::kDead) != 0;
+            return a_copy.sampleTime && (a_copy.to.flags & Multiplayer::SharedActorFlags::kDead) != 0;
+        }
+
+        // A living, shown stand-in that takes hits.
+        bool IsInPlay(const Enemy& a_enemy)
+        {
+            const auto& actor = a_enemy.copy.actor;
+            return actor && actor->ready && !actor->dead && !SharedActorCopy::IsConcealed(a_enemy.copy);
+        }
+
+        // The local player's companions fight it. In the leader's paused game it is frozen.
+        bool IsEngaged(const Enemy& a_enemy)
+        {
+            const auto flags = a_enemy.copy.to.flags;
+            return !s_paused && IsInPlay(a_enemy) && (flags & Multiplayer::SharedActorFlags::kDead) == 0
+                && ((flags & Multiplayer::SharedActorFlags::kInCombat) != 0 || a_enemy.hitSeconds > 0.0F);
         }
 
         void KeepPendingKill(const Enemy& a_enemy)
@@ -212,7 +232,7 @@ namespace EnemyMirror
 
         // Where the enemy shows: its ready stand-in, which a_standIn keeps alive while the place
         // names it, or else the leader's latest position.
-        LocalPlacement::Place FindEnemyPlace(const EnemyCopy::State& a_copy, RE::NiPointer<RE::Actor>& a_standIn)
+        LocalPlacement::Place FindEnemyPlace(const SharedActorCopy::State& a_copy, RE::NiPointer<RE::Actor>& a_standIn)
         {
             LocalPlacement::Place place;
             if (a_copy.actor && a_copy.actor->ready)
@@ -265,7 +285,7 @@ namespace EnemyMirror
         // The member's own reference of a leader's enemy that died is killed by the local player, so
         // its quests and locations count the kill; woken here, and shown and killed by FinishKills.
         KillResult StartLocalKill(
-            const Multiplayer::FormReference& a_reference, EnemyID a_id, Multiplayer::EnemyEpoch a_epoch)
+            const Multiplayer::FormReference& a_reference, SharedActorID a_id, Multiplayer::RosterEpoch a_epoch)
         {
             auto* actor = FormLookup::ResolveForm<RE::Actor>(a_reference);
             if (actor && (actor->IsDeleted() || ActorRegistry::IsRegistered(actor) || actor->IsDead()))
@@ -294,9 +314,9 @@ namespace EnemyMirror
         }
 
         // A shown, living stand-in other than a substitute, whose bodies a copy's ragdoll may take.
-        RE::NiPointer<RE::Actor> GetRagdollSource(const EnemyCopy::State& a_copy)
+        RE::NiPointer<RE::Actor> GetRagdollSource(const SharedActorCopy::State& a_copy)
         {
-            if (!a_copy.actor || !a_copy.actor->ready || EnemyCopy::IsConcealed(a_copy) || a_copy.substitute)
+            if (!a_copy.actor || !a_copy.actor->ready || SharedActorCopy::IsConcealed(a_copy) || a_copy.substitute)
             {
                 return nullptr;
             }
@@ -312,11 +332,11 @@ namespace EnemyMirror
             }
         }
 
-        void EndKillWait(std::unordered_map<EnemyID, Enemy>::iterator a_enemy)
+        void EndKillWait(std::unordered_map<SharedActorID, Enemy>::iterator a_enemy)
         {
             if (a_enemy != s_enemies.end())
             {
-                EnemyCopy::Remove(a_enemy->second.copy);
+                SharedActorCopy::Remove(a_enemy->second.copy);
                 a_enemy->second.killWaiting = false;
             }
         }
@@ -325,7 +345,7 @@ namespace EnemyMirror
         // starts on a later graph update; before then its graph keyframes the bodies to its own
         // pose and would overwrite them. Its bodies then take the stand-in's, which is removed in
         // that pass, so the corpse continues from where and how the stand-in's body was.
-        bool FinishRagdollTransfer(KillWait& a_wait, std::unordered_map<EnemyID, Enemy>::iterator a_enemy,
+        bool FinishRagdollTransfer(KillWait& a_wait, std::unordered_map<SharedActorID, Enemy>::iterator a_enemy,
             RE::Actor* a_actor, float a_delta)
         {
             a_wait.ragdollWaitElapsed += FrameTime::Clamp(a_delta);
@@ -335,7 +355,7 @@ namespace EnemyMirror
                 // Without the corpse to show, the stand-in dies in its place.
                 if (a_enemy != s_enemies.end())
                 {
-                    EnemyCopy::SetPassable(a_enemy->second.copy, false);
+                    SharedActorCopy::SetPassable(a_enemy->second.copy, false);
                     a_enemy->second.killWaiting = false;
                 }
                 logs::debug("Local corpse of a leader enemy unloaded before its ragdoll: enemy={:08X} actor={:08X}",
@@ -363,8 +383,8 @@ namespace EnemyMirror
 
         // The copy dies hidden behind its stand-in, which can no longer push its ragdoll; false
         // leaves the copy alive for a shown kill.
-        bool StartHiddenKill(KillWait& a_wait, std::unordered_map<EnemyID, Enemy>::iterator a_enemy, RE::Actor& a_actor,
-            RE::PlayerCharacter& a_player)
+        bool StartHiddenKill(KillWait& a_wait, std::unordered_map<SharedActorID, Enemy>::iterator a_enemy,
+            RE::Actor& a_actor, RE::PlayerCharacter& a_player)
         {
             if (a_enemy == s_enemies.end() || !GetRagdollSource(a_enemy->second.copy))
             {
@@ -379,7 +399,7 @@ namespace EnemyMirror
             {
                 root->SetAppCulled(true);
             }
-            EnemyCopy::SetPassable(a_enemy->second.copy, true);
+            SharedActorCopy::SetPassable(a_enemy->second.copy, true);
             const bool killed = ActorDeath::KillLocal(a_actor, &a_player, true);
             logs::debug("Killed local copy of a leader enemy hidden: enemy={:08X} actor={:08X} waited={:.2f} killed={}",
                 a_wait.enemy, a_actor.GetFormID(), a_wait.elapsed, killed);
@@ -441,7 +461,7 @@ namespace EnemyMirror
                     HeldActors::Release(*actor, "leader enemy died");
                     if (enemy != s_enemies.end())
                     {
-                        EnemyCopy::Remove(enemy->second.copy);
+                        SharedActorCopy::Remove(enemy->second.copy);
                     }
                 }
                 a_wait.placed = true;
@@ -487,7 +507,7 @@ namespace EnemyMirror
                 const auto enemy = FindEnemy(wait);
                 if (enemy != s_enemies.end())
                 {
-                    EnemyCopy::SetPassable(enemy->second.copy, false);
+                    SharedActorCopy::SetPassable(enemy->second.copy, false);
                     enemy->second.killWaiting = false;
                 }
                 if (wait.killedHidden)
@@ -530,7 +550,7 @@ namespace EnemyMirror
                 // Its frozen graph keeps its fly state: on the ground, it would fall from the air, and
                 // on a perch, hold the perch's pose elsewhere.
                 const auto own = ActorFlight::ReadFlyState(a_actor);
-                const auto shown = Multiplayer::EnemyFlags::GetFlyState(a_enemy.copy.to.flags);
+                const auto shown = Multiplayer::SharedActorFlags::GetFlyState(a_enemy.copy.to.flags);
                 if (own == Multiplayer::FlyState::kPerching || shown == Multiplayer::FlyState::kPerching
                     || Multiplayer::IsAirborne(own) != Multiplayer::IsAirborne(shown))
                 {
@@ -544,7 +564,7 @@ namespace EnemyMirror
         // Before an enemy's stand-in goes: under [Gameplay] QuestingMode its held copy moves there,
         // still hidden, so once released it goes on from where the member last saw the enemy. Returns
         // one that must first leave its furniture, over the next passes.
-        RE::Actor* TakeStandInPlace(EnemyID a_id, const Enemy& a_enemy)
+        RE::Actor* TakeStandInPlace(SharedActorID a_id, const Enemy& a_enemy)
         {
             if (a_enemy.info.reference.IsEmpty() || HeldActors::Count() == 0 || !GameplayPolicy::IsQuestingMode())
             {
@@ -569,14 +589,14 @@ namespace EnemyMirror
         }
 
         // The enemy leaves the roster, and its stand-in goes unless its copy takes its place later.
-        void RetireEnemy(std::unordered_map<EnemyID, Enemy>::iterator a_enemy)
+        void RetireEnemy(std::unordered_map<SharedActorID, Enemy>::iterator a_enemy)
         {
             auto& [id, enemy] = *a_enemy;
             KeepPendingKill(enemy);
             auto* seated = TakeStandInPlace(id, enemy);
             if (!seated)
             {
-                EnemyCopy::Remove(enemy.copy);
+                SharedActorCopy::Remove(enemy.copy);
                 s_enemies.erase(a_enemy);
                 return;
             }
@@ -621,7 +641,7 @@ namespace EnemyMirror
             {
                 HeldActors::Release(*actor, "took its enemy stand-in's place");
             }
-            EnemyCopy::Remove(enemy.copy);
+            SharedActorCopy::Remove(enemy.copy);
             return true;
         }
 
@@ -652,7 +672,7 @@ namespace EnemyMirror
         }
 
         // The copy is held and the stand-in shown in the same pass.
-        void CompleteHandoff(EnemyID a_id, Enemy& a_enemy, const char* a_reason)
+        void CompleteHandoff(SharedActorID a_id, Enemy& a_enemy, const char* a_reason)
         {
             const auto handle = std::exchange(a_enemy.shownCopy, {});
             const auto actor = handle.get();
@@ -660,14 +680,14 @@ namespace EnemyMirror
             {
                 HeldActors::Hold(*actor, "leader roster");
             }
-            EnemyCopy::SetHidden(a_enemy.copy, false);
+            SharedActorCopy::SetHidden(a_enemy.copy, false);
             logs::debug("Enemy stand-in took its copy's place: enemy={:08X} actor={:08X} waited={:.2f} reason={}",
                 a_id, actor ? actor->GetFormID() : 0, a_enemy.handoffElapsed, a_reason);
         }
 
         // At the first pass that finds the leader's enemy dead, and again on each hold scan while its
         // copy is not loaded.
-        void TakeDeath(EnemyID a_id, Enemy& a_enemy, bool a_counts)
+        void TakeDeath(SharedActorID a_id, Enemy& a_enemy, bool a_counts)
         {
             if (!IsDeadForLeader(a_enemy.copy))
             {
@@ -731,7 +751,7 @@ namespace EnemyMirror
 
         // A stand-in spawned while the member's own copy is still in play stays hidden until it can
         // take the copy's place, so neither a gap nor both show.
-        void StartHandoff(EnemyID a_id, Enemy& a_enemy)
+        void StartHandoff(SharedActorID a_id, Enemy& a_enemy)
         {
             if (a_enemy.info.reference.IsEmpty() || a_enemy.localDeath == LocalDeath::kKilled
                 || IsDeadForLeader(a_enemy.copy))
@@ -751,24 +771,24 @@ namespace EnemyMirror
             }
             a_enemy.shownCopy = handle;
             a_enemy.handoffElapsed = 0.0F;
-            EnemyCopy::SetHidden(a_enemy.copy, true);
+            SharedActorCopy::SetHidden(a_enemy.copy, true);
             logs::debug("Enemy stand-in waits hidden for its copy's place: enemy={:08X} actor={:08X}", a_id,
                 actor->GetFormID());
         }
 
         // After the stand-in's sync this pass.
-        void AdvanceHandoff(EnemyID a_id, Enemy& a_enemy, float a_delta)
+        void AdvanceHandoff(SharedActorID a_id, Enemy& a_enemy, float a_delta)
         {
             if (!a_enemy.copy.actor)
             {
                 // A stand-in lost before it showed: the copy stays in play until a hold scan or the
                 // next stand-in takes it.
                 a_enemy.shownCopy = {};
-                EnemyCopy::SetHidden(a_enemy.copy, false);
+                SharedActorCopy::SetHidden(a_enemy.copy, false);
                 return;
             }
             a_enemy.handoffElapsed += FrameTime::Clamp(a_delta);
-            if (EnemyCopy::IsReadyToShow(a_enemy.copy))
+            if (SharedActorCopy::IsReadyToShow(a_enemy.copy))
             {
                 CompleteHandoff(a_id, a_enemy, "ready");
             }
@@ -781,7 +801,7 @@ namespace EnemyMirror
         // Under [Gameplay] QuestingMode the held copy's health follows its enemy's, so the member's
         // quests that wait for an actor to be worn down or brought down, rather than killed, see it.
         // Written on a change only: a frozen copy neither heals nor gets up by itself.
-        void SyncCopyHealth(EnemyID a_id, Enemy& a_enemy)
+        void SyncCopyHealth(SharedActorID a_id, Enemy& a_enemy)
         {
             if (!a_enemy.heldCopy || !a_enemy.copy.sampleTime || a_enemy.localDeath == LocalDeath::kKilled)
             {
@@ -794,7 +814,7 @@ namespace EnemyMirror
             {
                 return;
             }
-            const auto share = static_cast<float>(health) / static_cast<float>(Multiplayer::kMaximumEnemyHealth);
+            const auto share = static_cast<float>(health) / static_cast<float>(Multiplayer::kMaximumSharedActorHealth);
             const auto actor = a_enemy.heldCopy.get();
             const auto result = actor ? HeldActors::SetHealthShare(*actor, share) : std::nullopt;
             if (!result)
@@ -804,7 +824,7 @@ namespace EnemyMirror
             }
             const auto previous = std::exchange(a_enemy.copyHealth, health);
             // A fight changes it many times a second: each tenth it crosses, and to and from 0.
-            constexpr std::uint16_t kLogStep = Multiplayer::kMaximumEnemyHealth / 10;
+            constexpr std::uint16_t kLogStep = Multiplayer::kMaximumSharedActorHealth / 10;
             if (!previous || *previous / kLogStep != health / kLogStep || (*previous == 0) != (health == 0))
             {
                 logs::debug("Local copy took its enemy's health: enemy={:08X} actor={:08X} perMille={} "
@@ -822,25 +842,23 @@ namespace EnemyMirror
             fighting.clear();
             for (const auto& [id, enemy] : s_enemies)
             {
-                const auto& actor = enemy.copy.actor;
                 const auto flags = enemy.copy.to.flags;
-                if (actor && actor->ready && !actor->dead && !EnemyCopy::IsConcealed(enemy.copy)
-                    && (flags & Multiplayer::EnemyFlags::kInCombat) != 0
-                    && (flags & Multiplayer::EnemyFlags::kDead) == 0)
+                if (IsInPlay(enemy) && (flags & Multiplayer::SharedActorFlags::kInCombat) != 0
+                    && (flags & Multiplayer::SharedActorFlags::kDead) == 0)
                 {
-                    fighting.push_back(actor->handle);
+                    fighting.push_back(enemy.copy.actor->handle);
                 }
             }
             EnemyHUD::SetFighting(fighting);
         }
 
-        void SetScope(const Multiplayer::EnemyScope& a_scope, const char* a_reason)
+        void SetScope(const Multiplayer::SharedActorScope& a_scope, const char* a_reason)
         {
-            if (a_scope.leader == s_scope.leader && a_scope.epoch == s_scope.epoch)
+            if (a_scope.owner == s_scope.owner && a_scope.epoch == s_scope.epoch)
             {
                 return;
             }
-            logs::debug("Enemy scope: leader={} epoch={} previousEpoch={} roster={} reason={}", a_scope.leader,
+            logs::debug("Enemy scope: leader={} epoch={} previousEpoch={} roster={} reason={}", a_scope.owner,
                 a_scope.epoch, s_scope.epoch, s_enemies.size(), a_reason);
             while (!s_enemies.empty())
             {
@@ -853,7 +871,7 @@ namespace EnemyMirror
             ResetCounters();
         }
 
-        void Accept(Multiplayer::EnemyInfo&& a_info)
+        void Accept(Multiplayer::SharedActorInfo&& a_info)
         {
             const auto [entry, added] = s_enemies.try_emplace(a_info.id);
             auto& enemy = entry->second;
@@ -876,23 +894,28 @@ namespace EnemyMirror
                 logs::debug("Leader enemy info changed: enemy={:08X} equipmentRevision={} effects={}", a_info.id,
                     equipment.revision, a_info.effects.size());
             }
+            if (added && s_leaderTime)
+            {
+                SharedActorCopy::AnnounceArrival(enemy.copy);
+            }
             enemy.info = std::move(a_info);
-            EnemyCopy::AcceptInfo(enemy.copy, enemy.info);
+            SharedActorCopy::AcceptInfo(enemy.copy, enemy.info);
         }
 
-        void Accept(Multiplayer::EnemyRemove&& a_remove)
+        void Accept(Multiplayer::SharedActorRemove&& a_remove)
         {
             const auto enemy = s_enemies.find(a_remove.id);
             if (enemy == s_enemies.end())
             {
                 return;
             }
+            SharedActorCopy::PlayDeparture(enemy->second.copy, enemy->second.info);
             RetireEnemy(enemy);
             ++s_removed;
             logs::debug("Leader enemy removed: enemy={:08X}", a_remove.id);
         }
 
-        void Accept(Multiplayer::EnemyStates&& a_states)
+        void Accept(Multiplayer::SharedActorStates&& a_states)
         {
             ++s_batches;
             s_leaderTime = a_states.sampleTime;
@@ -901,7 +924,7 @@ namespace EnemyMirror
                 logs::debug("Leader enemies paused: paused={} epoch={}", a_states.paused, s_scope.epoch);
                 s_paused = a_states.paused;
             }
-            for (const auto& state : a_states.enemies)
+            for (const auto& state : a_states.actors)
             {
                 const auto enemy = s_enemies.find(state.id);
                 if (enemy == s_enemies.end())
@@ -910,37 +933,50 @@ namespace EnemyMirror
                     continue;
                 }
                 ++s_states;
-                EnemyCopy::AcceptState(enemy->second.copy, state, a_states.sampleTime);
+                SharedActorCopy::AcceptState(enemy->second.copy, state, a_states.sampleTime);
             }
         }
 
-        void Accept(Multiplayer::EnemyActions&& a_actions)
+        void Accept(Multiplayer::SharedActorActions&& a_actions)
         {
             // The states sent before them may arrive only later, replaced by a newer batch, but no
             // message arrives after a newer one, so this is the leader's newest time. A paused leader
             // sends none: these play even while s_paused waits for the states that clear it.
             s_leaderTime = a_actions.sampleTime;
-            for (auto& graphEvents : a_actions.enemies)
+            for (auto& graphEvents : a_actions.actors)
             {
                 s_events += static_cast<std::uint32_t>(graphEvents.events.size());
                 const auto enemy = s_enemies.find(graphEvents.id);
                 if (enemy != s_enemies.end())
                 {
-                    EnemyCopy::AcceptEvents(enemy->second.copy, std::move(graphEvents.events), a_actions.sampleTime);
+                    SharedActorCopy::AcceptEvents(
+                        enemy->second.copy, std::move(graphEvents.events), a_actions.sampleTime);
                 }
             }
         }
 
-        void Accept(Multiplayer::EnemyEvent&& a_event)
+        // Moves out only what is of the enemies' roster.
+        void Accept(Multiplayer::SharedActorEvent& a_event)
         {
             std::visit(
-                [](auto&& a_value) {
+                [](auto& a_value) {
                     using T = std::decay_t<decltype(a_value)>;
-                    if constexpr (std::is_same_v<T, Multiplayer::EnemyScope>)
+                    if constexpr (std::is_same_v<T, Multiplayer::SharedActorScope>)
                     {
-                        SetScope(a_value, "server");
+                        if (a_value.kind != Multiplayer::RosterKind::kEnemies)
+                        {
+                            return;
+                        }
+                        if (a_value.epoch != 0)
+                        {
+                            SetScope(a_value, "server");
+                        }
+                        else if (a_value.owner == s_scope.owner)
+                        {
+                            SetScope({}, "server");
+                        }
                     }
-                    else if constexpr (!std::is_same_v<T, Multiplayer::EnemyAudience>)
+                    else if constexpr (!std::is_same_v<T, Multiplayer::SharedActorAudience>)
                     {
                         if (s_scope.epoch != 0 && a_value.epoch == s_scope.epoch)
                         {
@@ -948,7 +984,7 @@ namespace EnemyMirror
                         }
                     }
                 },
-                std::move(a_event));
+                a_event);
         }
 
         // The held actors' frozen AI is part of what Skyrim keeps for a cell it unloads, so they
@@ -974,11 +1010,11 @@ namespace EnemyMirror
         {
             for (const auto& [id, enemy] : s_enemies)
             {
-                EnemyCopy::SetExcludedFromSaves(enemy.copy, a_excluded);
+                SharedActorCopy::SetExcludedFromSaves(enemy.copy, a_excluded);
             }
             for (const auto& takeover : s_takeovers)
             {
-                EnemyCopy::SetExcludedFromSaves(takeover.enemy.mapped().copy, a_excluded);
+                SharedActorCopy::SetExcludedFromSaves(takeover.enemy.mapped().copy, a_excluded);
             }
             s_excludedFromSaves = a_excluded;
         }
@@ -1036,6 +1072,12 @@ namespace EnemyMirror
             return party.id != 0 && party.sharedEnemies && party.leader != ChatRoster::GetLocalSession();
         }
 
+        bool IsCommandedByHeld(const RE::Actor& a_actor)
+        {
+            const auto commander = EnemyRules::GetCommander(a_actor);
+            return commander && HeldActors::IsHeldHandle(commander->GetHandle());
+        }
+
         bool ShouldHold(RE::Actor& a_actor, RE::PlayerCharacter& a_player, const char*& a_reason)
         {
             if (a_actor.IsDisabled() || a_actor.IsDeleted() || a_actor.IsDead()
@@ -1044,12 +1086,7 @@ namespace EnemyMirror
             {
                 return false;
             }
-            // The member's own summons stay: they are not followers.
-            if (a_actor.IsPlayerTeammate() && !a_actor.IsCommandedActor())
-            {
-                a_reason = "follower";
-                return true;
-            }
+            // The member's followers, summons, and raised dead stay in play.
             if (!EnemyRules::MayShare(a_actor, a_player))
             {
                 return false;
@@ -1066,6 +1103,11 @@ namespace EnemyMirror
             {
                 a_reason = "listed";
             }
+            // A held commander is hostile to nobody, so its summon is no longer found hostile through it.
+            else if (IsCommandedByHeld(a_actor))
+            {
+                a_reason = "commander held";
+            }
             else
             {
                 return false;
@@ -1073,7 +1115,7 @@ namespace EnemyMirror
             return true;
         }
 
-        // The member's own hostile, dormant, and listed enemies and followers wherever it is, and the
+        // The member's own hostile, dormant, and listed enemies wherever it is, and the
         // references the leader's roster names, alive or dead.
         void HoldLocalActors(RE::PlayerCharacter& a_player)
         {
@@ -1149,9 +1191,9 @@ namespace EnemyMirror
                 for (const auto& [id, enemy] : s_enemies)
                 {
                     standIns += enemy.copy.actor ? 1 : 0;
-                    dead += (enemy.copy.to.flags & Multiplayer::EnemyFlags::kDead) != 0 ? 1 : 0;
+                    dead += (enemy.copy.to.flags & Multiplayer::SharedActorFlags::kDead) != 0 ? 1 : 0;
                 }
-                const auto replay = EnemyCopy::ConsumeReplayCounts();
+                const auto replay = SharedActorCopy::ConsumeReplayCounts(Multiplayer::RosterKind::kEnemies);
                 logs::debug(
                     "Leader enemies: epoch={} roster={} standIns={} dead={} held={} added={} removed={} "
                     "batches={} states={} unknownStates={} events={} replayed={} skipped={} dropped={} stale={} "
@@ -1162,7 +1204,7 @@ namespace EnemyMirror
             }
             else
             {
-                (void)EnemyCopy::ConsumeReplayCounts();
+                (void)SharedActorCopy::ConsumeReplayCounts(Multiplayer::RosterKind::kEnemies);
             }
             ResetCounters();
         }
@@ -1200,16 +1242,15 @@ namespace EnemyMirror
             s_connectionGeneration = a_changes.connectionGeneration;
             SetScope({}, "connection");
         }
-        if (a_changes.enemyEventsLost && s_scope.epoch != 0)
+        if (a_changes.sharedActorEventsLost && s_scope.epoch != 0)
         {
-            logs::warn("Leader enemy messages were lost; the roster is incomplete: epoch={} roster={}", s_scope.epoch,
-                s_enemies.size());
+            logs::warn("Shared actor messages were lost; the enemy roster may be incomplete: epoch={} roster={}",
+                s_scope.epoch, s_enemies.size());
         }
-        for (auto& event : a_changes.enemyEvents)
+        for (auto& event : a_changes.sharedActorEvents)
         {
-            Accept(std::move(event));
+            Accept(event);
         }
-        a_changes.enemyEvents.clear();
     }
 
     void Sync(RE::PlayerCharacter* a_player, bool a_inWorld, float a_delta)
@@ -1263,10 +1304,11 @@ namespace EnemyMirror
             {
                 SyncCopyHealth(id, enemy);
             }
+            enemy.hitSeconds = (std::max)(enemy.hitSeconds - FrameTime::Clamp(a_delta), 0.0F);
             const bool hadStandIn = enemy.copy.actor.has_value();
             enemy.copy.deathDeferred = enemy.killWaiting;
             enemy.copy.absorbsSoul = MayAbsorbSoul(enemy);
-            EnemyCopy::Sync(enemy.copy, enemy.info, s_leaderTime, a_delta);
+            SharedActorCopy::Sync(enemy.copy, enemy.info, s_leaderTime, a_delta);
             if (!hadStandIn && enemy.copy.actor)
             {
                 StartHandoff(id, enemy);
@@ -1333,16 +1375,28 @@ namespace EnemyMirror
         }
         for (const auto& [id, enemy] : s_enemies)
         {
-            const auto& actor = enemy.copy.actor;
-            if (!actor || !actor->ready || actor->dead || EnemyCopy::IsConcealed(enemy.copy))
+            if (!IsInPlay(enemy))
             {
                 continue;
             }
-            a_handles.push_back(actor->handle);
-            a_targets.push_back(HitCapture::Target{ .actorHandle = actor->handle.native_handle(),
+            const auto handle = enemy.copy.actor->handle;
+            a_handles.push_back(handle);
+            a_targets.push_back(HitCapture::Target{ .actorHandle = handle.native_handle(),
                 .level = enemy.info.level,
                 .damage = true,
-                .enemy = id });
+                .enemy = id,
+                .engaged = IsEngaged(enemy) });
+        }
+    }
+
+    void AppendEngaged(std::vector<RE::ActorHandle>& a_handles)
+    {
+        for (const auto& [id, enemy] : s_enemies)
+        {
+            if (IsEngaged(enemy))
+            {
+                a_handles.push_back(enemy.copy.actor->handle);
+            }
         }
     }
 
@@ -1351,15 +1405,21 @@ namespace EnemyMirror
         return s_paused;
     }
 
-    void OnHitSent(Multiplayer::EnemyID a_id)
+    void OnHitSent(Multiplayer::SharedActorID a_id, bool a_byPlayer)
     {
-        if (const auto enemy = s_enemies.find(a_id); enemy != s_enemies.end())
+        const auto enemy = s_enemies.find(a_id);
+        if (enemy == s_enemies.end())
         {
-            EnemyCopy::AcceptSentHit(enemy->second.copy);
+            return;
+        }
+        enemy->second.hitSeconds = kHitEngagedSeconds;
+        if (a_byPlayer)
+        {
+            SharedActorCopy::AcceptSentHit(enemy->second.copy);
         }
     }
 
-    std::optional<Attacker> FindAttacker(Multiplayer::EnemyID a_id)
+    std::optional<Attacker> FindAttacker(Multiplayer::SharedActorID a_id)
     {
         const auto enemy = s_enemies.find(a_id);
         if (enemy == s_enemies.end() || !enemy->second.copy.actor || !enemy->second.copy.actor->ready)

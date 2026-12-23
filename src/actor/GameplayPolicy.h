@@ -20,9 +20,9 @@ namespace GameplayPolicy
     // Main loop only. The queries below are safe from any thread.
     void Update();
 
-    // Whether a remote player's spells, or shouts and powers, cast natively. A party member's
-    // always do, and so do a shared enemy's stand-in's shouts; the [Gameplay] settings choose
-    // for everyone else.
+    // Whether a remote player's spells, or shouts and powers, cast natively. A party member's and
+    // its companions' always do, and so do a shared enemy's stand-in's shouts; the [Gameplay]
+    // settings choose for everyone else.
     [[nodiscard]] bool ShowsSpellEffects(bool a_partyMember);
     [[nodiscard]] bool ShowsSpellEffects(const RE::Actor* a_actor);
     [[nodiscard]] bool ShowsShoutEffects(const RE::Actor* a_actor);
@@ -38,8 +38,8 @@ namespace GameplayPolicy
     // A spell, staff, or scroll with a heal effect and no hostile or detrimental one.
     [[nodiscard]] bool IsHeal(const RE::MagicItem* a_item);
 
-    // A shout's word spell, not a power. A shared enemy's harms each member in the member's own
-    // world, where its stand-in shouts natively, so no hit from the leader's carries it. Stand-ins
+    // A shout's word spell, not a power. A shared enemy's harms each member and its companions in the
+    // member's own world, where its stand-in shouts natively, so no hit from the leader's carries it. Stand-ins
     // cast no powers of an enemy, whose harm stays in its hits.
     [[nodiscard]] bool IsShoutSpell(const RE::MagicItem* a_item);
 
@@ -58,7 +58,7 @@ namespace GameplayPolicy
     // member's always, whatever friendly fire says.
     [[nodiscard]] bool MayDamageObjects(const RE::Actor* a_actor);
     // Whether a source that may act on the local world may act on this target: a shared
-    // enemy's stand-in no actor but the local player, a heal only the local player and remote
+    // enemy's stand-in no actor but the local player and its companions, a heal only the local player and remote
     // actors, anything else all but a local actor that is not hostile to the player.
     [[nodiscard]] bool MayReach(Source a_source, const RE::Actor* a_caster, RE::TESObjectREFR* a_target);
     // Whether a native spell fire of a remote actor shows what the spell does.

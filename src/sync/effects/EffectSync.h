@@ -1,7 +1,7 @@
 #pragma once
 
 #include "protocol/EffectState.h"
-#include "protocol/EnemyState.h"
+#include "protocol/SharedActorState.h"
 #include "protocol/PeerSlot.h"
 #include "sync/SyncFrame.h"
 
@@ -59,9 +59,9 @@ namespace EffectSync
 
     void SyncEffects(RemoteState& a_remote, Multiplayer::PeerSlot a_playerID, RemoteActor& a_remoteActor, float a_delta);
 
-    // A shared enemy's effects are in force at once, without a hold.
-    void AcceptEnemyEffects(
-        RemoteState& a_remote, Multiplayer::EnemyID a_enemyID, const std::vector<Multiplayer::ActiveEffect>& a_effects);
-    void SyncEnemyEffects(
-        RemoteState& a_remote, Multiplayer::EnemyID a_enemyID, RemoteActor& a_remoteActor, float a_delta);
+    // A shared actor's effects are in force at once, without a hold.
+    void AcceptSharedActorEffects(
+        RemoteState& a_remote, Multiplayer::SharedActorID a_id, const std::vector<Multiplayer::ActiveEffect>& a_effects);
+    void SyncSharedActorEffects(
+        RemoteState& a_remote, Multiplayer::SharedActorID a_id, RemoteActor& a_remoteActor, float a_delta);
 }

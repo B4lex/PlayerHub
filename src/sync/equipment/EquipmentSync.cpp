@@ -1062,7 +1062,7 @@ namespace EquipmentSync
         PLUGIN_TIME_STAGE("Equipment");
         PROFILE_ALLOCATIONS("remote equipment");
         const float delta = FrameTime::Clamp(a_delta);
-        EnsureResolved(a_remote, a_playerID, a_remoteActor.partyMember);
+        EnsureResolved(a_remote, a_playerID, a_remoteActor.partyMember || a_remoteActor.companion);
         if (a_remote.handsMatch || a_remote.exhausted)
         {
             a_remote.handsUnsettledElapsed = 0.0F;
@@ -1377,7 +1377,7 @@ namespace EquipmentSync
         {
             return;
         }
-        EnsureResolved(a_remote, a_playerID, a_remoteActor.partyMember);
+        EnsureResolved(a_remote, a_playerID, a_remoteActor.partyMember || a_remoteActor.companion);
         auto actorPtr = a_remoteActor.handle.get();
         auto* actor = actorPtr.get();
         if (!actor || !a_remoteActor.ready || !actor->Is3DLoaded())

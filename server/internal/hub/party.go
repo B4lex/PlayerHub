@@ -291,7 +291,7 @@ func (h *Hub) removeSeat(p *party, session uint64, change pb.PartyChange) {
 	if m := h.members[seat.slot]; seat.slot != 0 && m != nil {
 		m.party = nil
 		h.closePartyInvitesFrom(m, p, pb.PartyInviteCloseReason_PARTY_INVITE_CLOSE_REASON_CANCELLED)
-		h.endEnemySharing(m)
+		h.endSharing(m)
 		h.sendParty(m, noParty(change, session))
 	}
 	if session == p.leader {
@@ -303,7 +303,7 @@ func (h *Hub) removeSeat(p *party, session uint64, change pb.PartyChange) {
 		return
 	}
 	h.broadcastParty(p, change, session)
-	h.updateEnemies(p)
+	h.updateRosters(p)
 }
 
 func (h *Hub) endParty(p *party, change pb.PartyChange, subject uint64) {
@@ -316,7 +316,7 @@ func (h *Hub) endParty(p *party, change pb.PartyChange, subject uint64) {
 		if m := h.members[s.slot]; s.slot != 0 && m != nil {
 			m.party = nil
 			h.closePartyInvitesFrom(m, p, pb.PartyInviteCloseReason_PARTY_INVITE_CLOSE_REASON_CANCELLED)
-			h.endEnemySharing(m)
+			h.endSharing(m)
 			h.sendParty(m, message)
 		}
 	}
@@ -370,9 +370,12 @@ func (h *Hub) disconnectParty(m *member, replaced bool) {
 	seat := p.seat(m.Session)
 	seat.slot = 0
 	// The connection is gone: its sharing ends untold, and the members it shared with are told.
-	m.enemyScope, m.enemyEpoch = enemyScope{}, 0
-	clear(m.enemies)
-	h.updateEnemies(p)
+	clear(m.scopes)
+	for kind := range m.rosters {
+		m.rosters[kind].epoch = 0
+		clear(m.rosters[kind].actors)
+	}
+	h.updateRosters(p)
 	if replaced {
 		return
 	}

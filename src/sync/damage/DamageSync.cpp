@@ -9,6 +9,8 @@
 #include "runtime/PluginTime.h"
 #include "runtime/Profiling.h"
 #include "sync/chat/ChatRoster.h"
+#include "sync/companions/CompanionMirror.h"
+#include "sync/companions/CompanionPublisher.h"
 #include "sync/enemies/EnemyMirror.h"
 #include "sync/enemies/EnemyPublisher.h"
 #include "sync/party/PartySync.h"
@@ -60,7 +62,8 @@ namespace DamageSync
 
         // The stand-ins of the connected members other than the local player, while it is in the
         // world, which take hits while friendly fire is on and heals always, and the leader's shared
-        // enemies' stand-ins. A leader sharing enemies lets them hit every member's stand-in.
+        // enemies' stand-ins. A leader sharing enemies lets them hit every member's stand-in and those of
+        // the members' companions.
         void UpdateTargets(Peers& a_peers, const Multiplayer::PartyState& a_party, bool a_inParty, bool a_friendlyFire)
         {
             s_nextTargets.clear();
@@ -93,10 +96,14 @@ namespace DamageSync
             {
                 EnemyMirror::AppendHitTargets(s_nextTargets, s_nextTargetHandles);
             }
+            if (sharing)
+            {
+                CompanionMirror::AppendHitTargets(s_nextTargets, s_nextTargetHandles);
+            }
             const auto same = [](const HitCapture::Target& a_left, const HitCapture::Target& a_right) {
                 return a_left.actorHandle == a_right.actorHandle && a_left.session == a_right.session
                     && a_left.level == a_right.level && a_left.damage == a_right.damage
-                    && a_left.enemy == a_right.enemy;
+                    && a_left.enemy == a_right.enemy && a_left.companion == a_right.companion;
             };
             if (!std::ranges::equal(s_nextTargets, s_targets, same) || sharing != s_sharingHittable)
             {
@@ -106,6 +113,13 @@ namespace DamageSync
                 PrecisionIsolation::SetHittable(s_nextTargetHandles);
                 logs::debug("Party hit targets: {} friendlyFire={} sharingEnemies={}", s_targets.size(),
                     a_friendlyFire, sharing);
+            }
+            // Changes with every enemy that enters or leaves combat.
+            else if (!std::ranges::equal(s_nextTargets, s_targets, {}, &HitCapture::Target::engaged,
+                         &HitCapture::Target::engaged))
+            {
+                s_targets = s_nextTargets;
+                HitCapture::SetTargets(s_targets);
             }
         }
 
@@ -217,7 +231,7 @@ namespace DamageSync
                 }
                 if (enemyTarget)
                 {
-                    EnemyMirror::OnHitSent(hit.targetEnemy);
+                    EnemyMirror::OnHitSent(hit.targetEnemy, hit.attackerCompanion == 0);
                 }
                 else
                 {
@@ -236,35 +250,52 @@ namespace DamageSync
             return a_received.received - oneWay - age;
         }
 
-        // A shared enemy's hit on the local player, from the leader's world.
+        // A shared enemy's hit on the local player or its companion, from the leader's world.
         void ApplyEnemyHit(RE::PlayerCharacter& a_player, const Multiplayer::Hit& a_hit,
             HitApplication::Clock::time_point a_hitTime, bool a_inParty)
         {
             const auto attacker = a_inParty ? EnemyMirror::FindAttacker(a_hit.attackerEnemy) : std::nullopt;
-            if (!attacker)
+            const auto companion
+                = a_hit.targetCompanion != 0 ? CompanionPublisher::FindCompanion(a_hit.targetCompanion) : std::nullopt;
+            if (!attacker || (a_hit.targetCompanion != 0 && !companion))
             {
-                logs::debug("Dropped enemy hit {}: attackerEnemy={:08X} inParty={} standIn=false", a_hit.sequence,
-                    a_hit.attackerEnemy, a_inParty);
+                logs::debug("Dropped enemy hit {}: attackerEnemy={:08X} targetCompanion={:08X} inParty={} standIn={} "
+                            "companion={}",
+                    a_hit.sequence, a_hit.attackerEnemy, a_hit.targetCompanion, a_inParty, attacker.has_value(),
+                    companion.has_value());
+                return;
+            }
+            if (companion)
+            {
+                HitApplication::ApplyToActor(*companion->actor, attacker->level, *attacker->standIn, a_hit);
                 return;
             }
             HitApplication::Apply(a_player, *attacker->standIn, a_hit, a_hitTime, attacker->level);
         }
 
-        // A member's hit on one of the local leader's shared enemies.
+        // A member's or its companion's hit on one of the local leader's shared enemies.
         void ApplyHitOnEnemy(
             Peers& a_peers, const Multiplayer::PartyState& a_party, const Multiplayer::Hit& a_hit, bool a_inParty)
         {
             const auto enemy = a_inParty ? EnemyPublisher::FindEnemy(a_hit.targetEnemy) : std::nullopt;
             const auto* member = a_party.FindMember(a_hit.session);
-            auto* standIn = member ? FindStandIn(a_peers, member->player.playerID) : nullptr;
+            // Kept through the hit, which may end it.
+            const auto companion
+                = member && a_hit.attackerCompanion != 0
+                ? CompanionMirror::FindStandIn(a_hit.session, a_hit.attackerCompanion)
+                : nullptr;
+            auto* standIn = a_hit.attackerCompanion != 0 ? companion.get()
+                : member                                 ? FindStandIn(a_peers, member->player.playerID)
+                                                         : nullptr;
             if (!enemy || !standIn)
             {
-                logs::debug("Dropped member hit {} on enemy {:08X} from {}: enemy={} standIn={}", a_hit.sequence,
-                    a_hit.targetEnemy, static_cast<unsigned long long>(a_hit.session), enemy.has_value(),
-                    standIn != nullptr);
+                logs::debug(
+                    "Dropped member hit {} on enemy {:08X} from {}: attackerCompanion={:08X} enemy={} standIn={}",
+                    a_hit.sequence, a_hit.targetEnemy, static_cast<unsigned long long>(a_hit.session),
+                    a_hit.attackerCompanion, enemy.has_value(), standIn != nullptr);
                 return;
             }
-            HitApplication::ApplyToEnemy(*enemy->actor, enemy->level, *standIn, a_hit);
+            HitApplication::ApplyToActor(*enemy->actor, enemy->level, *standIn, a_hit);
         }
 
         void ApplyReceived(Peers& a_peers, RE::PlayerCharacter& a_player, const Multiplayer::PartyState& a_party,

@@ -1076,7 +1076,7 @@ actor; and spawned hazards, which are placed once when their effect starts.
   native spell's or power's fire, its race's abilities, and its worn
   enchantments, logging `Dropped remote actor effect that effect sync
   presents`. A [shared enemy's](shared-enemies.md#stand-ins) stand-in takes
-  its enemy's effects from `EnemyInfo` the same way, whatever the setting
+  its enemy's effects from `SharedActorInfo` the same way, whatever the setting
   says, so the hook always drops them from its own sources. So an
   effect shows once and ends when the source's does, also when the receiver's
   copy of the spell lasts longer. The runtime spells pass the self allowlist
@@ -1213,8 +1213,9 @@ spawned hazard's own spells reach targets through new `AddTarget` calls with
 the remote actor or the hazard as their source, so the aura and the hazard
 around the caster show while their effects are dropped. The allowlist applies to every effect
 whose source is the remote actor itself, including its abilities and
-equipment enchantments, except a shared enemy's stand-in's abilities, whose
-scripted effects stay ([Shared enemies](shared-enemies.md#stand-ins)).
+equipment enchantments, except a [shared actor's](shared-actors.md#stand-in)
+stand-in's abilities, whose scripted effects stay
+([Shared enemies](shared-enemies.md#stand-ins)).
 
 `kActorScriptEffects` lets through the vanilla `kScript` effects a player can
 have that show and whose scripts act on the actor alone (in `Skyrim.esm`,
@@ -1295,12 +1296,14 @@ so the hooks read them on any thread and a change applies from the next pass.
   member's. Anything else it passes on the local player, objects, and remote
   actors, and on a local actor only while `Actor::IsHostileToActor` (ID 37537)
   holds for it against the local player and it is not an enemy the local
-  player shares as a party leader (`HitCapture::IsAttacker`), which the
+  player shares as a party leader (`HitCapture::IsSharedEnemy`), which the
   member's hit already damages ([Shared enemies](shared-enemies.md#hits)). That also holds for an actor whose
   combat group targets the player, so a neutral actor the player fights is
   reached until the fight ends. It is read at each application, not cached.
   Whatever the source, a shared enemy's stand-in reaches no actor but the
-  local player: the enemy's allies and the party's stand-ins take its shout in their own worlds.
+  local player and its [companions](companions.md#hits): the enemy's allies and the
+  party's stand-ins take its shout in their own worlds. A companion's stand-in
+  reaches nothing.
   `AddTarget` on anything but the caster, HitData processing, the actor hit
   ([Combat isolation](remote-actor.md#combat-isolation)), and the impact
   effects drop a world-reaching source's effect, hit, or impact on a target
@@ -1329,16 +1332,17 @@ so the hooks read them on any thread and a change applies from the next pass.
 - **Hidden effects.** The `[Gameplay]` show settings apply to remote players
   outside the local player's party; a party member's spells and shouts always
   show, whatever the settings and friendly fire, so in a party nothing is
-  hidden, and so do a shared enemy's stand-in's shouts
-  ([Shared enemies](shared-enemies.md#stand-ins)), which are not a player's. `SyncCoordinator::SyncPeer` marks each peer's actor every pass
-  (`ActorRegistry::SetPartyMember`, also kept on `RemoteActor::partyMember`
-  for its next registration), and `GameplayPolicy::ShowsSpellEffects` and
+  hidden, and so do a shared enemy's stand-in's shouts ([Shared
+  enemies](shared-enemies.md#stand-ins)), which are not a player's, and a
+  member's [companion's](companions.md) spells and shouts.
+  `SyncCoordinator::SyncPeer` marks each peer's actor every pass
+  (`ActorRegistry::SetPartyMember`, also kept on `RemoteActor::partyMember` for
+  its next registration), and `GameplayPolicy::ShowsSpellEffects` and
   `ShowsShoutEffects` take the actor or its membership. For anyone else,
-  `ShowSpellEffects` off makes every hand a stand-in
-  ([Spell look](#spell-look)), the spell fire hook suppresses a native
-  hand's fire until the hands are resolved again, and no
-  [active effect](#active-effects) is applied; `ShowShoutEffects` off
-  suppresses a shout's fire and casts no power
+  `ShowSpellEffects` off makes every hand a stand-in ([Spell
+  look](#spell-look)), the spell fire hook suppresses a native hand's fire until
+  the hands are resolved again, and no [active effect](#active-effects) is
+  applied; `ShowShoutEffects` off suppresses a shout's fire and casts no power
   ([Shout and power receiver](#shout-and-power-receiver)).
 
 Native casts still need every detour (`IsolatesNativeCasts`), whatever the
@@ -1655,11 +1659,12 @@ Native hands ([Spells](#spells)):
 - A remote actor's self effects with an archetype outside the allowlist
   ([Spell world isolation](#spell-world-isolation)) do not show at all, and
   scripts attached to an allowed self effect still run on the remote actor.
-- Non-goals: showing a peer's summons, reanimated thralls, or bound weapons.
-  Each would be a local actor or item with its own synchronization; a summon
-  or thrall cast here would be a local actor under the stand-in's command, not
-  the peer's creature, so none is created, also for a party member whose spells
-  reach the local world.
+- Non-goals: showing a peer's reanimated thralls or bound weapons, or the summons
+  of a player outside the party. Each would be a local actor or item with its own
+  synchronization; a summon or thrall cast here would be a local actor under the
+  stand-in's command, not the peer's creature, so none is created, also for a
+  party member whose spells reach the local world. A party member's summons show
+  as its [companions](companions.md).
 - A local enemy a party member's spells or shouts harm never turns hostile to
   the stand-in: [combat isolation](remote-actor.md#combat-isolation) keeps its
   hostility hooks whatever the reach.

@@ -3,7 +3,7 @@
 #include "actor/ActorRegistry.h"
 #include "actor/AnimationEvents.h"
 #include "actor/DragonEffects.h"
-#include "actor/EnemyGraphCapture.h"
+#include "actor/SharedActorGraphCapture.h"
 #include "actor/RemoteActor.h"
 #include "runtime/Profiling.h"
 #include "text/ASCIICase.h"
@@ -216,7 +216,7 @@ namespace AnimationFirewall
                     const bool accepted = PROFILE_HOOK_ORIGINAL(_original(a_holder, a_eventName));
                     if (!registration && accepted)
                     {
-                        EnemyGraphCapture::Observe(a_holder, a_eventName);
+                        SharedActorGraphCapture::Observe(a_holder, a_eventName);
                     }
                     if (firewallEnabled && (isSwimStartEvent || isSwimStopEvent))
                     {

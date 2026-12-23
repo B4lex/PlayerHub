@@ -9,9 +9,11 @@ which changes only each player's own inventory (`specs/trade.md`).
 
 Within a party this changes (`specs/party.md`): members' actions act natively in
 each other's worlds, such as their hits, spells, and the objects they break,
-and the leader can share the weather, the time, and its enemies. The goal is
-that each player's own game advances quests from what the members do in its
-world, so quest state is never sent over the network.
+and the leader can share the weather, the time, and its enemies. Members also
+see each other's summons and followers, which fight the leader's enemies
+(`specs/companions.md`). The goal is that each player's own game advances quests
+from what the members do in its world, so quest state is never sent over the
+network.
 
 Players should be able to use different modpacks. Treat vanilla animations,
 behaviors, and capabilities as the common baseline, and fall back to them when

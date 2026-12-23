@@ -39,6 +39,7 @@ const (
 	ReplaceEquipment
 	ReplaceEffects
 	ReplaceEnemyStates
+	ReplaceCompanionStates
 )
 
 type replaceKey struct {

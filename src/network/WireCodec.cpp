@@ -13,6 +13,7 @@
 #include <numeric>
 #include <span>
 #include <type_traits>
+#include <utility>
 
 namespace Network::Wire
 {
@@ -62,22 +63,23 @@ namespace Network::Wire
             == static_cast<std::uint32_t>(playerhub_v1_CheckpointFlag_CHECKPOINT_FLAG_SHOUT_FAILED));
         static_assert(CheckpointFlags::kFlyingMount
             == static_cast<std::uint32_t>(playerhub_v1_CheckpointFlag_CHECKPOINT_FLAG_FLYING_MOUNT));
-        static_assert(Multiplayer::EnemyFlags::kSneaking
-            == static_cast<std::uint32_t>(playerhub_v1_EnemyFlag_ENEMY_FLAG_SNEAKING));
-        static_assert(Multiplayer::EnemyFlags::kCastingLeft
-            == static_cast<std::uint32_t>(playerhub_v1_EnemyFlag_ENEMY_FLAG_CASTING_LEFT));
-        static_assert(Multiplayer::EnemyFlags::kCastReleasedRight
-            == static_cast<std::uint32_t>(playerhub_v1_EnemyFlag_ENEMY_FLAG_CAST_RELEASED_RIGHT));
-        static_assert(Multiplayer::EnemyFlags::kDualCasting
-            == static_cast<std::uint32_t>(playerhub_v1_EnemyFlag_ENEMY_FLAG_DUAL_CASTING));
-        static_assert(Multiplayer::EnemyFlags::kShouting
-            == static_cast<std::uint32_t>(playerhub_v1_EnemyFlag_ENEMY_FLAG_SHOUTING));
-        static_assert(Multiplayer::EnemyFlags::kShoutTwoWords
-            == static_cast<std::uint32_t>(playerhub_v1_EnemyFlag_ENEMY_FLAG_SHOUT_TWO_WORDS));
-        static_assert(Multiplayer::EnemyFlags::kShoutFailed
-            == static_cast<std::uint32_t>(playerhub_v1_EnemyFlag_ENEMY_FLAG_SHOUT_FAILED));
-        static_assert(Multiplayer::EnemyFlags::kGhost
-            == static_cast<std::uint32_t>(playerhub_v1_EnemyFlag_ENEMY_FLAG_GHOST));
+        static_assert(std::to_underlying(Multiplayer::kLastRosterKind) == playerhub_v1_RosterKind_ROSTER_KIND_COMPANIONS);
+        static_assert(Multiplayer::SharedActorFlags::kSneaking
+            == static_cast<std::uint32_t>(playerhub_v1_SharedActorFlag_SHARED_ACTOR_FLAG_SNEAKING));
+        static_assert(Multiplayer::SharedActorFlags::kCastingLeft
+            == static_cast<std::uint32_t>(playerhub_v1_SharedActorFlag_SHARED_ACTOR_FLAG_CASTING_LEFT));
+        static_assert(Multiplayer::SharedActorFlags::kCastReleasedRight
+            == static_cast<std::uint32_t>(playerhub_v1_SharedActorFlag_SHARED_ACTOR_FLAG_CAST_RELEASED_RIGHT));
+        static_assert(Multiplayer::SharedActorFlags::kDualCasting
+            == static_cast<std::uint32_t>(playerhub_v1_SharedActorFlag_SHARED_ACTOR_FLAG_DUAL_CASTING));
+        static_assert(Multiplayer::SharedActorFlags::kShouting
+            == static_cast<std::uint32_t>(playerhub_v1_SharedActorFlag_SHARED_ACTOR_FLAG_SHOUTING));
+        static_assert(Multiplayer::SharedActorFlags::kShoutTwoWords
+            == static_cast<std::uint32_t>(playerhub_v1_SharedActorFlag_SHARED_ACTOR_FLAG_SHOUT_TWO_WORDS));
+        static_assert(Multiplayer::SharedActorFlags::kShoutFailed
+            == static_cast<std::uint32_t>(playerhub_v1_SharedActorFlag_SHARED_ACTOR_FLAG_SHOUT_FAILED));
+        static_assert(Multiplayer::SharedActorFlags::kGhost
+            == static_cast<std::uint32_t>(playerhub_v1_SharedActorFlag_SHARED_ACTOR_FLAG_GHOST));
         static_assert(static_cast<int>(Multiplayer::kMaximumFlyState) == playerhub_v1_FlyState_FLY_STATE_ACTION);
         static_assert(static_cast<int>(Multiplayer::FlyState::kHovering) == playerhub_v1_FlyState_FLY_STATE_HOVERING);
         static_assert(static_cast<int>(Multiplayer::kMaximumWingState) == playerhub_v1_WingState_WING_STATE_FEATHERING);
@@ -107,7 +109,7 @@ namespace Network::Wire
         static_assert(Multiplayer::PlayerEffects::kMaximumEffects
             == sizeof(playerhub_v1_Effects::effects) / sizeof(playerhub_v1_ActiveEffect));
         static_assert(Multiplayer::PlayerEffects::kMaximumEffects
-            == sizeof(playerhub_v1_EnemyInfo::effects) / sizeof(playerhub_v1_ActiveEffect));
+            == sizeof(playerhub_v1_SharedActorInfo::effects) / sizeof(playerhub_v1_ActiveEffect));
 
         // The generated ClientMessage union is large, so the envelope is written by hand.
         std::string EncodeClientMessage(pb_size_t a_tag, const pb_msgdesc_t* a_fields, const void* a_value)
@@ -875,55 +877,61 @@ namespace Network::Wire
             return Multiplayer::PartyEvent{ std::move(result) };
         }
 
-        std::expected<ServerMessage, std::string> ReadEnemyInfo(const playerhub_v1_EnemyInfo& a_info)
+        constexpr bool IsKnownRosterKind(playerhub_v1_RosterKind a_kind)
         {
-            Multiplayer::EnemyInfo result{ .epoch = a_info.epoch,
+            return static_cast<std::uint32_t>(a_kind) <= std::to_underlying(Multiplayer::kLastRosterKind);
+        }
+
+        std::expected<ServerMessage, std::string> ReadSharedActorInfo(const playerhub_v1_SharedActorInfo& a_info)
+        {
+            Multiplayer::SharedActorInfo result{ .epoch = a_info.epoch,
                 .id = a_info.id,
                 .female = a_info.female,
                 .level = static_cast<std::uint16_t>((std::min)(a_info.level, 0xFFFFU)),
                 .scale = a_info.scale,
                 .flies = a_info.flies,
-                .dragonScript = a_info.dragon_script };
+                .dragonScript = a_info.dragon_script,
+                .summoned = a_info.summoned };
             if (!a_info.has_base || !a_info.has_race || !a_info.has_equipment
                 || !ReadOptionalFormReference(a_info.has_reference, a_info.reference, result.reference)
                 || !ReadFormReference(a_info.base, result.base) || !ReadFormReference(a_info.race, result.race)
                 || !ReadActiveEffects(a_info.effects, a_info.effects_count, result.effects)
                 || !ReadOptionalFormReference(a_info.has_furniture, a_info.furniture, result.furniture))
             {
-                return std::unexpected("enemy info");
+                return std::unexpected("shared actor info");
             }
             if (const char* field = ReadEquipment(a_info.equipment, result.equipment))
             {
-                return std::unexpected(std::string{ "enemy info equipment " } + field);
+                return std::unexpected(std::string{ "shared actor info equipment " } + field);
             }
-            if (a_info.level > 0xFFFF || !Multiplayer::IsValidEnemyInfo(result))
+            if (a_info.level > 0xFFFF || !Multiplayer::IsValidSharedActorInfo(result))
             {
-                return std::unexpected("enemy info");
+                return std::unexpected("shared actor info");
             }
-            return Multiplayer::EnemyEvent{ std::move(result) };
+            return Multiplayer::SharedActorEvent{ std::move(result) };
         }
 
-        std::expected<ServerMessage, std::string> ReadEnemyStates(const playerhub_v1_EnemyStates& a_states)
+        std::expected<ServerMessage, std::string> ReadSharedActorStates(const playerhub_v1_SharedActorStates& a_states)
         {
             if (a_states.epoch == 0 || a_states.time >= kSampleTimeModulus)
             {
-                return std::unexpected("enemy states");
+                return std::unexpected("shared actor states");
             }
-            Multiplayer::EnemyStates result{ .epoch = a_states.epoch,
+            Multiplayer::SharedActorStates result{ .epoch = a_states.epoch,
                 .sampleTime = a_states.time,
                 .paused = a_states.paused };
-            result.enemies.reserve(a_states.enemies_count);
-            for (pb_size_t i = 0; i < a_states.enemies_count; ++i)
+            result.actors.reserve(a_states.actors_count);
+            for (pb_size_t i = 0; i < a_states.actors_count; ++i)
             {
-                const auto& state = a_states.enemies[i];
-                const bool shouting = (state.flags & Multiplayer::EnemyFlags::kShouting) != 0;
-                if (state.heading >= kHeadingSteps || state.health > Multiplayer::kMaximumEnemyHealth
-                    || !Multiplayer::EnemyFlags::IsValid(state.flags) || state.has_shout != shouting
+                const auto& state = a_states.actors[i];
+                const bool shouting = (state.flags & Multiplayer::SharedActorFlags::kShouting) != 0;
+                if (state.heading >= kHeadingSteps || state.health > Multiplayer::kMaximumSharedActorHealth
+                    || !Multiplayer::SharedActorFlags::IsValid(state.flags) || state.has_shout != shouting
                     || !Detail::IsValidQuantizedPitch(state.pitch))
                 {
-                    return std::unexpected("enemy state");
+                    return std::unexpected("shared actor state");
                 }
-                auto& enemy = result.enemies.emplace_back(Multiplayer::EnemyState{ .id = state.id,
+                auto& actor = result.actors.emplace_back(Multiplayer::SharedActorState{ .id = state.id,
                     .x = DequantizePosition(state.x),
                     .y = DequantizePosition(state.y),
                     .z = DequantizePosition(state.z),
@@ -931,21 +939,27 @@ namespace Network::Wire
                     .health = static_cast<std::uint16_t>(state.health),
                     .flags = state.flags,
                     .pitch = static_cast<float>(state.pitch) / kPitchScale });
-                if (!ReadOptionalFormReference(state.has_shout, state.shout, enemy.shout))
+                if (!ReadOptionalFormReference(state.has_shout, state.shout, actor.shout))
                 {
-                    return std::unexpected("enemy state shout");
+                    return std::unexpected("shared actor state shout");
                 }
             }
-            if (!Multiplayer::HasUniqueEnemies(result.enemies))
+            if (!Multiplayer::HasUniqueActors(result.actors))
             {
-                return std::unexpected("enemy states repeated enemy");
+                return std::unexpected("shared actor states repeated actor");
             }
-            return Multiplayer::EnemyEvent{ std::move(result) };
+            return Multiplayer::SharedActorEvent{ std::move(result) };
         }
 
-        // A hit names at most one enemy, and a hit on or by one is not a heal.
-        bool IsValidEnemyHit(const playerhub_v1_Hit& a_hit)
+        // A hit names at most one enemy, a companion only as the other side of one, and a hit on or by
+        // an enemy is not a heal.
+        bool AreValidHitParties(const playerhub_v1_Hit& a_hit)
         {
+            if ((a_hit.target_companion_id != 0 && a_hit.attacker_enemy_id == 0)
+                || (a_hit.attacker_companion_id != 0 && a_hit.target_enemy_id == 0))
+            {
+                return false;
+            }
             if (a_hit.target_enemy_id == 0 && a_hit.attacker_enemy_id == 0)
             {
                 return true;
@@ -958,7 +972,7 @@ namespace Network::Wire
         std::expected<ServerMessage, std::string> ReadHit(const playerhub_v1_Hit& a_hit)
         {
             const auto maximumShare = Multiplayer::QuantizeHitShare(Multiplayer::kMaximumHitShare);
-            if (a_hit.sequence == 0 || a_hit.session_id == 0 || !IsValidEnemyHit(a_hit)
+            if (a_hit.sequence == 0 || a_hit.session_id == 0 || !AreValidHitParties(a_hit)
                 || a_hit.kind < playerhub_v1_HitKind_HIT_KIND_MELEE
                 || a_hit.kind > playerhub_v1_HitKind_HIT_KIND_HEAL
                 || (a_hit.flags & ~Multiplayer::HitFlags::kKnown) != 0 || a_hit.physical > maximumShare
@@ -971,6 +985,8 @@ namespace Network::Wire
                 .session = a_hit.session_id,
                 .targetEnemy = a_hit.target_enemy_id,
                 .attackerEnemy = a_hit.attacker_enemy_id,
+                .targetCompanion = a_hit.target_companion_id,
+                .attackerCompanion = a_hit.attacker_companion_id,
                 .kind = static_cast<Multiplayer::HitKind>(a_hit.kind),
                 .flags = a_hit.flags,
                 .physical = Multiplayer::DequantizeHitShare(a_hit.physical),
@@ -1953,6 +1969,8 @@ namespace Network::Wire
         hit.session_id = a_hit.session;
         hit.target_enemy_id = a_hit.targetEnemy;
         hit.attacker_enemy_id = a_hit.attackerEnemy;
+        hit.target_companion_id = a_hit.targetCompanion;
+        hit.attacker_companion_id = a_hit.attackerCompanion;
         hit.kind = static_cast<playerhub_v1_HitKind>(a_hit.kind);
         hit.flags = a_hit.flags & Multiplayer::HitFlags::kKnown;
         hit.physical = Multiplayer::QuantizeHitShare(a_hit.physical);
@@ -1989,15 +2007,15 @@ namespace Network::Wire
         return EncodeClientMessage(playerhub_v1_ClientMessage_hit_tag, playerhub_v1_Hit_fields, &hit);
     }
 
-    std::string EncodeEnemyInfo(const Multiplayer::EnemyInfo& a_info)
+    std::string EncodeSharedActorInfo(const Multiplayer::SharedActorInfo& a_info)
     {
-        if (!Multiplayer::IsValidEnemyInfo(a_info))
+        if (!Multiplayer::IsValidSharedActorInfo(a_info))
         {
             return {};
         }
         // About 31 KB with its equipment and effects; kept off the stack.
-        auto info = std::make_unique<playerhub_v1_EnemyInfo>();
-        *info = playerhub_v1_EnemyInfo_init_zero;
+        auto info = std::make_unique<playerhub_v1_SharedActorInfo>();
+        *info = playerhub_v1_SharedActorInfo_init_zero;
         info->epoch = a_info.epoch;
         info->id = a_info.id;
         info->female = a_info.female;
@@ -2005,6 +2023,7 @@ namespace Network::Wire
         info->scale = a_info.scale;
         info->flies = a_info.flies;
         info->dragon_script = a_info.dragonScript;
+        info->summoned = a_info.summoned;
         info->has_base = true;
         info->has_race = true;
         info->has_equipment = true;
@@ -2016,89 +2035,91 @@ namespace Network::Wire
         {
             return {};
         }
-        return EncodeClientMessage(playerhub_v1_ClientMessage_enemy_info_tag, playerhub_v1_EnemyInfo_fields, info.get());
+        return EncodeClientMessage(
+            playerhub_v1_ClientMessage_shared_actor_info_tag, playerhub_v1_SharedActorInfo_fields, info.get());
     }
 
-    std::string EncodeEnemyRemove(const Multiplayer::EnemyRemove& a_remove)
+    std::string EncodeSharedActorRemove(const Multiplayer::SharedActorRemove& a_remove)
     {
         if (a_remove.epoch == 0 || a_remove.id == 0)
         {
             return {};
         }
-        playerhub_v1_EnemyRemove remove{ a_remove.epoch, a_remove.id };
-        return EncodeClientMessage(playerhub_v1_ClientMessage_enemy_remove_tag, playerhub_v1_EnemyRemove_fields, &remove);
+        playerhub_v1_SharedActorRemove remove{ a_remove.epoch, a_remove.id };
+        return EncodeClientMessage(
+            playerhub_v1_ClientMessage_shared_actor_remove_tag, playerhub_v1_SharedActorRemove_fields, &remove);
     }
 
-    std::string EncodeEnemyStates(const Multiplayer::EnemyStates& a_states)
+    std::string EncodeSharedActorStates(const Multiplayer::SharedActorStates& a_states)
     {
-        if (a_states.epoch == 0 || a_states.enemies.size() > Multiplayer::kMaximumEnemies
-            || !Multiplayer::HasUniqueEnemies(a_states.enemies))
+        if (a_states.epoch == 0 || a_states.actors.size() > Multiplayer::kMaximumSharedActors
+            || !Multiplayer::HasUniqueActors(a_states.actors))
         {
             return {};
         }
-        auto states = std::make_unique<playerhub_v1_EnemyStates>();
-        *states = playerhub_v1_EnemyStates_init_zero;
+        auto states = std::make_unique<playerhub_v1_SharedActorStates>();
+        *states = playerhub_v1_SharedActorStates_init_zero;
         states->epoch = a_states.epoch;
         states->time = a_states.sampleTime % kSampleTimeModulus;
         states->paused = a_states.paused;
-        states->enemies_count = static_cast<pb_size_t>(a_states.enemies.size());
-        for (std::size_t i = 0; i < a_states.enemies.size(); ++i)
+        states->actors_count = static_cast<pb_size_t>(a_states.actors.size());
+        for (std::size_t i = 0; i < a_states.actors.size(); ++i)
         {
-            const auto& state = a_states.enemies[i];
-            states->enemies[i] = playerhub_v1_EnemyState{ .id = state.id,
+            const auto& state = a_states.actors[i];
+            states->actors[i] = playerhub_v1_SharedActorState{ .id = state.id,
                 .x = QuantizePosition(state.x),
                 .y = QuantizePosition(state.y),
                 .z = QuantizePosition(state.z),
                 .heading = QuantizeHeading(state.heading),
-                .health = (std::min)(state.health, Multiplayer::kMaximumEnemyHealth),
-                .flags = state.flags & Multiplayer::EnemyFlags::kKnown,
+                .health = (std::min)(state.health, Multiplayer::kMaximumSharedActorHealth),
+                .flags = state.flags & Multiplayer::SharedActorFlags::kKnown,
                 .pitch = Detail::QuantizePitch(state.pitch) };
-            if (!WriteOptionalFormReference(state.shout, states->enemies[i].has_shout, states->enemies[i].shout))
+            if (!WriteOptionalFormReference(state.shout, states->actors[i].has_shout, states->actors[i].shout))
             {
                 return {};
             }
         }
         return EncodeClientMessage(
-            playerhub_v1_ClientMessage_enemy_states_tag, playerhub_v1_EnemyStates_fields, states.get());
+            playerhub_v1_ClientMessage_shared_actor_states_tag, playerhub_v1_SharedActorStates_fields, states.get());
     }
 
-    std::string EncodeEnemyActions(const Multiplayer::EnemyActions& a_actions)
+    std::string EncodeSharedActorActions(const Multiplayer::SharedActorActions& a_actions)
     {
-        if (a_actions.epoch == 0 || a_actions.enemies.empty()
-            || a_actions.enemies.size() > Multiplayer::kMaximumEnemies)
+        if (a_actions.epoch == 0 || a_actions.actors.empty()
+            || a_actions.actors.size() > Multiplayer::kMaximumSharedActors)
         {
             return {};
         }
-        for (std::size_t i = 0; i < a_actions.enemies.size(); ++i)
+        for (std::size_t i = 0; i < a_actions.actors.size(); ++i)
         {
-            const auto& enemy = a_actions.enemies[i];
-            if (enemy.id == 0 || enemy.events.empty() || enemy.events.size() > Multiplayer::kMaximumEnemyGraphEvents
-                || !std::ranges::all_of(enemy.events, Multiplayer::IsValidEnemyGraphEvent)
-                || std::ranges::any_of(a_actions.enemies.begin(), a_actions.enemies.begin() + i,
-                    [&](const Multiplayer::EnemyGraphEvents& a_other) { return a_other.id == enemy.id; }))
+            const auto& actor = a_actions.actors[i];
+            if (actor.id == 0 || actor.events.empty() || actor.events.size() > Multiplayer::kMaximumSharedActorGraphEvents
+                || !std::ranges::all_of(actor.events, Multiplayer::IsValidSharedActorGraphEvent)
+                || std::ranges::any_of(a_actions.actors.begin(), a_actions.actors.begin() + i,
+                    [&](const Multiplayer::SharedActorGraphEvents& a_other) { return a_other.id == actor.id; }))
             {
                 return {};
             }
         }
-        playerhub_v1_EnemyActions actions = playerhub_v1_EnemyActions_init_zero;
+        playerhub_v1_SharedActorActions actions = playerhub_v1_SharedActorActions_init_zero;
         actions.epoch = a_actions.epoch;
         actions.time = a_actions.sampleTime % kSampleTimeModulus;
-        actions.enemies.arg = const_cast<std::vector<Multiplayer::EnemyGraphEvents>*>(&a_actions.enemies);
-        actions.enemies.funcs.encode = [](pb_ostream_t* a_stream, const pb_field_t* a_field, void* const* a_arg) {
-            playerhub_v1_EnemyGraphEvents written = playerhub_v1_EnemyGraphEvents_init_zero;
-            for (const auto& enemy : *static_cast<const std::vector<Multiplayer::EnemyGraphEvents>*>(*a_arg))
+        actions.actors.arg = const_cast<std::vector<Multiplayer::SharedActorGraphEvents>*>(&a_actions.actors);
+        actions.actors.funcs.encode = [](pb_ostream_t* a_stream, const pb_field_t* a_field, void* const* a_arg) {
+            playerhub_v1_SharedActorGraphEvents written = playerhub_v1_SharedActorGraphEvents_init_zero;
+            for (const auto& actor : *static_cast<const std::vector<Multiplayer::SharedActorGraphEvents>*>(*a_arg))
             {
-                written.id = enemy.id;
-                written.events_count = static_cast<pb_size_t>(enemy.events.size());
-                for (std::size_t i = 0; i < enemy.events.size(); ++i)
+                written.id = actor.id;
+                written.events_count = static_cast<pb_size_t>(actor.events.size());
+                for (std::size_t i = 0; i < actor.events.size(); ++i)
                 {
-                    if (!CopyString(written.events[i], enemy.events[i]))
+                    if (!CopyString(written.events[i], actor.events[i]))
                     {
                         return false;
                     }
                 }
                 if (!pb_encode_tag_for_field(a_stream, a_field)
-                    || !pb_encode_submessage(a_stream, playerhub_v1_EnemyGraphEvents_fields, &written))
+                    || !pb_encode_submessage(a_stream, playerhub_v1_SharedActorGraphEvents_fields, &written))
                 {
                     return false;
                 }
@@ -2106,7 +2127,7 @@ namespace Network::Wire
             return true;
         };
         return EncodeClientMessage(
-            playerhub_v1_ClientMessage_enemy_actions_tag, playerhub_v1_EnemyActions_fields, &actions);
+            playerhub_v1_ClientMessage_shared_actor_actions_tag, playerhub_v1_SharedActorActions_fields, &actions);
     }
 
     std::string EncodeObjectDestruction(const Multiplayer::ObjectDestruction& a_destruction)
@@ -2256,9 +2277,9 @@ namespace Network::Wire
         bool bodyMorphsOverflow{ false };
         std::vector<Multiplayer::AppearanceFaceSlider> faceSliders;
         bool faceSlidersOverflow{ false };
-        std::vector<Multiplayer::EnemyGraphEvents> enemyGraphEvents;
-        // An EnemyActions entry past kMaximumEnemies or with an invalid event.
-        bool enemyGraphEventsInvalid{ false };
+        std::vector<Multiplayer::SharedActorGraphEvents> actorGraphEvents;
+        // An SharedActorActions entry past kMaximumSharedActors or with an invalid event.
+        bool actorGraphEventsInvalid{ false };
 
         Buffer()
         {
@@ -2273,8 +2294,8 @@ namespace Network::Wire
             bodyMorphsOverflow = false;
             faceSliders.clear();
             faceSlidersOverflow = false;
-            enemyGraphEvents.clear();
-            enemyGraphEventsInvalid = false;
+            actorGraphEvents.clear();
+            actorGraphEventsInvalid = false;
         }
 
         [[nodiscard]] AppearanceCallbackFields GetCallbackFields() const
@@ -2328,27 +2349,27 @@ namespace Network::Wire
             return buffer->hasDefaultFace;
         }
 
-        static bool DecodeEnemyGraphEvents(pb_istream_t* a_stream, const pb_field_t*, void** a_arg)
+        static bool DecodeSharedActorGraphEvents(pb_istream_t* a_stream, const pb_field_t*, void** a_arg)
         {
             auto* buffer = static_cast<Buffer*>(*a_arg);
-            playerhub_v1_EnemyGraphEvents entry = playerhub_v1_EnemyGraphEvents_init_zero;
-            if (!pb_decode(a_stream, playerhub_v1_EnemyGraphEvents_fields, &entry))
+            playerhub_v1_SharedActorGraphEvents entry = playerhub_v1_SharedActorGraphEvents_init_zero;
+            if (!pb_decode(a_stream, playerhub_v1_SharedActorGraphEvents_fields, &entry))
             {
                 return false;
             }
-            if (buffer->enemyGraphEvents.size() >= Multiplayer::kMaximumEnemies || entry.id == 0
+            if (buffer->actorGraphEvents.size() >= Multiplayer::kMaximumSharedActors || entry.id == 0
                 || entry.events_count == 0)
             {
-                buffer->enemyGraphEventsInvalid = true;
+                buffer->actorGraphEventsInvalid = true;
                 return true;
             }
-            auto& result = buffer->enemyGraphEvents.emplace_back(Multiplayer::EnemyGraphEvents{ .id = entry.id });
+            auto& result = buffer->actorGraphEvents.emplace_back(Multiplayer::SharedActorGraphEvents{ .id = entry.id });
             for (pb_size_t i = 0; i < entry.events_count; ++i)
             {
                 const std::string_view event{ entry.events[i] };
-                if (!Multiplayer::IsValidEnemyGraphEvent(event))
+                if (!Multiplayer::IsValidSharedActorGraphEvent(event))
                 {
-                    buffer->enemyGraphEventsInvalid = true;
+                    buffer->actorGraphEventsInvalid = true;
                     return true;
                 }
                 result.events.emplace_back(event);
@@ -2369,11 +2390,11 @@ namespace Network::Wire
             {
                 appearance = &static_cast<playerhub_v1_PeerAppearance*>(a_field->pData)->appearance;
             }
-            if (a_field->tag == playerhub_v1_ServerMessage_enemy_actions_tag)
+            if (a_field->tag == playerhub_v1_ServerMessage_shared_actor_actions_tag)
             {
-                auto* actions = static_cast<playerhub_v1_EnemyActions*>(a_field->pData);
-                actions->enemies.funcs.decode = DecodeEnemyGraphEvents;
-                actions->enemies.arg = *a_arg;
+                auto* actions = static_cast<playerhub_v1_SharedActorActions*>(a_field->pData);
+                actions->actors.funcs.decode = DecodeSharedActorGraphEvents;
+                actions->actors.arg = *a_arg;
             }
             if (appearance)
             {
@@ -2872,51 +2893,62 @@ namespace Network::Wire
                 result.health = static_cast<std::uint16_t>(destruction.health);
                 return result;
             }
-            case playerhub_v1_ServerMessage_enemy_audience_tag:
-                return Multiplayer::EnemyEvent{ Multiplayer::EnemyAudience{ .epoch = message.message.enemy_audience.epoch } };
-            case playerhub_v1_ServerMessage_enemy_scope_tag:
+            case playerhub_v1_ServerMessage_shared_actor_audience_tag:
             {
-                const auto& scope = message.message.enemy_scope;
-                if ((scope.leader == 0) != (scope.epoch == 0))
+                const auto& audience = message.message.shared_actor_audience;
+                if (!IsKnownRosterKind(audience.kind))
                 {
-                    return std::unexpected("enemy scope");
+                    return std::unexpected("shared actor audience");
                 }
-                return Multiplayer::EnemyEvent{ Multiplayer::EnemyScope{ .leader = scope.leader, .epoch = scope.epoch } };
+                return Multiplayer::SharedActorEvent{ Multiplayer::SharedActorAudience{
+                    .epoch = audience.epoch, .kind = static_cast<Multiplayer::RosterKind>(audience.kind) } };
             }
-            case playerhub_v1_ServerMessage_enemy_info_tag:
-                return ReadEnemyInfo(message.message.enemy_info);
-            case playerhub_v1_ServerMessage_enemy_remove_tag:
+            case playerhub_v1_ServerMessage_shared_actor_scope_tag:
             {
-                const auto& remove = message.message.enemy_remove;
+                const auto& scope = message.message.shared_actor_scope;
+                if (scope.owner == 0 || !IsKnownRosterKind(scope.kind))
+                {
+                    return std::unexpected("shared actor scope");
+                }
+                return Multiplayer::SharedActorEvent{ Multiplayer::SharedActorScope{ .owner = scope.owner,
+                    .epoch = scope.epoch,
+                    .kind = static_cast<Multiplayer::RosterKind>(scope.kind) } };
+            }
+            case playerhub_v1_ServerMessage_shared_actor_info_tag:
+                return ReadSharedActorInfo(message.message.shared_actor_info);
+            case playerhub_v1_ServerMessage_shared_actor_remove_tag:
+            {
+                const auto& remove = message.message.shared_actor_remove;
                 if (remove.epoch == 0 || remove.id == 0)
                 {
-                    return std::unexpected("enemy remove");
+                    return std::unexpected("shared actor remove");
                 }
-                return Multiplayer::EnemyEvent{ Multiplayer::EnemyRemove{ .epoch = remove.epoch, .id = remove.id } };
+                return Multiplayer::SharedActorEvent{ Multiplayer::SharedActorRemove{
+                    .epoch = remove.epoch, .id = remove.id } };
             }
-            case playerhub_v1_ServerMessage_enemy_states_tag:
-                return ReadEnemyStates(message.message.enemy_states);
-            case playerhub_v1_ServerMessage_enemy_actions_tag:
+            case playerhub_v1_ServerMessage_shared_actor_states_tag:
+                return ReadSharedActorStates(message.message.shared_actor_states);
+            case playerhub_v1_ServerMessage_shared_actor_actions_tag:
             {
-                const auto& actions = message.message.enemy_actions;
-                auto& enemies = buffer->enemyGraphEvents;
-                if (actions.epoch == 0 || actions.time >= kSampleTimeModulus || enemies.empty()
-                    || buffer->enemyGraphEventsInvalid)
+                const auto& actions = message.message.shared_actor_actions;
+                auto& actors = buffer->actorGraphEvents;
+                if (actions.epoch == 0 || actions.time >= kSampleTimeModulus || actors.empty()
+                    || buffer->actorGraphEventsInvalid)
                 {
-                    return std::unexpected("enemy actions");
+                    return std::unexpected("shared actor actions");
                 }
-                for (std::size_t i = 0; i < enemies.size(); ++i)
+                for (std::size_t i = 0; i < actors.size(); ++i)
                 {
                     for (std::size_t j = 0; j < i; ++j)
                     {
-                        if (enemies[j].id == enemies[i].id)
+                        if (actors[j].id == actors[i].id)
                         {
-                            return std::unexpected("enemy actions repeated enemy");
+                            return std::unexpected("shared actor actions repeated actor");
                         }
                     }
                 }
-                return Multiplayer::EnemyEvent{ Multiplayer::EnemyActions{
-                    .epoch = actions.epoch, .sampleTime = actions.time, .enemies = std::move(enemies) } };
+                return Multiplayer::SharedActorEvent{ Multiplayer::SharedActorActions{
+                    .epoch = actions.epoch, .sampleTime = actions.time, .actors = std::move(actors) } };
             }
             default:
                 return std::unexpected("unknown message");

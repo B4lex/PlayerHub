@@ -1,4 +1,5 @@
 #include "actor/ActorFurniture.h"
+#include "actor/ActorFlight.h"
 #include "actor/ActorMovement.h"
 #include "actor/ActorRegistry.h"
 #include "actor/AnimationFirewall.h"
@@ -628,6 +629,13 @@ namespace ActorFurniture
             || GetActorSitSleepState(a_actor) != RE::SIT_SLEEP_STATE::kNormal;
     }
 
+    bool IsInLocalFurniture(RE::Actor& a_actor)
+    {
+        return ActorFlight::IsFlyingRace(a_actor)
+            ? OccupiesLocalFurniture(a_actor)
+            : GetActorSitSleepState(a_actor) != RE::SIT_SLEEP_STATE::kNormal;
+    }
+
     bool LeaveLocalFurniture(RE::Actor& a_actor)
     {
         if (!GameThread::Require("LeaveLocalFurniture"))
@@ -1221,8 +1229,9 @@ namespace ActorFurniture
         }
         SetFurnitureAnimationOwnership(a_remote, true);
         a_remote.furniture.furnitureRetryRemaining = kFurnitureRetryIntervalSeconds;
-        // An enemy stand-in resumes on the marker its enemy uses, whose entry idles may all be instant.
-        const auto quickMarker = a_remote.enemy && resuming ? nearestMarker.marker : -1;
+        // A shared actor's stand-in resumes on the marker its source uses, whose entry idles may all be
+        // instant.
+        const auto quickMarker = a_remote.IsSharedActor() && resuming ? nearestMarker.marker : -1;
         if (!StartNativeFurnitureEntry(a_remote, a_actor, *furniture, markerDistance, quickMarker))
         {
             // Do not freeze translation or leave the graph open to local events.

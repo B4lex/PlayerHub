@@ -1,24 +1,17 @@
 #pragma once
 
 #include "network/ServerClient.h"
-#include "protocol/EnemyState.h"
+#include "protocol/SharedActorState.h"
+#include "sync/sharedactors/SharedActorPublisher.h"
 
 #include <RE/Skyrim.h>
 
-#include <cstdint>
 #include <optional>
 
-// A party leader's side of shared enemies: while the server names an audience, it shares the
-// hostile actors its game has loaded near it with the members near it.
+// A party leader's side of shared enemies: which actors its game has loaded near it are shared, as a
+// SharedActorPublisher::Roster, with the members near it.
 namespace EnemyPublisher
 {
-    struct Enemy
-    {
-        RE::NiPointer<RE::Actor> actor;
-        // Its EnemyInfo.level, by which the members measured their hits on it.
-        std::uint16_t level{ 1 };
-    };
-
     void RegisterEventSinks();
 
     // Game thread.
@@ -30,5 +23,5 @@ namespace EnemyPublisher
 
     // Game thread.
     [[nodiscard]] bool IsSharing();
-    [[nodiscard]] std::optional<Enemy> FindEnemy(Multiplayer::EnemyID a_id);
+    [[nodiscard]] std::optional<SharedActorPublisher::SharedActor> FindEnemy(Multiplayer::SharedActorID a_id);
 }

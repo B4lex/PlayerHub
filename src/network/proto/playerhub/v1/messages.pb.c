@@ -96,28 +96,28 @@ PB_BIND(playerhub_v1_Hit, playerhub_v1_Hit, 4)
 PB_BIND(playerhub_v1_ObjectDestruction, playerhub_v1_ObjectDestruction, 2)
 
 
-PB_BIND(playerhub_v1_EnemyInfo, playerhub_v1_EnemyInfo, 4)
+PB_BIND(playerhub_v1_SharedActorInfo, playerhub_v1_SharedActorInfo, 4)
 
 
-PB_BIND(playerhub_v1_EnemyRemove, playerhub_v1_EnemyRemove, AUTO)
+PB_BIND(playerhub_v1_SharedActorRemove, playerhub_v1_SharedActorRemove, AUTO)
 
 
-PB_BIND(playerhub_v1_EnemyState, playerhub_v1_EnemyState, 2)
+PB_BIND(playerhub_v1_SharedActorState, playerhub_v1_SharedActorState, 2)
 
 
-PB_BIND(playerhub_v1_EnemyStates, playerhub_v1_EnemyStates, 4)
+PB_BIND(playerhub_v1_SharedActorStates, playerhub_v1_SharedActorStates, 4)
 
 
-PB_BIND(playerhub_v1_EnemyGraphEvents, playerhub_v1_EnemyGraphEvents, 2)
+PB_BIND(playerhub_v1_SharedActorGraphEvents, playerhub_v1_SharedActorGraphEvents, 2)
 
 
-PB_BIND(playerhub_v1_EnemyActions, playerhub_v1_EnemyActions, AUTO)
+PB_BIND(playerhub_v1_SharedActorActions, playerhub_v1_SharedActorActions, AUTO)
 
 
-PB_BIND(playerhub_v1_EnemyAudience, playerhub_v1_EnemyAudience, AUTO)
+PB_BIND(playerhub_v1_SharedActorAudience, playerhub_v1_SharedActorAudience, AUTO)
 
 
-PB_BIND(playerhub_v1_EnemyScope, playerhub_v1_EnemyScope, AUTO)
+PB_BIND(playerhub_v1_SharedActorScope, playerhub_v1_SharedActorScope, AUTO)
 
 
 PB_BIND(playerhub_v1_ClientMessage, playerhub_v1_ClientMessage, 4)
@@ -205,6 +205,8 @@ PB_BIND(playerhub_v1_PartyState, playerhub_v1_PartyState, 2)
 
 
 PB_BIND(playerhub_v1_ServerMessage, playerhub_v1_ServerMessage, 4)
+
+
 
 
 

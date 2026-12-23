@@ -78,16 +78,18 @@ func Hit(h *pb.Hit) error {
 	return nil
 }
 
-// hitParties checks who a hit is between: a player hits a player, a member the leader's enemy, or
-// the leader's enemy a member. A hit on or by an enemy is not a heal.
+// hitParties checks who a hit is between: a player hits a player, a member or its companion the
+// leader's enemy, or the leader's enemy a member or the member's companion. A hit on or by an enemy is
+// not a heal.
 func hitParties(h *pb.Hit) bool {
 	switch {
 	case h.GetTargetEnemyId() != 0:
-		return h.GetSessionId() == 0 && h.GetAttackerEnemyId() == 0 && h.GetKind() != pb.HitKind_HIT_KIND_HEAL
+		return h.GetSessionId() == 0 && h.GetAttackerEnemyId() == 0 && h.GetTargetCompanionId() == 0 &&
+			h.GetKind() != pb.HitKind_HIT_KIND_HEAL
 	case h.GetAttackerEnemyId() != 0:
-		return h.GetSessionId() != 0 && h.GetKind() != pb.HitKind_HIT_KIND_HEAL
+		return h.GetSessionId() != 0 && h.GetAttackerCompanionId() == 0 && h.GetKind() != pb.HitKind_HIT_KIND_HEAL
 	}
-	return h.GetSessionId() != 0
+	return h.GetSessionId() != 0 && h.GetTargetCompanionId() == 0 && h.GetAttackerCompanionId() == 0
 }
 
 // hitItem checks a plugin's enchantment or poison, or the effects of one a player made.

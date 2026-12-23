@@ -20,6 +20,8 @@
 #include "sync/chat/PlayerActivation.h"
 #include "sync/chat/PlayerDetails.h"
 #include "sync/combat/CombatSync.h"
+#include "sync/companions/CompanionMirror.h"
+#include "sync/companions/CompanionPublisher.h"
 #include "sync/customanimation/GraphEventSurvey.h"
 #include "sync/customanimation/GraphTrace.h"
 #include "sync/death/DeathSync.h"
@@ -229,7 +231,10 @@ namespace SyncCoordinator
             DamageSync::QueueNetworkChanges(changes);
             DestructionSync::QueueNetworkChanges(changes);
             EnemyPublisher::QueueNetworkChanges(changes);
+            CompanionPublisher::QueueNetworkChanges(changes);
+            // Each moves out only its own rosters' events.
             EnemyMirror::QueueNetworkChanges(changes);
+            CompanionMirror::QueueNetworkChanges(changes);
         }
 
         void PlayCheckpoints(Peers& a_peers)
@@ -603,6 +608,7 @@ namespace SyncCoordinator
         NameplateSync::Clear();
         RestoreSaveEligibility(s_peers);
         EnemyMirror::RestoreAfterSave();
+        CompanionMirror::RestoreAfterSave();
         GameplayPolicy::Update();
         DefaultLook::Refresh();
         ApplyNetworkChanges(s_peers);
@@ -616,7 +622,9 @@ namespace SyncCoordinator
             DamageSync::Sync(s_peers, nullptr, false, a_delta);
             DestructionSync::Sync(s_peers, nullptr, false, a_delta);
             EnemyPublisher::Sync(nullptr, false, a_delta);
+            CompanionPublisher::Sync(nullptr, false, a_delta);
             EnemyMirror::Sync(nullptr, false, a_delta);
+            CompanionMirror::Sync(nullptr, false, a_delta);
             (void)UnsyncedCells::UpdateLocal(nullptr);
             VoiceChatSync::UpdateLocal(nullptr, false);
             return;
@@ -629,6 +637,7 @@ namespace SyncCoordinator
         DamageSync::Sync(s_peers, a_player, inWorld, a_delta);
         DestructionSync::Sync(s_peers, a_player, inWorld, a_delta);
         EnemyPublisher::Sync(a_player, inWorld, a_delta);
+        CompanionPublisher::Sync(a_player, inWorld, a_delta);
         if (inWorld)
         {
             SyncLocalPlayer(*a_player, a_delta);
@@ -648,6 +657,7 @@ namespace SyncCoordinator
         if (!localCell)
         {
             EnemyMirror::Sync(a_player, false, a_delta);
+            CompanionMirror::Sync(a_player, false, a_delta);
             return;
         }
         PrecisionIsolation::Update(*localCell, a_delta);
@@ -667,6 +677,7 @@ namespace SyncCoordinator
         }));
         // After the peers, within the pass's ground probe budget.
         EnemyMirror::Sync(a_player, inWorld, a_delta);
+        CompanionMirror::Sync(a_player, inWorld, a_delta);
         // Before the plates, which show who speaks.
         VoiceChatSync::UpdatePeers(s_peers, *a_player, *localCell, localCellUnsynced, a_delta);
         NameplateSync::Update(s_peers, *a_player, a_delta);
@@ -680,7 +691,9 @@ namespace SyncCoordinator
     {
         PROFILE_FUNCTION();
         EnemyPublisher::SyncPaused();
+        CompanionPublisher::SyncPaused();
         EnemyMirror::SyncPaused();
+        CompanionMirror::SyncPaused();
     }
 
     void QueueLocalFurnitureActivation(RE::FormID a_furnitureRefID, bool a_deferred)
@@ -714,6 +727,7 @@ namespace SyncCoordinator
         // Every peer is restored, so an actor spawned after this is unaffected.
         s_actorsExcludedFromSaves = true;
         EnemyMirror::OnGameSave();
+        CompanionMirror::OnGameSave();
         logs::debug("Excluded {} remote player actors from game save", excluded);
     }
 }

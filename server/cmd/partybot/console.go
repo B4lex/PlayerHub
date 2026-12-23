@@ -45,6 +45,14 @@ Enemies:
   enemies attack|hits on|off  whether they attack the target, and whether their attacks send hits
   enemies pause on|off        publish the game as paused: enemies freeze, members' hits are dropped
   enemies                     what the bot shares, or as a member what it receives of the leader's
+Companions:
+  companions <n>              share n scripted companions (0..16) with every party member near the
+                              bot, by turns a conjured flame atronach, a conjured familiar, and a
+                              housecarl, who follow the bot; as a member, they run at the leader's
+                              nearest live enemy and attack it; they take, print, and die of the
+                              enemies' hits, and come back new after 10 s
+  companions attack on|off    whether they attack the leader's enemies
+  companions                  what the bot shares and receives
 Objects:
   destroy <id> [health] [plugin]
                               send that the bot's side moved a placed reference (hex form ID in
@@ -155,6 +163,8 @@ func (b *bot) command(name string, args []string) {
 		b.hitCommand(args)
 	case "enemies":
 		b.enemiesCommand(args)
+	case "companions":
+		b.companionsCommand(args)
 	case "destroy":
 		b.destroyCommand(args)
 	case "health":
@@ -242,6 +252,9 @@ func (b *bot) status() {
 	}
 	if len(b.enemies.list) != 0 || b.enemyWatch.epoch != 0 {
 		b.describeEnemies()
+	}
+	if len(b.companions.list) != 0 || len(b.companionWatch) != 0 {
+		b.describeCompanions()
 	}
 	if b.received != nil {
 		b.say("holds an invitation from %s", b.received.GetSender().GetName())

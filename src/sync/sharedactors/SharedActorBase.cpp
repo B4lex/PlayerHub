@@ -1,4 +1,4 @@
-#include "sync/enemies/EnemyBase.h"
+#include "sync/sharedactors/SharedActorBase.h"
 #include "forms/FormLookup.h"
 #include "text/ASCIICase.h"
 
@@ -9,7 +9,7 @@
 #include <unordered_map>
 #include <vector>
 
-namespace EnemyBase
+namespace SharedActorBase
 {
     namespace
     {
@@ -62,14 +62,15 @@ namespace EnemyBase
                     .respawns = base->Respawns() });
                 ++count;
             }
-            logs::debug("Indexed actor bases by race for enemy stand-ins: races={} bases={}", bases.size(), count);
+            logs::debug(
+                "Indexed actor bases by race for shared actor stand-ins: races={} bases={}", bases.size(), count);
             return bases;
         }
 
-        // An ordinary enemy of the race near the leader's enemy's level, so that its name and look are
-        // likely too; by the enemy's ID among equals, so that several enemies differ and each keeps its
+        // An ordinary actor of the race near its source's level, so that its name and look are
+        // likely too; by the source's ID among equals, so that several actors differ and each keeps its
         // look over respawns.
-        RE::TESNPC* FindRaceBase(const Multiplayer::EnemyInfo& a_info)
+        RE::TESNPC* FindRaceBase(const Multiplayer::SharedActorInfo& a_info)
         {
             const auto raceID = FormLookup::ResolveFormID(a_info.race);
             if (raceID == 0)
@@ -130,7 +131,7 @@ namespace EnemyBase
         static_assert(SelectSubstituteEvent("attackStop").empty() && SelectSubstituteEvent("blockStart").empty());
     }
 
-    Choice Choose(const Multiplayer::EnemyInfo& a_info, RE::TESNPC* a_copyBase)
+    Choice Choose(const Multiplayer::SharedActorInfo& a_info, RE::TESNPC* a_copyBase)
     {
         if (a_copyBase)
         {
@@ -144,7 +145,7 @@ namespace EnemyBase
         {
             return { .base = base };
         }
-        // Any dragon's graph is its enemy's, so it flies and takes its events.
+        // Any dragon's graph is its source's, so it flies and takes its events.
         return { .base = FormLookup::ResolveForm<RE::TESNPC>(a_info.flies ? kDragonBase : kSubstituteBase),
             .substitute = !a_info.flies };
     }

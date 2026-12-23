@@ -25,8 +25,9 @@ its [voice](#voice). The local world neither fights, moves, nor is moved by a
 remote actor, and the actor's own AI does not react to the local world.
 
 A party leader's shared enemy is shown on a member as the same kind of actor,
-spawned from the enemy's base ([Shared enemy stand-ins](#shared-enemy-stand-ins)),
-and a member's own hostile actors and followers are held out of play by
+spawned from the enemy's base ([Shared actor stand-ins](#shared-actor-stand-ins)),
+as another member's summons and followers are ([Companions](companions.md)),
+and a member's own hostile actors are held out of play by
 `HeldActors` ([Shared enemies](shared-enemies.md#hold)), which the combat
 isolation treats like remote actors.
 
@@ -86,7 +87,8 @@ exterior cell unloads within one worldspace.
   ([UI overlay](ui-overlay.md#player-menu-in-the-world)).
 - A [dead](native-interactions.md#death) actor shows no activation prompt:
   `RemoteActorActivation` replaces `TESNPC`'s `GetActivateText` (vfunc 0x4C) and
-  returns false for a reference `ActorRegistry::IsDead` reports.
+  returns false for a reference `ActorRegistry::IsDead` reports, and for another
+  member's [companion](companions.md), which would offer to talk.
 - AI stays enabled for the actor's whole life: graph and controller only
   finish initializing and keep updating in Skyrim's normal processing, and
   disabling AI clears `kProcessMe`, zeroes controller velocity, and can stop
@@ -144,8 +146,9 @@ and exclusively to change anything else. Per actor it holds:
   magic hooks, which see every actor, find a remote actor without scanning;
 - ownership flags that open the firewall: furniture, cast, voice, mounted
   rider, dead;
-- `partyMember`, and `enemy` for a [shared enemy's stand-in](#shared-enemy-stand-ins),
-  each stored on the `RemoteActor` too so a new registration keeps it;
+- `partyMember`, and `enemy` for a [shared enemy's
+  stand-in](#shared-actor-stand-ins), each stored on the `RemoteActor` too so a
+  new registration keeps it;
 - `networkPlaced`, the published graph Speed, mount gait speed, flight
   channels, attack speed scale;
 - the furniture each actor holds, for the local activation hook
@@ -172,7 +175,7 @@ the saved graph function directly.
 | `SwimStart`, `swimStop` | Skyrim manages swimming locally | [Locomotion](locomotion.md#swimming) |
 | `WeapOutRightReplaceForceEquip`, `WeapOutLeftReplaceForceEquip` | Equipping over a drawn weapon | [Combat presentation](combat-presentation.md#weapon-stance) |
 | `torchEquip`, `torchUnequip` | A carried torch's arm | [Appearance and equipment](appearance-and-equipment.md#equipment) |
-| `combatStanceStart`, `combatStanceStop` | A creature stand-in's native draw and sheathe | [Shared enemy stand-ins](#shared-enemy-stand-ins) |
+| `combatStanceStart`, `combatStanceStop` | A creature stand-in's native draw and sheathe | [Shared enemy stand-ins](#shared-actor-stand-ins) |
 | every event | While furniture, a mount, or death owns the actor | [Native interactions](native-interactions.md) |
 
 - Names compare case-insensitively, as graph events do: the string pool keeps
@@ -258,7 +261,7 @@ graph would refuse every later attack.
   `MagicTarget::AddTarget` on `Character`, refuses a hostile or detrimental
   effect, and any shout's (`kVoicePower`) effect unless the actor cast it on
   itself, since effects through projectiles or explosions do not always keep
-  their caster. A shared enemy's stand-in keeps the hostile and detrimental
+  their caster. A shared actor's stand-in keeps the hostile and detrimental
   effects it casts on itself, such as its base's abilities
   ([Shared enemies](shared-enemies.md#stand-ins)). An effect of the local player's spell, staff, or shout that it
   refuses on a party member's stand-in is measured as a party hit first
@@ -293,24 +296,29 @@ which acts on the local player whatever friendly fire says
 player cut, since the member's hit or heal carries it
 ([Damage](damage.md#native-spells)).
 
-Two exceptions for [shared enemies](shared-enemies.md#hits): on a party leader,
-a shared enemy and a party member's stand-in
-(`HitCapture::IsEnemyEngagement`) pass the hostility and `StartCombat` hooks,
-so the enemy fights the stand-in and its hits are captured for the member; the
+Three exceptions for [shared enemies](shared-enemies.md#hits): on a party
+leader, a shared enemy and a party member's or its companion's stand-in
+(`HitCapture::IsEnemyEngagement`) pass the hostility and `StartCombat` hooks, so
+the enemy fights the stand-in and its hits are captured for the member; the
 leader's followers and other local actors stay isolated. The enemy's hostility
 toward the stand-in is the engine's answer about the local player: the
 stand-in's runtime base has no faction, so the engine would judge it a neutral
-stranger, which only a very aggressive actor attacks on sight. The stand-in's
-own hostility toward the enemy and `StartCombat` between them are the engine's.
-On a member, an actor `HeldActors` holds is treated like a remote actor in
-those hooks, so nothing fights it and it fights nothing, and the actor hit,
-swing, and knock hooks drop any hit with a held actor on either side
+stranger, which only a very aggressive actor attacks on sight. For a commanded
+enemy, the answer about its commander counts too, since the engine finds a
+commanded actor hostile only to one already fighting it or its commander. The
+stand-in's own hostility toward the enemy and `StartCombat` between them are the
+engine's. On a member, an actor `HeldActors` holds is treated like a remote
+actor in those hooks, so nothing fights it and it fights nothing, and the actor
+hit, swing, and knock hooks drop any hit with a held actor on either side
 ([Hold](shared-enemies.md#hold)). A shared enemy's stand-in on a member
 (`ActorRegistry::IsEnemy`) is isolated like any remote actor, except that the
 hostility decision and `IsHostileToActor` answer true between it and the local
 player, in either order, without asking the engine; `StartCombat` still refuses
 it. The member's hits on it are captured as on a party member's stand-in
-([Damage](damage.md#shared-enemies)).
+([Damage](damage.md#shared-enemies)). Between it and one of the member's own
+[companions](companions.md#combat-start) both answer true too, while the
+stand-in is engaged (`HitCapture::IsCompanionEngagement`), and the companion's
+`StartCombat` runs the original; the stand-in's is refused.
 
 In 1.7.104 the hostility decision (ID 37534) replaces a `kPlayerTeammate`
 target with the player, so with the flag every actor hostile to the player
@@ -325,9 +333,9 @@ answer:
 
 | ID | Function | Moved entry bytes | A remote actor on either side |
 | --- | --- | --- | --- |
-| 37534 | Hostility decision `(actor, target, aggression, mode)` | `mov [rsp+20h], r9b` | returns false; true for a shared enemy's stand-in and the local player; for a shared enemy asking about a party member's stand-in, the original with the local player as target |
-| 37537 | `Actor::IsHostileToActor` (faction-reaction path) | `mov [rsp+10h], rbx` | returns false; true for a shared enemy's stand-in and the local player; for a shared enemy asking about a party member's stand-in, the original with the local player as target |
-| 38561 | `Actor::StartCombat` (also reached from hits) | `mov r11, rsp; push rbp; push rsi` | returns false |
+| 37534 | Hostility decision `(actor, target, aggression, mode)` | `mov [rsp+20h], r9b` | returns false; true for a shared enemy's stand-in and the local player, or an own companion it is engaged with; for a shared enemy asking about a party member's stand-in, the original with the local player as target, also asked of a commanded enemy's commander |
+| 37537 | `Actor::IsHostileToActor` (faction-reaction path) | `mov [rsp+10h], rbx` | returns false; true for a shared enemy's stand-in and the local player, or an own companion it is engaged with; for a shared enemy asking about a party member's stand-in, the original with the local player as target, also asked of a commanded enemy's commander |
+| 38561 | `Actor::StartCombat` (also reached from hits) | `mov r11, rsp; push rbp; push rsi` | returns false, unless a shared enemy or an own companion starts it on a stand-in it fights |
 
 The wrappers 37532 and 37533 tail-call 37534, which also holds the frenzy
 check, so frenzied actors ignore remote actors.
@@ -432,7 +440,8 @@ the message is `ObjectDestruction` ([Network](network.md#party)).
   `DestructionStages` watches (`SetWatching`). Damage is the local side's when
   its cause, or the owner of the projectile, explosion, or hazard that caused
   it (`SpellIsolation::FindSourceActor`), is on the player's side
-  (`EnemyRules::IsPlayerSide`: the player, its followers, and its summons).
+  (`EnemyRules::IsPlayerSide`: the player, its followers, and the actors
+  either commands).
   Two sources report it, either may fire off the main-loop thread: a
   `TESHitEvent` sink, which melee (ID 38628, before its `DamageObject`),
   projectile impacts, and explosions send, and `DestructibleHook` for queued
@@ -541,16 +550,16 @@ vanilla hit frame, which the hooks drop:
 - Party hit targets are the exception: while a member's stand-in is one of
   [`HitCapture`'s damage targets](damage.md#capture), `DamageSync` passes it to
   `SetHittable` and it stays in Precision's world. A Precision player's weapon
-  never reaches the vanilla hit frame against an actor, so without this it
-  could not hit a party member at all. Such a stand-in also gets attack
-  collisions from its replayed swings; the pre-hit callback drops every
-  Precision hit with a remote actor on either side, except the local player's
-  hit on a `HitCapture` target and a shared enemy's hit on a party member's
-  stand-in, before Precision's hit stop, impulse, and hit events. A shared
-  enemy's stand-in on a member is hittable as a target, and every party
-  member's stand-in on a leader sharing enemies. It also drops every hit with a
-  [held actor](shared-enemies.md#hold) on either side. If Precision refuses the
-  callback, no stand-in is made hittable.
+  never reaches the vanilla hit frame against an actor, so without this it could
+  not hit a party member at all. Such a stand-in also gets attack collisions
+  from its replayed swings; the pre-hit callback drops every Precision hit with
+  a remote actor on either side, except the local player's hit on a `HitCapture`
+  target and the hit of a shared enemy or the player's companion on a stand-in
+  it may land on (`HitCapture::MayLand`), before Precision's hit stop, impulse,
+  and hit events. A shared enemy's stand-in on a member is hittable as a target,
+  and every party member's and companion's stand-in on a leader sharing enemies.
+  It also drops every hit with a [held actor](shared-enemies.md#hold) on either
+  side. If Precision refuses the callback, no stand-in is made hittable.
 - Precision processes a contact after the physics step that found it, so a
   stand-in removed in between is still its attacker or target, though no longer
   registered. The callback therefore first drops a stale hit
@@ -816,7 +825,7 @@ actor` and `no longer places the actor` log each change.
 
 Goal: a network-placed remote actor or mount whose player is in the local
 player's [party](party.md#collision), and every
-[shared enemy stand-in](#shared-enemy-stand-ins), collides as a local NPC
+[shared actor's stand-in](#shared-actor-stand-ins), collides as a local NPC
 does: it blocks the local player and NPCs, stops arrows and spells, pushes
 clutter, and sets off local traps, pressure plates, and trigger volumes, an
 exception to world isolation that party play brings. Every other remote actor
@@ -826,7 +835,9 @@ at each of the collision comparison's seven callers and a per-group registry.
 
 - `RemoteCollision::SetSolid` keeps the actor's `State::solid` and the
   registry's copy, which `ActorRegistry::IsPassable` gives the movement hook on
-  any thread. A new actor starts passable.
+  any thread. A new actor starts passable. Another member's
+  [companion](companions.md) is solid but `IsPassableForPlayer`, which the
+  movement hook asks for the local player alone.
 - `RemoteCollision::PlaceByNetwork` clears the no-collision bit on a solid
   network-placed actor's body and sets it on a passable one's. A rider stays
   isolated; furniture and dead actors are Skyrim's.
@@ -862,21 +873,26 @@ player walk through a seated rider's legs
 ([Native interactions](native-interactions.md#collision)), and the character
 body any moving controller bumped is ignored for that update when either side
 is a passable remote actor. A solid actor's character body is left out of
-both; its skeleton bodies are still passed through for the player.
+both, unless it is a companion's and the player moves; its skeleton bodies are
+still passed through for the player.
 
-## Shared enemy stand-ins
+## Shared actor stand-ins
 
-`EnemyCopy` spawns a party leader's shared enemy through `ActorSpawner` from
-its resolved base, or for a base the game lacks one of the same race or a
-substitute ([Missing base](shared-enemies.md#missing-base)), and runs it through
+`SharedActorCopy` spawns a [shared actor](shared-actors.md), a party leader's
+enemy or another member's companion, through `ActorSpawner` from its resolved
+base, or for a base the game lacks one of the same race or a substitute
+([Missing base](shared-enemies.md#missing-base)), and runs it through
 `ActorRuntime::Update` like a remote player's actor: readiness, the firewall,
 survival, collision placement, and `ActorMovement`. It differs in that:
 
-- the registry marks it `enemy` (`ActorRegistry::SetEnemy`), and its
-  `ActorHealth::Target` holds the leader's health share;
+- the registry marks it `enemy` (`ActorRegistry::SetEnemy`) or `companion`
+  (`SetCompanion`), either of which `IsSharedActor` answers for, and its
+  `ActorHealth::Target` holds the owner's health share. The marks decide reach
+  and hostility; the look and the replay are the same;
 - it is [solid](#solid-remote-actors) from its spawn
   (`RemoteCollision::SetSolid`), so the member bumps into it and its arrows
-  stop on it as on a local enemy, except while it is hidden or awaits its seat
+  stop on it as on a local enemy, though the player walks through a companion's,
+  except while it is hidden or awaits its seat
   ([Furniture](shared-enemies.md#furniture)) or while the
   member's own copy's corpse takes its ragdoll, when it is passable and its
   bone bodies lose collision (`RemoteCollision::SetSkeletonIsolated`,
@@ -905,7 +921,7 @@ survival, collision placement, and `ActorMovement`. It differs in that:
   before `weaponDraw` and `weaponSheathe`: the frostbite spider's graph leaves
   its `NonCombatState` only on `combatStanceStart`, and its attacks need the
   `iCombatStance` it sets;
-- its furniture comes from `EnemyInfo.furniture` and links to it as its
+- its furniture comes from `SharedActorInfo.furniture` and links to it as its
   linked reference, which the furniture's idles check, and it resumes there
   through the quick entry without an entry point
   ([Enemy stand-in seats](native-interactions.md#enemy-stand-in-seats));
@@ -1369,7 +1385,8 @@ around it.
 
 1. Bandits, draugr, and predators never detect, draw on, or attack a remote
    actor. Guards and townsfolk raise no alarm and do not flee because of it.
-   Followers do not attack it.
+   Followers do not attack it, except a shared enemy's stand-in
+   ([Companions](companions.md#fighting)).
 2. A local actor hit by a remote swing does not enter combat with it. A remote
    melee, bash, unarmed attack, or arrow deals no damage, stagger, hit reaction,
    or impulse to any actor, also with Precision installed (`Precision

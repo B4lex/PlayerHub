@@ -58,6 +58,12 @@ func describeHit(h *pb.Hit) string {
 	if h.AttackerEnemyId != 0 {
 		s += fmt.Sprintf(" by enemy %x", h.AttackerEnemyId)
 	}
+	if h.TargetCompanionId != 0 {
+		s += fmt.Sprintf(" on companion %x", h.TargetCompanionId)
+	}
+	if h.AttackerCompanionId != 0 {
+		s += fmt.Sprintf(" by companion %x", h.AttackerCompanionId)
+	}
 	if h.AgeMs != 0 {
 		s += fmt.Sprintf(" age %d", h.AgeMs)
 	}

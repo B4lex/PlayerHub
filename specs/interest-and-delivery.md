@@ -109,16 +109,18 @@ Connections, replays, and in-server bots enter through the same hub methods
    ordered with everything else in the outbox, so a player receives the
    other player's report before its acceptance and both before a commit
    ([Trade](trade.md#commit)).
-8. A party leader's shared enemies reach each member in its scope on the
-   member's global stream, outside interest: `EnemyScope` first, then every
-   `EnemyInfo` of the epoch, then the leader's messages as they arrive.
-   `EnemyInfo`, `EnemyRemove`, and `EnemyActions` keep their order;
-   `EnemyStates` is latest-wins per (member, leader)
-   (`delivery.ReplaceEnemyStates`): a newer batch drops one still queued and
-   goes to the end, so actions may arrive before any states as new as they
-   are. A member still receives the leader's sample times oldest first. The
-   leader sends states at most every 0.05 s and actions after each batch; the server allows 25 batches of each per second, burst 40
-   ([Network](network.md#shared-enemies)).
+8. An owner's [shared actors](shared-actors.md), a party leader's enemies or a
+   member's companions, reach each member in its scope on the member's global
+   stream, outside interest: `SharedActorScope` first, then every
+   `SharedActorInfo` of the epoch, then the owner's messages as they arrive.
+   `SharedActorInfo`, `SharedActorRemove`, and `SharedActorActions` keep their
+   order; `SharedActorStates` is latest-wins per (member, owner, kind)
+   (`delivery.ReplaceEnemyStates`, `ReplaceCompanionStates`): a newer batch
+   drops one still queued and goes to the end, so actions may arrive before any
+   states as new as they are. A member still receives an owner's sample times of
+   a kind oldest first. The owner sends states at most every 0.05 s and actions
+   after each batch; the server allows 25 batches of each per second, burst 40
+   ([Network](network.md#shared-actors)).
 
 ## Records per pair
 

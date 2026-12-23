@@ -7,6 +7,8 @@
 
 #include <cstddef>
 
+struct RemoteActor;
+
 namespace SurvivalPolicy
 {
     // The DoDamage health write's call detour.
@@ -20,4 +22,9 @@ namespace SurvivalPolicy
 
     void AssertDoNothingPackage(RE::Actor& a_actor);
     void SanitizeRemoteCombatState(RE::Actor& a_actor, bool a_mayResetPackage);
+
+    // Game thread. Ends the script effects of an actor's abilities before it dies, whose OnDying may
+    // place an explosion without an owner, as FlameAtronachEffectScript does: it would harm the local
+    // player.
+    void DispelScriptedAbilities(const RemoteActor& a_remote);
 }

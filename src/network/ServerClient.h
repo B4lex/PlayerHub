@@ -5,7 +5,7 @@
 #include "protocol/ChatMessage.h"
 #include "protocol/DestructionState.h"
 #include "protocol/EffectState.h"
-#include "protocol/EnemyState.h"
+#include "protocol/SharedActorState.h"
 #include "protocol/EquipmentState.h"
 #include "protocol/HitState.h"
 #include "protocol/PartyState.h"
@@ -69,9 +69,9 @@ namespace Network
         std::vector<Multiplayer::PartyEvent> partyEvents;
         std::vector<ReceivedHit> hits;
         std::vector<Multiplayer::ObjectDestruction> objectDestructions;
-        std::vector<Multiplayer::EnemyEvent> enemyEvents;
-        // Enemy messages were dropped: the roster received so far is incomplete.
-        bool enemyEventsLost = false;
+        std::vector<Multiplayer::SharedActorEvent> sharedActorEvents;
+        // Shared actor messages were dropped: the rosters received so far are incomplete.
+        bool sharedActorEventsLost = false;
         std::vector<Multiplayer::PeerSlot> exitedPlayerIDs;
         std::vector<Multiplayer::PeerSlot> disconnectedPlayerIDs;
         std::uint64_t connectionGeneration = 0;
@@ -129,10 +129,10 @@ namespace Network
     void PublishPartySettings(const Multiplayer::PartySettings& a_settings);
     void PublishPartyEnvironment(const Multiplayer::PartyEnvironment& a_environment);
     void PublishHit(const Multiplayer::Hit& a_hit);
-    void PublishEnemyInfo(const Multiplayer::EnemyInfo& a_info);
-    void PublishEnemyRemove(const Multiplayer::EnemyRemove& a_remove);
-    void PublishEnemyStates(const Multiplayer::EnemyStates& a_states);
-    void PublishEnemyActions(const Multiplayer::EnemyActions& a_actions);
+    void PublishSharedActorInfo(const Multiplayer::SharedActorInfo& a_info);
+    void PublishSharedActorRemove(const Multiplayer::SharedActorRemove& a_remove);
+    void PublishSharedActorStates(const Multiplayer::SharedActorStates& a_states);
+    void PublishSharedActorActions(const Multiplayer::SharedActorActions& a_actions);
     void PublishObjectDestruction(const Multiplayer::ObjectDestruction& a_destruction);
 
     [[nodiscard]] std::string GetServerKey();

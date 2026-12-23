@@ -60,12 +60,13 @@ namespace GameplayPolicy
 
     bool ShowsSpellEffects(const RE::Actor* a_actor)
     {
-        return ShowsSpellEffects(ActorRegistry::IsPartyMember(a_actor));
+        return ShowsSpellEffects(ActorRegistry::IsPartyMember(a_actor) || ActorRegistry::IsCompanion(a_actor));
     }
 
     bool ShowsShoutEffects(const RE::Actor* a_actor)
     {
-        return Load(s_showShoutEffects) || ActorRegistry::IsPartyMember(a_actor) || ActorRegistry::IsEnemy(a_actor);
+        return Load(s_showShoutEffects) || ActorRegistry::IsPartyMember(a_actor)
+            || ActorRegistry::IsSharedActor(a_actor);
     }
 
     bool IsQuestingMode()
@@ -221,11 +222,11 @@ namespace GameplayPolicy
     {
         auto* actor = a_target ? a_target->As<RE::Actor>() : nullptr;
         // A shared enemy's allies and the party's stand-ins take its shout in their own worlds,
-        // and the member's own hostile actors are held; the world around the player takes its
-        // impacts.
+        // and the member's own hostile actors are held; the player, its companions, and the world
+        // around them take its impacts.
         if (ActorRegistry::IsEnemy(a_caster))
         {
-            return !actor || actor->IsPlayerRef();
+            return !actor || actor->IsPlayerRef() || HitCapture::IsOwnCompanion(*actor);
         }
         // A heal lands on the players alone: on the local player, and on remote actors for show.
         if (a_source == Source::kHeal)
@@ -240,7 +241,7 @@ namespace GameplayPolicy
         auto* player = RE::PlayerCharacter::GetSingleton();
         // Actor::IsHostileToActor (ID 37537) is also true for an actor whose combat group targets
         // the player (ID 38571), such as a neutral one the player attacked.
-        return player && !HitCapture::IsAttacker(*actor) && actor->IsHostileToActor(player);
+        return player && !HitCapture::IsSharedEnemy(*actor) && actor->IsHostileToActor(player);
     }
 
     bool ShowsNativeFire(const RE::MagicItem* a_spell, const RE::Actor* a_actor)

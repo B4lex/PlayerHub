@@ -63,8 +63,8 @@ namespace RemoteCollision
         // The player's proxy controller also collides with remote skeleton
         // bodies, such as a seated rider's legs at its mount's flanks. Its
         // phantom's overlap list holds every body its movement can touch, so the
-        // remote skeleton bodies in it, and the passable remote actors' character
-        // bodies, ignore collision for the player's update, and keep it for
+        // remote skeleton bodies in it, and the character bodies of the remote actors
+        // passable for the player, ignore collision for the player's update, and keep it for
         // everything else.
         //
         // The movement job (ID 41306) queues every actor of the high process list and
@@ -89,7 +89,9 @@ namespace RemoteCollision
                     return;
                 }
                 auto* bumpedRef = RE::TESHavokUtilities::FindCollidableRef(bumped->collidable);
-                if (bumpedRef && ActorRegistry::IsPassable(bumpedRef->As<RE::Actor>()))
+                const auto* bumpedActor = bumpedRef ? bumpedRef->As<RE::Actor>() : nullptr;
+                if (a_mover->IsPlayerRef() ? ActorRegistry::IsPassableForPlayer(bumpedActor)
+                                           : ActorRegistry::IsPassable(bumpedActor))
                 {
                     a_passThrough.Add(bumped->collidable.broadPhaseHandle.collisionFilterInfo);
                 }
@@ -109,7 +111,7 @@ namespace RemoteCollision
                 }
                 auto* ref = RE::TESHavokUtilities::FindCollidableRef(*a_collidable);
                 auto* actor = ref ? ref->As<RE::Actor>() : nullptr;
-                if (layer == RE::COL_LAYER::kCharController ? ActorRegistry::IsPassable(actor)
+                if (layer == RE::COL_LAYER::kCharController ? ActorRegistry::IsPassableForPlayer(actor)
                                                             : ActorRegistry::IsRegistered(actor))
                 {
                     a_passThrough.Add(filter);

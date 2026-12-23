@@ -125,11 +125,15 @@ type bot struct {
 
 	enemies    botEnemies
 	enemyWatch enemyWatch
+
+	companions     botCompanions
+	companionWatch map[uint64]*companionWatch
 }
 
 func newBot(s *shared, index int, name string, token []byte, m mode) *bot {
 	return &bot{s: s, index: index, name: name, token: token, mode: m, targetName: s.o.target,
-		autoAnswer: s.o.autoAnswer, health: 1000, draining: true, enemies: newBotEnemies()}
+		autoAnswer: s.o.autoAnswer, health: 1000, draining: true, enemies: newBotEnemies(),
+		companions: newBotCompanions()}
 }
 
 func (b *bot) say(format string, args ...any) {
@@ -159,6 +163,7 @@ func (b *bot) connect(ctx context.Context) error {
 	b.vitalsDue, b.sentHealth = false, -1
 	b.hitSequence = 0
 	b.enemies.epoch, b.enemyWatch = 0, enemyWatch{}
+	b.companions.epoch, b.companionWatch = 0, make(map[uint64]*companionWatch)
 	b.placed, b.chasing = false, false
 	b.say("connected, slot %d", b.slot)
 	b.post(&pb.ClientMessage{Message: &pb.ClientMessage_Appearance{Appearance: &pb.Appearance{
@@ -280,7 +285,7 @@ func (b *bot) receive(e event) {
 			b.say("chat message %d rejected: %s", r.GetRequestId(), enumName(r.GetRejection().String(), "CHAT_REJECTION_"))
 		}
 	default:
-		if !b.handlePeer(e.message) && !b.handleEnemies(e.message) {
+		if !b.handlePeer(e.message) && !b.handleSharedActors(e.message) {
 			b.handleParty(e.message)
 		}
 	}
@@ -305,6 +310,7 @@ func (b *bot) tick(ctx context.Context, now time.Time, dt float64) {
 		b.sendCheckpoint(now)
 	}
 	b.tickEnemies(now, dt)
+	b.tickCompanions(now, dt)
 }
 
 func (b *bot) playerByName(name string) *pb.PlayerIdentity {

@@ -85,12 +85,12 @@ different builds stay comparable.
 3. calls `VanillaIntro::Update` with that delta, or zero when the frame did
    not advance. It runs before the pass that may start the game session, so
    the overlay never sees a started session without the intro's hold;
-4. runs `SyncCoordinator::OnFrame` only for a finite positive delta, so
-   nothing advances in the main menu or while paused; otherwise
-   `SyncCoordinator::OnPausedFrame`, where a party leader keeps its shared
-   enemies' paused states going and a member releases its held actors when a
-   loading screen opens, unless `kPreLoadGame` already did
-   ([Shared enemies](shared-enemies.md#hold));
+4. runs `SyncCoordinator::OnFrame` only for a finite positive delta, so nothing
+   advances in the main menu or while paused; otherwise
+   `SyncCoordinator::OnPausedFrame`, where an owner keeps its [shared
+   actors'](shared-actors.md#owner) paused states going and a member releases
+   its held actors when a loading screen opens, unless `kPreLoadGame` already
+   did ([Shared enemies](shared-enemies.md#hold));
 5. calls `Network::UpdateConnectionMonitor` with that delta, or zero when the
    frame did not advance;
 6. calls `VoiceChatSync::Maintain`, also when the frame did not advance, so
@@ -105,15 +105,16 @@ write before render ([Remote actor](remote-actor.md#frame-order)).
 
 ```text
 NameplateSync::Clear                      # an early return leaves no plates
-restore save eligibility after a save    # and the held actors' freeze, enemy stand-ins (shared-enemies.md#hold)
+restore save eligibility after a save    # and the held actors' freeze, shared actors' stand-ins (shared-enemies.md#hold)
 DefaultLook::Refresh                    # re-resolve a changed [DefaultLook]
-ApplyNetworkChanges                       # the one drain; trade, party, hit, destruction, and enemy events queued
+ApplyNetworkChanges                       # the one drain; trade, party, hit, destruction, and shared actor events queued
 ServePlayerDetails                        # the open player menu's level and place
 PlayCheckpoints                           # each peer's due checkpoints play
 ActorLifecycle::RefillSpawnAllowance
 PartySync::Sync(player or null)           # party events, overlay commands, timers; health with a player (party.md)
 EnvironmentSync::Sync(player or null)     # the leader's weather and hour out, a member's clock and sky in (party.md#shared-weather-and-time)
-if no player: DamageSync, DestructionSync, EnemyPublisher, EnemyMirror without a player,
+if no player: DamageSync, DestructionSync, EnemyPublisher, CompanionPublisher, EnemyMirror,
+              CompanionMirror without a player,
               UnsyncedCells::UpdateLocal(nullptr), VoiceChatSync::UpdateLocal(nullptr, false), return
 YieldActivatedFurniture                   # queued local furniture activations
 OpenActivatedPlayerMenu                   # the latest activated remote actor's player menu
@@ -122,6 +123,7 @@ VoiceChatSync::UpdateLocal(player, inWorld)   # heard only in the world; the pla
 DamageSync::Sync                          # hit targets, captured hits out, received hits applied (damage.md)
 DestructionSync::Sync                     # the local side's stage rises out, members' applied (remote-actor.md#destruction-stages)
 EnemyPublisher::Sync                      # a leader's scan, infos, states, and graph events (shared-enemies.md)
+CompanionPublisher::Sync                  # the player's companions the same way, and their combat (companions.md)
 if inWorld:
     ShapeshiftSync::ObserveLocalForm       # the local beast form, for the graph input hook
     CombatSync::CaptureLocalAttack         # dropped in a beast form
@@ -145,11 +147,12 @@ if inWorld:
 else: discard captured attacks, beast actions, and idle events
 TradeSync::Sync                           # trade events, overlay commands, cancels, offers, a commit
 unsynced = UnsyncedCells::UpdateLocal     # the player's cell, or null
-if no local cell: EnemyMirror::Sync(out of the world), return
+if no local cell: EnemyMirror::Sync and CompanionMirror::Sync(out of the world), return
 PrecisionIsolation::Update                # reassert after the player's Havok world changes
 for each peer: SyncPeer(unsynced)
 EnemyMirror::Sync                         # a member's hold scan and enemy stand-ins, within the
                                           # pass's ground probe budget (shared-enemies.md#member)
+CompanionMirror::Sync                     # the other members' companions' stand-ins (companions.md#member)
 VoiceChatSync::UpdatePeers(unsynced)          # speakers' gain, pan, occlusion; lip sync; speaking levels
 NameplateSync::Update                     # head nodes, line of sight, the plates the overlay draws
 RemoteLights::Update                      # with a world camera: the remote light budget
@@ -545,7 +548,7 @@ player rides, its mount ([Native interactions](native-interactions.md#mounts)).
 
 Remote actors belong to the session, not the save. On `kSaveGame`, dispatched
 before the engine writes, every live actor's reference is excluded from the
-save, shared enemies' stand-ins included, and a member's held actors get their
+save, shared actors' stand-ins included, and a member's held actors get their
 AI and activation back ([Shared enemies](shared-enemies.md#hold)); the next
 pass restores both. A removed reference is excluded permanently:
 deletion does not retire its change form, which carries the never-serialized

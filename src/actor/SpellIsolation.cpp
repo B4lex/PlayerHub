@@ -171,12 +171,12 @@ namespace SpellIsolation
 
         // A presented effect on a remote actor comes from the source's active effects
         // alone, so a native cast, ability, or enchantment does not add a second copy
-        // or outlast the source's. A shared enemy's effects always show.
+        // or outlast the source's. A shared actor's effects always show.
         bool IsPresentedElsewhere(
             const RE::Actor& a_caster, const RE::EffectSetting& a_effect, const RE::MagicItem* a_item)
         {
             return SelfEffects::IsPresented(a_effect) && !EffectPresentation::IsPresentationSpell(a_item)
-                && (ActorRegistry::IsEnemy(&a_caster) || GameplayPolicy::ShowsSpellEffects(&a_caster));
+                && (ActorRegistry::IsSharedActor(&a_caster) || GameplayPolicy::ShowsSpellEffects(&a_caster));
         }
 
         // A summoned creature or reanimated thrall would be a local actor under the
@@ -191,11 +191,11 @@ namespace SpellIsolation
         // Scripts give some creatures their look, such as an atronach's
         // FXAtronachStormSCRIPT and FlameAtronachEffectScript. An explosion such a
         // script places has no owner, so it acts on the local world natively.
-        bool IsEnemyAbilityEffect(
+        bool IsSharedActorAbilityEffect(
             const RE::Actor& a_caster, const RE::EffectSetting& a_effect, const RE::MagicItem* a_item)
         {
             return a_item && a_item->GetSpellType() == RE::MagicSystem::SpellType::kAbility
-                && ActorRegistry::IsEnemy(&a_caster) && !IsCreatureEffect(a_effect)
+                && ActorRegistry::IsSharedActor(&a_caster) && !IsCreatureEffect(a_effect)
                 && !SelfEffects::IsPresentationOwned(a_effect);
         }
 
@@ -237,7 +237,7 @@ namespace SpellIsolation
             {
                 if (baseEffect
                     && (SelfEffects::IsSelfContained(*baseEffect, a_data.magicItem)
-                        || IsEnemyAbilityEffect(*casterActor, *baseEffect, a_data.magicItem)
+                        || IsSharedActorAbilityEffect(*casterActor, *baseEffect, a_data.magicItem)
                         || (mayAffectWorld && !SelfEffects::IsPresentationOwned(*baseEffect)
                             && !SelfEffects::IsScripted(*baseEffect, a_data.magicItem))))
                 {

@@ -18,7 +18,9 @@ namespace RemoteActorActivation
             static bool Thunk(RE::TESNPC* a_this, RE::TESObjectREFR* a_targetRef, RE::BSString& a_text, bool a_arg4)
             {
                 PROFILE_HOOK(s_activateTextProfile);
-                if (a_targetRef && ActorRegistry::IsDead(a_targetRef->As<RE::Actor>()))
+                // Another member's follower stand-in would offer to talk; its activation is blocked.
+                const auto* target = a_targetRef ? a_targetRef->As<RE::Actor>() : nullptr;
+                if (ActorRegistry::IsDead(target) || ActorRegistry::IsCompanion(target))
                 {
                     return false;
                 }

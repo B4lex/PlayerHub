@@ -36,7 +36,7 @@ namespace HitCapture
         struct Capture
         {
             Target target;
-            // A shared enemy's hit on a party member's stand-in; empty for the local player's.
+            // Empty for the local player's hit.
             Attacker attacker;
             // Only effects, effectCount, and items: the melee weapon's, read before the engine spends them.
             Multiplayer::Hit weaponEffects;
@@ -48,8 +48,9 @@ namespace HitCapture
         struct Contact
         {
             std::uint32_t actorHandle{ 0 };
-            // 0 for the local player's.
-            Multiplayer::EnemyID attackerEnemy{ 0 };
+            // Both 0 for the local player's.
+            Multiplayer::SharedActorID attackerEnemy{ 0 };
+            Multiplayer::SharedActorID attackerCompanion{ 0 };
             const RE::MagicItem* spell{ nullptr };
             const RE::Effect* effect{ nullptr };
             double at{ 0.0 };
@@ -67,7 +68,7 @@ namespace HitCapture
 
         std::mutex s_lock;
         std::vector<Target> s_targets;
-        // Sorted by actorHandle.
+        // Of both kinds, sorted by actorHandle.
         std::vector<Attacker> s_attackers;
         std::atomic<std::size_t> s_attackerCount{ 0 };
         std::vector<Multiplayer::Hit> s_queue;
@@ -262,6 +263,8 @@ namespace HitCapture
             return Multiplayer::Hit{ .session = a_target.session,
                 .targetEnemy = a_target.enemy,
                 .attackerEnemy = a_attacker.enemy,
+                .targetCompanion = a_target.companion,
+                .attackerCompanion = a_attacker.companion,
                 .kind = a_kind };
         }
 
@@ -272,12 +275,49 @@ namespace HitCapture
             return found != s_attackers.end() && found->actorHandle == a_actorHandle ? std::addressof(*found) : nullptr;
         }
 
-        // Under s_lock: a party member's stand-in, which a shared enemy's hit lands on whatever
-        // friendly fire says.
-        const Target* FindMemberTarget(std::uint32_t a_actorHandle)
+        // Under s_lock: a stand-in a_attacker's hit lands on, whatever friendly fire says. A shared
+        // enemy's lands on members and their companions, and a companion's on shared enemies.
+        const Target* FindAttackerTarget(const Attacker& a_attacker, std::uint32_t a_actorHandle)
         {
             const auto found = std::ranges::find(s_targets, a_actorHandle, &Target::actorHandle);
-            return found != s_targets.end() && found->session != 0 ? std::addressof(*found) : nullptr;
+            if (found == s_targets.end())
+            {
+                return nullptr;
+            }
+            const bool lands = a_attacker.enemy != 0 ? found->session != 0 : found->enemy != 0;
+            return lands ? std::addressof(*found) : nullptr;
+        }
+
+        struct Engagement
+        {
+            Attacker attacker;
+            Target target;
+        };
+
+        std::optional<Engagement> FindEngagement(const RE::Actor* a_attacker, const RE::Actor* a_standIn)
+        {
+            if (!a_attacker || !a_standIn || s_attackerCount.load(std::memory_order_relaxed) == 0)
+            {
+                return std::nullopt;
+            }
+            const auto attackerHandle = const_cast<RE::Actor*>(a_attacker)->GetHandle().native_handle();
+            const auto standInHandle = const_cast<RE::Actor*>(a_standIn)->GetHandle().native_handle();
+            const std::scoped_lock lock{ s_lock };
+            const auto* attacker = FindAttacker(attackerHandle);
+            const auto* target = attacker ? FindAttackerTarget(*attacker, standInHandle) : nullptr;
+            return target ? std::optional{ Engagement{ .attacker = *attacker, .target = *target } } : std::nullopt;
+        }
+
+        std::optional<Attacker> FindAttacker(const RE::Actor& a_actor)
+        {
+            if (s_attackerCount.load(std::memory_order_relaxed) == 0)
+            {
+                return std::nullopt;
+            }
+            const auto handle = const_cast<RE::Actor&>(a_actor).GetHandle().native_handle();
+            const std::scoped_lock lock{ s_lock };
+            const auto* attacker = FindAttacker(handle);
+            return attacker ? std::optional{ *attacker } : std::nullopt;
         }
 
         // After HitData::Populate: physicalDamage is the attacker's damage with its perks,
@@ -329,10 +369,11 @@ namespace HitCapture
                 ActorRegistry::MarkPartyHit(target);
             }
             logs::debug(
-                "Captured party hit: target={} targetEnemy={:08X} attackerEnemy={:08X} kind={} share={:.4f} "
+                "Captured party hit: target={} targetEnemy={:08X} attackerEnemy={:08X} targetCompanion={:08X} "
+                "attackerCompanion={:08X} kind={} share={:.4f} "
                 "damage={:.2f} yardstick={:.1f} level={} flags={:#x} effects={} items={} stagger={:.2f}",
-                static_cast<unsigned long long>(hit.session), hit.targetEnemy, hit.attackerEnemy,
-                Multiplayer::GetHitKindName(hit.kind), hit.physical, physical, yardstick,
+                static_cast<unsigned long long>(hit.session), hit.targetEnemy, hit.attackerEnemy, hit.targetCompanion,
+                hit.attackerCompanion, Multiplayer::GetHitKindName(hit.kind), hit.physical, physical, yardstick,
                 GetHitLevel(capture->target, capture->attacker), hit.flags, Multiplayer::DescribeHitEffects(hit),
                 Multiplayer::DescribeHitItems(hit), hit.stagger);
             const std::scoped_lock lock{ s_lock };
@@ -414,12 +455,13 @@ namespace HitCapture
         {
             const auto found = std::ranges::find_if(s_contacts, [&](const Contact& a_contact) {
                 return a_contact.actorHandle == a_actorHandle && a_contact.attackerEnemy == a_attacker.enemy
-                    && a_contact.spell == a_spell && a_contact.effect == a_effect;
+                    && a_contact.attackerCompanion == a_attacker.companion && a_contact.spell == a_spell && a_contact.effect == a_effect;
             });
             if (found == s_contacts.end())
             {
                 s_contacts.push_back(Contact{ .actorHandle = a_actorHandle,
                     .attackerEnemy = a_attacker.enemy,
+                    .attackerCompanion = a_attacker.companion,
                     .spell = a_spell,
                     .effect = a_effect,
                     .at = s_clock });
@@ -434,7 +476,8 @@ namespace HitCapture
             if (auto found = std::ranges::find_if(s_spellHits,
                     [&](const OpenSpellHit& a_open) {
                         return a_open.actorHandle == a_target.actorHandle && a_open.hit.kind == a_kind
-                            && a_open.hit.attackerEnemy == a_attacker.enemy;
+                            && a_open.hit.attackerEnemy == a_attacker.enemy
+                            && a_open.hit.attackerCompanion == a_attacker.companion;
                     });
                 found != s_spellHits.end())
             {
@@ -445,19 +488,20 @@ namespace HitCapture
                 .openedAt = s_clock });
         }
 
-        // Under s_lock: a stand-in a hit of a_kind may land on.
+        // Under s_lock: a stand-in the local player's hit of a_kind may land on.
         const Target* FindTarget(std::uint32_t a_actorHandle, Multiplayer::HitKind a_kind)
         {
             const auto found = std::ranges::find(s_targets, a_actorHandle, &Target::actorHandle);
-            if (found == s_targets.end() || (a_kind != Multiplayer::HitKind::kHeal && !found->damage))
+            if (found == s_targets.end() || found->companion != 0
+                || (a_kind != Multiplayer::HitKind::kHeal && !found->damage))
             {
                 return nullptr;
             }
             return std::addressof(*found);
         }
 
-        // Under s_lock: the target a hit of a_kind from a_caster may land on: the local player's on
-        // a target, or a shared enemy's harm on a party member's stand-in, which sets a_attacker.
+        // Under s_lock: the target a hit of a_kind from a_caster may land on: the local player's, or
+        // another attacker's harm, which sets a_attacker.
         const Target* FindCasterTarget(
             std::uint32_t a_actorHandle, const RE::Actor& a_caster, Multiplayer::HitKind a_kind, Attacker& a_attacker)
         {
@@ -469,7 +513,7 @@ namespace HitCapture
             const auto* attacker = a_kind != Multiplayer::HitKind::kHeal
                 ? FindAttacker(const_cast<RE::Actor&>(a_caster).GetHandle().native_handle())
                 : nullptr;
-            const auto* target = attacker ? FindMemberTarget(a_actorHandle) : nullptr;
+            const auto* target = attacker ? FindAttackerTarget(*attacker, a_actorHandle) : nullptr;
             if (target)
             {
                 a_attacker = *attacker;
@@ -477,7 +521,7 @@ namespace HitCapture
             return target;
         }
 
-        // An effect of the local player's or a shared enemy's spell, staff, or shout on one of the
+        // An effect of the local player's or another attacker's spell, staff, or shout on one of the
         // stand-ins, measured into the stand-in's open hit of a_kind.
         void CaptureEffect(RE::MagicTarget& a_target, const RE::MagicTarget::AddTargetData& a_data, RE::Actor& a_caster,
             Multiplayer::HitKind a_kind, Multiplayer::HitEffectType a_type)
@@ -528,9 +572,10 @@ namespace HitCapture
                 {
                     logs::debug(
                         "Started party concentration contact: target={} targetEnemy={:08X} attackerEnemy={:08X} "
-                        "kind={} spell={:08X} effect={:08X} magnitude={:.2f}",
+                        "targetCompanion={:08X} attackerCompanion={:08X} kind={} spell={:08X} effect={:08X} "
+                        "magnitude={:.2f}",
                         static_cast<unsigned long long>(target->session), target->enemy, attacker.enemy,
-                        Multiplayer::GetHitKindName(a_kind), item->GetFormID(), base->GetFormID(), strength.magnitude);
+                        target->companion, attacker.companion, Multiplayer::GetHitKindName(a_kind), item->GetFormID(), base->GetFormID(), strength.magnitude);
                 }
                 if (const auto seconds = static_cast<float>(credit.seconds); seconds > 0.0F)
                 {
@@ -550,7 +595,7 @@ namespace HitCapture
             return a_actor.IsPlayerRef() || IsAttacker(a_actor);
         }
 
-        // The local player or shared enemy that cast a captured effect.
+        // The local player or other attacker that cast a captured effect.
         RE::NiPointer<RE::Actor> FindCapturedCaster(const RE::MagicTarget::AddTargetData& a_data)
         {
             using EffectFlag = RE::EffectSetting::EffectSettingData::Flag;
@@ -702,35 +747,48 @@ namespace HitCapture
         s_targets = std::move(a_targets);
     }
 
-    void SetAttackers(std::vector<Attacker> a_attackers)
+    void SetAttackers(Multiplayer::RosterKind a_kind, std::vector<Attacker> a_attackers)
     {
-        std::ranges::sort(a_attackers, {}, &Attacker::actorHandle);
+        const bool enemies = a_kind == Multiplayer::RosterKind::kEnemies;
         const std::scoped_lock lock{ s_lock };
-        s_attackers = std::move(a_attackers);
+        std::erase_if(s_attackers, [&](const Attacker& a_attacker) { return (a_attacker.enemy != 0) == enemies; });
+        s_attackers.insert(s_attackers.end(), a_attackers.begin(), a_attackers.end());
+        std::ranges::sort(s_attackers, {}, &Attacker::actorHandle);
         s_attackerCount.store(s_attackers.size(), std::memory_order_relaxed);
     }
 
     bool IsAttacker(const RE::Actor& a_actor)
     {
-        if (s_attackerCount.load(std::memory_order_relaxed) == 0)
-        {
-            return false;
-        }
-        const auto handle = const_cast<RE::Actor&>(a_actor).GetHandle().native_handle();
-        const std::scoped_lock lock{ s_lock };
-        return FindAttacker(handle) != nullptr;
+        return FindAttacker(a_actor).has_value();
+    }
+
+    bool IsSharedEnemy(const RE::Actor& a_actor)
+    {
+        const auto attacker = FindAttacker(a_actor);
+        return attacker && attacker->enemy != 0;
+    }
+
+    bool IsOwnCompanion(const RE::Actor& a_actor)
+    {
+        const auto attacker = FindAttacker(a_actor);
+        return attacker && attacker->companion != 0;
+    }
+
+    bool MayLand(const RE::Actor* a_attacker, const RE::Actor* a_standIn)
+    {
+        return FindEngagement(a_attacker, a_standIn).has_value();
     }
 
     bool IsEnemyEngagement(const RE::Actor* a_enemy, const RE::Actor* a_standIn)
     {
-        if (!a_enemy || !a_standIn || s_attackerCount.load(std::memory_order_relaxed) == 0)
-        {
-            return false;
-        }
-        const auto enemy = const_cast<RE::Actor*>(a_enemy)->GetHandle().native_handle();
-        const auto standIn = const_cast<RE::Actor*>(a_standIn)->GetHandle().native_handle();
-        const std::scoped_lock lock{ s_lock };
-        return FindAttacker(enemy) && FindMemberTarget(standIn);
+        const auto engagement = FindEngagement(a_enemy, a_standIn);
+        return engagement && engagement->attacker.enemy != 0;
+    }
+
+    bool IsCompanionEngagement(const RE::Actor* a_companion, const RE::Actor* a_standIn)
+    {
+        const auto engagement = FindEngagement(a_companion, a_standIn);
+        return engagement && engagement->attacker.companion != 0 && engagement->target.engaged;
     }
 
     void Advance(float a_seconds)
@@ -777,8 +835,8 @@ namespace HitCapture
     void CaptureSpellEffect(RE::MagicTarget& a_target, const RE::MagicTarget::AddTargetData& a_data)
     {
         const auto caster = FindCapturedCaster(a_data);
-        // A shared enemy's shout harms the member where the member's own world has it.
-        if (!caster || (!caster->IsPlayerRef() && GameplayPolicy::IsShoutSpell(a_data.magicItem)))
+        // A shared enemy's shout harms the member and its companions where the member's own world has it.
+        if (!caster || (GameplayPolicy::IsShoutSpell(a_data.magicItem) && IsSharedEnemy(*caster)))
         {
             return;
         }
@@ -841,7 +899,7 @@ namespace HitCapture
         }
         const auto aggressor = a_hitData.aggressor.get();
         const bool captured = aggressor
-            && (aggressor->IsPlayerRef() ? IsTarget(a_target) : IsEnemyEngagement(aggressor.get(), &a_target));
+            && (aggressor->IsPlayerRef() ? IsTarget(a_target) : MayLand(aggressor.get(), &a_target));
         if (!captured)
         {
             return;
@@ -862,7 +920,7 @@ namespace HitCapture
         const auto handle = const_cast<RE::Actor&>(a_standIn).GetHandle().native_handle();
         const std::scoped_lock lock{ s_lock };
         const auto found = std::ranges::find(s_targets, handle, &Target::actorHandle);
-        return found != s_targets.end() ? found->session : 0;
+        return found != s_targets.end() && found->companion == 0 ? found->session : 0;
     }
 
     RE::ObjectRefHandle FindStandIn(Multiplayer::SessionID a_session)
@@ -870,7 +928,9 @@ namespace HitCapture
         std::uint32_t handle = 0;
         {
             const std::scoped_lock lock{ s_lock };
-            const auto found = std::ranges::find(s_targets, a_session, &Target::session);
+            const auto found = std::ranges::find_if(s_targets, [a_session](const Target& a_target) {
+                return a_target.session == a_session && a_target.companion == 0;
+            });
             if (found == s_targets.end())
             {
                 return {};
@@ -904,7 +964,7 @@ namespace HitCapture
             else
             {
                 const auto* attacker = FindAttacker(const_cast<RE::Actor*>(a_aggressor)->GetHandle().native_handle());
-                const auto* found = attacker ? FindMemberTarget(handle) : nullptr;
+                const auto* found = attacker ? FindAttackerTarget(*attacker, handle) : nullptr;
                 if (!found)
                 {
                     return false;

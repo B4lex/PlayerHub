@@ -2,6 +2,7 @@
 #include "actor/ActorConstants.h"
 #include "actor/ActorRegistry.h"
 #include "actor/DestructionStages.h"
+#include "actor/EnemyRules.h"
 #include "actor/GameplayPolicy.h"
 #include "actor/HeldActors.h"
 #include "actor/HitApplication.h"
@@ -44,8 +45,14 @@ namespace CombatIsolation
             kHostile,
             // A shared enemy asks about a party member's stand-in, whose own base has no faction:
             // the engine would judge it a neutral stranger, which only a very aggressive enemy
-            // attacks on sight. It answers as it would for the player.
-            kAsPlayer
+            // attacks on sight. It answers as it would for the player. The same for the stand-in of a
+            // member's companion.
+            kAsPlayer,
+            // The local player's companion asks about a shared enemy's stand-in that fights the party.
+            // By itself the engine never sets it on one: the player never enters combat with a
+            // stand-in, a commanded actor or teammate fights only what fights it or its commander, and
+            // a familiar has aggression 0.
+            kCompanion
         };
 
         CombatQuery ClassifyCombatQuery(const RE::Actor* a_actor, const RE::Actor* a_target, std::string_view a_path)
@@ -57,8 +64,8 @@ namespace CombatIsolation
             {
                 return CombatQuery::kEngine;
             }
-            // A party leader's shared enemy and a party member's stand-in fight; the enemy's hits go to
-            // the member through HitCapture.
+            // A party leader's shared enemy and the stand-ins of a party member and its companions
+            // fight; the enemy's hits go to the member through HitCapture.
             if (HitCapture::IsEnemyEngagement(a_actor, a_target))
             {
                 return CombatQuery::kAsPlayer;
@@ -66,6 +73,14 @@ namespace CombatIsolation
             if (HitCapture::IsEnemyEngagement(a_target, a_actor))
             {
                 return CombatQuery::kEngine;
+            }
+            if (HitCapture::IsCompanionEngagement(a_actor, a_target))
+            {
+                return CombatQuery::kCompanion;
+            }
+            if (HitCapture::IsCompanionEngagement(a_target, a_actor))
+            {
+                return CombatQuery::kHostile;
             }
             if (IsSharedEnemyOfPlayer(a_actor, a_target) || IsSharedEnemyOfPlayer(a_target, a_actor))
             {
@@ -91,6 +106,20 @@ namespace CombatIsolation
                     a_path, a_actor ? a_actor->GetFormID() : 0, a_target ? a_target->GetFormID() : 0, count);
             }
             return CombatQuery::kIsolated;
+        }
+
+        // Whether the engine finds a shared enemy hostile to the player. It finds a commanded actor so
+        // only while the player already fights it or its commander (ID 37534), which the leader may not
+        // while the enemies fight a member, so an enemy's summon also answers as its commander.
+        template <class Judge>
+        bool IsHostileToPlayer(RE::Actor& a_enemy, Judge a_judge)
+        {
+            if (a_judge(a_enemy))
+            {
+                return true;
+            }
+            const auto commander = EnemyRules::GetCommander(a_enemy);
+            return commander && a_judge(*commander);
         }
 
         bool LogPlayerHostility(const RE::Actor* a_enemy, const RE::Actor* a_standIn, bool a_hostile,
@@ -255,12 +284,22 @@ namespace CombatIsolation
                 switch (ClassifyCombatQuery(a_actor, a_target, "Hostility"))
                 {
                     case CombatQuery::kHostile:
+                    case CombatQuery::kCompanion:
                         return true;
                     case CombatQuery::kIsolated:
                         return false;
                     case CombatQuery::kAsPlayer:
                         return LogPlayerHostility(a_actor, a_target,
-                            _original(a_actor, RE::PlayerCharacter::GetSingleton(), a_aggression, a_mode),
+                            IsHostileToPlayer(*a_actor,
+                                [&](RE::Actor& a_judge) {
+                                    // Each judges by its own aggression, which the caller reads and truncates.
+                                    const auto aggression = std::addressof(a_judge) == a_actor
+                                        ? a_aggression
+                                        : static_cast<std::int32_t>(a_judge.AsActorValueOwner()->GetActorValue(
+                                              RE::ActorValue::kAggression));
+                                    return _original(
+                                        &a_judge, RE::PlayerCharacter::GetSingleton(), aggression, a_mode);
+                                }),
                             "Hostility");
                     case CombatQuery::kEngine:
                         break;
@@ -280,12 +319,17 @@ namespace CombatIsolation
                 switch (ClassifyCombatQuery(a_actor, a_target, "IsHostileToActor"))
                 {
                     case CombatQuery::kHostile:
+                    case CombatQuery::kCompanion:
                         return true;
                     case CombatQuery::kIsolated:
                         return false;
                     case CombatQuery::kAsPlayer:
                         return LogPlayerHostility(a_actor, a_target,
-                            _original(a_actor, RE::PlayerCharacter::GetSingleton()), "IsHostileToActor");
+                            IsHostileToPlayer(*a_actor,
+                                [](RE::Actor& a_judge) {
+                                    return _original(&a_judge, RE::PlayerCharacter::GetSingleton());
+                                }),
+                            "IsHostileToActor");
                     case CombatQuery::kEngine:
                         break;
                 }
@@ -304,16 +348,17 @@ namespace CombatIsolation
             static bool Thunk(RE::Actor* a_actor, RE::Actor* a_target, RE::CombatGroup* a_combatGroup)
             {
                 const auto query = ClassifyCombatQuery(a_actor, a_target, "StartCombat");
-                if (query == CombatQuery::kAsPlayer)
+                if (query == CombatQuery::kAsPlayer || query == CombatQuery::kCompanion)
                 {
                     const bool wasInCombat = a_actor->IsInCombat();
                     const bool started = _original(a_actor, a_target, a_combatGroup);
                     static std::atomic_uint32_t count{ 0 };
                     if (const auto occurrence = ++count; !wasInCombat || ShouldLogOccurrence(occurrence))
                     {
-                        logs::debug("Shared enemy started combat with a party member's stand-in: enemy={:08X} "
-                                    "standIn={:08X} started={} wasInCombat={} count={}",
-                            a_actor->GetFormID(), a_target->GetFormID(), started, wasInCombat, occurrence);
+                        logs::debug("{} started combat with a stand-in: actor={:08X} standIn={:08X} started={} "
+                                    "wasInCombat={} count={}",
+                            query == CombatQuery::kCompanion ? "Companion" : "Shared enemy", a_actor->GetFormID(),
+                            a_target->GetFormID(), started, wasInCombat, occurrence);
                     }
                     return started;
                 }

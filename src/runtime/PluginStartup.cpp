@@ -35,6 +35,7 @@
 #include "runtime/RemoteActorActivation.h"
 #include "runtime/VanillaIntro.h"
 #include "sync/SyncCoordinator.h"
+#include "sync/companions/CompanionMirror.h"
 #include "sync/enemies/EnemyMirror.h"
 #include "sync/enemies/EnemyPublisher.h"
 #include "sync/environment/SkyControl.h"
@@ -42,6 +43,7 @@
 #include "sync/look/DefaultLook.h"
 #include "sync/party/PartySync.h"
 #include "sync/presence/PresenceSync.h"
+#include "sync/sharedactors/SharedActorPublisher.h"
 #include "sync/skeleton/PoseWindow.h"
 #include "sync/trade/TradeSync.h"
 #include "sync/voice/VoiceSync.h"
@@ -95,6 +97,7 @@ namespace PluginStartup
             Forms::ResolveBeastForms();
             DefaultLook::Initialize();
             EquipmentSync::RegisterEventSinks();
+            SharedActorPublisher::RegisterEventSinks();
             EnemyPublisher::RegisterEventSinks();
             EnemyMirror::RegisterEventSinks();
             DestructionStages::RegisterEventSinks();
@@ -152,6 +155,7 @@ namespace PluginStartup
                     PoseWindow::ReleaseHolds("game-load");
                     PresenceSync::OnGameLoadStarted();
                     EnemyMirror::OnGameLoadStarted();
+                    CompanionMirror::OnGameLoadStarted();
                     VanillaIntro::OnGameLoadStarted();
                     PlayerDown::ForgetProtection();
                     SkyControl::ForgetHeldWeather();

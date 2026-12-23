@@ -83,6 +83,8 @@ func (b *bot) handleParty(m *pb.ServerMessage) {
 	case *pb.ServerMessage_Hit:
 		if body.Hit.GetTargetEnemyId() != 0 {
 			b.enemyHitTaken(body.Hit)
+		} else if body.Hit.GetTargetCompanionId() != 0 {
+			b.companionHitTaken(body.Hit)
 		} else {
 			b.receiveHit(body.Hit)
 		}

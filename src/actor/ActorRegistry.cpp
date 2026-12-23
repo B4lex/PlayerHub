@@ -70,6 +70,7 @@ namespace ActorRegistry
             bool networkPlaced{ false };
             bool partyMember{ false };
             bool enemy{ false };
+            bool companion{ false };
             bool creature{ false };
             bool solid{ false };
             float authoritativeSpeed{ 0.0F };
@@ -267,6 +268,7 @@ namespace ActorRegistry
         registration.networkPlaced = a_remote.collision.networkPlaced;
         registration.partyMember = a_remote.partyMember;
         registration.enemy = a_remote.enemy;
+        registration.companion = a_remote.companion;
         registration.creature = a_remote.creature;
         registration.solid = a_remote.collision.solid;
         registration.authoritativeSpeed = a_remote.animation.publishedGraphSpeed;
@@ -570,6 +572,38 @@ namespace ActorRegistry
         return registration && registration->enemy;
     }
 
+    void SetCompanion(RemoteActor& a_remote, bool a_creature)
+    {
+        a_remote.companion = true;
+        a_remote.creature = a_creature;
+        SetShared(a_remote, &Registration::companion, true);
+        SetShared(a_remote, &Registration::creature, a_creature);
+    }
+
+    bool IsCompanion(const RE::Actor* a_actor)
+    {
+        if (!a_actor)
+        {
+            return false;
+        }
+
+        const auto lock = LockSharedUnlessMainThread();
+        const auto* registration = Find(a_actor);
+        return registration && registration->companion;
+    }
+
+    bool IsSharedActor(const RE::Actor* a_actor)
+    {
+        if (!a_actor)
+        {
+            return false;
+        }
+
+        const auto lock = LockSharedUnlessMainThread();
+        const auto* registration = Find(a_actor);
+        return registration && (registration->enemy || registration->companion);
+    }
+
     void SetSolid(const RemoteActor& a_remote, bool a_solid)
     {
         SetShared(a_remote, &Registration::solid, a_solid);
@@ -585,6 +619,18 @@ namespace ActorRegistry
         const auto lock = LockSharedUnlessMainThread();
         const auto* registration = Find(a_actor);
         return registration && !registration->solid;
+    }
+
+    bool IsPassableForPlayer(const RE::Actor* a_actor)
+    {
+        if (!a_actor)
+        {
+            return false;
+        }
+
+        const auto lock = LockSharedUnlessMainThread();
+        const auto* registration = Find(a_actor);
+        return registration && (!registration->solid || registration->companion);
     }
 
     void SetAttackSpeedScale(const RemoteActor& a_remote, float a_scale)

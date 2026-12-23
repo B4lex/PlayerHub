@@ -112,7 +112,7 @@ func (h *Hub) setPartySettings(m *member, settings *pb.PartySettings) error {
 		h.broadcastParty(p, pb.PartyChange_PARTY_CHANGE_NONE, m.Session)
 	}
 	if enemies {
-		h.updateEnemies(p)
+		h.updateRosters(p)
 	}
 	return nil
 }
@@ -128,7 +128,7 @@ func (m *member) oneWay() time.Duration {
 	return min(m.roundTrip, 2*maximumHitLatency) / 2
 }
 
-// hit relays a hit between party members, or on or by a leader's shared enemy (enemies.go).
+// hit relays a hit between party members, or on or by a leader's shared enemy (rosters.go).
 // received is when the session read it.
 func (h *Hub) hit(m *member, hit *pb.Hit, received time.Time) error {
 	if !m.listed() {
@@ -140,9 +140,15 @@ func (h *Hub) hit(m *member, hit *pb.Hit, received time.Time) error {
 	}
 	m.hitSequence = hit.GetSequence()
 	now := h.opts.Clock.Now()
-	// The leader's enemies share one rate of their own.
+	// The leader's enemies have rates of their own.
 	if hit.GetAttackerEnemyId() != 0 {
 		h.enemyHit(m, hit, now, received)
+		return nil
+	}
+	// So have a member's companions, whose hits never use up the member's own.
+	if hit.GetAttackerCompanionId() != 0 {
+		allowed := m.companionHits.Allow(now, sharedActorHitsPerSecond, sharedActorHitBurst)
+		h.hitEnemy(m, hit, allowed, now, received)
 		return nil
 	}
 	c := &h.opts.Combat
@@ -155,12 +161,11 @@ func (h *Hub) hit(m *member, hit *pb.Hit, received time.Time) error {
 	default:
 		allowed = m.meleeHits.Allow(now, c.MeleeHitsPerSecond, c.MeleeHitBurst)
 	}
-	reach := h.hitReach(hit.GetKind())
 	if hit.GetTargetEnemyId() != 0 {
-		h.hitEnemy(m, hit, allowed, reach, now, received)
+		h.hitEnemy(m, hit, allowed, now, received)
 		return nil
 	}
-	if reason := h.checkHit(m, hit, allowed, reach); reason != "" {
+	if reason := h.checkHit(m, hit, allowed, h.hitReach(hit.GetKind())); reason != "" {
 		h.rejectHit(reason)
 		return nil
 	}

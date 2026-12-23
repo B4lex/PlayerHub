@@ -123,7 +123,7 @@ namespace EnemyLook
         }
     }
 
-    std::optional<Source> FindSource(const Multiplayer::EnemyInfo& a_info)
+    std::optional<Source> FindSource(const Multiplayer::SharedActorInfo& a_info)
     {
         if (a_info.reference.IsEmpty())
         {
@@ -166,7 +166,7 @@ namespace EnemyLook
 
         Source source{ .base = base,
             .scale = std::clamp(static_cast<float>(copy->GetReferenceRuntimeData().refScale) / 100.0F,
-                Multiplayer::kMinimumEnemyScale, Multiplayer::kMaximumEnemyScale) };
+                Multiplayer::kMinimumSharedActorScale, Multiplayer::kMaximumSharedActorScale) };
         auto& look = source.look;
         std::uint32_t skipped = 0;
         auto worn = EquipmentSync::CaptureActorEquipment(*copy, skipped);

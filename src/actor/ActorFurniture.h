@@ -69,7 +69,13 @@ namespace ActorFurniture
     // that has left its perch sits no more.
     void EndPerchPose(RE::Actor& a_actor);
 
+    // Also counts furniture the actor has only chosen.
     [[nodiscard]] bool OccupiesLocalFurniture(RE::Actor& a_actor);
+    // From the start of its entry to the end of its exit. The Sit procedure (ID 37330) records an
+    // actor's furniture before it walks there and leaves its sit state Normal until the entry starts;
+    // a fight on the way leaves the record in place. A flying race counts by the record too, since a
+    // dragon's perch is recorded before its pose sets the sitting state.
+    [[nodiscard]] bool IsInLocalFurniture(RE::Actor& a_actor);
 
     // Game thread: a local actor taken out of its furniture with the engine's instant exit, whose
     // graph must be active. True when it no longer occupies any.

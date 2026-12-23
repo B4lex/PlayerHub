@@ -50,9 +50,9 @@ namespace EffectSync
             return { .kind = "player", .id = a_playerID };
         }
 
-        Source EnemySource(Multiplayer::EnemyID a_enemyID)
+        Source SharedActorSource(Multiplayer::SharedActorID a_id)
         {
-            return { .kind = "enemy", .id = a_enemyID };
+            return { .kind = "shared actor", .id = a_id };
         }
     }
 
@@ -334,8 +334,8 @@ namespace EffectSync
             GameplayPolicy::ShowsSpellEffects(a_remoteActor.partyMember), a_delta);
     }
 
-    void AcceptEnemyEffects(
-        RemoteState& a_remote, Multiplayer::EnemyID a_enemyID, const std::vector<Multiplayer::ActiveEffect>& a_effects)
+    void AcceptSharedActorEffects(
+        RemoteState& a_remote, Multiplayer::SharedActorID a_id, const std::vector<Multiplayer::ActiveEffect>& a_effects)
     {
         if (a_remote.latest ? a_remote.latest->effects == a_effects : a_effects.empty())
         {
@@ -344,15 +344,15 @@ namespace EffectSync
         // The revision only tells Resolve that the list changed.
         Multiplayer::PlayerEffects effects{ .revision = a_remote.latest ? a_remote.latest->revision + 1 : 1,
             .effects = a_effects };
-        logs::debug("Effect sync accepted enemy effects: enemy={:08X} revision={} effects={}", a_enemyID,
+        logs::debug("Effect sync accepted shared actor effects: id={:08X} revision={} effects={}", a_id,
             static_cast<unsigned long long>(effects.revision), FormatEffects(effects));
         a_remote.latest = std::move(effects);
     }
 
-    // An enemy's effects show whatever [Gameplay] ShowSpellEffects says, as the leader sees them.
-    void SyncEnemyEffects(
-        RemoteState& a_remote, Multiplayer::EnemyID a_enemyID, RemoteActor& a_remoteActor, float a_delta)
+    // A shared actor's effects show whatever [Gameplay] ShowSpellEffects says, as its owner sees them.
+    void SyncSharedActorEffects(
+        RemoteState& a_remote, Multiplayer::SharedActorID a_id, RemoteActor& a_remoteActor, float a_delta)
     {
-        Sync(a_remote, EnemySource(a_enemyID), a_remoteActor, true, a_delta);
+        Sync(a_remote, SharedActorSource(a_id), a_remoteActor, true, a_delta);
     }
 }

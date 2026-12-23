@@ -6,7 +6,9 @@
 #include "actor/HarmPresentation.h"
 #include "actor/HeldActors.h"
 #include "actor/HitCapture.h"
+#include "actor/RemoteActor.h"
 #include "runtime/CodeDetour.h"
+#include "runtime/GameThread.h"
 #include "runtime/Profiling.h"
 
 #include <atomic>
@@ -24,7 +26,7 @@ namespace SurvivalPolicy
         bool ShouldSuppressRemoteActorEffect(const RE::Actor* a_target, const RE::MagicItem* a_magicItem,
             const RE::Effect* a_effect, bool a_castBySelf)
         {
-            if (a_castBySelf && ActorRegistry::IsEnemy(a_target))
+            if (a_castBySelf && ActorRegistry::IsSharedActor(a_target))
             {
                 return false;
             }
@@ -662,6 +664,38 @@ namespace SurvivalPolicy
         {
             process->SetRunOncePackage(doNothingPackage, std::addressof(a_actor));
         }
+    }
+
+    void DispelScriptedAbilities(const RemoteActor& a_remote)
+    {
+        if (!GameThread::Require("DispelScriptedAbilities"))
+        {
+            return;
+        }
+        const auto actor = a_remote.handle.get();
+        auto* magicTarget = actor ? actor->AsMagicTarget() : nullptr;
+        auto* activeEffects = magicTarget ? magicTarget->GetActiveEffectList() : nullptr;
+        if (!activeEffects)
+        {
+            return;
+        }
+        std::vector<RE::ActiveEffect*> scripted;
+        for (auto* activeEffect : *activeEffects)
+        {
+            const auto* base = activeEffect ? activeEffect->GetBaseObject() : nullptr;
+            if (base && base->GetArchetype() == RE::EffectSetting::Archetype::kScript && activeEffect->spell
+                && activeEffect->spell->GetSpellType() == RE::MagicSystem::SpellType::kAbility
+                && activeEffect->flags.none(RE::ActiveEffect::Flag::kDispelled))
+            {
+                scripted.push_back(activeEffect);
+            }
+        }
+        for (auto* activeEffect : scripted)
+        {
+            activeEffect->Dispel(true);
+        }
+        logs::debug("Ended {} scripted abilities before a companion stand-in's death: actor={:08X}", scripted.size(),
+            a_remote.handle.native_handle());
     }
 
     void SanitizeRemoteCombatState(RE::Actor& a_actor, bool a_mayResetPackage)

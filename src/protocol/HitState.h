@@ -1,6 +1,6 @@
 #pragma once
 
-#include "protocol/EnemyState.h"
+#include "protocol/SharedActorState.h"
 #include "protocol/FormReference.h"
 #include "protocol/ItemEffect.h"
 #include "protocol/Session.h"
@@ -122,13 +122,19 @@ namespace Multiplayer
     struct Hit
     {
         std::uint32_t sequence{ 0 };
-        // Sent: the target's session, 0 on an enemy. Received: the sender's, the leader's for an
-        // enemy's hit.
+        // Sent: the target's session or its companion's owner's, 0 on an enemy. Received: the
+        // sender's, the leader's for an enemy's hit.
         SessionID session{ 0 };
-        // A member's hit on its leader's shared enemy: sent with session 0, received by the leader.
-        EnemyID targetEnemy{ 0 };
-        // The leader's enemy that dealt the hit: sent by the leader, received by the member hit.
-        EnemyID attackerEnemy{ 0 };
+        // A member's or its companion's hit on its leader's shared enemy: sent with session 0, received
+        // by the leader.
+        SharedActorID targetEnemy{ 0 };
+        // The leader's enemy that dealt the hit: sent by the leader, received by the member hit or
+        // whose companion was hit.
+        SharedActorID attackerEnemy{ 0 };
+        // The companion of session that attackerEnemy hit, received by its owner.
+        SharedActorID targetCompanion{ 0 };
+        // The sender's companion that hit targetEnemy.
+        SharedActorID attackerCompanion{ 0 };
         HitKind kind{ HitKind::kMelee };
         std::uint32_t flags{ 0 };
         // The share before the target's defense.

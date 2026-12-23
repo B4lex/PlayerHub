@@ -1,6 +1,6 @@
 #pragma once
 
-#include "protocol/EnemyState.h"
+#include "protocol/SharedActorState.h"
 #include "protocol/EquipmentState.h"
 
 #include <RE/Skyrim.h>
@@ -37,9 +37,9 @@ namespace EnemyLook
     };
 
     // Game thread. What a stand-in of a_info's enemy is made from when the member's own copy, the
-    // reference EnemyInfo.reference names, is loaded, alive, and of the leader's enemy's race or one
+    // reference SharedActorInfo.reference names, is loaded, alive, and of the leader's enemy's race or one
     // with its behavior graph; none otherwise.
-    [[nodiscard]] std::optional<Source> FindSource(const Multiplayer::EnemyInfo& a_info);
+    [[nodiscard]] std::optional<Source> FindSource(const Multiplayer::SharedActorInfo& a_info);
 
     // The copy's armor, and in each of the leader's weapon hands and its ammo the copy's item of
     // the same type when it has one; everything else is the leader's.

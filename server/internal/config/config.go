@@ -91,10 +91,11 @@ type Combat struct {
 	SpellHitBurst      float64 `toml:"spell_hit_burst"`
 }
 
-// Enemies is a party leader's enemies shared with the members near it (specs/shared-enemies.md).
+// Enemies is a party leader's enemies shared with the members near it (specs/shared-enemies.md). Its
+// distance also bounds who sees a member's companions (specs/companions.md).
 type Enemies struct {
 	Enabled bool `toml:"enabled"`
-	// Game units between a member and its leader in one worldspace; any distance in one interior.
+	// Game units between two members in one worldspace; any distance in one interior.
 	ShareDistance float64 `toml:"share_distance"`
 }
 

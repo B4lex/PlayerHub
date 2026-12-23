@@ -82,8 +82,8 @@ namespace PrecisionIsolation
         }
 
         // A hittable stand-in's replayed swings also get Precision attack collisions;
-        // only the local player's hit on a target and a shared enemy's on a party member's
-        // stand-in pass. A held actor neither takes nor deals a hit. Precision may process a
+        // only the local player's hit on a target and another captured attacker's on a stand-in it
+        // may land on pass. A held actor neither takes nor deals a hit. Precision may process a
         // contact after its stand-in was removed.
         PreHitCallbackReturn OnPreHit(const PrecisionHitData& a_hit)
         {
@@ -107,7 +107,7 @@ namespace PrecisionIsolation
             const bool captured = !remoteAttacker && a_hit.attacker && target
                 && (a_hit.attacker->IsPlayerRef()
                         ? HitCapture::IsTarget(*target)
-                        : HitCapture::IsEnemyEngagement(a_hit.attacker, target));
+                        : HitCapture::MayLand(a_hit.attacker, target));
             return PreHitCallbackReturn{ .ignoreHit = !captured };
         }
 

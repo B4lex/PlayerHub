@@ -122,7 +122,7 @@ func (b *bot) fightGrounded(enemy *scriptedEnemy, target uint64, ok bool) {
 	}
 }
 
-// flightFlags is the enemy's fly and wing state as EnemyState.flags bits.
+// flightFlags is the enemy's fly and wing state as SharedActorState.flags bits.
 func (enemy *scriptedEnemy) flightFlags(now time.Time) uint32 {
 	wing := pb.WingState_WING_STATE_NONE
 	if enemy.fly == pb.FlyState_FLY_STATE_CRUISING {
@@ -131,5 +131,5 @@ func (enemy *scriptedEnemy) flightFlags(now time.Time) uint32 {
 			wing = pb.WingState_WING_STATE_FLAPPING
 		}
 	}
-	return uint32(enemy.fly)<<validate.EnemyFlyStateShift | uint32(wing)<<validate.EnemyWingStateShift
+	return uint32(enemy.fly)<<validate.SharedActorFlyStateShift | uint32(wing)<<validate.SharedActorWingStateShift
 }

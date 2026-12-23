@@ -69,10 +69,21 @@ namespace ActorRegistry
     // Also stores it, and whether its race is not playable, on the remote actor for its next
     // registration.
     void SetEnemy(RemoteActor& a_remote, bool a_creature);
+    // A stand-in of a party leader's enemy.
     [[nodiscard]] bool IsEnemy(const RE::Actor* a_actor);
+    // As SetEnemy, for a stand-in of another party member's summon or follower.
+    void SetCompanion(RemoteActor& a_remote, bool a_creature);
+    [[nodiscard]] bool IsCompanion(const RE::Actor* a_actor);
+    // A stand-in of an actor another member's game runs, an enemy or a companion: it looks and plays
+    // as its source does, while whom it may act on depends on which of the two it is.
+    [[nodiscard]] bool IsSharedActor(const RE::Actor* a_actor);
     void SetSolid(const RemoteActor& a_remote, bool a_solid);
     // A remote actor the local player and other characters pass through.
     [[nodiscard]] bool IsPassable(const RE::Actor* a_actor);
+    // One the local player passes through: also another member's companion, which is solid to
+    // everything else, so that the leader's enemies' arrows and spells strike it but it never blocks a
+    // doorway.
+    [[nodiscard]] bool IsPassableForPlayer(const RE::Actor* a_actor);
     // Scales the actor's polled weapon speeds while its attacks catch up with the
     // source; 1 leaves them to Skyrim.
     void SetAttackSpeedScale(const RemoteActor& a_remote, float a_scale);

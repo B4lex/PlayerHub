@@ -361,7 +361,7 @@ func describe(m *pb.ServerMessage) string {
 		}
 		return s
 	}
-	return describeEnemyMessage(m)
+	return describeSharedActors(m)
 }
 
 // describeParty lists members as slot:session, with the health unless full, the maximum

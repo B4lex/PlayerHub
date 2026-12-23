@@ -195,7 +195,8 @@ Skyrim drops holds ownership at most 10 s before it is released and retried.
 ### Enemy stand-in seats
 
 A [shared enemy's stand-in](shared-enemies.md#furniture) uses the same
-receiver with three differences, all limited to `RemoteActor::enemy`:
+receiver with three differences, for any [shared actor's](shared-actors.md)
+stand-in but where noted:
 
 - **Quick entry without an entry point:** when it resumes and ID 39923 offers
   no entry point, the nearest marker goes to the quick entry (ID 37324)
@@ -204,7 +205,8 @@ receiver with three differences, all limited to `RemoteActor::enemy`:
   or a web has only `Idle*EnterInstant` entries, which need
   IsEnteringInteractionQuick (ID 39925), set only by the quick entry, so ID
   39923 never chooses one.
-- **Seat over the member's copy:** when it resumes and the marker probe finds
+- **Seat over the member's copy** (enemies only, since a companion's copy stays in
+  play): when it resumes and the marker probe finds
   none available, it still enters unless the local player occupies the
   furniture: the member's own held copy may lie on the marker, and the quick
   entry seats over its reservation.
@@ -748,6 +750,15 @@ Furniture at death:
     test the sit state, so writing Normal with `DoSetSitSleepState` before a
     kill skips them, and the corpse gets no proper ragdoll. Which of the steps
     the ragdoll needs is not known.
+
+A chosen seat:
+
+21. The Sit procedure's ID 37330 records the occupied furniture (ID 39955) and
+    an entry point without changing the sit state. ID 39861 sets WantToSit only
+    with no weapon drawn, asking for a sheathe otherwise, so an actor that
+    starts a fight first keeps the record with a Normal state; bandits did so
+    for a whole fight. `StopInteractingQuick` (ID 38697) treats such an actor as
+    not seated: it plays no exit and only clears the record (ID 39798).
 
 ## Acceptance criteria
 

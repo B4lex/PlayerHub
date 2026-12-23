@@ -32,7 +32,8 @@ This system owns the hit and the heal: their units and yardstick, the capture
 on the attacker's stand-in, the server's rules and curve, the application to
 the local player, the party down, and members' health on their stand-ins. It
 also carries hits on and by a party leader's shared enemies
-([Shared enemies](#shared-enemies)), whose routing and rules belong to
+([Shared enemies](#shared-enemies)) and the members'
+[companions](#companions), whose routing and rules belong to
 [Shared enemies](shared-enemies.md#hits). The friendly
 fire setting belongs to [Party](party.md#friendly-fire); the messages and
 validation are in [Network](network.md#hits); the exception to the stand-in's
@@ -107,7 +108,7 @@ hit's parties decide:
 
 - between players, the victim's: its `Appearance.level` in the attacker's
   world and its own level in its own;
-- on or by a shared enemy, the enemy's `EnemyInfo.level` in both worlds, so a
+- on or by a shared enemy, the enemy's `SharedActorInfo.level` in both worlds, so a
   weak enemy's hit stays weak whatever the member's level is.
 
 The target's defense in its own world then applies.
@@ -712,22 +713,22 @@ neither (`DamageSync`'s `MayLand`):
 
 - **Member's capture:** `EnemyMirror::AppendHitTargets` adds each ready,
   living enemy stand-in to `HitCapture`'s targets with its `enemy` ID and its
-  `EnemyInfo.level`, as a damage target and Precision hittable. A melee hit,
+  `SharedActorInfo.level`, as a damage target and Precision hittable. A melee hit,
   arrow, or spell effect on it is measured as one on a member, by the reference
   health at that level, and sent with `target_enemy_id` and `session_id`
   0, unless the leader's game is paused. The attacker skill hook keeps the
   weapon XP of such a hit.
 - **Leader's capture:** `EnemyPublisher` names its shared enemies to
-  `HitCapture::SetAttackers`. `HitCapture::Begin` takes a melee hit or arrow
-  from one of them on any party member's stand-in, and the magic firewall a
-  spell effect from one (`FindCapturedCaster`), but no shout's
-  (`GameplayPolicy::IsShoutSpell`: a `kVoicePower` spell), measured by the reference
-  health at the enemy's level and sent with `attacker_enemy_id` and the
-  member's session. While it shares, every party member's stand-in is Precision
-  hittable, and `OnPreHit` passes a shared enemy's hit on it.
+  `HitCapture::SetAttackers` as those of its roster kind. `HitCapture::Begin`
+  takes a melee hit or arrow from one of them on any party member's stand-in,
+  and the magic firewall a spell effect from one (`FindCapturedCaster`), but no
+  shout's (`GameplayPolicy::IsShoutSpell`: a `kVoicePower` spell), measured by
+  the reference health at the enemy's level and sent with `attacker_enemy_id`
+  and the member's session. While it shares, every party member's stand-in is
+  Precision hittable, and `OnPreHit` passes a shared enemy's hit on it.
 - **Application on the member:** `HitApplication::Apply` with the enemy's
   stand-in as aggressor and the enemy's level, as a member's hit otherwise.
-- **Application on the leader:** `HitApplication::ApplyToEnemy` runs the same
+- **Application on the leader:** `HitApplication::ApplyToActor` runs the same
   native actor hit on the enemy with the member's stand-in as aggressor,
   measured by the leader's reference health at the level it published
   (`EnemyPublisher::FindEnemy`); the enemy's own armor, perks, resistances,
@@ -739,6 +740,28 @@ neither (`DamageSync`'s `MayLand`):
   (`GameplayPolicy::MayReach`), and an enemy stand-in's spells never affect the
   member's world. Its shouts act on the member natively and whole, health damage
   included ([Enemy shouts on a member](shared-enemies.md#hits)).
+
+## Companions
+
+Hits between a leader's shared enemies and the other members'
+[companions](companions.md#hits) take the same path:
+
+- **Attackers and targets:** `HitCapture` holds the local player's companions as
+  attackers beside a leader's enemies, and other members' companions' stand-ins as
+  targets with `companion` set, while the leader shares enemies
+  (`CompanionMirror::AppendHitTargets`). `FindAttackerTarget` decides who lands
+  on whom: an enemy on members and companions, a companion on enemies. No hit or
+  heal of the local player lands on a companion (`FindTarget`), so none is sent.
+- **Measured** by the reference health at the enemy's level in both directions,
+  and sent with `target_enemy_id` and `attacker_companion_id`, or
+  `attacker_enemy_id` and `target_companion_id` with the owner's session.
+- **Applied** with `HitApplication::ApplyToActor`: on the enemy with the
+  companion's stand-in as aggressor (`CompanionMirror::FindStandIn`), and on the
+  own companion (`CompanionPublisher::FindCompanion`) with the enemy's.
+  `PartySpellHealth` cuts a remote effect's health loss on an own companion as on
+  the player, except an enemy's shout.
+- A companion's hit engages the enemy for the member's other companions but does
+  not turn the enemy meter to it (`EnemyMirror::OnHitSent`).
 
 ## Engine assumptions
 

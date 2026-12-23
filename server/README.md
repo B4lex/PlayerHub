@@ -132,8 +132,8 @@ spell_hits_per_second = 6   # a concentration spell sends one every half second 
 spell_hit_burst = 10
 
 [enemies]
-enabled = true              # false keeps every party leader's enemies to its own game
-share_distance = 12288      # game units, horizontal; members within it of their leader outdoors get its enemies
+enabled = true              # false keeps every party leader's enemies to its own game; companions are always shared
+share_distance = 12288      # game units, horizontal; members within it of their leader outdoors get its enemies, and within it of any member its companions
 
 [sessions]
 database = "sessions.db"    # SQLite file of player sessions; "" keeps them in memory

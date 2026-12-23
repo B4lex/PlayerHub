@@ -563,40 +563,41 @@ namespace HitApplication
             Multiplayer::DescribeHitEffects(a_hit), Multiplayer::DescribeHitItems(a_hit), healthAfter <= 0.0F);
     }
 
-    void ApplyToEnemy(
-        RE::Actor& a_enemy, std::uint16_t a_level, RE::Actor& a_standIn, const Multiplayer::Hit& a_hit)
+    void ApplyToActor(
+        RE::Actor& a_actor, std::uint16_t a_level, RE::Actor& a_standIn, const Multiplayer::Hit& a_hit)
     {
-        if (!GameThread::Require("HitApplication::ApplyToEnemy"))
+        if (!GameThread::Require("HitApplication::ApplyToActor"))
         {
             return;
         }
-        if (a_enemy.IsDead() || a_hit.kind == Multiplayer::HitKind::kHeal)
+        if (a_actor.IsDead() || a_hit.kind == Multiplayer::HitKind::kHeal)
         {
-            logs::debug("Dropped enemy hit {}: dead={} kind={}", a_hit.sequence, a_enemy.IsDead(),
+            logs::debug("Dropped hit {} on a shared actor: dead={} kind={}", a_hit.sequence, a_actor.IsDead(),
                 Multiplayer::GetHitKindName(a_hit.kind));
             return;
         }
         const auto yardstick = DamageScale::GetReferenceHealth(a_level);
         const bool effectsOnly = a_hit.kind == Multiplayer::HitKind::kSpell;
         Context context{
-            .standIn = &a_standIn, .victim = &a_enemy, .hit = &a_hit, .damage = a_hit.physical * yardstick
+            .standIn = &a_standIn, .victim = &a_actor, .hit = &a_hit, .damage = a_hit.physical * yardstick
         };
-        const auto healthBefore = a_enemy.AsActorValueOwner()->GetActorValue(RE::ActorValue::kHealth);
+        const auto healthBefore = a_actor.AsActorValueOwner()->GetActorValue(RE::ActorValue::kHealth);
         if (!effectsOnly)
         {
             t_context = &context;
-            CallActorHit(&a_standIn, &a_enemy, nullptr, (a_hit.flags & Multiplayer::HitFlags::kLeftHand) != 0);
+            CallActorHit(&a_standIn, &a_actor, nullptr, (a_hit.flags & Multiplayer::HitFlags::kLeftHand) != 0);
             t_context = nullptr;
         }
-        const auto cast = ApplyItems(a_enemy, a_standIn, a_hit);
-        ApplyEffects(a_enemy, a_standIn, a_hit, yardstick, cast);
-        const auto healthAfter = a_enemy.AsActorValueOwner()->GetActorValue(RE::ActorValue::kHealth);
+        const auto cast = ApplyItems(a_actor, a_standIn, a_hit);
+        ApplyEffects(a_actor, a_standIn, a_hit, yardstick, cast);
+        const auto healthAfter = a_actor.AsActorValueOwner()->GetActorValue(RE::ActorValue::kHealth);
         logs::debug(
-            "Applied member hit {} from {} on enemy {:08X}: kind={} share={:.4f} damage={:.2f} "
+            "Applied hit {} from {} on shared actor {:08X}: attackerEnemy={:08X} attackerCompanion={:08X} kind={} "
+            "share={:.4f} damage={:.2f} "
             "yardstick={:.1f} health={:.1f}->{:.1f} effects={} items={}",
-            a_hit.sequence, static_cast<unsigned long long>(a_hit.session), a_enemy.GetFormID(),
-            Multiplayer::GetHitKindName(a_hit.kind), a_hit.physical, context.damage, yardstick, healthBefore,
-            healthAfter, Multiplayer::DescribeHitEffects(a_hit), Multiplayer::DescribeHitItems(a_hit));
+            a_hit.sequence, static_cast<unsigned long long>(a_hit.session), a_actor.GetFormID(), a_hit.attackerEnemy,
+            a_hit.attackerCompanion, Multiplayer::GetHitKindName(a_hit.kind), a_hit.physical, context.damage, yardstick,
+            healthBefore, healthAfter, Multiplayer::DescribeHitEffects(a_hit), Multiplayer::DescribeHitItems(a_hit));
     }
 
     bool IsNetworkHit(const RE::Actor* a_aggressor, const RE::TESObjectREFR* a_target)

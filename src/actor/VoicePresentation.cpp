@@ -30,9 +30,9 @@ namespace VoicePresentation
         // was followed by another lingers. A release in kPrecast waits as long for its fire.
         constexpr float kOutlastSeconds = 1.0F;
 
-        // Enemy stand-ins that hold voice ownership, so the IsInCombat condition skips its
+        // Shared actors' stand-ins that hold voice ownership, so the IsInCombat condition skips its
         // registry lookups while none does.
-        std::atomic_uint32_t s_enemyVoiceOwners{ 0 };
+        std::atomic_uint32_t s_sharedActorVoiceOwners{ 0 };
 
         float GetFloatSetting(const char* a_name, float a_default)
         {
@@ -99,13 +99,13 @@ namespace VoicePresentation
             {
                 voice.owned = a_owned;
                 ActorRegistry::SetVoiceAnimationOwned(a_remote, a_owned);
-                if (a_remote.enemy && a_owned)
+                if (a_remote.IsSharedActor() && a_owned)
                 {
-                    s_enemyVoiceOwners.fetch_add(1);
+                    s_sharedActorVoiceOwners.fetch_add(1);
                 }
-                else if (a_remote.enemy)
+                else if (a_remote.IsSharedActor())
                 {
-                    s_enemyVoiceOwners.fetch_sub(1);
+                    s_sharedActorVoiceOwners.fetch_sub(1);
                 }
             }
         }
@@ -122,10 +122,10 @@ namespace VoicePresentation
             static bool Thunk(RE::TESObjectREFR* a_subject, void* a_param1, void* a_param2, double& a_result)
             {
                 const bool evaluated = _original(a_subject, a_param1, a_param2, a_result);
-                if (a_result == 0.0 && !a_param1 && s_enemyVoiceOwners.load(std::memory_order_relaxed) != 0)
+                if (a_result == 0.0 && !a_param1 && s_sharedActorVoiceOwners.load(std::memory_order_relaxed) != 0)
                 {
                     const auto* actor = a_subject ? a_subject->As<RE::Actor>() : nullptr;
-                    if (ActorRegistry::IsEnemy(actor) && ActorRegistry::IsVoiceAnimationOwned(actor))
+                    if (ActorRegistry::IsSharedActor(actor) && ActorRegistry::IsVoiceAnimationOwned(actor))
                     {
                         a_result = 1.0;
                     }
@@ -262,12 +262,12 @@ namespace VoicePresentation
         if (!command || !command->conditionFunction)
         {
             logs::warn("Voice presentation could not find the IsInCombat condition; creature voice idles that "
-                       "require combat will not play on enemy stand-ins");
+                       "require combat will not play on shared actor stand-ins");
             return;
         }
         IsInCombatCondition::_original = command->conditionFunction;
         command->conditionFunction = IsInCombatCondition::Thunk;
-        logs::debug("Voice presentation replaced the IsInCombat condition for enemy stand-in shouts");
+        logs::debug("Voice presentation replaced the IsInCombat condition for shared actor stand-in shouts");
     }
 
     void ApplyShout(RemoteActor& a_remote, const ShoutRequest& a_request, bool a_mayStart, float a_deltaTime)

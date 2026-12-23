@@ -130,7 +130,7 @@ func Message(m *pb.ClientMessage) error {
 	if handled, err := combat(m); handled {
 		return err
 	}
-	if handled, err := enemy(m); handled {
+	if handled, err := sharedActor(m); handled {
 		return err
 	}
 	switch body := m.Message.(type) {

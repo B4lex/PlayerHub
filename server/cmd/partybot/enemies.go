@@ -171,7 +171,7 @@ func newBotEnemies() botEnemies {
 type enemyWatch struct {
 	leader         uint64
 	epoch          uint32
-	roster         map[uint32]*pb.EnemyInfo
+	roster         map[uint32]*pb.SharedActorInfo
 	dead           map[uint32]bool
 	positions      map[uint32]vec
 	paused         bool
@@ -210,8 +210,8 @@ func (b *bot) enemiesCommand(args []string) {
 		args[0] = "0"
 	}
 	n, err := strconv.Atoi(args[0])
-	if err != nil || len(args) != 1 || n < 0 || n > validate.MaximumEnemies {
-		b.say("usage: enemies <0..%d> | enemies attack|hits|pause on|off", validate.MaximumEnemies)
+	if err != nil || len(args) != 1 || n < 0 || n > validate.MaximumSharedActors {
+		b.say("usage: enemies <0..%d> | enemies attack|hits|pause on|off", validate.MaximumSharedActors)
 		return
 	}
 	for len(e.list) > n {
@@ -311,7 +311,7 @@ func (enemy *scriptedEnemy) event(name string) {
 	if name == "" {
 		return
 	}
-	if len(enemy.events) >= validate.MaximumEnemyGraphEvents {
+	if len(enemy.events) >= validate.MaximumSharedActorGraphEvents {
 		enemy.droppedEvent = true
 		return
 	}
@@ -467,7 +467,7 @@ func (b *bot) enemyHits(enemy *scriptedEnemy, target uint64, power bool) {
 func (b *bot) sendEnemies(now time.Time) {
 	e := &b.enemies
 	for _, id := range e.removed {
-		b.post(&pb.ClientMessage{Message: &pb.ClientMessage_EnemyRemove{EnemyRemove: &pb.EnemyRemove{
+		b.post(&pb.ClientMessage{Message: &pb.ClientMessage_SharedActorRemove{SharedActorRemove: &pb.SharedActorRemove{
 			Epoch: e.epoch, Id: id}}})
 	}
 	e.removed = e.removed[:0]
@@ -476,58 +476,58 @@ func (b *bot) sendEnemies(now time.Time) {
 			continue
 		}
 		k := enemy.kind
-		info := &pb.EnemyInfo{Epoch: e.epoch, Id: enemy.id, Base: k.base, Race: k.race, Level: k.level, Scale: 1,
+		info := &pb.SharedActorInfo{Epoch: e.epoch, Id: enemy.id, Base: k.base, Race: k.race, Level: k.level, Scale: 1,
 			Flies: k.flies, DragonScript: k.flies, Equipment: &pb.Equipment{Revision: 1}}
 		if k.equipment != nil {
 			info.Equipment = k.equipment()
 		}
-		if !validate.EnemyInfo(info) {
+		if !validate.SharedActorInfo(info) {
 			b.say("cannot share %s: the server would refuse its info", b.enemyName(enemy))
 			continue
 		}
-		b.post(&pb.ClientMessage{Message: &pb.ClientMessage_EnemyInfo{EnemyInfo: info}})
+		b.post(&pb.ClientMessage{Message: &pb.ClientMessage_SharedActorInfo{SharedActorInfo: info}})
 		enemy.infoDue = false
 	}
 	if e.paused && now.Sub(e.statesAt).Seconds() < pausedStatesSeconds {
 		return
 	}
 	e.statesAt = now
-	states := &pb.EnemyStates{Epoch: e.epoch, Time: wire.SampleTime(now), Paused: e.paused}
-	actions := &pb.EnemyActions{Epoch: e.epoch, Time: states.Time}
+	states := &pb.SharedActorStates{Epoch: e.epoch, Time: wire.SampleTime(now), Paused: e.paused}
+	actions := &pb.SharedActorActions{Epoch: e.epoch, Time: states.Time}
 	for _, enemy := range e.list {
 		if enemy.infoDue {
 			continue
 		}
 		c := wire.Quantize(wire.Sample{X: enemy.pos.x, Y: enemy.pos.y, Z: enemy.pos.z, Heading: enemy.heading,
 			Pitch: enemy.pitch}, 0)
-		state := &pb.EnemyState{Id: enemy.id, X: c.GetX(), Y: c.GetY(), Z: c.GetZ(), Heading: c.GetHeading(),
+		state := &pb.SharedActorState{Id: enemy.id, X: c.GetX(), Y: c.GetY(), Z: c.GetZ(), Heading: c.GetHeading(),
 			Health: uint32(math.Ceil(enemy.health)), Pitch: c.GetPitch()}
 		switch {
 		case enemy.phase == enemyDead:
-			state.Flags = uint32(pb.EnemyFlag_ENEMY_FLAG_DEAD)
+			state.Flags = uint32(pb.SharedActorFlag_SHARED_ACTOR_FLAG_DEAD)
 		case enemy.target != 0:
-			state.Flags = uint32(pb.EnemyFlag_ENEMY_FLAG_IN_COMBAT | pb.EnemyFlag_ENEMY_FLAG_WEAPON_DRAWN)
+			state.Flags = uint32(pb.SharedActorFlag_SHARED_ACTOR_FLAG_IN_COMBAT | pb.SharedActorFlag_SHARED_ACTOR_FLAG_WEAPON_DRAWN)
 		}
 		if enemy.kind.flies && enemy.phase != enemyDead {
 			state.Flags |= enemy.flightFlags(now)
 		}
-		states.Enemies = append(states.Enemies, state)
+		states.Actors = append(states.Actors, state)
 		if len(enemy.events) != 0 {
-			actions.Enemies = append(actions.Enemies, &pb.EnemyGraphEvents{Id: enemy.id, Events: enemy.events})
+			actions.Actors = append(actions.Actors, &pb.SharedActorGraphEvents{Id: enemy.id, Events: enemy.events})
 			enemy.events = nil
 		}
 		if enemy.droppedEvent {
 			enemy.droppedEvent = false
 			b.say("%s: more than %d graph events in one batch; the rest were dropped", b.enemyName(enemy),
-				validate.MaximumEnemyGraphEvents)
+				validate.MaximumSharedActorGraphEvents)
 		}
 	}
-	if len(states.Enemies) == 0 {
+	if len(states.Actors) == 0 {
 		return
 	}
-	b.post(&pb.ClientMessage{Message: &pb.ClientMessage_EnemyStates{EnemyStates: states}})
-	if len(actions.Enemies) != 0 {
-		b.post(&pb.ClientMessage{Message: &pb.ClientMessage_EnemyActions{EnemyActions: actions}})
+	b.post(&pb.ClientMessage{Message: &pb.ClientMessage_SharedActorStates{SharedActorStates: states}})
+	if len(actions.Actors) != 0 {
+		b.post(&pb.ClientMessage{Message: &pb.ClientMessage_SharedActorActions{SharedActorActions: actions}})
 	}
 }
 
@@ -544,6 +544,9 @@ func (b *bot) enemyByID(id uint32) *scriptedEnemy {
 // health at its level.
 func (b *bot) enemyHitTaken(h *pb.Hit) {
 	attacker := b.sessionName(h.GetSessionId(), &b.party)
+	if id := h.GetAttackerCompanionId(); id != 0 {
+		attacker = fmt.Sprintf("%s's companion %08X", attacker, id)
+	}
 	enemy := b.enemyByID(h.GetTargetEnemyId())
 	switch {
 	case enemy == nil:
@@ -560,7 +563,7 @@ func (b *bot) enemyHitTaken(h *pb.Hit) {
 	for _, effect := range h.GetEffects() {
 		damage += float64(effect.GetAmount())
 	}
-	damage = damage * validate.MaximumEnemyHealth / validate.HitShareScale
+	damage = damage * validate.MaximumSharedActorHealth / validate.HitShareScale
 	enemy.health = max(0, enemy.health-damage)
 	line := fmt.Sprintf("%s hit %s: %s %.0f‰, health %.0f‰", attacker, b.enemyName(enemy),
 		enumName(h.GetKind().String(), "HIT_KIND_"), damage, enemy.health)
@@ -590,7 +593,7 @@ func (b *bot) enemyHitTaken(h *pb.Hit) {
 }
 
 // receiveEnemyAudience starts sharing for a new epoch, the whole roster again, or stops it at 0.
-func (b *bot) receiveEnemyAudience(a *pb.EnemyAudience) {
+func (b *bot) receiveEnemyAudience(a *pb.SharedActorAudience) {
 	e := &b.enemies
 	e.epoch = a.GetEpoch()
 	e.removed = e.removed[:0]
@@ -604,46 +607,58 @@ func (b *bot) receiveEnemyAudience(a *pb.EnemyAudience) {
 	b.say("a member is near; sharing %d enemies, epoch %d", len(e.list), e.epoch)
 }
 
-func (b *bot) handleEnemies(m *pb.ServerMessage) bool {
+func (b *bot) handleSharedActors(m *pb.ServerMessage) bool {
 	w := &b.enemyWatch
 	switch body := m.Message.(type) {
-	case *pb.ServerMessage_EnemyAudience:
-		b.receiveEnemyAudience(body.EnemyAudience)
-	case *pb.ServerMessage_EnemyScope:
-		s := body.EnemyScope
-		*w = enemyWatch{leader: s.GetLeader(), epoch: s.GetEpoch(), roster: make(map[uint32]*pb.EnemyInfo),
+	case *pb.ServerMessage_SharedActorAudience:
+		if body.SharedActorAudience.GetKind() == pb.RosterKind_ROSTER_KIND_COMPANIONS {
+			b.receiveCompanionAudience(body.SharedActorAudience)
+			return true
+		}
+		b.receiveEnemyAudience(body.SharedActorAudience)
+	case *pb.ServerMessage_SharedActorScope:
+		s := body.SharedActorScope
+		if s.GetKind() == pb.RosterKind_ROSTER_KIND_COMPANIONS {
+			b.receiveCompanionScope(s)
+			return true
+		}
+		*w = enemyWatch{leader: s.GetOwner(), epoch: s.GetEpoch(), roster: make(map[uint32]*pb.SharedActorInfo),
 			dead: make(map[uint32]bool), positions: make(map[uint32]vec), since: time.Now()}
 		if s.GetEpoch() == 0 {
 			b.say("receives no leader's enemies")
 		} else {
-			b.say("receives %s's enemies, epoch %d", b.sessionName(s.GetLeader(), &b.party), s.GetEpoch())
+			b.say("receives %s's enemies, epoch %d", b.sessionName(s.GetOwner(), &b.party), s.GetEpoch())
 		}
-	case *pb.ServerMessage_EnemyInfo:
-		if body.EnemyInfo.GetEpoch() == w.epoch && w.epoch != 0 {
-			if _, known := w.roster[body.EnemyInfo.GetId()]; !known {
+	case *pb.ServerMessage_SharedActorInfo:
+		if body.SharedActorInfo.GetEpoch() == w.epoch && w.epoch != 0 {
+			if _, known := w.roster[body.SharedActorInfo.GetId()]; !known {
 				w.added++
 			}
-			w.roster[body.EnemyInfo.GetId()] = body.EnemyInfo
+			w.roster[body.SharedActorInfo.GetId()] = body.SharedActorInfo
+		} else {
+			b.receiveCompanionInfo(body.SharedActorInfo)
 		}
-	case *pb.ServerMessage_EnemyRemove:
-		if _, known := w.roster[body.EnemyRemove.GetId()]; known && body.EnemyRemove.GetEpoch() == w.epoch {
-			delete(w.roster, body.EnemyRemove.GetId())
-			delete(w.dead, body.EnemyRemove.GetId())
-			delete(w.positions, body.EnemyRemove.GetId())
+	case *pb.ServerMessage_SharedActorRemove:
+		if _, known := w.roster[body.SharedActorRemove.GetId()]; known && body.SharedActorRemove.GetEpoch() == w.epoch {
+			delete(w.roster, body.SharedActorRemove.GetId())
+			delete(w.dead, body.SharedActorRemove.GetId())
+			delete(w.positions, body.SharedActorRemove.GetId())
 			w.removed++
+		} else {
+			b.receiveCompanionRemove(body.SharedActorRemove)
 		}
-	case *pb.ServerMessage_EnemyStates:
-		if body.EnemyStates.GetEpoch() == w.epoch && w.epoch != 0 {
+	case *pb.ServerMessage_SharedActorStates:
+		if body.SharedActorStates.GetEpoch() == w.epoch && w.epoch != 0 {
 			w.batches++
-			w.paused = body.EnemyStates.GetPaused()
-			for _, s := range body.EnemyStates.GetEnemies() {
-				w.dead[s.GetId()] = s.GetFlags()&uint32(pb.EnemyFlag_ENEMY_FLAG_DEAD) != 0
+			w.paused = body.SharedActorStates.GetPaused()
+			for _, s := range body.SharedActorStates.GetActors() {
+				w.dead[s.GetId()] = s.GetFlags()&uint32(pb.SharedActorFlag_SHARED_ACTOR_FLAG_DEAD) != 0
 				w.positions[s.GetId()] = vec{wire.Units(s.GetX()), wire.Units(s.GetY()), wire.Units(s.GetZ())}
 			}
 		}
-	case *pb.ServerMessage_EnemyActions:
-		if body.EnemyActions.GetEpoch() == w.epoch && w.epoch != 0 {
-			for _, e := range body.EnemyActions.GetEnemies() {
+	case *pb.ServerMessage_SharedActorActions:
+		if body.SharedActorActions.GetEpoch() == w.epoch && w.epoch != 0 {
+			for _, e := range body.SharedActorActions.GetActors() {
 				w.events += len(e.GetEvents())
 			}
 		}
@@ -661,16 +676,7 @@ func (b *bot) hitEnemy(hit *pb.Hit, share float64) {
 		b.say("a heal does not go to an enemy")
 		return
 	}
-	var id uint32
-	nearest := math.Inf(1)
-	for candidate, p := range w.positions {
-		if _, known := w.roster[candidate]; !known || w.dead[candidate] {
-			continue
-		}
-		if d := math.Hypot(p.x-b.pos.x, p.y-b.pos.y); d < nearest {
-			id, nearest = candidate, d
-		}
-	}
+	id, nearest := w.nearestLive(b.pos)
 	if id == 0 {
 		b.say("no live enemy of the leader's to hit")
 		return
@@ -680,6 +686,21 @@ func (b *bot) hitEnemy(hit *pb.Hit, share float64) {
 	hit.Sequence = b.hitSequence
 	b.post(&pb.ClientMessage{Message: &pb.ClientMessage_Hit{Hit: hit}})
 	b.say("hit the leader's enemy %08X, %.0f units away, for %.4f of the reference health", id, nearest, share)
+}
+
+// nearestLive is the leader's living enemy nearest to a point and its distance, or 0.
+func (w *enemyWatch) nearestLive(from vec) (uint32, float64) {
+	var id uint32
+	nearest := math.Inf(1)
+	for candidate, p := range w.positions {
+		if _, known := w.roster[candidate]; !known || w.dead[candidate] {
+			continue
+		}
+		if d := math.Hypot(p.x-from.x, p.y-from.y); d < nearest {
+			id, nearest = candidate, d
+		}
+	}
+	return id, nearest
 }
 
 func (w *enemyWatch) deadCount() int {

@@ -32,7 +32,7 @@ namespace ActorFlight
         bool moving{ false };
         std::uint32_t rejectedEvents{ 0 };
         std::uint32_t corrections{ 0 };
-        // The source's own flight events are replayed to the graph (EnemyCopy), so a state change
+        // The source's own flight events are replayed to the graph (SharedActorCopy), so a state change
         // sends none, except the first, which finds the graph on the ground.
         bool replaysEvents{ false };
         // Since the graph took a flight event of the source's, or one sent in its place.

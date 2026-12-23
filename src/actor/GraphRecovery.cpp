@@ -35,10 +35,10 @@ namespace GraphRecovery
             {
                 return true;
             }
-            if (a_remote.enemy)
+            if (a_remote.IsSharedActor())
             {
-                // IsStaggering and IsRecoiling are graph variables, which an enemy stand-in's
-                // replayed staggerStart and recoilStart set as its leader-side enemy reacts. A
+                // IsStaggering and IsRecoiling are graph variables, which a shared actor's stand-in's
+                // replayed staggerStart and recoilStart set as its source reacts. A
                 // revert would cut that reaction and leave the graph in its sheathed default
                 // state while ActorState stays drawn, so the graph refuses every later attack.
                 return false;

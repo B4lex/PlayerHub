@@ -82,7 +82,8 @@ namespace PartySpellHealth
                 {
                     return;
                 }
-                // A member's hit on a party leader's shared enemy carries its effects' health loss too.
+                // A member's or its companion's hit on a party leader's shared enemy, and an enemy's hit
+                // on the local player's companion, carry their effects' health loss too.
                 if (a_value != 0.0F && actorValue == RE::ActorValue::kHealth
                     && (a_actor->IsPlayerRef() || HitCapture::IsAttacker(*a_actor))
                     && !HitApplication::IsHitSpell(a_effect->spell) && IsSyncedChange(*a_effect, a_value))

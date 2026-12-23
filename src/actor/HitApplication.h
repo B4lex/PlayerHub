@@ -31,10 +31,11 @@ namespace HitApplication
     // player's block; a_level is the level the hit was measured by.
     void Apply(RE::PlayerCharacter& a_player, RE::Actor& a_standIn, const Multiplayer::Hit& a_hit,
         Clock::time_point a_hitTime, std::uint16_t a_level);
-    // Game thread: a member's hit on a_enemy, whose own block decides; a_level is the level it was
-    // published with, by which the member measured the hit.
-    void ApplyToEnemy(
-        RE::Actor& a_enemy, std::uint16_t a_level, RE::Actor& a_standIn, const Multiplayer::Hit& a_hit);
+    // Game thread: a hit on one of the actors the local player shares: a member's or its companion's on
+    // one of the leader's enemies, or an enemy's on the local player's companion. a_actor's own block
+    // decides; a_level is the enemy's published level, by which the hit was measured.
+    void ApplyToActor(
+        RE::Actor& a_actor, std::uint16_t a_level, RE::Actor& a_standIn, const Multiplayer::Hit& a_hit);
 
     // The actor hit's and hit processing's thread: whether this is the hit Apply runs.
     [[nodiscard]] bool IsNetworkHit(const RE::Actor* a_aggressor, const RE::TESObjectREFR* a_target);

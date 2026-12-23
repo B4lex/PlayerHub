@@ -265,14 +265,15 @@ message HitItem {
   repeated ItemEffect effects = 3;
 }
 
-// From a client: a hit it dealt, on a player (session_id), on its party leader's enemy
-// (target_enemy_id), or, from a leader, by one of its enemies on a member (session_id and
-// attacker_enemy_id). From the server: a hit the recipient took or its enemy took, with session_id
-// the sender's and age_ms set.
+// From a client: a hit it or, with attacker_companion_id, its companion dealt, on a player
+// (session_id) or on its party leader's enemy (target_enemy_id), or, from a leader, one its enemy
+// dealt (attacker_enemy_id) to a member or, with target_companion_id, to the member's companion
+// (session_id). From the server: a hit the recipient, its enemy, or its companion took, with
+// session_id the sender's and age_ms set.
 message Hit {
   uint32 sequence = 1;
   uint64 session_id = 2;
-  // The leader's enemy a member hit; session_id is 0 from the client.
+  // The leader's enemy a member or its companion hit; session_id is 0 from the client.
   uint32 target_enemy_id = 3;
   HitKind kind = 4;
   // HitFlag bits.
@@ -287,8 +288,12 @@ message Hit {
   uint32 weapon_type = 10;
   uint32 age_ms = 11;
   repeated HitItem items = 12;
-  // The leader's enemy that dealt the hit to session_id.
+  // The leader's enemy that dealt the hit to session_id or its companion.
   uint32 attacker_enemy_id = 13;
+  // The companion of session_id that took the hit; only with attacker_enemy_id.
+  uint32 target_companion_id = 14;
+  // The sender's companion that dealt the hit; only with target_enemy_id.
+  uint32 attacker_companion_id = 15;
 }
 
 // From a client: a destructible object its player's side damaged reached a new destruction stage in
@@ -302,12 +307,19 @@ message ObjectDestruction {
   uint32 health = 3;
 }
 
-// From the party leader: one of its enemies, when first shared and when its equipment, effects, or
-// furniture change. Relayed to the members in its enemy scope, and sent to a member entering the
-// scope.
-message EnemyInfo {
+// Which of a party member's own actors a roster holds: the enemies a leader shares, or any member's
+// companions, its summons and followers. An actor is in one roster at most.
+enum RosterKind {
+  ROSTER_KIND_ENEMIES = 0;
+  ROSTER_KIND_COMPANIONS = 1;
+}
+
+// From a roster's owner: one of its actors, when first shared and when its equipment, effects, or
+// furniture change. Relayed to the members in the roster's scope, and sent to a member entering it.
+message SharedActorInfo {
+  // Names the owner's roster and its audience, unique over the server.
   uint32 epoch = 1;
-  // The reference's FormID in the leader's game: an identifier only, unique for the epoch.
+  // The reference's FormID in the owner's game: an identifier only, unique for the epoch.
   uint32 id = 2;
   // The placed reference; unset for one created at run time.
   FormRef reference = 3;
@@ -328,98 +340,102 @@ message EnemyInfo {
   bool flies = 12;
   // Its dragonActorScript is bound: it plays the script's effects, and its corpse burns for its soul.
   bool dragon_script = 13;
+  // A spell conjured it: it comes and goes through a portal.
+  bool summoned = 14;
 }
 
-// From the leader: the enemy is no longer shared. Relayed like EnemyInfo.
-message EnemyRemove {
+// From a roster's owner: the actor is no longer shared. Relayed like SharedActorInfo.
+message SharedActorRemove {
   uint32 epoch = 1;
   uint32 id = 2;
 }
 
-// Bits of EnemyState.flags. Bits 16-18 carry a flying race's FlyState, and bits 19-20 its WingState,
-// nonzero only while it cruises or acts in flight.
-enum EnemyFlag {
-  ENEMY_FLAG_NONE = 0;
-  ENEMY_FLAG_DEAD = 1;
-  ENEMY_FLAG_WEAPON_DRAWN = 2;
-  ENEMY_FLAG_IN_COMBAT = 4;
-  ENEMY_FLAG_SNEAKING = 8;
-  ENEMY_FLAG_CASTING_LEFT = 16;
-  ENEMY_FLAG_CASTING_RIGHT = 32;
+// Bits of SharedActorState.flags. Bits 16-18 carry a flying race's FlyState, and bits 19-20 its
+// WingState, nonzero only while it cruises or acts in flight.
+enum SharedActorFlag {
+  SHARED_ACTOR_FLAG_NONE = 0;
+  SHARED_ACTOR_FLAG_DEAD = 1;
+  SHARED_ACTOR_FLAG_WEAPON_DRAWN = 2;
+  SHARED_ACTOR_FLAG_IN_COMBAT = 4;
+  SHARED_ACTOR_FLAG_SNEAKING = 8;
+  SHARED_ACTOR_FLAG_CASTING_LEFT = 16;
+  SHARED_ACTOR_FLAG_CASTING_RIGHT = 32;
   // Only with the hand's casting flag.
-  ENEMY_FLAG_CAST_RELEASED_LEFT = 64;
-  ENEMY_FLAG_CAST_RELEASED_RIGHT = 128;
-  // Only with ENEMY_FLAG_CASTING_LEFT.
-  ENEMY_FLAG_DUAL_CASTING = 256;
-  // As the Checkpoint's shout flags; the others only with ENEMY_FLAG_SHOUTING.
-  ENEMY_FLAG_SHOUTING = 512;
-  ENEMY_FLAG_SHOUT_RELEASED = 1024;
+  SHARED_ACTOR_FLAG_CAST_RELEASED_LEFT = 64;
+  SHARED_ACTOR_FLAG_CAST_RELEASED_RIGHT = 128;
+  // Only with SHARED_ACTOR_FLAG_CASTING_LEFT.
+  SHARED_ACTOR_FLAG_DUAL_CASTING = 256;
+  // As the Checkpoint's shout flags; the others only with SHARED_ACTOR_FLAG_SHOUTING.
+  SHARED_ACTOR_FLAG_SHOUTING = 512;
+  SHARED_ACTOR_FLAG_SHOUT_RELEASED = 1024;
   // The words a shout charges beyond its first; at most one is set.
-  ENEMY_FLAG_SHOUT_TWO_WORDS = 2048;
-  ENEMY_FLAG_SHOUT_THREE_WORDS = 4096;
-  // Only with ENEMY_FLAG_SHOUT_RELEASED.
-  ENEMY_FLAG_SHOUT_FAILED = 8192;
-  // In furniture until its exit ends, while EnemyInfo.furniture is already unset.
-  ENEMY_FLAG_IN_FURNITURE = 16384;
+  SHARED_ACTOR_FLAG_SHOUT_TWO_WORDS = 2048;
+  SHARED_ACTOR_FLAG_SHOUT_THREE_WORDS = 4096;
+  // Only with SHARED_ACTOR_FLAG_SHOUT_RELEASED.
+  SHARED_ACTOR_FLAG_SHOUT_FAILED = 8192;
+  // In furniture until its exit ends, while SharedActorInfo.furniture is already unset.
+  SHARED_ACTOR_FLAG_IN_FURNITURE = 16384;
   // Swings and projectiles pass through it, as through one a script made a ghost.
-  ENEMY_FLAG_GHOST = 32768;
+  SHARED_ACTOR_FLAG_GHOST = 32768;
 }
 
-message EnemyState {
+message SharedActorState {
   uint32 id = 1;
   // Position in quarter units and heading, as a Checkpoint's.
   sint32 x = 2;
   sint32 y = 3;
   sint32 z = 4;
   uint32 heading = 5;
-  // Per mille of the enemy's maximum health.
+  // Per mille of the actor's maximum health.
   uint32 health = 6;
-  // EnemyFlag bits.
+  // SharedActorFlag bits.
   uint32 flags = 7;
-  // The shout it shouts; set exactly with ENEMY_FLAG_SHOUTING.
+  // The shout it shouts; set exactly with SHARED_ACTOR_FLAG_SHOUTING.
   FormRef shout = 8;
   // A flying race's data.angle.x, as Checkpoint.look_pitch: its body's pitch in flight, its aim on
   // the ground. 0 for any other race.
   sint32 pitch = 9;
 }
 
-// From the leader: the states of the enemies due since the previous batch. Relayed latest-wins.
-message EnemyStates {
+// From a roster's owner: the states of the actors due since the previous batch. Relayed latest-wins.
+message SharedActorStates {
   uint32 epoch = 1;
-  // The leader's sample time, as Checkpoint.time.
+  // The owner's sample time, as Checkpoint.time.
   uint32 time = 2;
-  // The leader's game is paused in a menu.
+  // The owner's game is paused in a menu.
   bool paused = 3;
-  repeated EnemyState enemies = 4;
+  repeated SharedActorState actors = 4;
 }
 
-// The graph input events one enemy's graph accepted, in order.
-message EnemyGraphEvents {
+// The graph input events one actor's graph accepted, in order.
+message SharedActorGraphEvents {
   uint32 id = 1;
   repeated string events = 2;
 }
 
-// From the leader: graph events its enemies accepted up to time. Relayed in order; the EnemyStates
-// sent before it may arrive after it, replaced by a newer batch.
-message EnemyActions {
+// From a roster's owner: graph events its actors accepted up to time. Relayed in order; the
+// SharedActorStates sent before it may arrive after it, replaced by a newer batch.
+message SharedActorActions {
   uint32 epoch = 1;
-  // As EnemyStates.time.
+  // As SharedActorStates.time.
   uint32 time = 2;
-  repeated EnemyGraphEvents enemies = 3;
+  repeated SharedActorGraphEvents actors = 3;
 }
 
-// To the party leader: the epoch of its enemy sharing while its party shares enemies and a member
-// is near it; 0 otherwise.
-// Every new epoch asks for the whole roster again.
-message EnemyAudience {
+// To a party member: the epoch of its roster of the kind while a member is near it, and for a
+// leader's enemies its party shares them; 0 otherwise. Every new epoch asks for the whole roster
+// again.
+message SharedActorAudience {
   uint32 epoch = 1;
+  RosterKind kind = 2;
 }
 
-// To a member: the leader whose enemies it receives and their epoch; leader 0 when none. The
-// leader's roster follows as EnemyInfo messages.
-message EnemyScope {
-  uint64 leader = 1;
+// To a party member: whether it receives the owner's roster of the kind, and by which epoch; epoch 0
+// when it no longer does. The roster follows as SharedActorInfo messages.
+message SharedActorScope {
+  uint64 owner = 1;
   uint32 epoch = 2;
+  RosterKind kind = 3;
 }
 
 message ClientMessage {
@@ -455,10 +471,10 @@ message ClientMessage {
     PartySettings party_settings = 28;
     Hit hit = 29;
     PartyEnvironment party_environment = 30;
-    EnemyInfo enemy_info = 31;
-    EnemyRemove enemy_remove = 32;
-    EnemyStates enemy_states = 33;
-    EnemyActions enemy_actions = 34;
+    SharedActorInfo shared_actor_info = 31;
+    SharedActorRemove shared_actor_remove = 32;
+    SharedActorStates shared_actor_states = 33;
+    SharedActorActions shared_actor_actions = 34;
     ObjectDestruction object_destruction = 35;
   }
 }
@@ -726,12 +742,12 @@ message ServerMessage {
     PartyVitals party_vitals = 29;
     Hit hit = 30;
     PartyEnvironment party_environment = 31;
-    EnemyAudience enemy_audience = 32;
-    EnemyScope enemy_scope = 33;
-    EnemyInfo enemy_info = 34;
-    EnemyRemove enemy_remove = 35;
-    EnemyStates enemy_states = 36;
-    EnemyActions enemy_actions = 37;
+    SharedActorAudience shared_actor_audience = 32;
+    SharedActorScope shared_actor_scope = 33;
+    SharedActorInfo shared_actor_info = 34;
+    SharedActorRemove shared_actor_remove = 35;
+    SharedActorStates shared_actor_states = 36;
+    SharedActorActions shared_actor_actions = 37;
     ObjectDestruction object_destruction = 38;
   }
 }

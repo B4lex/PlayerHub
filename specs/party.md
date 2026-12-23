@@ -25,18 +25,19 @@ and posts [notices](#notices). The messages and their validation are in
 [Network](network.md#party); the prompt, panel, menu items, and
 the channel's controls are in [UI overlay](ui-overlay.md#party-panel).
 
-The party is scaffolding for later shared play. Outside
-[friendly fire](#friendly-fire), which lets members damage each other through
+The party is scaffolding for later shared play. Outside [friendly
+fire](#friendly-fire), which lets members damage each other through
 [Damage](damage.md), a [ragdoll down](damage.md#down) in place of every death
-while in a party, [collision](#collision) between members,
-[shared weather and time](#shared-weather-and-time), which sets a member's
-clock and sky to the leader's, [shared enemies](shared-enemies.md), which,
-while the leader turns it on, holds a member's own hostile actors and followers
-out of play and shows it the leader's enemies near the leader, and members'
-swings and spells, which damage objects in each other's worlds, with each
-destruction stage a member's side reaches reached in the others' worlds, so
-object scripts advance quests there ([Object damage](remote-actor.md#object-damage)),
-and no [kill moves](#kill-moves), it changes nothing in a player's world.
+while in a party, [collision](#collision) between members, [shared weather and
+time](#shared-weather-and-time), which sets a member's clock and sky to the
+leader's, [companions](companions.md), which show members each other's summons
+and followers, [shared enemies](shared-enemies.md), which, while the leader
+turns it on, holds a member's own hostile actors out of play and shows it the
+leader's enemies near the leader, and members' swings and spells, which damage
+objects in each other's worlds, with each destruction stage a member's side
+reaches reached in the others' worlds, so object scripts advance quests there
+([Object damage](remote-actor.md#object-damage)), and no [kill
+moves](#kill-moves), it changes nothing in a player's world.
 
 Goal: a player can form a party with up to four other connected players, see
 who is in it, who leads it, and who is away, see each member's health, talk
@@ -427,28 +428,36 @@ server's `max_players_per_address` need it raised.
   server's checks only while the bot is placed. A destruction the bot receives
   is printed with its sender, object, and health.
 - `enemies <n>` (0..64) makes a leading bot a scripted shared-enemy leader, to
-  test the member side alone; its party must share enemies, as a new one does. By turns its enemies are `EncBandit01Melee1HTankNordM`
-  in iron gear, `EncWolf`, a base and race from `PartyBotEnemies.esp`,
-  which no player has, `EncDragon01Fire`, and a `TrollRace` and an iron-geared
-  `NordRace` enemy whose bases are from that plugin, so members show the third
-  and the last two as for a [missing
-  base](shared-enemies.md#missing-base). IDs are `0xFF…`, like references
-  created at run time, so no member hides a reference of its own. They patrol
-  rings around the bot, run at the target while it is a party member (`target`
-  another bot to fight it), and attack it. The dragon instead circles 2500 units
-  out and 1200 up, lands beside the target, or beside the bot without one, bites
-  it for 12 s, and takes off again, with the fly states and flight events of a
-  vanilla dragon. Each attack sends graph events the
-  vanilla graph accepts and a `Hit` of a tenth of the reference health with
+  test the member side alone; its party must share enemies, as a new one does.
+  By turns its enemies are `EncBandit01Melee1HTankNordM` in iron gear,
+  `EncWolf`, a base and race from `PartyBotEnemies.esp`, which no player has,
+  `EncDragon01Fire`, and a `TrollRace` and an iron-geared `NordRace` enemy whose
+  bases are from that plugin, so members show the third and the last two as for
+  a [missing base](shared-enemies.md#missing-base). IDs are `0xFF…`, like
+  references created at run time, so no member hides a reference of its own.
+  They patrol rings around the bot, run at the target while it is a party member
+  (`target` another bot to fight it), and attack it. The dragon instead circles
+  2500 units out and 1200 up, lands beside the target, or beside the bot without
+  one, bites it for 12 s, and takes off again, with the fly states and flight
+  events of a vanilla dragon. Each attack sends graph events the vanilla graph
+  accepts and a `Hit` of a tenth of the reference health with
   `attacker_enemy_id`. The bot sends the roster at each audience epoch,
-  `EnemyStates` every tick (every 0.5 s while paused), and `EnemyActions` after
-  each batch. A member's hit takes its share of health; a stagger or power
-  attack staggers any but the dragon, and health 0 sets `DEAD`. A corpse is replaced by a new
-  enemy after 20 s. `enemies attack|hits|pause on|off` switch the attacks,
-  their hits, and the `paused` flag; while paused, enemies freeze and members'
-  hits are dropped. A member bot prints its enemy scope and, on a roster or
-  pause change, the leader's roster with its rates; `hit enemy <share> [kind]
-  [power]` hits the leader's nearest live enemy.
+  `SharedActorStates` every tick (every 0.5 s while paused), and
+  `SharedActorActions` after each batch. A member's hit takes its share of
+  health; a stagger or power attack staggers any but the dragon, and health 0
+  sets `DEAD`. A corpse is replaced by a new enemy after 20 s. `enemies
+  attack|hits|pause on|off` switch the attacks, their hits, and the `paused`
+  flag; while paused, enemies freeze and members' hits are dropped. A member bot
+  prints its enemy scope and, on a roster or pause change, the leader's roster
+  with its rates; `hit enemy <share> [kind] [power]` hits the leader's nearest
+  live enemy.
+- `companions <n>` (0..16) gives a bot scripted
+  [companions](companions.md), by turns `EncAtronachFlame`, `EncSummonFamiliar`,
+  and `HousecarlWhiterun`, which follow the bot. `companions attack on|off` makes
+  them run at the leader's nearest enemy and hit it with
+  `attacker_companion_id`; an enemy's hit takes its share of their health, is
+  printed, and kills them at 0. A bot also prints the companions of the members
+  whose scope it is in.
 - A bot reconnects 5 s after losing its connection, except after a close that
   would refuse it again or take its session from a new holder (protocol
   mismatch, name taken or invalid, replaced, banned, kicked).

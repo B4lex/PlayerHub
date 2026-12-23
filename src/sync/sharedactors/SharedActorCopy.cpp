@@ -1,4 +1,4 @@
-#include "sync/enemies/EnemyCopy.h"
+#include "sync/sharedactors/SharedActorCopy.h"
 #include "actor/ActorAnimation.h"
 #include "actor/ActorDeath.h"
 #include "actor/ActorFlight.h"
@@ -16,17 +16,20 @@
 #include "actor/GraphProbe.h"
 #include "actor/HandPresentation.h"
 #include "actor/RemoteCollision.h"
+#include "actor/SummonPortals.h"
+#include "actor/SurvivalPolicy.h"
 #include "actor/VoicePresentation.h"
 #include "forms/FormLookup.h"
 #include "protocol/Quantization.h"
 #include "runtime/FrameTime.h"
 #include "runtime/Profiling.h"
 #include "sync/ActorLifecycle.h"
-#include "sync/enemies/EnemyBase.h"
 #include "sync/enemies/EnemyLook.h"
+#include "sync/sharedactors/SharedActorBase.h"
 #include "text/ASCIICase.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <iterator>
 #include <numbers>
@@ -36,7 +39,7 @@
 #include <string_view>
 #include <utility>
 
-namespace EnemyCopy
+namespace SharedActorCopy
 {
     namespace
     {
@@ -47,12 +50,12 @@ namespace EnemyCopy
         // Readiness counts once the 3D, controller, and graph exist; this much later the stand-in
         // has been placed and its graph has posed it.
         constexpr float kShowSettleSeconds = 0.1F;
-        // A sample is played over the time since the enemy's previous one, within these bounds.
+        // A sample is played over the time since the source's previous one, within these bounds.
         constexpr float kMinimumMotionSeconds = 0.05F;
         constexpr float kMaximumMotionSeconds = 0.3F;
-        // The speed is measured over the samples of this window, so an enemy shuffling in place
-        // or a sample's rounding does not read as walking. The leader sends a moving or fighting
-        // enemy every 0.05 s and the rest every 0.2 s.
+        // The speed is measured over the samples of this window, so an actor shuffling in place
+        // or a sample's rounding does not read as walking. The owner sends a moving or fighting
+        // actor every 0.05 s and the rest every 0.2 s.
         constexpr float kSpeedWindowSeconds = 0.2F;
         // Vanilla NPCs walk at about 80-130 units per second and run at 300-400. Each pair of
         // thresholds starts and stops a gait apart, so a speed near one does not flip it.
@@ -67,20 +70,33 @@ namespace EnemyCopy
         // than its source, such as a draw before an attack.
         constexpr float kRefusedEventRetrySeconds = 0.25F;
         // An attack, block, or dragon's roar refused while the stand-in's previous swing, shout, or
-        // takeoff still plays waits for it this long. An event this much older than the leader's
+        // takeoff still plays waits for it this long. An event this much older than the owner's
         // newest batch is dropped unplayed: a stalled connection delivers its backlog at once, and
-        // the stand-in would play it long after its enemy did.
+        // the stand-in would play it long after its source did.
         constexpr float kMaximumEventAgeSeconds = 1.0F;
-        // Over a few seconds of the busiest enemy seen (14 accepted events per second).
+        // Over a few seconds of the busiest actor seen (14 accepted events per second).
         constexpr std::size_t kMaximumQueuedEvents = 48;
         // A spell equip that has not reached the hand is tried again, a few times.
         constexpr float kSpellRetrySeconds = 0.5F;
         constexpr std::uint8_t kMaximumSpellAttempts = 4;
-        // The leader sends an enemy's exit event in the actions after the states batch whose info cleared
+        // The owner sends an actor's exit event in the actions after the states batch whose info cleared
         // its furniture, or the next one; this covers relay jitter between the two.
         constexpr float kExitEventWaitSeconds = 0.5F;
+        // Past the spawn allowance's usual wait; a stand-in spawned later, such as one whose cell loads
+        // only now, was summoned long before.
+        constexpr float kArrivalSeconds = 2.0F;
+        // A position further and faster than any actor walks, such as a follower catching up with its
+        // player or a script's move, is taken at once instead of played as a slide.
+        constexpr float kJumpUnits = 500.0F;
+        constexpr float kJumpSpeed = 2000.0F;
 
-        ReplayCounts s_counts;
+        // By roster kind.
+        std::array<ReplayCounts, std::to_underlying(Multiplayer::kLastRosterKind) + 1> s_counts;
+
+        ReplayCounts& CountsOf(const State& a_state)
+        {
+            return s_counts[std::to_underlying(a_state.kind)];
+        }
 
         // Events the stand-in's own state already sends: movement and turns from its samples,
         // death from DEAD, draws and equips from WEAPON_DRAWN and its equipment, casts from its
@@ -181,16 +197,16 @@ namespace EnemyCopy
 #endif
         }
 
-        void Replay(State& a_state, RE::Actor& a_actor, std::optional<std::uint32_t> a_leaderTime, float a_delta)
+        void Replay(State& a_state, RE::Actor& a_actor, std::optional<std::uint32_t> a_ownerTime, float a_delta)
         {
             auto& actorFlags = a_actor.GetActorRuntimeData().boolFlags;
             while (!a_state.events.empty())
             {
                 const auto& head = a_state.events.front();
-                const float age = a_leaderTime ? SecondsBetween(head.leaderTime, *a_leaderTime) : 0.0F;
+                const float age = a_ownerTime ? SecondsBetween(head.ownerTime, *a_ownerTime) : 0.0F;
                 if (age > kMaximumEventAgeSeconds)
                 {
-                    ++s_counts.stale;
+                    ++CountsOf(a_state).stale;
                     a_state.events.pop_front();
                     a_state.headRefusedSeconds = 0.0F;
                     continue;
@@ -211,20 +227,21 @@ namespace EnemyCopy
                 {
                     if (a_state.headRefusedSeconds > 0.0F)
                     {
-                        logs::debug("Enemy stand-in graph took a retried event: actor={:08X} event={} "
+                        logs::debug("Shared actor stand-in graph took a retried event: actor={:08X} event={} "
                                     "waitedSeconds={:.2f} ageSeconds={:.2f}",
                             a_actor.GetHandle().native_handle(), head.name, a_state.headRefusedSeconds, age);
                     }
-                    ++s_counts.replayed;
+                    ++CountsOf(a_state).replayed;
                     if (a_state.flies && AnimationEvents::IsFlightEvent(head.name))
                     {
                         a_state.flight.sourceEventElapsed = 0.0F;
-                        logs::debug("Enemy stand-in graph took a flight event: actor={:08X} event={} ageSeconds={:.2f}",
+                        logs::debug(
+                            "Shared actor stand-in graph took a flight event: actor={:08X} event={} ageSeconds={:.2f}",
                             a_actor.GetHandle().native_handle(), head.name, age);
                     }
                     else if (ASCIICase::Equals(head.name, "roarStart"))
                     {
-                        logs::debug("Enemy stand-in graph took a roar: actor={:08X} ageSeconds={:.2f}",
+                        logs::debug("Shared actor stand-in graph took a roar: actor={:08X} ageSeconds={:.2f}",
                             a_actor.GetHandle().native_handle(), age);
                     }
                 }
@@ -237,60 +254,67 @@ namespace EnemyCopy
                     {
                         return;
                     }
-                    logs::debug("Enemy stand-in graph refused an event: actor={:08X} event={} waitedSeconds={:.2f} "
-                                "ageSeconds={:.2f} clips=[{}]",
+                    logs::debug(
+                        "Shared actor stand-in graph refused an event: actor={:08X} event={} waitedSeconds={:.2f} "
+                        "ageSeconds={:.2f} clips=[{}]",
                         a_actor.GetHandle().native_handle(), head.name, a_state.headRefusedSeconds, age,
                         DescribeClips(a_actor));
-                    ++s_counts.dropped;
+                    ++CountsOf(a_state).dropped;
                 }
                 a_state.events.pop_front();
                 a_state.headRefusedSeconds = 0.0F;
             }
         }
 
-        // While the stand-in plays a furniture transition, its graph takes none of the leader's
+        // While the stand-in plays a furniture transition, its graph takes none of the owner's
         // events, which wait for the exit, or until they are too old.
-        void DropStaleEvents(State& a_state, std::optional<std::uint32_t> a_leaderTime)
+        void DropStaleEvents(State& a_state, std::optional<std::uint32_t> a_ownerTime)
         {
-            if (!a_leaderTime)
+            if (!a_ownerTime)
             {
                 return;
             }
-            const auto stale = [a_leaderTime](const QueuedEvent& a_event) {
-                return SecondsBetween(a_event.leaderTime, *a_leaderTime) > kMaximumEventAgeSeconds;
+            const auto stale = [a_ownerTime](const QueuedEvent& a_event) {
+                return SecondsBetween(a_event.ownerTime, *a_ownerTime) > kMaximumEventAgeSeconds;
             };
             const auto before = a_state.events.size();
             std::erase_if(a_state.events, stale);
-            s_counts.stale += static_cast<std::uint32_t>(before - a_state.events.size());
+            CountsOf(a_state).stale += static_cast<std::uint32_t>(before - a_state.events.size());
         }
 
         // Its exit included, while the info's furniture is already empty.
-        bool IsEnemyInFurniture(const State& a_state)
+        bool IsSourceInFurniture(const State& a_state)
         {
-            return a_state.furniture != 0 || (a_state.to.flags & Multiplayer::EnemyFlags::kInFurniture) != 0;
+            return a_state.furniture != 0 || (a_state.to.flags & Multiplayer::SharedActorFlags::kInFurniture) != 0;
         }
 
         // A dragon in the air, on a perch, or in a nest, mound, or trap.
         bool IsDragonOffItsFeet(const State& a_state, std::uint32_t a_flags)
         {
             return a_state.flies
-                && (Multiplayer::EnemyFlags::GetFlyState(a_flags) != Multiplayer::FlyState::kNone
-                    || IsEnemyInFurniture(a_state));
+                && (Multiplayer::SharedActorFlags::GetFlyState(a_flags) != Multiplayer::FlyState::kNone
+                    || IsSourceInFurniture(a_state));
         }
 
-        Sample Decode(const Multiplayer::EnemyState& a_enemy)
+        Sample Decode(const Multiplayer::SharedActorState& a_source)
         {
-            return Sample{ .position = { a_enemy.x, a_enemy.y, a_enemy.z },
-                .heading = a_enemy.heading,
-                .pitch = a_enemy.pitch,
-                .health = a_enemy.health,
-                .flags = a_enemy.flags };
+            return Sample{ .position = { a_source.x, a_source.y, a_source.z },
+                .heading = a_source.heading,
+                .pitch = a_source.pitch,
+                .health = a_source.health,
+                .flags = a_source.flags };
         }
 
-        // Off the ground and off its perch in the leader's world.
+        bool IsSolid(const State& a_state)
+        {
+            return !IsConcealed(a_state) && !a_state.passable;
+        }
+
+        // Off the ground and off its perch in the owner's world.
         bool IsAirborne(const State& a_state)
         {
-            return a_state.flies && Multiplayer::IsAirborne(Multiplayer::EnemyFlags::GetFlyState(a_state.to.flags));
+            return a_state.flies
+                && Multiplayer::IsAirborne(Multiplayer::SharedActorFlags::GetFlyState(a_state.to.flags));
         }
 
         float GetTurn(float a_from, float a_to)
@@ -326,22 +350,29 @@ namespace EnemyCopy
                 .flags = to.flags };
         }
 
-        // A dead enemy's position is its ragdoll's, about hip height above its feet, and its stance is
+        // A dead source's position is its ragdoll's, about hip height above its feet, and its stance is
         // gone. A stand-in that lives on until the member's own copy takes its ragdoll would rise and
         // sheathe, and hand both to the corpse, so it finishes its last living motion instead.
-        void AcceptDeath(State& a_state, const Multiplayer::EnemyState& a_enemy, const Sample& a_sample)
+        void AcceptDeath(State& a_state, const Multiplayer::SharedActorState& a_source, const Sample& a_sample)
         {
-            using namespace Multiplayer::EnemyFlags;
+            using namespace Multiplayer::SharedActorFlags;
             auto& to = a_state.to;
             if ((to.flags & kDead) == 0)
             {
                 const auto offset = a_sample.position - to.position;
-                logs::debug("Enemy stand-in keeps its last living place: enemy={:08X} "
-                            "leaderOffset=({:.1f},{:.1f},{:.1f}) leaderFlags={:#x} flags={:#x}",
-                    a_enemy.id, offset.x, offset.y, offset.z, a_sample.flags, to.flags);
+                logs::debug("Shared actor stand-in keeps its last living place: id={:08X} "
+                            "sourceOffset=({:.1f},{:.1f},{:.1f}) sourceFlags={:#x} flags={:#x}",
+                    a_source.id, offset.x, offset.y, offset.z, a_sample.flags, to.flags);
             }
             to.health = a_sample.health;
             to.flags = (a_sample.flags & ~kStance) | (to.flags & kStance);
+        }
+
+        bool IsJump(const State& a_state, const Sample& a_sample, std::uint32_t a_sampleTime)
+        {
+            const float distance = a_sample.position.GetDistance(a_state.to.position);
+            const float since = (std::max)(SecondsBetween(*a_state.sampleTime, a_sampleTime), kMinimumMotionSeconds);
+            return !a_state.flies && distance > kJumpUnits && distance / since > kJumpSpeed;
         }
 
         void AddToTrail(State& a_state, const RE::NiPoint3& a_position, std::uint32_t a_sampleTime)
@@ -356,7 +387,7 @@ namespace EnemyCopy
         }
 
         // From the oldest sample within the window to the newest; the previous sample alone
-        // counts while it is no older than a motion plays, such as an idle enemy's.
+        // counts while it is no older than a motion plays, such as an idle actor's.
         float MeasureSpeed(const State& a_state, bool a_airborne)
         {
             if (a_state.trailSize < 2)
@@ -413,9 +444,9 @@ namespace EnemyCopy
         }
 
         // a_copyBase: the member's own copy's, when the stand-in is made from it.
-        RE::TESNPC* ResolveBase(State& a_state, const Multiplayer::EnemyInfo& a_info, RE::TESNPC* a_copyBase)
+        RE::TESNPC* ResolveBase(State& a_state, const Multiplayer::SharedActorInfo& a_info, RE::TESNPC* a_copyBase)
         {
-            const auto choice = EnemyBase::Choose(a_info, a_copyBase);
+            const auto choice = SharedActorBase::Choose(a_info, a_copyBase);
             const auto* race = choice.base ? choice.base->GetRace() : nullptr;
             a_state.substitute = choice.substitute;
             a_state.flies = ActorFlight::IsFlyingRace(race);
@@ -424,7 +455,7 @@ namespace EnemyCopy
         }
 
         // A creature that carries a weapon or armor (draugr, falmer, skeletons) rolls its own from
-        // leveled lists at spawn, so it wears the leader's as a humanoid does. Returns whether it
+        // leveled lists at spawn, so it wears the owner's as a humanoid does. Returns whether it
         // started wearing them.
         bool UpdateWearsEquipment(State& a_state, const Multiplayer::PlayerEquipment& a_equipment)
         {
@@ -442,7 +473,7 @@ namespace EnemyCopy
             return a_state.wearsEquipment;
         }
 
-        Multiplayer::PlayerEquipment GetWornEquipment(const State& a_state, const Multiplayer::EnemyInfo& a_info)
+        Multiplayer::PlayerEquipment GetWornEquipment(const State& a_state, const Multiplayer::SharedActorInfo& a_info)
         {
             return a_state.look ? EnemyLook::Merge(a_info.equipment, *a_state.look) : a_info.equipment;
         }
@@ -454,7 +485,7 @@ namespace EnemyCopy
             EquipmentSync::OnActorSpawned(a_state.equipment);
         }
 
-        void Spawn(State& a_state, const Multiplayer::EnemyInfo& a_info, float a_delta)
+        void Spawn(State& a_state, const Multiplayer::SharedActorInfo& a_info, float a_delta)
         {
             if (a_state.retryRemaining > 0.0F)
             {
@@ -467,7 +498,10 @@ namespace EnemyCopy
                 return;
             }
             a_state.spawnWaitSeconds = 0.0F;
-            auto source = EnemyLook::FindSource(a_info);
+            // A member's own copy of another's follower stays in play beside the stand-in, which looks as
+            // its owner sees it.
+            const bool enemy = a_state.kind == Multiplayer::RosterKind::kEnemies;
+            auto source = enemy ? EnemyLook::FindSource(a_info) : std::nullopt;
             auto* base = ResolveBase(a_state, a_info, source ? source->base : nullptr);
             const auto& at = a_state.to;
             a_state.actor = base
@@ -476,11 +510,18 @@ namespace EnemyCopy
             if (!a_state.actor)
             {
                 a_state.retryRemaining = kSpawnRetrySeconds;
-                logs::debug("Enemy stand-in not spawned: enemy={:08X} base={}|{:06X} substitute={}", a_info.id,
+                logs::debug("Shared actor stand-in not spawned: id={:08X} base={}|{:06X} substitute={}", a_info.id,
                     a_info.base.plugin, a_info.base.localFormID, a_state.substitute);
                 return;
             }
-            ActorRegistry::SetEnemy(*a_state.actor, !a_state.humanoid);
+            if (enemy)
+            {
+                ActorRegistry::SetEnemy(*a_state.actor, !a_state.humanoid);
+            }
+            else
+            {
+                ActorRegistry::SetCompanion(*a_state.actor, !a_state.humanoid);
+            }
             a_state.linkedFurniture = 0;
             a_state.exitWaitSeconds = 0.0F;
             a_state.ghost.reset();
@@ -488,13 +529,13 @@ namespace EnemyCopy
             a_state.burn = {};
             // A perch is flown to by its flight events, never entered as furniture.
             a_state.perchPending = a_state.flies && a_state.furniture != 0;
-            a_state.awaitingSeat = !a_state.flies && IsEnemyInFurniture(a_state);
+            a_state.awaitingSeat = !a_state.flies && IsSourceInFurniture(a_state);
             if (a_state.furniture != 0 && !a_state.flies && !a_state.substitute)
             {
-                // Seated or lying as its enemy already is, without an entry idle.
+                // Seated or lying as its source already is, without an entry idle.
                 ActorFurniture::ResumeFurniture(*a_state.actor, a_state.furniture);
             }
-            RemoteCollision::SetSolid(*a_state.actor, !IsConcealed(a_state) && !a_state.passable);
+            RemoteCollision::SetSolid(*a_state.actor, IsSolid(a_state));
             a_state.wearsEquipment = false;
             a_state.spellsPending = true;
             a_state.spellAttempts = 0;
@@ -510,21 +551,32 @@ namespace EnemyCopy
             {
                 StartWearingEquipment(a_state, std::move(equipment));
             }
+            const bool arrives = a_info.summoned && a_state.arrivalSeconds > 0.0F;
+            if (arrives)
+            {
+                if (const auto actor = a_state.actor->handle.get())
+                {
+                    SummonPortals::PlayArrival(*actor);
+                }
+            }
+            a_state.arrivalSeconds = 0.0F;
             logs::debug(
-                "Spawned enemy stand-in: enemy={:08X} base={}|{:06X} race={}|{:06X} resolved={:08X} substitute={} "
+                "Spawned shared actor stand-in: kind={} id={:08X} summoned={} arrives={} base={}|{:06X} race={}|{:06X} "
+                "resolved={:08X} substitute={} "
                 "flies={} humanoid={} wearsEquipment={} copyLook={} furniture={:08X} actor={:08X}",
-                a_info.id, a_info.base.plugin, a_info.base.localFormID, a_info.race.plugin, a_info.race.localFormID,
-                base->GetFormID(), a_state.substitute, a_state.flies, a_state.humanoid, a_state.wearsEquipment,
-                a_state.look.has_value(), a_state.furniture, a_state.actor->handle.native_handle());
+                Multiplayer::GetRosterKindName(a_state.kind), a_info.id, a_info.summoned, arrives, a_info.base.plugin,
+                a_info.base.localFormID, a_info.race.plugin, a_info.race.localFormID, base->GetFormID(),
+                a_state.substitute, a_state.flies, a_state.humanoid, a_state.wearsEquipment, a_state.look.has_value(),
+                a_state.furniture, a_state.actor->handle.native_handle());
         }
 
         // The local player's hit never lowers the stand-in's own health, so the engine's health
-        // callback, which points the enemy meter at an actor the player damaged, never runs for it;
-        // the leader's lower health after a sent hit does that instead.
+        // callback, which points the source meter at an actor the player damaged, never runs for it;
+        // the owner's lower health after a sent hit does that instead.
         void SyncHealth(State& a_state, RemoteActor& a_remote, const Sample& a_shown, float a_delta)
         {
             const ActorHealth::Target health{ .share = static_cast<float>(a_shown.health)
-                    / static_cast<float>(Multiplayer::kMaximumEnemyHealth) };
+                    / static_cast<float>(Multiplayer::kMaximumSharedActorHealth) };
             const bool dropped = health.share < a_remote.health.share;
             a_remote.health = health;
             if (dropped && a_state.meterHitSeconds > 0.0F && a_remote.ready)
@@ -552,12 +604,11 @@ namespace EnemyCopy
 
         void ApplyConcealment(State& a_state)
         {
-            const bool concealed = IsConcealed(a_state);
-            RemoteCollision::SetSolid(*a_state.actor, !concealed && !a_state.passable);
+            RemoteCollision::SetSolid(*a_state.actor, IsSolid(a_state));
             const auto actor = a_state.actor->handle.get();
             if (auto* root = actor ? actor->Get3D() : nullptr)
             {
-                root->SetAppCulled(concealed);
+                root->SetAppCulled(IsConcealed(a_state));
             }
         }
 
@@ -571,19 +622,20 @@ namespace EnemyCopy
             a_state.headRefusedSeconds = 0.0F;
         }
 
-        void Lose(State& a_state, const Multiplayer::EnemyInfo& a_info)
+        void Lose(State& a_state, const Multiplayer::SharedActorInfo& a_info)
         {
-            logs::debug("Enemy stand-in lost its actor: enemy={:08X}", a_info.id);
+            logs::debug("Shared actor stand-in lost its actor: id={:08X}", a_info.id);
             Remove(a_state);
             a_state.retryRemaining = kSpawnRetrySeconds;
         }
 
-        Multiplayer::AnimationState GetAnimationState(const State& a_state, const Sample& a_shown)
+        Multiplayer::AnimationState GetAnimationState(
+            const State& a_state, const RemoteActor& a_remote, const Sample& a_shown)
         {
             using Multiplayer::MovementState;
             const bool moving = a_state.gait != Gait::kStanding;
             const bool walking = a_state.gait == Gait::kWalking;
-            const bool sneaking = a_state.humanoid && (a_shown.flags & Multiplayer::EnemyFlags::kSneaking) != 0;
+            const bool sneaking = a_state.humanoid && (a_shown.flags & Multiplayer::SharedActorFlags::kSneaking) != 0;
             auto movement = MovementState::kIdle;
             if (moving)
             {
@@ -594,8 +646,10 @@ namespace EnemyCopy
             {
                 movement = MovementState::kSneakingIdle;
             }
-            const bool weaponDrawn = (a_shown.flags & Multiplayer::EnemyFlags::kWeaponDrawn) != 0
-                && (!a_state.wearsEquipment || EquipmentSync::IsReadyForWeaponDraw(a_state.equipment));
+            // A drawn weapon stays drawn while new hand objects are reconciled, as a remote player's does.
+            const bool weaponDrawn = (a_shown.flags & Multiplayer::SharedActorFlags::kWeaponDrawn) != 0
+                && (!a_state.wearsEquipment || EquipmentSync::IsReadyForWeaponDraw(a_state.equipment)
+                    || ActorAnimation::GetTargetState(a_remote).weaponDrawn);
             return Multiplayer::AnimationState{
                 .movementState = movement, .jumping = false, .weaponDrawn = weaponDrawn
             };
@@ -603,7 +657,8 @@ namespace EnemyCopy
 
         // EquipmentSync equips a wearer's hands; a creature's base holds its spells but equips them
         // only when its own AI fights.
-        void EquipCreatureSpells(State& a_state, RE::Actor& a_actor, const Multiplayer::EnemyInfo& a_info, float a_delta)
+        void EquipCreatureSpells(
+            State& a_state, RE::Actor& a_actor, const Multiplayer::SharedActorInfo& a_info, float a_delta)
         {
             a_state.spellRetryElapsed += FrameTime::Clamp(a_delta);
             if (a_state.spellRetryElapsed < kSpellRetrySeconds)
@@ -615,7 +670,8 @@ namespace EnemyCopy
             a_state.spellsPending = !equipped && ++a_state.spellAttempts < kMaximumSpellAttempts;
             if (!a_state.spellsPending)
             {
-                logs::debug("Enemy stand-in spell hands: enemy={:08X} equipped={} attempts={} right={:08X} left={:08X}",
+                logs::debug(
+                    "Shared actor stand-in spell hands: id={:08X} equipped={} attempts={} right={:08X} left={:08X}",
                     a_info.id, equipped, a_state.spellAttempts,
                     a_actor.GetEquippedObject(false) ? a_actor.GetEquippedObject(false)->GetFormID() : 0,
                     a_actor.GetEquippedObject(true) ? a_actor.GetEquippedObject(true)->GetFormID() : 0);
@@ -626,7 +682,7 @@ namespace EnemyCopy
         // interrupts a cast the caster did not request, so replayed cast events are refused.
         void SyncCasts(State& a_state, RemoteActor& a_remote, const Sample& a_shown, bool a_weaponDrawn, float a_delta)
         {
-            using namespace Multiplayer::EnemyFlags;
+            using namespace Multiplayer::SharedActorFlags;
             const auto flags = a_weaponDrawn ? a_shown.flags : 0;
             const bool mayStart = !a_state.wearsEquipment || EquipmentSync::AreHandsSettled(a_state.equipment);
             for (const bool leftHand : { true, false })
@@ -641,12 +697,12 @@ namespace EnemyCopy
             }
         }
 
-        // A shouting state after one that was not, or a charge after a release, is the enemy's next
+        // A shouting state after one that was not, or a charge after a release, is the source's next
         // shout, as VoiceSync::OnCheckpointPlayed counts a player's.
-        void CountShout(State& a_state, const Multiplayer::EnemyState& a_enemy, bool a_hasPrevious)
+        void CountShout(State& a_state, const Multiplayer::SharedActorState& a_source, bool a_hasPrevious)
         {
-            using namespace Multiplayer::EnemyFlags;
-            const auto flags = a_enemy.flags;
+            using namespace Multiplayer::SharedActorFlags;
+            const auto flags = a_source.flags;
             if ((flags & kShouting) == 0)
             {
                 return;
@@ -654,10 +710,10 @@ namespace EnemyCopy
             const auto previous = a_hasPrevious ? a_state.to.flags : 0;
             const bool continued = (previous & kShouting) != 0
                 && ((previous & kShoutReleased) == 0 || (flags & kShoutReleased) != 0);
-            if (a_enemy.shout != a_state.shoutReference)
+            if (a_source.shout != a_state.shoutReference)
             {
-                a_state.shoutReference = a_enemy.shout;
-                a_state.shout = EquipmentSync::ResolveShoutOrStandIn(a_enemy.shout);
+                a_state.shoutReference = a_source.shout;
+                a_state.shout = EquipmentSync::ResolveShoutOrStandIn(a_source.shout);
             }
             else if (continued)
             {
@@ -668,7 +724,7 @@ namespace EnemyCopy
 
         void SyncShout(State& a_state, RemoteActor& a_remote, const Sample& a_shown, float a_delta)
         {
-            using namespace Multiplayer::EnemyFlags;
+            using namespace Multiplayer::SharedActorFlags;
             const auto flags = a_shown.flags;
             VoicePresentation::ApplyShout(a_remote,
                 VoicePresentation::ShoutRequest{ .shout = a_state.shout,
@@ -681,7 +737,7 @@ namespace EnemyCopy
                 a_remote.ready, a_delta);
         }
 
-        // The idles of furniture an enemy waits in name it as the actor's linked reference, which every
+        // The idles of furniture an actor waits in name it as the actor's linked reference, which every
         // placed ambusher has and a spawned stand-in lacks: Skyrim.esm's coffin, alcove, ceiling hole, and
         // web idles, the instant entries and the exits, compare its base with GetIsID run on the linked
         // reference without a keyword. The last one stays for the exit.
@@ -700,7 +756,7 @@ namespace EnemyCopy
             a_state.linkedFurniture = a_state.furniture;
         }
 
-        void StopAwaitingSeat(State& a_state, const Multiplayer::EnemyInfo& a_info, std::string_view a_reason)
+        void StopAwaitingSeat(State& a_state, const Multiplayer::SharedActorInfo& a_info, std::string_view a_reason)
         {
             if (!a_state.awaitingSeat)
             {
@@ -709,32 +765,32 @@ namespace EnemyCopy
             a_state.awaitingSeat = false;
             ApplyConcealment(a_state);
             const auto& remote = *a_state.actor;
-            logs::debug("Enemy stand-in stopped waiting for its seat: enemy={:08X} actor={:08X} furniture={:08X} "
+            logs::debug("Shared actor stand-in stopped waiting for its seat: id={:08X} actor={:08X} furniture={:08X} "
                         "reason={} readyElapsed={:.2f}",
                 a_info.id, remote.handle.native_handle(), ActorFurniture::GetTargetFurniture(remote), a_reason,
                 remote.readyElapsed);
         }
 
-        // A stand-in spawned for an enemy in furniture shows once seated, or once the enemy is out.
+        // A stand-in spawned for an actor in furniture shows once seated, or once the source is out.
         void UpdateAwaitingSeat(State& a_state, const RemoteActor& a_remote, RE::Actor& a_actor,
-            const Multiplayer::EnemyInfo& a_info)
+            const Multiplayer::SharedActorInfo& a_info)
         {
             if (ActorFurniture::IsSeated(a_actor, a_remote) && ActorFurniture::GetTargetFurniture(a_remote) != 0)
             {
                 StopAwaitingSeat(a_state, a_info, "seated");
             }
-            else if (!IsEnemyInFurniture(a_state))
+            else if (!IsSourceInFurniture(a_state))
             {
-                StopAwaitingSeat(a_state, a_info, "enemy out of furniture");
+                StopAwaitingSeat(a_state, a_info, "source out of furniture");
             }
         }
 
-        // Plays the exit idle the leader's enemy chose, whose event arrives with its stand-up or wake: a
-        // stand-in without its enemy's scripts may fail the exit idles' conditions, such as Arvel's web
+        // Plays the exit idle its source chose, whose event arrives with its stand-up or wake: a
+        // stand-in without its source's scripts may fail the exit idles' conditions, such as Arvel's web
         // exit, which needs a variable his web's script sets. Without one the graph takes within
         // kExitEventWaitSeconds, the stand-in's own get-up chooses.
-        void StartExit(State& a_state, RemoteActor& a_remote, RE::Actor& a_actor, const Multiplayer::EnemyInfo& a_info,
-            float a_delta)
+        void StartExit(State& a_state, RemoteActor& a_remote, RE::Actor& a_actor,
+            const Multiplayer::SharedActorInfo& a_info, float a_delta)
         {
             a_state.exitWaitSeconds += FrameTime::Clamp(a_delta);
             auto& events = a_state.events;
@@ -742,19 +798,19 @@ namespace EnemyCopy
                 events, [](const QueuedEvent& a_event) { return IsFurnitureExitEvent(a_event.name); });
             if (exitEvent != events.end())
             {
-                // Events before the exit event were sent while the enemy still sat or lay; those after it,
+                // Events before the exit event were sent while the source still sat or lay; those after it,
                 // such as its first attack, wait for the exit to end.
                 const auto name = std::move(exitEvent->name);
-                s_counts.skipped += static_cast<std::uint32_t>(std::distance(events.begin(), exitEvent));
+                CountsOf(a_state).skipped += static_cast<std::uint32_t>(std::distance(events.begin(), exitEvent));
                 events.erase(events.begin(), std::next(exitEvent));
                 if (ActorFurniture::StartExitWithEvent(a_actor, a_remote, RE::BSFixedString{ name }))
                 {
                     ActorFurniture::SetFurnitureState(a_remote, 0);
-                    ++s_counts.replayed;
+                    ++CountsOf(a_state).replayed;
                     return;
                 }
-                ++s_counts.dropped;
-                logs::warn("Enemy stand-in graph refused its enemy's furniture exit: enemy={:08X} event={}",
+                ++CountsOf(a_state).dropped;
+                logs::warn("Shared actor stand-in graph refused its source's furniture exit: id={:08X} event={}",
                     a_info.id, name);
             }
             if (a_state.exitWaitSeconds < kExitEventWaitSeconds)
@@ -766,17 +822,18 @@ namespace EnemyCopy
             {
                 queued += queued.empty() ? event.name : "," + event.name;
             }
-            logs::warn("Enemy stand-in got no furniture exit event from its enemy, using its own get-up: "
-                       "enemy={:08X} waitedSeconds={:.2f} queued={} events={}",
+            logs::warn("Shared actor stand-in got no furniture exit event from its source, using its own get-up: "
+                       "id={:08X} waitedSeconds={:.2f} queued={} events={}",
                 a_info.id, a_state.exitWaitSeconds, events.size(), queued);
             ActorFurniture::SetFurnitureState(a_remote, 0);
         }
 
-        // A script may make the leader's enemy a ghost, as Arvel's package does while his web holds
+        // A script may make its source a ghost, as Arvel's package does while his web holds
         // him, so that swings aimed at both reach the web.
-        void SyncGhost(State& a_state, RE::Actor& a_actor, const Sample& a_shown, const Multiplayer::EnemyInfo& a_info)
+        void SyncGhost(
+            State& a_state, RE::Actor& a_actor, const Sample& a_shown, const Multiplayer::SharedActorInfo& a_info)
         {
-            const bool ghost = (a_shown.flags & Multiplayer::EnemyFlags::kGhost) != 0;
+            const bool ghost = (a_shown.flags & Multiplayer::SharedActorFlags::kGhost) != 0;
             if (!a_state.ghost)
             {
                 a_state.ghost = a_actor.IsGhost();
@@ -787,7 +844,7 @@ namespace EnemyCopy
             }
             a_state.ghost = ghost;
             CombatIsolation::SetGhost(a_actor, ghost);
-            logs::debug("Enemy stand-in ghost changed: enemy={:08X} actor={:08X} ghost={} applied={}", a_info.id,
+            logs::debug("Shared actor stand-in ghost changed: id={:08X} actor={:08X} ghost={} applied={}", a_info.id,
                 a_actor.GetFormID(), ghost, a_actor.IsGhost() == ghost);
         }
 
@@ -824,22 +881,22 @@ namespace EnemyCopy
 
         // One perched before the stand-in spawned; later ones come as the flight events that land on
         // them.
-        void EnterPerch(State& a_state, RE::Actor& a_actor, const Multiplayer::EnemyInfo& a_info)
+        void EnterPerch(State& a_state, RE::Actor& a_actor, const Multiplayer::SharedActorInfo& a_info)
         {
             a_state.perchPending = false;
             const char* event = a_state.furniture != 0 && !IsAirborne(a_state) ? GetPerchEvent(a_state.furniture)
                                                                                : nullptr;
             const bool accepted
                 = event && AnimationFirewall::NotifyNetworkAnimationGraph(a_actor, RE::BSFixedString{ event });
-            logs::debug("Enemy stand-in spawned on a perch: enemy={:08X} actor={:08X} furniture={:08X} event={} "
+            logs::debug("Shared actor stand-in spawned on a perch: id={:08X} actor={:08X} furniture={:08X} event={} "
                         "accepted={}",
                 a_info.id, a_actor.GetFormID(), a_state.furniture, event ? event : "none", accepted);
         }
 
         // As a peer's furniture: an entry once the stand-in's locomotion has settled, and an exit with
-        // its enemy's. Returns whether the furniture owns the stand-in.
+        // its source's. Returns whether the furniture owns the stand-in.
         bool SyncFurniture(State& a_state, RemoteActor& a_remote, RE::Actor& a_actor,
-            const Multiplayer::EnemyInfo& a_info, float a_delta)
+            const Multiplayer::SharedActorInfo& a_info, float a_delta)
         {
             LinkFurniture(a_state, a_actor);
             const auto target = ActorFurniture::GetTargetFurniture(a_remote);
@@ -860,14 +917,14 @@ namespace EnemyCopy
         }
     }
 
-    void AcceptInfo(State& a_state, const Multiplayer::EnemyInfo& a_info)
+    void AcceptInfo(State& a_state, const Multiplayer::SharedActorInfo& a_info)
     {
-        EffectSync::AcceptEnemyEffects(a_state.effects, a_info.id, a_info.effects);
+        EffectSync::AcceptSharedActorEffects(a_state.effects, a_info.id, a_info.effects);
         if (a_info.furniture != a_state.furnitureReference)
         {
             a_state.furnitureReference = a_info.furniture;
             a_state.furniture = a_info.furniture.IsEmpty() ? 0 : FormLookup::ResolveFormID(a_info.furniture);
-            logs::debug("Leader enemy furniture changed: enemy={:08X} reference={}|{:06X} furniture={:08X}",
+            logs::debug("Shared actor stand-in's furniture changed: id={:08X} reference={}|{:06X} furniture={:08X}",
                 a_info.id, a_info.furniture.plugin, a_info.furniture.localFormID, a_state.furniture);
         }
         if (!a_state.actor)
@@ -881,7 +938,7 @@ namespace EnemyCopy
         }
         else if (UpdateWearsEquipment(a_state, equipment))
         {
-            logs::debug("Enemy stand-in started wearing its enemy's equipment: enemy={:08X}", a_info.id);
+            logs::debug("Shared actor stand-in started wearing its source's equipment: id={:08X}", a_info.id);
             StartWearingEquipment(a_state, std::move(equipment));
         }
         else
@@ -892,19 +949,19 @@ namespace EnemyCopy
         }
     }
 
-    void AcceptState(State& a_state, const Multiplayer::EnemyState& a_enemy, std::uint32_t a_sampleTime)
+    void AcceptState(State& a_state, const Multiplayer::SharedActorState& a_source, std::uint32_t a_sampleTime)
     {
-        auto sample = Decode(a_enemy);
-        CountShout(a_state, a_enemy, a_state.sampleTime.has_value());
+        auto sample = Decode(a_source);
+        CountShout(a_state, a_source, a_state.sampleTime.has_value());
         if (a_state.sampleTime && a_state.actor && !a_state.actor->dead
-            && (sample.flags & Multiplayer::EnemyFlags::kDead) != 0)
+            && (sample.flags & Multiplayer::SharedActorFlags::kDead) != 0)
         {
-            AcceptDeath(a_state, a_enemy, sample);
+            AcceptDeath(a_state, a_source, sample);
             a_state.sampleTime = a_sampleTime;
             return;
         }
         a_state.headingRate = 0.0F;
-        if (!a_state.sampleTime)
+        if (!a_state.sampleTime || IsJump(a_state, sample, a_sampleTime))
         {
             a_state.from = sample;
             a_state.duration = 0.0F;
@@ -926,7 +983,7 @@ namespace EnemyCopy
         a_state.sampleApplied = false;
     }
 
-    void AcceptEvents(State& a_state, std::vector<std::string>&& a_events, std::uint32_t a_leaderTime)
+    void AcceptEvents(State& a_state, std::vector<std::string>&& a_events, std::uint32_t a_ownerTime)
     {
         // Events reach only a stand-in that can play them; a later sample sets the rest.
         const bool playable = a_state.actor && a_state.actor->ready && !a_state.actor->dead;
@@ -934,20 +991,20 @@ namespace EnemyCopy
         {
             if (playable && a_state.substitute)
             {
-                event = EnemyBase::GetSubstituteEvent(event);
+                event = SharedActorBase::GetSubstituteEvent(event);
             }
             if (!playable || event.empty() || !IsReplayed(event))
             {
-                ++s_counts.skipped;
+                ++CountsOf(a_state).skipped;
                 continue;
             }
             if (a_state.events.size() == kMaximumQueuedEvents)
             {
                 a_state.events.pop_front();
                 a_state.headRefusedSeconds = 0.0F;
-                ++s_counts.dropped;
+                ++CountsOf(a_state).dropped;
             }
-            a_state.events.push_back(QueuedEvent{ .name = std::move(event), .leaderTime = a_leaderTime });
+            a_state.events.push_back(QueuedEvent{ .name = std::move(event), .ownerTime = a_ownerTime });
         }
     }
 
@@ -956,7 +1013,7 @@ namespace EnemyCopy
         a_state.meterHitSeconds = ActorHealth::kMeterHitSeconds;
     }
 
-    void Sync(State& a_state, const Multiplayer::EnemyInfo& a_info, std::optional<std::uint32_t> a_leaderTime,
+    void Sync(State& a_state, const Multiplayer::SharedActorInfo& a_info, std::optional<std::uint32_t> a_ownerTime,
         float a_delta)
     {
         PROFILE_FUNCTION();
@@ -964,9 +1021,10 @@ namespace EnemyCopy
         {
             return;
         }
+        a_state.arrivalSeconds = (std::max)(a_state.arrivalSeconds - FrameTime::Clamp(a_delta), 0.0F);
         if (!a_state.actor)
         {
-            if ((a_state.to.flags & Multiplayer::EnemyFlags::kDead) != 0)
+            if ((a_state.to.flags & Multiplayer::SharedActorFlags::kDead) != 0)
             {
                 a_state.spawnWaitSeconds = 0.0F;
                 return;
@@ -985,13 +1043,13 @@ namespace EnemyCopy
         {
             KeepHidden(remote);
         }
-        const bool dead = (shown.flags & Multiplayer::EnemyFlags::kDead) != 0;
+        const bool dead = (shown.flags & Multiplayer::SharedActorFlags::kDead) != 0;
         if (remote.dead)
         {
-            // A corpse is left to the engine; one the leader's game revived is spawned again.
+            // A corpse is left to the engine; one the owner's game revived is spawned again.
             if (!dead)
             {
-                logs::debug("Enemy stand-in revived: enemy={:08X}", a_info.id);
+                logs::debug("Shared actor stand-in revived: id={:08X}", a_info.id);
                 Remove(a_state);
             }
             else if (a_state.flies && a_info.dragonScript)
@@ -1005,7 +1063,7 @@ namespace EnemyCopy
         }
         if (dead && remote.ready && !a_state.deathDeferred)
         {
-            StopAwaitingSeat(a_state, a_info, "enemy died");
+            StopAwaitingSeat(a_state, a_info, "source died");
             a_state.events.clear();
             ActorFlight::Release(remote, a_state.flight);
             VoicePresentation::Release(remote);
@@ -1013,8 +1071,12 @@ namespace EnemyCopy
             {
                 return;
             }
+            if (remote.companion)
+            {
+                SurvivalPolicy::DispelScriptedAbilities(remote);
+            }
             const bool killed = ActorDeath::Kill(remote);
-            logs::debug("Enemy stand-in died: enemy={:08X} killed={}", a_info.id, killed);
+            logs::debug("Shared actor stand-in died: id={:08X} killed={}", a_info.id, killed);
             return;
         }
 
@@ -1026,11 +1088,11 @@ namespace EnemyCopy
         if (!a_state.sampleApplied)
         {
             a_state.sampleApplied = true;
-            // An enemy in furniture lies or hangs where the ground probe would not put it, such as a
+            // An actor in furniture lies or hangs where the ground probe would not put it, such as a
             // spider in its ceiling hole, and a dragon flies there.
             ActorMovement::SetTargetMovement(
                 remote, a_state.to.position, a_state.speed, false,
-                !IsEnemyInFurniture(a_state) && !IsAirborne(a_state), false);
+                !IsSourceInFurniture(a_state) && !IsAirborne(a_state), false);
         }
         ActorMovement::SetAnimationSample(remote, a_state.speed, 0.0F);
         // On foot a turn shows by its samples alone; in flight its rate banks the body too.
@@ -1042,7 +1104,7 @@ namespace EnemyCopy
         bool furniturePlaying = false;
         if (const auto actor = remote.handle.get(); actor && remote.ready)
         {
-            // A substitute's graph has no furniture: it waits concealed until its enemy is out.
+            // A substitute's graph has no furniture: it waits concealed until its source is out.
             if (!a_state.substitute && !a_state.flies)
             {
                 furniturePlaying = SyncFurniture(a_state, remote, *actor, a_info, a_delta);
@@ -1050,15 +1112,15 @@ namespace EnemyCopy
             UpdateAwaitingSeat(a_state, remote, *actor, a_info);
             SyncGhost(a_state, *actor, shown, a_info);
         }
-        const auto target = GetAnimationState(a_state, shown);
+        const auto target = GetAnimationState(a_state, remote, shown);
         if (!furniturePlaying && remote.ready && ActorAnimation::IsAnimationStateSettledExceptLanding(remote)
             && ActorAnimation::GetTargetState(remote) != target)
         {
             ActorAnimation::SetAnimationState(remote, target);
         }
         const ActorFlight::Request flight{ .flight = a_state.flight,
-            .state = Multiplayer::EnemyFlags::GetFlyState(shown.flags),
-            .wing = Multiplayer::EnemyFlags::GetWingState(shown.flags) };
+            .state = Multiplayer::SharedActorFlags::GetFlyState(shown.flags),
+            .wing = Multiplayer::SharedActorFlags::GetWingState(shown.flags) };
         if (!ActorRuntime::Update(remote, a_delta, furniturePlaying ? std::nullopt : std::optional{ target },
                 a_state.flies ? &flight : nullptr))
         {
@@ -1080,7 +1142,7 @@ namespace EnemyCopy
                 // A substitute's graph has no voice events, so a shout would hold its voice unfired.
                 SyncShout(a_state, remote, shown, a_delta);
             }
-            EffectSync::SyncEnemyEffects(a_state.effects, a_info.id, remote, a_delta);
+            EffectSync::SyncSharedActorEffects(a_state.effects, a_info.id, remote, a_delta);
         }
         if (remote.ready && a_state.perchPending)
         {
@@ -1094,18 +1156,18 @@ namespace EnemyCopy
         {
             if (a_state.furniture != 0 && !a_state.flies)
             {
-                // Sent while the enemy stays in its furniture: its exit event comes only after the info
+                // Sent while the source stays in its furniture: its exit event comes only after the info
                 // that clears it.
-                s_counts.skipped += static_cast<std::uint32_t>(a_state.events.size());
+                CountsOf(a_state).skipped += static_cast<std::uint32_t>(a_state.events.size());
                 a_state.events.clear();
             }
             else if (ActorFurniture::IsFurnitureInteractionPlaying(remote))
             {
-                DropStaleEvents(a_state, a_leaderTime);
+                DropStaleEvents(a_state, a_ownerTime);
             }
             else if (const auto actor = remote.handle.get())
             {
-                Replay(a_state, *actor, a_leaderTime, a_delta);
+                Replay(a_state, *actor, a_ownerTime, a_delta);
             }
         }
         if (remote.ready && !a_state.scriptsDetached)
@@ -1126,9 +1188,26 @@ namespace EnemyCopy
         }
     }
 
-    ReplayCounts ConsumeReplayCounts()
+    void AnnounceArrival(State& a_state)
     {
-        return std::exchange(s_counts, {});
+        a_state.arrivalSeconds = kArrivalSeconds;
+    }
+
+    void PlayDeparture(const State& a_state, const Multiplayer::SharedActorInfo& a_info)
+    {
+        if (!a_info.summoned || !a_state.actor || !a_state.actor->ready || IsConcealed(a_state))
+        {
+            return;
+        }
+        if (const auto actor = a_state.actor->handle.get(); actor && actor->Is3DLoaded())
+        {
+            SummonPortals::PlayDeparture(*actor);
+        }
+    }
+
+    ReplayCounts ConsumeReplayCounts(Multiplayer::RosterKind a_kind)
+    {
+        return std::exchange(s_counts[std::to_underlying(a_kind)], {});
     }
 
     void SetHidden(State& a_state, bool a_hidden)
@@ -1156,7 +1235,7 @@ namespace EnemyCopy
         {
             return;
         }
-        RemoteCollision::SetSolid(*a_state.actor, !IsConcealed(a_state) && !a_passable);
+        RemoteCollision::SetSolid(*a_state.actor, IsSolid(a_state));
         if (const auto actor = a_state.actor->handle.get())
         {
             RemoteCollision::SetSkeletonIsolated(*actor, *a_state.actor, a_passable, "ragdoll transfer");

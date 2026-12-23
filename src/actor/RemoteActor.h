@@ -30,7 +30,10 @@ struct RemoteActor
     bool partyMember{ false };
     // A stand-in for one of the party leader's enemies, not a peer's character.
     bool enemy{ false };
-    // An enemy stand-in whose race is not playable: its graph may lack the equip and unequip
+    // A stand-in of another party member's summon or follower.
+    bool companion{ false };
+    [[nodiscard]] bool IsSharedActor() const { return enemy || companion; }
+    // A shared actor's stand-in whose race is not playable: its graph may lack the equip and unequip
     // clips whose exit annotations end a weapon transition.
     bool creature{ false };
     // A party member's own health and maximum; otherwise full health of the base record's maximum.

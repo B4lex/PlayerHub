@@ -4,7 +4,7 @@
 #include "protocol/ChatMessage.h"
 #include "protocol/DestructionState.h"
 #include "protocol/EffectState.h"
-#include "protocol/EnemyState.h"
+#include "protocol/SharedActorState.h"
 #include "protocol/EquipmentState.h"
 #include "protocol/HitState.h"
 #include "protocol/PartyState.h"
@@ -68,10 +68,10 @@ namespace Network::Wire
     [[nodiscard]] std::string EncodePartySettings(const Multiplayer::PartySettings& a_settings);
     [[nodiscard]] std::string EncodePartyEnvironment(const Multiplayer::PartyEnvironment& a_environment);
     [[nodiscard]] std::string EncodeHit(const Multiplayer::Hit& a_hit);
-    [[nodiscard]] std::string EncodeEnemyInfo(const Multiplayer::EnemyInfo& a_info);
-    [[nodiscard]] std::string EncodeEnemyRemove(const Multiplayer::EnemyRemove& a_remove);
-    [[nodiscard]] std::string EncodeEnemyStates(const Multiplayer::EnemyStates& a_states);
-    [[nodiscard]] std::string EncodeEnemyActions(const Multiplayer::EnemyActions& a_actions);
+    [[nodiscard]] std::string EncodeSharedActorInfo(const Multiplayer::SharedActorInfo& a_info);
+    [[nodiscard]] std::string EncodeSharedActorRemove(const Multiplayer::SharedActorRemove& a_remove);
+    [[nodiscard]] std::string EncodeSharedActorStates(const Multiplayer::SharedActorStates& a_states);
+    [[nodiscard]] std::string EncodeSharedActorActions(const Multiplayer::SharedActorActions& a_actions);
     [[nodiscard]] std::string EncodeObjectDestruction(const Multiplayer::ObjectDestruction& a_destruction);
 
     struct Welcome
@@ -191,7 +191,7 @@ namespace Network::Wire
     using ServerMessage = std::variant<Welcome, ChatResult, Pong, PeerStates, PeerEnter, PeerContext, PeerLeave,
         AnimationAction, PeerAppearance, PeerEquipment, PeerEffects, Multiplayer::ChatMessage, RosterChange, RoleList,
         NearbyPlayersChange, Multiplayer::PlayerInspection, Multiplayer::TradeEvent, Multiplayer::PartyEvent,
-        Multiplayer::Hit, Multiplayer::EnemyEvent, Multiplayer::ObjectDestruction>;
+        Multiplayer::Hit, Multiplayer::SharedActorEvent, Multiplayer::ObjectDestruction>;
 
     class Decoder
     {

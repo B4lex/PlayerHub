@@ -6,7 +6,7 @@ Only vanilla bandits (mages included), wolves, trolls, flame atronachs,
 draugr, skeevers, a frostbite spider, a dragon priest, and dragons have been
 shared in game; the spider's attacks have not been seen on its stand-in. A
 creature stand-in's casts, a humanoid stand-in's ward, and an enemy's effects
-shared from `EnemyInfo` have not been seen in game. Solid stand-ins, a stand-in
+shared from `SharedActorInfo` have not been seen in game. Solid stand-ins, a stand-in
 made from another base of its enemy's race or from the storm atronach
 ([Missing base](#missing-base)), the release of held actors whose cell
 detaches, and creature stand-ins wearing the leader's equipment have not run in
@@ -22,7 +22,8 @@ leaves WantToStand early ([Leader](#leader)) have not run in game. Dragons
 ([Dragons](#dragons)): a corpse that burns without giving its soul and the tail
 and wing effects of `DragonEffects` have not run in game. No run has shown a
 swing passing a held copy by ([Hold](#hold)). A copy taking its enemy's health
-([Copy health](#copy-health)) has not been confirmed in game.
+([Copy health](#copy-health)) has not been confirmed in game. The summons of
+the leader's enemies and the dead they raise have not been shared in game.
 
 ## Scope
 
@@ -34,18 +35,17 @@ leader is the authority: an enemy's position, health, death, and hits are
 decided in the leader's world; the member's world decides its own defense
 (armor, block, resistances) against a hit.
 
-This system owns which enemies a leader shares, the audience and scope a
-server derives from the party and positions, the member's hold of its own
-actors, the stand-ins and their motion, graph event replay, the routing of
-hits on and by shared enemies, and the member's own copies dying with the
-leader's enemies and taking their stand-ins' places. Party membership is
-[Party](party.md); the wire messages and their validation are in
-[Network](network.md#shared-enemies);
-delivery order and rates in
-[Interest and delivery](interest-and-delivery.md#ordering); hit capture and
-application, which this system extends with enemy targets and attackers, in
-[Damage](damage.md#shared-enemies); the stand-in's actor layer in
-[Remote actor](remote-actor.md#shared-enemy-stand-ins).
+This system owns which enemies a leader shares, the member's hold of its own
+actors, the stand-ins' motion and graph event replay, the routing of hits on and
+by shared enemies, and the member's own copies dying with the leader's enemies
+and taking their stand-ins' places. The roster, its audience and scope, and how
+the leader describes and streams its enemies are [Shared
+actors](shared-actors.md), which it has in common with
+[Companions](companions.md); party membership is [Party](party.md); the wire
+messages and their validation are in [Network](network.md#shared-actors); hit
+capture and application, which this system extends with enemy targets and
+attackers, in [Damage](damage.md#shared-enemies); the stand-in's actor layer in
+[Remote actor](remote-actor.md#shared-actor-stand-ins).
 
 Sharing is one way, leader to members: a member's own enemies are never shown
 to the leader or to other members. It is experimental; a new party
@@ -62,8 +62,8 @@ and the living ones stand where the member last saw those enemies
 
 Non-goals:
 
-- Followers and summons on either side: the leader's are not shared, and a
-  member's own followers are held. Summons stay out of party damage.
+- Followers and summons of the players, which are [companions](companions.md).
+  An enemy's summons are enemies ([Leader](#leader)).
 - Enemy scaling by party size, shared loot, doors, traps, and world events.
 - Prey: wildlife that flees, which the game counts as hostile
   ([Leader](#leader)).
@@ -75,16 +75,11 @@ Non-goals:
 
 | Module | Responsibility |
 | --- | --- |
-| `server/internal/hub/enemies.go` | Audience and scope per party, epochs, the leader's roster with each enemy's last position, relaying info, removals, states (latest-wins), and actions (in order), hits on and by enemies |
-| `server/internal/validate/enemy.go` | The leader's messages: `MaximumEnemies` (64), graph event names, health, flags, scale |
-| `src/protocol/EnemyState.h` | Plain enemy values: IDs, epochs, flags, info, states, actions, scope |
-| `sync/enemies/EnemyPublisher` | Leader: the audience, the scan, infos and removals, states and actions, the paused path, the attackers `HitCapture` captures |
-| `actor/EnemyGraphCapture` | Leader: accepted graph input events of watched enemies, queued from the `AnimationFirewall` Character hook on any thread |
+| `sync/enemies/EnemyPublisher` | Leader: which actors are shared, as a `SharedActorPublisher::Roster`, the actors the player's side fought, and the attackers `HitCapture` captures |
 | `actor/EnemyRules` | Which actors may be shared, the hostility and dormant enemy rules the leader shares by and the member holds by, and who counts as the player's side in a fight |
 | `actor/SharedActorList` | The actor bases listed in `PlayerHub/shared-actors/`, read at `kDataLoaded` |
 | `sync/enemies/EnemyMirror` | Member: scope, roster, states and actions to stand-ins, the hold scan, releases around loads and saves, hit targets and attackers for `DamageSync` and the hits it sent, copies' health, local kills, takeovers |
-| `sync/enemies/EnemyCopy` | Member: one stand-in: spawn, hiding until it takes its copy's place or its seat, motion, furniture, health, death, graph event replay |
-| `sync/enemies/EnemyBase` | Member: the base a stand-in is spawned from, by race or a substitute when the member's game lacks the leader's, and the substitute's events for its enemy's |
+| `sync/sharedactors/SharedActorCopy` | Member: one stand-in ([Shared actors](shared-actors.md#stand-in)); for an enemy also hidden until it takes its copy's place |
 | `sync/enemies/EnemyLook` | Member: a stand-in's base, scale, and gear taken from the member's own copy of its enemy, the gear merged with the leader's hands |
 | `actor/HeldActors` | Member: its own actors taken out of play, shown frozen or hidden, woken while hidden, given a health share, and restored as they were |
 | `actor/LocalPlacement` | A member's own actor moved where its enemy shows: onto the stand-in, into its cell if needed, or to a position in its own cell; never one in furniture |
@@ -104,56 +99,44 @@ The leader turns sharing on or off with the shared enemies switch in the
 settings ([Party](party.md#settings)), and every member gets it in
 `PartyState.shared_enemies` ([Network](network.md#party)).
 
-The server decides who receives a leader's enemies from the party, its
-setting, and the players' last checkpoints (`Hub.updateEnemies`, run on every
-interest update and at once when a party changes, the leader changes the
-setting, or a member changes space or leaves the world):
-
-- Nothing is shared while the party's `sharedEnemies` is off: the leader has
-  no audience and no member a scope.
-- A member is near its leader when both are placed in the same space and,
-  outdoors, within `enemies.share_distance` (12288 game units, about the
-  loaded 5 × 5 cell grid) of it; one already receiving leaves at 1.2 times
-  that distance (`enemyScopeHysteresis`). In one interior cell any distance
-  counts.
-- While at least one member is near, the leader has an audience with an
-  epoch, a server-wide counter that is never 0. The leader is told with
-  `EnemyAudience{epoch}`, and `EnemyAudience{0}` when the last member leaves.
-  A new audience starts with an empty roster on the server, so the leader
-  sends every enemy again.
-- Each near member gets `EnemyScope{leader, epoch}` and, at once, every
-  `EnemyInfo` the server holds for that epoch; a member leaving gets
-  `EnemyScope{0, 0}`.
-- Every leader message carries the epoch; one with an epoch other than the
-  current audience's is dropped without an error, so messages sent before a
-  change never reach the next audience.
-- Leaving the party, the party ending, the leader turning sharing off, and
-  `enemies.enabled` false end both sides. Turned on again, sharing starts a
-  new epoch. A disconnected player is not told.
+While the setting and the server's `enemies.enabled` are on, the members near
+the leader receive its enemies ([Audience and
+scope](shared-actors.md#audience-and-scope)). Either off, the leader has no
+audience and no member a scope; turned on again, sharing starts a new epoch.
 
 ## Leader
 
-`EnemyPublisher` runs while the server names an audience:
+`EnemyPublisher` picks the actors its roster shares; describing and streaming
+them is the roster's ([Owner](shared-actors.md#owner)):
 
 - **Scan**, every 0.5 s: the high and middle-high process lists, nearest to
   the player first, up to 64 enemies. An enemy is not the player, not a
-  remote actor, not a teammate, not a commanded actor (summons), not Cowardly
+  remote actor, not on the player's side (below), not Cowardly
   (base `kConfidence` 0), and is hostile to the player
   (`Actor::IsHostileToActor`, which counts the combat group) or has the player
   as combat target (`EnemyRules::IsEnemy`). The Cowardly rule leaves out
   prey: in vanilla every deer, elk, fox, hare, goat, chicken, and cow base is
   Cowardly, and no fighting creature is; aggression would not do, since
   mudcrabs, sabre cats, and some wolves are Unaggressive and hostile through
-  their factions. A dead actor is not added, so corpses from before the
-  audience began are never shared.
-- **Furniture:** a living actor in furniture
-  (`ActorFurniture::OccupiesLocalFurniture`, which also counts a sit/sleep
-  state other than Normal, so an exit counts until its animation ends) is
-  added only while its occupied furniture is a placed reference
-  (`EnemyPublisher::MayShareFurniture`), which its stand-in sits or lies in
-  ([Furniture](#furniture)), and not during its stand-up or wake, so its
-  stand-in starts in the furniture or out of it, never from an exit it would
-  have missed.
+  their factions. A commanded actor is never prey. A dead actor is not added,
+  so corpses from before the audience began are never shared.
+- **Side:** the player's side (`EnemyRules::IsPlayerSide`) is the player, its
+  teammates, and every actor either commands (`EnemyRules::GetCommander`):
+  summons, the raised dead, and thralls, a follower's included. None of them is
+  shared, and an enemy that joins it, such as a summon the leader takes over
+  with Command Daedra, leaves the roster at the next scan.
+- **Commanded:** any other commanded actor, such as a conjurer's atronach or a
+  necromancer's raised corpse, is an enemy when it or its commander is
+  (`EnemyRules::IsEnemy`): the engine finds a commanded actor hostile only to
+  one already in combat with it or its commander
+  ([assumption 34](#engine-assumptions)), so one that has met nobody yet, or
+  fights only a member, would not pass by itself. One without a commander to
+  ask is not shared. A summon is created at run time, so it has no `reference`
+  and no copy. Its death ends its command, so a dead summon
+  (`Actor::IsSummoned`) names no side and is not added: the leader's own,
+  killed in a fight, would otherwise be shared as fought. A corpse a necromancer
+  raises goes on under its own ID: its states lose `DEAD`, and its stand-in is
+  spawned again.
 - **Listed:** an actor whose base is listed ([Shared actor list](#shared-actor-list))
   is shared without the hostility check, if it passes `MayShare`. Arvel the
   Swift neither turns hostile nor is hit before he flees on an ignore-combat
@@ -164,8 +147,7 @@ setting, or a member changes space or leaves the world):
   otherwise see empty. One waiting at a post is not shared until it wakes.
 - **Fought:** an actor the player's side hits or kills during the audience
   is also shared, hostile or not, alive or dead, if it passes the same
-  exclusions (`EnemyRules::MayShare`): the player's side is the player, its
-  teammates, and actors it commands (`EnemyRules::IsPlayerSide`), read from
+  exclusions (`EnemyRules::MayShare`): the player's side is read from
   `TESHitEvent.cause` and `TESDeathEvent.actorKiller`. This covers actors
   that never turn hostile, such as Arvel the Swift fleeing on an
   ignore-combat package, and one killed at once, so members' copies of them
@@ -174,69 +156,7 @@ setting, or a member changes space or leaves the world):
   adds the queued actors, looking a fought one up by form ID, since a corpse
   may have left the process lists. The fought set lasts for the audience.
 - A shared enemy stays shared while it is loaded in the leader's space, dead
-  or alive, even once it is no longer hostile. A disabled or deleted one, one whose 3D
-  unloads, or one in another space is removed with `EnemyRemove`.
-- **Identity:** `id` is the reference's FormID in the leader's game, an
-  identifier only. `reference` is its form reference, unset for a reference
-  created at run time (`0xFF` FormIDs: random encounters, ambushes). `base`
-  is the actor base, or for a leveled actor the leveled list's pick
-  (`GetTemplateBase`), so a member without its own copy of the reference
-  sees the leader's pick ([Look](#stand-ins)).
-  `flies` is set for a race with `RACE_DATA::Flag::kFlies`, which only dragons
-  have in vanilla ([Dragons](#dragons)). An actor whose base or race cannot be
-  referenced is rejected for the rest of the audience.
-- **Info:** race, sex, level, `refScale` / 100, and equipment from
-  `EquipmentSync::CaptureActorEquipment` (worn armor, hands, ammunition; no
-  default outfit, beast items, or shout). A `TESEquipEvent` on a shared
-  enemy, from any thread, marks it; the next scan captures again and sends
-  a new `EnemyInfo` when the items differ.
-- **Furniture info:** `furniture` is the placed furniture the enemy occupies
-  (`ReadFurniture`), unset for none, once it is dead, and from its stand-up or
-  wake on (WantToStand or WantToWake). Each states pass sends a new
-  `EnemyInfo` when it changes (`Shared enemy furniture changed` in the log),
-  before the batch, so a member has the furniture of an exit before the exit
-  event the batch's actions carry. Once cleared, the same furniture stays unset
-  until the enemy is out of it (`Tracked::leavingFurniture`), whatever its
-  sit/sleep state: Arvel left WantToStand within 50 ms of being cut out of his
-  web while it held him for the rest of the exit, and a member drops the
-  events it receives while the enemy has furniture, the exit event included.
-- **Effects:** the enemy's presented effects, as a player's are captured
-  (`EffectSync::CaptureEffects`,
-  [Active effects](combat-presentation.md#active-effects)), every 0.1 s, sent
-  with a new `EnemyInfo` when they change, at most 8 a second with a burst of
-  16, so the server's `EnemyInfo` rate keeps room for equipment changes and
-  new enemies. A change past the budget waits for the next poll, which starts
-  at that enemy, so later enemies are not starved. Info carries them rather
-  than states, so a member whose scope starts later, or whose stand-in spawns
-  later, gets the effects of casts it never saw, such as Dragon Aspect.
-- **States:** every 0.05 s, the enemies due: those in combat or moved 1 unit
-  or turned a heading step, and the rest every 0.2 s or when health, flags,
-  or shout change. Position and heading as a checkpoint's, health per mille
-  (`ActorHealth::ReadPerMille`), flags `DEAD`, `WEAPON_DRAWN`, `IN_COMBAT`,
-  `SNEAKING`, the drawn hands' casts as a checkpoint carries a player's
-  (`CASTING_LEFT`/`RIGHT`, `CAST_RELEASED_LEFT`/`RIGHT`, `DUAL_CASTING`, read by
-  `CombatSync::ReadHandCast`, [Combat presentation](combat-presentation.md#spells)),
-  its shout as a checkpoint carries a player's (`SHOUTING`, `SHOUT_RELEASED`,
-  the word bits, `SHOUT_FAILED`, read by `VoiceSync::ReadVoice`,
-  [Combat presentation](combat-presentation.md#shout-and-power-capture)) with
-  the high process's `currentShout` in `shout`, none for a shout without a
-  form reference, `IN_FURNITURE` while a living enemy occupies furniture, its
-  exit included, and `GHOST` while `Actor::IsGhost` holds. A flying race's
-  states also carry its fly state, wing state, and pitch, whose change makes
-  them due ([Dragons](#dragons)).
-- **Actions:** `EnemyGraphCapture` queues, from the `AnimationFirewall`
-  Character hook (the base graph notify, ID 32901, behind the vfunc 1 thunk ID
-  38048 that `Character` and `PlayerCharacter` share), each graph input event a
-  watched enemy's graph accepted; the hook runs on AI worker threads, so the
-  queue (2048 events) is locked and an atomic flag keeps the hook off the lock
-  while nothing is watched. After each states batch the publisher sends the
-  events with the pass's sample time, at most 16 per enemy per message, the rest
-  carried to the next in order.
-- **Pause:** a game paused in a menu skips the sync pass
-  (`Main::QFrameAnimTime` stops), so `SyncCoordinator::OnPausedFrame`, called
-  from `MainLoopHook`'s non-advancing branch, sends the last sent states with
-  `paused` set on entry and every 0.5 s while paused, not in the main menu or
-  a loading screen. The first advancing pass sends every enemy unpaused.
+  or alive, even once it is no longer hostile, unless it joins the player's side.
 
 ## Shared actor list
 
@@ -276,10 +196,16 @@ a party that shares enemies, wherever it is, not only near the leader:
 
 - Held: living actors that pass `EnemyRules::MayShare` and are hostile
   (`EnemyRules::IsEnemy`) or listed, living dormant enemies
-  (below), living teammates that are not commanded (followers; the member's
-  own summons stay), and the references the leader's roster names, alive or
-  dead, which the leader's enemy stands in for, except one killed for its
-  enemy ([Local kills](#local-kills)).
+  (below), living actors a held one commands, and
+  the references the leader's roster names, alive or dead, which the leader's
+  enemy stands in for, except one killed for its enemy
+  ([Local kills](#local-kills)). The member's side (`EnemyRules::IsPlayerSide`)
+  stays in play: its followers and summons fight the stand-ins
+  ([Companions](companions.md#fighting)).
+- A held conjurer's summon is held with it, asked for by its commander
+  (`IsCommandedByHeld`), since a held actor is hostile to nobody. It stays until
+  the conjurer is released: the conjurer's frozen AI does not advance the
+  effect that ends the summon.
 - A dormant enemy (`EnemyRules::IsDormantEnemy`) passes `MayShare`, has
   aggression 0 (Unaggressive), has an activate parent (`ExtraActivateRef`),
   and its reaction to the player (`Actor::GetFactionReaction`, ID 37666) is
@@ -381,7 +307,7 @@ cleared again, such an actor sank into the ground once released.
 
 ### Stand-ins
 
-Each roster enemy with a state gets an `EnemyCopy`:
+Each roster enemy with a state gets an `SharedActorCopy`:
 
 - **Spawn:** through `ActorSpawner` from the member's own copy's base
   ([Look](#stand-ins)), else the leader's resolved base, at the latest
@@ -393,8 +319,8 @@ Each roster enemy with a state gets an `EnemyCopy`:
   are unbound once it is ready (`ActorSpawner::DetachScripts`), and the
   copy's scale, else the leader's, is applied once.
   A base of a playable race wears the leader's equipment through
-  `EquipmentSync`, and so does a creature once an `EnemyInfo` carries a
-  weapon hand or armor (`EnemyCopy::UpdateWearsEquipment`), since draugr,
+  `EquipmentSync`, and so does a creature once an `SharedActorInfo` carries a
+  weapon hand or armor (`SharedActorCopy::UpdateWearsEquipment`), since draugr,
   falmer, and skeletons roll their own weapon and armor from leveled lists at
   spawn and would otherwise only match the leader's in kind. A stand-in that
   starts wearing them keeps doing so until it respawns. Other creatures and
@@ -402,8 +328,8 @@ Each roster enemy with a state gets an `EnemyCopy`:
   queued at spawn have run
   ([Reconciliation](appearance-and-equipment.md#reconciliation)).
 - **Look:** a stand-in whose enemy's copy, the reference
-  `EnemyInfo.reference` names, is loaded, enabled, alive, and of the leader's
-  enemy's race (`EnemyInfo.race`) or of a race with the same behavior graph at
+  `SharedActorInfo.reference` names, is loaded, enabled, alive, and of the leader's
+  enemy's race (`SharedActorInfo.race`) or of a race with the same behavior graph at
   spawn is made from that copy
   (`EnemyLook::FindSource`, once per spawn attempt): its base, its scale, and
   its gear. The reference is the same placed actor in both worlds, which a
@@ -416,7 +342,7 @@ Each roster enemy with a state gets an `EnemyCopy`:
   events playable, since the stand-in's graph is its race's. A race that
   differs passes when its `TESRace::behaviorGraphs` model for the copy's sex
   names the same file, case ignored, as the leader's race's for
-  `EnemyInfo.female`: a modpack may give a reference a race of its own, such
+  `SharedActorInfo.female`: a modpack may give a reference a race of its own, such
   as a stronger draugr, that keeps the vanilla graph. A dead copy, whose gear
   may be looted, is left out too.
   - base: the copy's own (`GetActorBase`) when it comes from a plugin. A
@@ -429,7 +355,7 @@ Each roster enemy with a state gets an `EnemyCopy`:
     world; neither enters the member's hits ([Hits](#hits)).
 
   A stand-in made from a copy wears the copy's gear merged with the leader's
-  hands (`EnemyLook::Merge`, on every `EnemyInfo`):
+  hands (`EnemyLook::Merge`, on every `SharedActorInfo`):
   - armor: the copy's worn armor, but a shield only while the leader's
     enemy wears one (the copy's, else the leader's), since the leader's left
     hand may hold a torch, a spell, or a second weapon instead;
@@ -450,10 +376,10 @@ Each roster enemy with a state gets an `EnemyCopy`:
 - **Handoff:** a stand-in spawned while the member's own copy shows, loaded in
   an attached cell and in play (an actor the leader's side first hits that
   neither world finds hostile, or a copy no hold scan has taken yet), stays
-  hidden (`EnemyCopy::SetHidden`): its 3D is culled each pass, since it loads
+  hidden (`SharedActorCopy::SetHidden`): its 3D is culled each pass, since it loads
   after the spawn, it is not solid, and it is left out of the member's hit
   targets and the fighting list. The roster's hold scan leaves the copy in play
-  meanwhile. Once the stand-in is ready to show (`EnemyCopy::IsReadyToShow`:
+  meanwhile. Once the stand-in is ready to show (`SharedActorCopy::IsReadyToShow`:
   ready for 0.1 s, its graph state applied, seated if it [awaits a
   seat](#furniture), and a wearer's equipment reconciled,
   `EquipmentSync::IsSettled`, since the reconciliation that removes the base's
@@ -472,15 +398,19 @@ Each roster enemy with a state gets an `EnemyCopy`:
   from 200 and walking again under 150; sneaking from `SNEAKING`. Placement goes
   through `ActorMovement` with the ground probe, after the peers in the pass
   so the stand-ins share its probe budget. While the enemy is in furniture
-  (`EnemyInfo.furniture` or `IN_FURNITURE`), a new placement keeps the
+  (`SharedActorInfo.furniture` or `IN_FURNITURE`), a new placement keeps the
   leader's height without the ground probe, so a spider in its ceiling hole
   or a draugr in a raised coffin is not dropped to the floor.
 - **Stance:** a humanoid or creature stand-in draws and sheathes with the
-  leader's `WEAPON_DRAWN` (a wearer once its hands are ready for a draw). A creature's graph leaves its non-combat behavior only on
-  a draw and refuses attacks until then, and a remote actor's weapon state is
-  held to the network's, which would sheathe a replayed draw. A creature
-  stand-in is marked `creature`, so its draw completes on the engine's weapon
-  state ([Beast graphs](locomotion.md#beast-graphs)).
+  leader's `WEAPON_DRAWN`. A wearer's first draw waits for its hands
+  (`EquipmentSync::IsReadyForWeaponDraw`); a drawn one stays drawn while new
+  hand objects are equipped, so a swap in combat happens in place and the
+  graph can take the attack that follows it. A creature's graph leaves its
+  non-combat behavior only on a draw and refuses attacks until then, and a
+  remote actor's weapon state is held to the network's, which would sheathe a
+  replayed draw. A creature stand-in is marked `creature`, so its draw
+  completes on the engine's weapon state
+  ([Beast graphs](locomotion.md#beast-graphs)).
 - **Casts:** a humanoid or creature stand-in's hands cast through their
   casters from the leader's cast flags while it is drawn, as a remote
   player's do (`HandPresentation::ApplySpellCast`,
@@ -491,7 +421,7 @@ Each roster enemy with a state gets an `EnemyCopy`:
   wearer's hands come from
   its equipment; any other creature's base equips its spells only when its own AI
   fights, so `EquipmentSync::EquipHandSpells` equips the spell hands of the
-  latest `EnemyInfo` that the member's game has, once the creature is ready
+  latest `SharedActorInfo` that the member's game has, once the creature is ready
   and on each new info, retried every 0.5 s up to 4 times while a spell has
   not reached its hand.
 - **Shouts:** a humanoid or creature stand-in shouts natively from its
@@ -503,13 +433,14 @@ Each roster enemy with a state gets an `EnemyCopy`:
   presented apply to it. While it holds the shout, conditions find it in combat,
   so a creature's combat-only voice idles play
   ([Shout and power receiver](combat-presentation.md#shout-and-power-receiver)).
-  `EnemyCopy` counts the enemy's shouts as `VoiceSync` counts a player's: a
+  `SharedActorCopy` counts the enemy's shouts as `VoiceSync` counts a player's: a
   shouting state after one that was not, a charge after a release, or another
   `shout` starts the next. The shout resolves through
   `EquipmentSync::ResolveShoutOrStandIn`, so a shout the member's game lacks
   becomes Unrelenting Force. `[Gameplay] ShowShoutEffects` does not hide it.
   Death and removal end the shout. The shout acts on the local
-  player and the world around it natively, on no other actor ([Hits](#hits)).
+  player, its companions, and the world around them natively, on no other actor
+  ([Hits](#hits)).
 - **Effects:** a stand-in shows its enemy's latest effects
   through `EffectSync` as a remote player's
   ([Active effects](combat-presentation.md#active-effects)), at once rather
@@ -561,7 +492,7 @@ Each roster enemy with a state gets an `EnemyCopy`:
   through the hostility decision, which a stand-in passes
   ([assumption 9](#engine-assumptions)).
 - **Ghost:** a ready stand-in is a ghost exactly while its enemy is
-  (`GHOST`, `EnemyCopy::SyncGhost`, `CombatIsolation::SetGhost`): swings and
+  (`GHOST`, `SharedActorCopy::SyncGhost`, `CombatIsolation::SetGhost`): swings and
   projectiles pass through it to what else they reach
   ([assumption 23](#engine-assumptions)), and the member's hits on it neither
   land nor are sent. Scripts make an actor a ghost to keep hits off it, as
@@ -590,10 +521,10 @@ Each roster enemy with a state gets an `EnemyCopy`:
   stand-ins stand still, and it sends no events to replay.
 - **Furniture:** a stand-in other than the substitute or a dragon sits or lies in its
   enemy's furniture ([Furniture](#furniture)).
-- A new scope removes every stand-in; `EnemyRemove` removes one; leaving the
+- A new scope removes every stand-in; `SharedActorRemove` removes one; leaving the
   world, a save load, or a loading screen removes them all and later states
   spawn them again. At a save load (`kPreLoadGame`) the stand-ins are only
-  forgotten (`EnemyCopy::Forget`, `ActorSpawner::Forget`) and the load
+  forgotten (`SharedActorCopy::Forget`, `ActorSpawner::Forget`) and the load
   destroys them, as it does remote players: `Disable` queues a task that the
   load runs after it has released the stand-in's form ID, and that disable
   rebuilds the actor's movement controller from form ID 0 and crashes
@@ -602,10 +533,10 @@ Each roster enemy with a state gets an `EnemyCopy`:
 
 ### Missing base
 
-`EnemyBase::Choose` picks what a stand-in is spawned from: the member's copy's
+`SharedActorBase::Choose` picks what a stand-in is spawned from: the member's copy's
 base, else the leader's, else, when the member's game has neither:
 
-1. **A base of the enemy's race** (`EnemyInfo.race`), since most modded enemies
+1. **A base of the enemy's race** (`SharedActorInfo.race`), since most modded enemies
    are new actors of a vanilla race. The race's graph is the enemy's, so
    movement, attacks, casts, shouts, and furniture replay as from the leader's
    own base, and a humanoid wears the leader's equipment. The game's actor bases
@@ -614,15 +545,15 @@ base, else the leader's, else, when the member's game has neither:
    traits from a template, whose own race is a placeholder (`FoxRace` for the
    leveled ones of Skyrim.esm). Among a race's bases the order is: not unique,
    essential, or protected; of the enemy's sex; aggressive; respawning; nearest
-   to `EnemyInfo.level`. This finds an ordinary enemy of the race with a likely
+   to `SharedActorInfo.level`. This finds an ordinary enemy of the race with a likely
    name. The enemy's ID picks among equals, so several enemies differ and each
    keeps its look when it respawns.
 2. **A vanilla dragon** for a flying enemy ([Dragons](#dragons)).
 3. **The substitute**, a storm atronach (`EncAtronachStorm`, Skyrim.esm
-   `0x23AA8`, `EnemyCopy::State::substitute`), for an enemy whose race the
+   `0x23AA8`, `SharedActorCopy::State::substitute`), for an enemy whose race the
    member's game lacks too, or has no base of. Its graph is not its enemy's:
-   - `EnemyBase::GetSubstituteEvent` turns the enemy's strikes into its own: any
-     `attackStart*`, `bowAttackStart`, or `bashStart` into
+   - `SharedActorBase::GetSubstituteEvent` turns the enemy's strikes into its
+     own: any `attackStart*`, `bowAttackStart`, or `bashStart` into
      `attackStart_Attack_Swipe`, and those naming `Power` into
      `attackPowerStart_ForwardAttack`. These patterns cover every attack event
      the races of Skyrim, Dawnguard, and Dragonborn name. `staggerStart` stays,
@@ -643,9 +574,9 @@ explosion, which would harm the member ([Effects](#stand-ins)).
 
 ### Furniture
 
-`EnemyCopy` keeps the leader's `EnemyInfo.furniture`, resolved in the member's
-game (`FormLookup::ResolveFormID`; 0 when it lacks the plugin), and drives
-`ActorFurniture` as `FurnitureSync` drives a remote player's
+`SharedActorCopy` keeps the leader's `SharedActorInfo.furniture`, resolved in
+the member's game (`FormLookup::ResolveFormID`; 0 when it lacks the plugin), and
+drives `ActorFurniture` as `FurnitureSync` drives a remote player's
 ([Furniture](native-interactions.md#furniture)):
 
 - **Linked reference:** each furniture is set as the stand-in's linked
@@ -663,10 +594,10 @@ game (`FormLookup::ResolveFormID`; 0 when it lacks the plugin), and drives
   The member's held copy in the same furniture does not block it
   ([assumption 22](#engine-assumptions)).
 - **Awaiting the seat:** a stand-in spawned while its enemy has furniture or
-  `IN_FURNITURE` stays concealed (`EnemyCopy::IsConcealed`), as a hidden
+  `IN_FURNITURE` stays concealed (`SharedActorCopy::IsConcealed`), as a hidden
   handoff stand-in is (culled, not solid, out of hit targets, the fighting
   list, and ragdoll sources), until it is seated in its target furniture,
-  its enemy is out of furniture, or the enemy dies (`Enemy stand-in stopped
+  its enemy is out of furniture, or the enemy dies (`Shared actor stand-in stopped
   waiting for its seat` in the log, with the reason). A stand-in whose seat
   fails thus shows only once its enemy stands, never standing beside the
   furniture. The substitute waits concealed until its enemy is out.
@@ -674,32 +605,32 @@ game (`FormLookup::ResolveFormID`; 0 when it lacks the plugin), and drives
   the transition entry once the stand-in's locomotion has settled, shown as
   it walks in, as a remote player's.
 - **Events:** while the enemy has furniture, the leader's graph events are
-  skipped: the enemy's exit event comes only after the `EnemyInfo` that
+  skipped: the enemy's exit event comes only after the `SharedActorInfo` that
   clears it. While the stand-in plays a furniture transition after that, they
   wait unplayed, and those older than the replay's 1 s limit are dropped
   ([Replay](#replay)).
 - **Exit:** when `furniture` clears while the stand-in is still seated, the
-  first waiting event named as a furniture exit idle's (`Idle` prefix and
-  `Exit` in the name, as `IdleSleepLayExitStart`, `idleSleepHoleExitStart`,
-  and `IdleWebExit`; `IsFurnitureExitEvent`) is sent through
-  `ActorFurniture::StartExitWithEvent`, and the events before it are dropped:
-  a seated graph may also take other events, such as `IdleStop`, without
-  leaving its furniture. Taken, the exit idle plays as the enemy chose it and
-  the stand-in is set to WantToStand or WantToWake, and the clip's exit handler
-  ends the furniture. The stand-in's own get-up would pick by the exit idles'
+  first waiting event named as a furniture exit idle's (`Idle` prefix and `Exit`
+  in the name, as `IdleSleepLayExitStart`, `idleSleepHoleExitStart`, and
+  `IdleWebExit`; `IsFurnitureExitEvent`) is sent through
+  `ActorFurniture::StartExitWithEvent`, and the events before it are dropped: a
+  seated graph may also take other events, such as `IdleStop`, without leaving
+  its furniture. Taken, the exit idle plays as the enemy chose it and the
+  stand-in is set to WantToStand or WantToWake, and the clip's exit handler ends
+  the furniture. The stand-in's own get-up would pick by the exit idles'
   conditions, which a stand-in without scripts may fail, such as Arvel's web
   exits, which need the `Variable03` actor value his web's script sets. A
-  refused event is dropped (`Enemy stand-in graph refused its enemy's furniture
-  exit`). With none taken within 0.5 s (`kExitEventWaitSeconds`), the
+  refused event is dropped (`Shared actor stand-in graph refused its source's
+  furniture exit`). With none taken within 0.5 s (`kExitEventWaitSeconds`), the
   stand-in's own get-up runs, then the forced exit, as for a remote player
-  (`Enemy stand-in got no furniture exit event from its enemy`, with the
+  (`Shared actor stand-in got no furniture exit event from its source`, with the
   waiting events).
 
 ### Dragons
 
 A shared enemy of a flying race flies, lands, perches, and breathes on its
 members as the leader's does. Its stand-in's base decides
-(`EnemyCopy::State::flies`): the member's copy's or the leader's, else one of
+(`SharedActorCopy::State::flies`): the member's copy's or the leader's, else one of
 its race ([Missing base](#missing-base)), else `EncDragon01FireNoScript`
 (Skyrim.esm `0x0F8115`), since every vanilla dragon
 race uses `DragonProject.hkx` and so takes the leader's events.
@@ -765,7 +696,7 @@ race uses `DragonProject.hkx` and so takes the leader's events.
   ends. The graph takes it only while cruising, so it waits for a stand-in still
   taking off ([Replay](#replay)). The rest come from the base's
   `dragonActorScript`, unbound like every script, on graph events:
-  `DragonEffects` takes its place for an enemy with `EnemyInfo.dragon_script`,
+  `DragonEffects` takes its place for an enemy with `SharedActorInfo.dragon_script`,
   with the forms every vanilla dragon's script names: Skyrim.esm's
   `FXDragonTakeoffImpactSet` (`0x019A01`), `FXDragonLandingImpactSet`
   (`0x02BD39`), `FXDragonTailstompImpactSet` (`0x03F819`), and `NPCDragonFlyby`
@@ -780,13 +711,13 @@ race uses `DragonProject.hkx` and so takes the leader's events.
 - **Equipment:** a dragon's worn armor is the blood and skin effects its script
   equips, so a stand-in never wears the leader's.
 - **Script:** whether a dragon runs `dragonActorScript` is the leader's to say
-  (`EnemyInfo.dragon_script`, `DragonCorpse::HasDeathScript` on its own actor).
-  The stand-in's base does not tell: a leveled dragon has the script from its own
-  base, such as `lvlDragon` (Skyrim.esm `0x05EACE`), while the pick that
-  `EnemyInfo.base` names is a `NoScript` one, such as `EncDragon01FrostNoScript`
-  (`0x0F8116`). Skyrim binds scripts after it creates the reference, so the
-  leader asks again on each scan until it finds the script, and then sends the
-  info again.
+  (`SharedActorInfo.dragon_script`, `DragonCorpse::HasDeathScript` on its own
+  actor). The stand-in's base does not tell: a leveled dragon has the script
+  from its own base, such as `lvlDragon` (Skyrim.esm `0x05EACE`), while the pick
+  that `SharedActorInfo.base` names is a `NoScript` one, such as
+  `EncDragon01FrostNoScript` (`0x0F8116`). Skyrim binds scripts after it creates
+  the reference, so the leader asks again on each scan until it finds the
+  script, and then sends the info again.
 - **Death:** a dragon is killed as any stand-in. `dragonActorScript`, which
   burns a dead dragon and gives its soul, never runs on a stand-in, so
   `DragonCorpse` takes its place for an enemy that has it. Once the local
@@ -807,11 +738,11 @@ race uses `DragonProject.hkx` and so takes the leader's events.
   A questing member's own copy dies as any other ([Local kills](#local-kills)),
   still has its scripts, and gives its soul itself; until then its stand-in
   only burns, so one dragon never gives two souls.
-- Logs: `Shared enemy flight changed` and `Shared dragon has its script` on the
-  leader; `Remote flight state changed`, `Enemy stand-in graph took a flight
-  event`, `Enemy stand-in spawned on a perch`, `Dragon stand-in effect`, and
-  `Dragon stand-in corpse burns` on a member. A roar logs `Shared enemy roars` as
-  the leader sends it, `Enemy stand-in graph took a roar` or the refused line
+- Logs: `Shared actor flight changed` and `Shared dragon has its script` on the
+  leader; `Remote flight state changed`, `Shared actor stand-in graph took a flight
+  event`, `Shared actor stand-in spawned on a perch`, `Dragon stand-in effect`, and
+  `Dragon stand-in corpse burns` on a member. A roar logs `Shared actor roars` as
+  the leader sends it, `Shared actor stand-in graph took a roar` or the refused line
   ([Replay](#replay)) as the member replays it, and `Dragon stand-in roar sounds`
   as its clip reaches the sound (`NPCDragonFlightRoarTag`).
 
@@ -826,7 +757,7 @@ worn down or beaten, rather than killed, advance: conditions on
 (`DGIntimidateAliasScript`) and the Companions' training fights
 (`C00TrainerScript`).
 
-- The copy is the reference `EnemyInfo.reference` names, once a hold scan found
+- The copy is the reference `SharedActorInfo.reference` names, once a hold scan found
   it [held](#hold) and alive (`Enemy::heldCopy`). It gets the newest state's
   `health` as a share of its own maximum (`EnemyMirror::SyncCopyHealth`,
   `HeldActors::SetHealthShare`), up as well as down, and 0 once the enemy is
@@ -865,21 +796,21 @@ While `[Gameplay] QuestingMode` is on ([Configuration](configuration.md#gameplay
 a leader's enemy that dies also dies in the member's world, so the member's
 quests that need it dead and its locations to clear count the kill:
 
-- The member's copy is the reference `EnemyInfo.reference` names, resolved
+- The member's copy is the reference `SharedActorInfo.reference` names, resolved
   through `FormLookup`; the same reference the [hold](#hold) takes out of
   play. An enemy without one, created at run time in the leader's game, has
   no copy, and its stand-in dies as before.
-- `EnemyMirror` tries the copy in the first pass whose newest state has
-  `DEAD`, before `EnemyCopy` would kill the stand-in. A copy that is loaded in
-  an attached cell, enabled, and alive is woken in the hold
-  (`StartLocalKill`, [Hold](#hold)), hidden and isolated, and the stand-in
-  lives on (`Enemy::killWaiting`, `EnemyCopy::State::deathDeferred`): it finishes
-  its last living motion and keeps replaying but does not die. A frozen
-  copy's graph is inactive and takes no event (its
-  `hkbBehaviorGraph::isActive` is clear), so a copy killed as it was released
-  played no death; the kill waits until `ActorDeath::IsGraphActive` holds, or
-  1 s (`kGraphWaitSeconds`) has passed. A copy not held, such as one whose
-  enemy left the roster, stays in play for its kill.
+- `EnemyMirror` tries the copy in the first pass whose newest state has `DEAD`,
+  before `SharedActorCopy` would kill the stand-in. A copy that is loaded in an
+  attached cell, enabled, and alive is woken in the hold (`StartLocalKill`,
+  [Hold](#hold)), hidden and isolated, and the stand-in lives on
+  (`Enemy::killWaiting`, `SharedActorCopy::State::deathDeferred`): it finishes
+  its last living motion and keeps replaying but does not die. A frozen copy's
+  graph is inactive and takes no event (its `hkbBehaviorGraph::isActive` is
+  clear), so a copy killed as it was released played no death; the kill waits
+  until `ActorDeath::IsGraphActive` holds, or 1 s (`kGraphWaitSeconds`) has
+  passed. A copy not held, such as one whose enemy left the roster, stays in
+  play for its kill.
 - The kill (`FinishKill`) first moves the living copy where the stand-in
   shows (`LocalPlacement::Move`: `SetPosition` and heading in the same cell,
   `MoveTo` into the stand-in's cell otherwise, so the corpse is saved with the
@@ -948,18 +879,18 @@ leaves out ([Replay](#replay)).
   corpse has its activation and collision back, culled again in that pass, and
   killed as an instant ragdoll (`ActorDeath::KillLocal` with
   `a_ragdollInstant`), so no death animation pulls its bodies toward another
-  pose. The stand-in turns passable (`EnemyCopy::SetPassable`: not solid, its
+  pose. The stand-in turns passable (`SharedActorCopy::SetPassable`: not solid, its
   bone bodies without collision through `RemoteCollision::SetSkeletonIsolated`),
   so the copy's ragdoll, which lies in the same place, does not push it.
 - The stand-in finishes its last living motion and keeps that position, heading,
-  and stance (`EnemyFlags::kStance`: drawn, sneaking, flight) while it waits
-  (`AcceptDeath` in `EnemyCopy`); a dead state changes only its health and other
-  flags. The leader's game moves a dead enemy's reference with its ragdoll, to
-  about 40 to 110 units above its feet, mostly before the first `DEAD` state is
-  sampled, and a dead enemy's weapon is not drawn. A stand-in following them
-  rose and sheathed within the wait, and its corpse started in the air with
-  that upward velocity. A copy without a stand-in still goes to the leader's
-  latest position.
+  and stance (`SharedActorFlags::kStance`: drawn, sneaking, flight) while it
+  waits (`AcceptDeath` in `SharedActorCopy`); a dead state changes only its
+  health and other flags. The leader's game moves a dead enemy's reference with
+  its ragdoll, to about 40 to 110 units above its feet, mostly before the first
+  `DEAD` state is sampled, and a dead enemy's weapon is not drawn. A stand-in
+  following them rose and sheathed within the wait, and its corpse started in
+  the air with that upward velocity. A copy without a stand-in still goes to the
+  leader's latest position.
 - `KillImpl` (ID 37896) only queues the death's action,
   `ActionRagdollInstant` (default object 110) or else `ActionDeathWait` (95),
   and until the ragdoll takes over on a later graph update its graph keyframes
@@ -986,8 +917,8 @@ leaves out ([Replay](#replay)).
   hidden`; `Local corpse of a leader enemy took its stand-in's ragdoll` with
   `simulated`, the wait, whether the bodies were written, the stand-in's `rise`
   over the leader's enemy's last living position, and the `maximumSpeed` of the
-  written bodies in units per second; `Enemy stand-in keeps its last living place`
-  with the dead state's offset from it.
+  written bodies in units per second; `Shared actor stand-in keeps its last
+  living place` with the dead state's offset from it.
 
 ### Takeover
 
@@ -1023,8 +954,8 @@ where the hold took it.
   enemy are airborne or both are on the ground, neither on a perch: a frozen
   copy keeps its fly state, so one on the ground would fall from the air. A copy
   in furniture also stays at a loading screen, which leaves no pass for the exit.
-- Followers and the member's other held actors have no stand-in and are released
-  where they were held.
+- The member's other held actors have no stand-in and are released where they
+  were held.
 - The setting is read as the stand-in goes.
 - Logs: `Local copy at its enemy stand-in's end`, with whether it moved, sat in
   furniture, or why it stays, and `Local copy left its furniture for its enemy
@@ -1032,7 +963,7 @@ where the hold took it.
 
 ### Replay
 
-`EnemyCopy` replays the leader's graph events raw on the stand-in through
+`SharedActorCopy` replays the leader's graph events raw on the stand-in through
 `AnimationFirewall::NotifyNetworkAnimationGraph`: a humanoid or creature
 stand-in has its source's vanilla graph, and the isolation already keeps its
 swings and spells harmless. Left out:
@@ -1068,10 +999,10 @@ dragon on its perch, in arrival order, at most 48 waiting per stand-in (the
 oldest dropped). A paused leader sends none, so events that arrive before the states that end its pause
 are played.
 
-Each queued event keeps the sample time of the `EnemyActions` that carried it,
+Each queued event keeps the sample time of the `SharedActorActions` that carried it,
 since the states sent before it may be replaced by a batch that arrives after
 it ([Interest and delivery](interest-and-delivery.md)). An event more than 1 s
-older than the leader's newest `EnemyStates` or `EnemyActions` is
+older than the leader's newest `SharedActorStates` or `SharedActorActions` is
 dropped unplayed: a stalled connection delivers its backlog in one pass, and
 the stand-in would otherwise play seconds of attacks long after its enemy did.
 An event the graph refuses holds the events behind it while it is retried:
@@ -1087,8 +1018,8 @@ An event the graph refuses holds the events behind it while it is retried:
 - any other event, such as an attack while the draw that precedes it still
   plays, is retried for 0.25 s.
 
-Refused and late-taken events are logged (`Enemy stand-in graph refused an
-event`, `Enemy stand-in graph took a retried event`) with the time waited and
+Refused and late-taken events are logged (`Shared actor stand-in graph refused an
+event`, `Shared actor stand-in graph took a retried event`) with the time waited and
 the event's age; debug builds add the stand-in's active clips. The mirror's
 5 s summary counts replayed, skipped, dropped, and `stale` events.
 
@@ -1104,11 +1035,11 @@ All hits judge in the attacker's world and apply in the victim's, through
 - **Member on enemy:** the local player's melee hit, arrow, and spell
   effects on a stand-in are captured as on a party member's stand-in, with
   `target_enemy_id`, measured as a hit between members: the share of the member's [reference health](damage.md#units) at the enemy's
-  `EnemyInfo.level`. The member keeps its skill XP, sees its effects on the
+  `SharedActorInfo.level`. The member keeps its skill XP, sees its effects on the
   stand-in, and is fed by its absorb effects
   ([Shown effects](damage.md#shown-effects)).
   The leader applies it to the real enemy with the member's stand-in as the
-  aggressor (`HitApplication::ApplyToEnemy`), measured by its own reference
+  aggressor (`HitApplication::ApplyToActor`), measured by its own reference
   health at that level, with the real enemy's armor, block, resistances, and
   perks. Only the leader's version of the enemy, its health and gear, decides
   how much a hit takes off it, whatever the member's version of it is. The
@@ -1119,21 +1050,22 @@ All hits judge in the attacker's world and apply in the victim's, through
   those that waited out its pause or a stall
   ([Damage](damage.md#application)).
 - **Enemy on member:** in the leader's world a shared enemy fights a party
-  member's stand-in (`CombatIsolation`'s one exception; the leader's
-  followers and other local actors stay isolated from it). It judges the
-  stand-in as it judges the leader, hostile exactly when hostile to the
-  leader, and hears the member's walking, running, and sneaking from the
-  member's movement state, so it notices and attacks a member as it would the
-  leader ([Remote actor](remote-actor.md#combat-isolation),
-  [Detection](remote-actor.md#detection)). Its melee hits,
-  arrows, and spell effects, but not its shouts', on the stand-in are captured with
-  `attacker_enemy_id`, whatever friendly fire says. The member applies them with the enemy's stand-in as the aggressor,
-  with its own armor, block at the hit's time, resistances, and perks. The
-  leader's enemies keep hitting the stand-in of a member whose game is paused;
-  the member drops those hits when it resumes
+  member's stand-in, and one of a member's [companion](companions.md#fighting);
+  the leader's followers and other local actors stay isolated from both. It
+  judges the stand-in as it judges the leader, hostile exactly when it, or for a
+  commanded enemy its commander, is hostile to the leader, and hears the
+  member's walking, running, and sneaking from the member's movement state, so
+  it notices and attacks a member as it would the leader ([Remote
+  actor](remote-actor.md#combat-isolation),
+  [Detection](remote-actor.md#detection)). Its melee hits, arrows, and spell
+  effects, but not its shouts', on the stand-in are captured with
+  `attacker_enemy_id`, whatever friendly fire says. The member applies them with
+  the enemy's stand-in as the aggressor, with its own armor, block at the hit's
+  time, resistances, and perks. The leader's enemies keep hitting the stand-in
+  of a member whose game is paused; the member drops those hits when it resumes
   ([Damage](damage.md#application)).
 - **Unit:** every hit, either way, is a share of the
-  [reference health](damage.md#units) at the enemy's `EnemyInfo.level`. The
+  [reference health](damage.md#units) at the enemy's `SharedActorInfo.level`. The
   leader's world sets the damage of its enemies, not the stand-in's own weapon,
   which differs with the member's leveled stats and look, and the substitute needs no
   special case.
@@ -1149,7 +1081,8 @@ All hits judge in the attacker's world and apply in the victim's, through
   without the breath the member sees, or the breath without the hit (at least 7
   of a dragon's 19 breaths in one session).
   The damage is the member's own version of the shout, scaled by the member's
-  resistances and difficulty. The shout reaches no other actor: the enemy's
+  resistances and difficulty. Besides the member it reaches only the member's
+  [companions](companions.md#hits): the enemy's
   allies and the party's stand-ins take it in their own worlds, and the member's
   own hostile actors are held.
 - **Double counting:** a member's native remote spell never harms a shared
@@ -1312,6 +1245,16 @@ land as hits; replay drops paired events ([Replay](#replay)).
     already overlap the ground's. That the task has Havok look for the body's
     pairs again and drop those its filter rejects was checked by disassembly on
     1.7.104, and the same task on 1.5.97.
+34. The hostility decision (ID 37534) of a commanded actor, and of a teammate,
+    is true only for a target in combat that has the actor or its commander as
+    combat target; a target that is commanded is judged as its commander. The
+    summoned mark (`MiddleHighProcessData::summonedCreature`) is set by the
+    conjure effect alone (`SummonCreatureEffect`, ID 34992 through ID 38796) and
+    never cleared; a raised corpse gets only its commander (`CommandEffect`,
+    ID 34256). Either effect's end clears the commander and the commanded flag
+    (ID 38800). Checked by disassembly on 1.7.104.
+35. A frozen conjurer's summon effect does not advance, so its held summon
+    stays until the release and then expires as in play.
 
 ## Acceptance criteria
 
@@ -1320,7 +1263,7 @@ land as hits; replay drops paired events ([Replay](#replay)).
    copy looks when it is loaded, alive, and of the same race or behavior graph,
    wearing the copy's armor and its weapons of the leader's enemy's weapon
    types, else with the leader's enemy's base and gear; a member sees none of
-   its own hostile actors, dormant enemies, listed actors, or followers
+   its own hostile actors, dormant enemies, or listed actors
    anywhere while in a party, and its crosshair, hits, arrows, and spells pass
    through them without damage or an enemy meter.
 2. A base from a plugin the member lacks shows as another enemy of the same
@@ -1346,7 +1289,8 @@ land as hits; replay drops paired events ([Replay](#replay)).
    world lands on the member with the member's armor, block, and resistances. A
    lethal hit or shout downs the member ([Damage](damage.md#down)).
 7. The leader's followers never attack members' stand-ins; local actors that
-   are not shared never fight any remote actor.
+   are neither shared enemies nor [companions](companions.md) never fight any
+   remote actor.
 8. On a member, every stand-in is hostile to the local player and the player
    to it, including one whose base is not hostile in the member's game; one
    whose enemy is in combat in the leader's world shows on the enemy meter
@@ -1409,7 +1353,11 @@ land as hits; replay drops paired events ([Replay](#replay)).
     roars in flight when the leader's does.
     The member's hits on it, its head, wings, and tail included, and its bites
     and breath on the member land as other enemies' do.
-19. A shared dragon's corpse burns to a skeleton once the member is near it. In
+19. A member near the leader sees an atronach or familiar the leader's enemy
+    conjures, and a corpse it raises, fight, die, and vanish as the leader's
+    world has them, also while they fight only a member, and can hit and kill
+    them. A summon of the leader never shows as an enemy, dead or alive.
+20. A shared dragon's corpse burns to a skeleton once the member is near it. In
     questing mode the member absorbs one soul from it, also from a dragon the
     leader's game created at run time; otherwise its souls stay as they were.
 
@@ -1434,6 +1382,8 @@ land as hits; replay drops paired events ([Replay](#replay)).
 - A dragon's breath and head point along its heading: its neck does not turn
   to the actor the leader's dragon looks at, so a member the leader's dragon
   breathes at may be missed, unharmed, and one it does not may be struck.
+- A necromancer's raised corpse may show beside the member's own dead copy in
+  questing mode, since a copy killed for its enemy stays dead.
 - A dragon's stand-in shakes no camera or controller, applies no screen effect,
   and knocks no one down as it lands or passes, which `dragonActorScript` does
   from its animation events.
@@ -1545,9 +1495,9 @@ land as hits; replay drops paired events ([Replay](#replay)).
   member. The leader and the members may see another NPC, with other gear,
   in the same enemy. A copy of a leveled actor whose pick takes its traits
   from a leveled list may still show another face than its stand-in.
-- A refused or lost `EnemyInfo` leaves that enemy without a stand-in until the
+- A refused or lost `SharedActorInfo` leaves that enemy without a stand-in until the
   next audience; the client warns when its enemy queue overflowed
-  ([Network](network.md#shared-enemies)).
+  ([Network](network.md#shared-actors)).
 - Replay has no catch-up: a late stand-in plays an attack at normal speed.
 - A member's hit lowers a stand-in's health on the enemy meter only once the
   leader's state returns it, a round trip after the impact.

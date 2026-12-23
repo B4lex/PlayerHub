@@ -16,22 +16,41 @@
 
 namespace Multiplayer
 {
-    // The leader's reference FormID: an identifier only, unique for an epoch.
-    using EnemyID = std::uint32_t;
-    // One audience of a leader's enemies, as the server numbers it; 0 for none.
-    using EnemyEpoch = std::uint32_t;
+    // The owner's reference FormID: an identifier only, unique for an epoch.
+    using SharedActorID = std::uint32_t;
+    // One audience of an owner's roster, as the server numbers it over all rosters; 0 for none.
+    using RosterEpoch = std::uint32_t;
 
-    // The server's validate.MaximumEnemies and the nanopb max_count of EnemyStates.enemies.
-    inline constexpr std::size_t kMaximumEnemies = 64;
-    // Per enemy and EnemyActions message; the nanopb max_count and max_size of EnemyGraphEvents.events.
-    inline constexpr std::size_t kMaximumEnemyGraphEvents = 16;
-    inline constexpr std::size_t kMaximumEnemyGraphEventBytes = 96;
+    // Which of a party member's own actors a roster holds: the enemies a leader shares, or any
+    // member's companions, its summons and followers.
+    enum class RosterKind : std::uint8_t
+    {
+        kEnemies,
+        kCompanions
+    };
+
+    inline constexpr auto kLastRosterKind = RosterKind::kCompanions;
+
+    // For logs.
+    [[nodiscard]] constexpr const char* GetRosterKindName(RosterKind a_kind) noexcept
+    {
+        return a_kind == RosterKind::kCompanions ? "companions" : "enemies";
+    }
+
+    // The server's validate.MaximumSharedActors and the nanopb max_count of SharedActorStates.actors.
+    inline constexpr std::size_t kMaximumSharedActors = 64;
+    // The server's validate.MaximumCompanions.
+    inline constexpr std::size_t kMaximumCompanions = 16;
+    // Per actor and SharedActorActions message; the nanopb max_count and max_size of
+    // SharedActorGraphEvents.events.
+    inline constexpr std::size_t kMaximumSharedActorGraphEvents = 16;
+    inline constexpr std::size_t kMaximumSharedActorGraphEventBytes = 96;
     // Health travels in per mille of the maximum.
-    inline constexpr std::uint16_t kMaximumEnemyHealth = 1000;
-    inline constexpr float kMinimumEnemyScale = 0.01F;
-    inline constexpr float kMaximumEnemyScale = 10.0F;
+    inline constexpr std::uint16_t kMaximumSharedActorHealth = 1000;
+    inline constexpr float kMinimumSharedActorScale = 0.01F;
+    inline constexpr float kMaximumSharedActorScale = 10.0F;
 
-    namespace EnemyFlags
+    namespace SharedActorFlags
     {
         inline constexpr std::uint32_t kDead = 1U << 0;
         inline constexpr std::uint32_t kWeaponDrawn = 1U << 1;
@@ -47,7 +66,7 @@ namespace Multiplayer
         inline constexpr std::uint32_t kShoutTwoWords = 1U << 11;
         inline constexpr std::uint32_t kShoutThreeWords = 1U << 12;
         inline constexpr std::uint32_t kShoutFailed = 1U << 13;
-        // In furniture until its exit ends, while EnemyInfo::furniture is already empty.
+        // In furniture until its exit ends, while SharedActorInfo::furniture is already empty.
         inline constexpr std::uint32_t kInFurniture = 1U << 14;
         // Swings and projectiles pass through it (Actor::IsGhost).
         inline constexpr std::uint32_t kGhost = 1U << 15;
@@ -57,7 +76,7 @@ namespace Multiplayer
         inline constexpr std::uint32_t kWingStateShift = 19;
         inline constexpr std::uint32_t kWingStateMask = 0x3U << kWingStateShift;
         inline constexpr std::uint32_t kKnown = (1U << 21) - 1;
-        // How the enemy's body is held, which a graph blends into over time.
+        // How the actor's body is held, which a graph blends into over time.
         inline constexpr std::uint32_t kStance = kWeaponDrawn | kSneaking | kFlyStateMask | kWingStateMask;
 
         [[nodiscard]] constexpr std::uint32_t MakeFlight(FlyState a_flyState, WingState a_wingState) noexcept
@@ -126,11 +145,11 @@ namespace Multiplayer
         static_assert(GetShoutWords(kShouting | MakeShoutWords(2)) == 2 && GetShoutWords(MakeShoutWords(3)) == 0);
     }
 
-    // One of the leader's enemies: its identity and look.
-    struct EnemyInfo
+    // One actor of a roster: its identity and look.
+    struct SharedActorInfo
     {
-        EnemyEpoch epoch{ 0 };
-        EnemyID id{ 0 };
+        RosterEpoch epoch{ 0 };
+        SharedActorID id{ 0 };
         // Empty for a reference created at run time.
         FormReference reference;
         // The actor base, or a leveled actor's pick from its leveled list.
@@ -150,77 +169,83 @@ namespace Multiplayer
         // Its dragonActorScript is bound: it plays the script's effects, and its corpse burns for its
         // soul. A leveled dragon has it from its own base, not from the pick that base names.
         bool dragonScript{ false };
+        // A spell conjured it: it comes and goes through a portal.
+        bool summoned{ false };
     };
 
-    struct EnemyRemove
+    struct SharedActorRemove
     {
-        EnemyEpoch epoch{ 0 };
-        EnemyID id{ 0 };
+        RosterEpoch epoch{ 0 };
+        SharedActorID id{ 0 };
     };
 
-    struct EnemyState
+    struct SharedActorState
     {
-        EnemyID id{ 0 };
+        SharedActorID id{ 0 };
         // Game units and radians; quantized as a checkpoint's.
         float x{ 0.0F };
         float y{ 0.0F };
         float z{ 0.0F };
         float heading{ 0.0F };
         // Per mille of the maximum.
-        std::uint16_t health{ kMaximumEnemyHealth };
+        std::uint16_t health{ kMaximumSharedActorHealth };
         std::uint32_t flags{ 0 };
-        // The shout it shouts; set exactly with EnemyFlags::kShouting.
+        // The shout it shouts; set exactly with SharedActorFlags::kShouting.
         FormReference shout;
         // A flying race's data.angle.x: its body's pitch in flight, its aim on the ground.
         float pitch{ 0.0F };
     };
 
-    // The states of the enemies due since the previous batch.
-    struct EnemyStates
+    // The states of the actors due since the previous batch.
+    struct SharedActorStates
     {
-        EnemyEpoch epoch{ 0 };
+        RosterEpoch epoch{ 0 };
         // As a checkpoint's sample time.
         std::uint32_t sampleTime{ 0 };
-        // The leader's game is paused in a menu.
+        // The owner's game is paused in a menu.
         bool paused{ false };
-        std::vector<EnemyState> enemies;
+        std::vector<SharedActorState> actors;
     };
 
-    // The graph input events one enemy's graph accepted, in order.
-    struct EnemyGraphEvents
+    // The graph input events one actor's graph accepted, in order.
+    struct SharedActorGraphEvents
     {
-        EnemyID id{ 0 };
+        SharedActorID id{ 0 };
         std::vector<std::string> events;
     };
 
     // Graph events accepted up to sampleTime.
-    struct EnemyActions
+    struct SharedActorActions
     {
-        EnemyEpoch epoch{ 0 };
+        RosterEpoch epoch{ 0 };
         // As a checkpoint's sample time.
         std::uint32_t sampleTime{ 0 };
-        std::vector<EnemyGraphEvents> enemies;
+        std::vector<SharedActorGraphEvents> actors;
     };
 
-    // To the leader: its audience's epoch, 0 when no member is near it.
-    struct EnemyAudience
+    // To an owner: the epoch of its roster's audience, 0 while no member is near it.
+    struct SharedActorAudience
     {
-        EnemyEpoch epoch{ 0 };
+        RosterEpoch epoch{ 0 };
+        RosterKind kind{ RosterKind::kEnemies };
     };
 
-    // To a member: the leader whose enemies it receives and their epoch; leader 0 when none.
-    struct EnemyScope
+    // To a member: whether it receives the owner's roster of the kind, and by which epoch; 0 when it no
+    // longer does.
+    struct SharedActorScope
     {
-        SessionID leader{ 0 };
-        EnemyEpoch epoch{ 0 };
+        SessionID owner{ 0 };
+        RosterEpoch epoch{ 0 };
+        RosterKind kind{ RosterKind::kEnemies };
     };
 
-    using EnemyEvent = std::variant<EnemyAudience, EnemyScope, EnemyInfo, EnemyRemove, EnemyStates, EnemyActions>;
+    using SharedActorEvent = std::variant<SharedActorAudience, SharedActorScope, SharedActorInfo, SharedActorRemove,
+        SharedActorStates, SharedActorActions>;
 
     // Printable ASCII, as vanilla behaviors name events with spaces and dots.
-    [[nodiscard]] constexpr bool IsValidEnemyGraphEvent(std::string_view a_event) noexcept
+    [[nodiscard]] constexpr bool IsValidSharedActorGraphEvent(std::string_view a_event) noexcept
     {
-        if (a_event.empty() || a_event.size() > kMaximumEnemyGraphEventBytes)
+        if (a_event.empty() || a_event.size() > kMaximumSharedActorGraphEventBytes)
         {
             return false;
         }
@@ -234,23 +259,23 @@ namespace Multiplayer
         return true;
     }
 
-    static_assert(IsValidEnemyGraphEvent("AggroWarning State_to_1HM Readied State"));
-    static_assert(!IsValidEnemyGraphEvent("attack\nStart"));
+    static_assert(IsValidSharedActorGraphEvent("AggroWarning State_to_1HM Readied State"));
+    static_assert(!IsValidSharedActorGraphEvent("attack\nStart"));
 
-    [[nodiscard]] inline bool IsValidEnemyInfo(const EnemyInfo& a_info)
+    [[nodiscard]] inline bool IsValidSharedActorInfo(const SharedActorInfo& a_info)
     {
         const auto& equipment = a_info.equipment;
         return a_info.epoch != 0 && a_info.id != 0 && IsValidFormReference(a_info.reference, true)
-            && IsValidFormReference(a_info.furniture, true)
-            && IsValidFormReference(a_info.base, false) && IsValidFormReference(a_info.race, false)
-            && std::isfinite(a_info.scale) && a_info.scale >= kMinimumEnemyScale && a_info.scale <= kMaximumEnemyScale
+            && IsValidFormReference(a_info.furniture, true) && IsValidFormReference(a_info.base, false)
+            && IsValidFormReference(a_info.race, false) && std::isfinite(a_info.scale)
+            && a_info.scale >= kMinimumSharedActorScale && a_info.scale <= kMaximumSharedActorScale
             && equipment.revision != 0 && equipment.defaultOutfit.armor.empty() && equipment.defaultOutfit.hands.empty()
             && equipment.defaultOutfit.ammo.IsEmpty() && !equipment.beastRightHand && !equipment.beastLeftHand
             && equipment.beastArmor.empty() && equipment.shout.IsEmpty() && IsValidActiveEffects(a_info.effects);
     }
 
-    // Each enemy at most once; the batch's own order is kept.
-    [[nodiscard]] inline bool HasUniqueEnemies(const std::vector<EnemyState>& a_states)
+    // Each actor at most once; the batch's own order is kept.
+    [[nodiscard]] inline bool HasUniqueActors(const std::vector<SharedActorState>& a_states)
     {
         for (std::size_t i = 0; i < a_states.size(); ++i)
         {
