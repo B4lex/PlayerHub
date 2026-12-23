@@ -1,19 +1,23 @@
 #include "sync/combat/CombatSync.h"
 #include "actor/ActorRegistry.h"
 #include "actor/AnimationEvents.h"
+#include "actor/ArrowPresentation.h"
 #include "actor/AttackDispatch.h"
 #include "actor/HandPresentation.h"
 #include "actor/HitCapture.h"
 #include "actor/RemoteActor.h"
+#include "actor/ShotCapture.h"
 #include "actor/StaffSpell.h"
 #include "network/ServerClient.h"
 #include "runtime/FrameTime.h"
 #include "runtime/Profiling.h"
 #include "sync/chat/ChatRoster.h"
+#include "sync/party/PartySync.h"
 
 #include <algorithm>
 #include <type_traits>
 #include <utility>
+#include <vector>
 
 namespace CombatSync
 {
@@ -23,6 +27,7 @@ namespace CombatSync
         constexpr std::uint32_t kMaximumAnimationActionAttempts = 4;
         constexpr float kMinimumAnimationActionRetrySeconds = 0.25F;
         constexpr std::size_t kMaximumQueuedAnimationActions = 32;
+        constexpr std::size_t kMaximumQueuedShots = 8;
         // A peer's replaced attack clips can be faster than the vanilla NPC clips a
         // remote actor plays, so its swings arrive before the playing one reaches its
         // combo window. While the front attack waits behind a playing one, weapon
@@ -33,6 +38,7 @@ namespace CombatSync
         constexpr float kLaggingAttackDropSeconds = 1.0F;
 
         std::deque<Network::Attack> s_pendingAttacks;
+        std::vector<Multiplayer::Shot> s_pendingShots;
         Multiplayer::HandPresentation s_currentHandPresentation;
         Multiplayer::HandPresentation s_unpublishedHandPresentation;
 
@@ -491,14 +497,38 @@ namespace CombatSync
         }
     }
 
+    void QueueLocalShots(bool a_graphEpochChanged, float a_delta)
+    {
+        if (a_graphEpochChanged)
+        {
+            s_pendingShots.clear();
+        }
+        ShotCapture::TakePlayerShots(s_pendingShots, a_delta);
+        if (!PartySync::IsInParty())
+        {
+            // Only party members' stand-ins launch them.
+            s_pendingShots.clear();
+        }
+    }
+
     void DiscardLocalCombat()
     {
         s_pendingAttacks.clear();
+        s_pendingShots.clear();
+        ShotCapture::DiscardPlayerShots();
         s_unpublishedHandPresentation = s_currentHandPresentation;
     }
 
     void PublishLocalAttacks(const Network::PlayerTransform& a_checkpoint)
     {
+        if (a_checkpoint.furniture.IsEmpty() && a_checkpoint.animationState.weaponDrawn)
+        {
+            for (const auto& shot : s_pendingShots)
+            {
+                Network::PublishLocalShotAction(shot, a_checkpoint.graphEpoch, a_checkpoint.sequence);
+            }
+        }
+        s_pendingShots.clear();
         if (!a_checkpoint.furniture.IsEmpty())
         {
             s_pendingAttacks.clear();
@@ -529,6 +559,12 @@ namespace CombatSync
                     "rejected={}",
                     a_update.playerID, static_cast<unsigned long long>(newEpoch), removed);
             }
+            std::erase_if(a_state.pendingShots,
+                [newEpoch](const PendingShot& a_pending) { return a_pending.action.graphEpoch != newEpoch; });
+        }
+        if (!a_update.checkpoint.furniture.IsEmpty())
+        {
+            a_state.pendingShots.clear();
         }
         if (const auto& furniture = a_update.checkpoint.furniture;
             !furniture.IsEmpty() && !a_state.pendingAnimationActions.empty())
@@ -552,6 +588,15 @@ namespace CombatSync
                 "graphEpoch={}",
                 a_action.playerID, static_cast<unsigned long long>(a_action.actionSequence),
                 static_cast<unsigned long long>(a_action.graphEpoch));
+            return;
+        }
+        if (a_action.shot)
+        {
+            if (a_state->pendingShots.size() >= kMaximumQueuedShots)
+            {
+                a_state->pendingShots.pop_front();
+            }
+            a_state->pendingShots.push_back(PendingShot{ .action = std::move(a_action) });
             return;
         }
         if (a_state->pendingAnimationActions.size() >= kMaximumQueuedAnimationActions)
@@ -586,11 +631,20 @@ namespace CombatSync
                 static_cast<unsigned long long>(a_state.pendingAnimationActions.front().action.graphEpoch));
             a_state.pendingAnimationActions.pop_front();
         }
+        for (auto& pending : a_state.pendingShots)
+        {
+            pending.age += FrameTime::Clamp(a_delta);
+        }
+        while (!a_state.pendingShots.empty() && a_state.pendingShots.front().age >= kAnimationActionTimeoutSeconds)
+        {
+            a_state.pendingShots.pop_front();
+        }
     }
 
     void ClearRemoteActions(RemoteState& a_state)
     {
         a_state.pendingAnimationActions.clear();
+        a_state.pendingShots.clear();
         a_state.attackSpeedScale = 1.0F;
     }
 
@@ -598,6 +652,7 @@ namespace CombatSync
     {
         // The actor stays registered, so its weapon speed must return to Skyrim's.
         ClearRemoteActions(a_state);
+        ArrowPresentation::Clear(a_actor);
         ActorRegistry::SetAttackSpeedScale(a_actor, 1.0F);
     }
 
@@ -705,5 +760,26 @@ namespace CombatSync
                     .dual = casting && leftHand && target.dualCasting },
                 mayStart, a_delta);
         }
+    }
+
+    void SyncShots(const RemoteFrame& a_remote, RemoteState& a_state, RemoteActor& a_actor, float a_delta)
+    {
+        PROFILE_FUNCTION();
+        if (!a_actor.partyMember)
+        {
+            // Outside a party a peer's shots launch nothing.
+            a_state.pendingShots.clear();
+            return;
+        }
+        while (!a_state.pendingShots.empty()
+            && a_state.pendingShots.front().action.checkpointSequence <= a_remote.checkpoint.sequence)
+        {
+            if (a_actor.ready)
+            {
+                ArrowPresentation::QueueShot(a_actor, *a_state.pendingShots.front().action.shot);
+            }
+            a_state.pendingShots.pop_front();
+        }
+        ArrowPresentation::Update(a_actor, a_delta);
     }
 }

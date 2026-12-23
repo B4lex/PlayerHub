@@ -6,8 +6,9 @@ Not run in game: dual casts ([Spells](#spells)),
 [active effects](#active-effects), powers and a remote actor's shouted words
 ([Shouts and powers](#shouts-and-powers)), the `[Gameplay]` settings'
 non-default values, a party member's spells and shouts acting on the
-local world ([Reach](#reach)), and a Target Actor spell aimed at its cast
-target ([Spells](#spells)).
+local world ([Reach](#reach)), a Target Actor spell aimed at its cast
+target ([Spells](#spells)), and the arrows and bolts stand-ins launch
+([Shots](#shots)).
 
 ## Scope
 
@@ -22,8 +23,10 @@ always cast natively ([Shouts and powers](#shouts-and-powers)). The lasting
 effects that show on the source's actor, such as invisibility, follow the
 source's active effects rather than the casts a peer sees
 ([Active effects](#active-effects)).
-Nothing is hit, staggered, damaged, pushed, spent, summoned, or targeted, and
-no arrow is launched ([Spell world isolation](#spell-world-isolation)).
+Nothing is hit, staggered, damaged, pushed, spent, summoned, or targeted
+([Spell world isolation](#spell-world-isolation)); the arrows and bolts that a
+party member's and a shared actor's stand-in launches are for show
+([Shots](#shots)).
 
 The wire fields are in [Network](network.md#checkpoint-and-context) and
 [Network](network.md#actions); the synchronized weapons, spell hands, and
@@ -41,10 +44,12 @@ attack data records.
 
 | Module | Responsibility |
 | --- | --- |
-| `sync/combat/CombatSync` | Source attack and hand-presentation capture; receiver action queue, dispatch gating, and hand presentation stage |
+| `sync/combat/CombatSync` | Source attack and hand-presentation capture; receiver action queue, dispatch gating, and hand presentation stage; publishing the player's shots in a party and handing a member's to its stand-in |
 | `sync/animation/AnimationSync` | Weapon stance as part of the presentable state; graph epoch |
 | `actor/AttackDispatch` | Attack gating (`CanStart`, `CanChain`, `CanPowerUp`), `Dispatch`, and attack ownership (`Own`, `Advance`) |
 | `actor/HandPresentation` | `ApplyBlock`, `ApplyBowDraw`, `ApplySpellCast`, and their ownership of the graph |
+| `actor/ShotCapture` | The launch hook in a weapon's fire: the player's [shots](#shots), and the shared actors', passed to `SharedActorGraphCapture` |
+| `actor/ArrowPresentation` | The harmless arrow or bolt a stand-in launches for each of its source's shots, and refusing its pickup |
 | `actor/AimPresentation` | The aim target hook that points a remote actor's bow draw and aimed casts along the source's look pitch |
 | `actor/WeaponTransition` | The native draw and sheathe request and its completion ([Locomotion](locomotion.md#components)) |
 | `actor/ActorAnimation` | `GetCombatReadyState`, the graph and stance test every attack and hand presentation start shares |
@@ -428,6 +433,60 @@ then `bowReset` cancel instead.
   then plays on under ordinary locomotion, as on the source, and the next aim
   retries until the graph takes it. The log line
   `completed crossbow shot ownership` shows the actor's attack state.
+
+### Shots
+
+Goal: in a party, a member sees the arrows and bolts of the other members, of
+the [shared enemies](shared-enemies.md), and of the
+[companions](companions.md) leave the bow, fly, and land, while each still
+harms only through its source's [hits](damage.md). Non-goals: arrows of players
+outside the party, since only a party acts in each other's worlds; damage of
+any kind by the arrow shown, objects included, which follow the source's
+[destruction stages](remote-actor.md#destruction-stages).
+
+A shot is `Multiplayer::Shot`: the projectile's direction (`pitch`, `heading`)
+and `power`, the share of a full draw that scales its speed. It is sent rather
+than derived from the end of `bowDrawn`, which a cancelled draw ends too.
+
+- **Capture:** a weapon's fire (ID 18102, SE 17693) launches its projectile
+  through one call to `Projectile::Launch` (ID 44108, SE 42928), which
+  `ShotCapture` detours; spells, traps' own launches, and stand-ins' arrows do
+  not pass it. An NPC's launch data holds its final aim, spread included. The
+  player's does not: the projectile's initialization (ID 44222), after its 3D
+  has loaded, aims it from the camera (ID 44200). So the player's shots wait up
+  to 0.25 s for `kInited`, whose `data.angle` is sent, and fall back to the
+  launch data when the projectile is gone or later still.
+- **Players:** `CombatSync::QueueLocalShots` takes the player's shots each pass
+  and drops them outside a party. They are published as
+  [actions](network.md#actions) after the checkpoint they are anchored to, or
+  dropped when it is sheathed or in furniture. The receiver keeps them apart
+  from the attacks (`RemoteState::pendingShots`, at most 8, 3 s), so a shot does
+  not wait behind a swing, clears them with the attacks, and hands each to
+  `ArrowPresentation` once its checkpoint has played. A stand-in that is not a
+  party member's launches none.
+- **Shared actors:** the shots travel with the actor's graph events
+  ([Shared actors](shared-actors.md#owner)).
+- **Launch:** `ArrowPresentation::Update` launches the oldest shot with the
+  stand-in's own `arrowRelease` annotation
+  (`ActorRegistry::ConsumeShotReleases`), which may come up to 0.5 s before the
+  shot; without one, 1 s after the shot arrived. The origin is the stand-in's
+  fire node (`WEAPON` for a bow, the right magic node for a crossbow), or 96
+  units above it. Weapon and ammo are the ones it holds and wears, else any
+  launcher and ammo in its inventory, since a creature's suppressed AI may leave
+  them unequipped; without either it launches nothing. The weapon's
+  `attackSound` plays, which the weapon's fire would play: the vanilla crossbows
+  have one, and a bow's sound is in its clip.
+- **Harmless:** the launch has no enchantment, poison, or ammo source, and its
+  `weaponDamage` is cleared, with which `Projectile::ProcessImpacts` (ID 44123,
+  SE 42943) skips the hit, the damage to objects, and their events. The impact's
+  art, decal, and sound stay ([Spell world isolation](#spell-world-isolation)).
+  Without an ammo source, an arrow that strikes an actor is not added to its
+  inventory (ID 44031).
+- **Pickup:** activating a landed arrow reads its ammo source without a check,
+  so `BGSProjectile::Activate` (vfunc 0x37, ID 17143, SE 16760) and
+  `GetActivateText` (vfunc 0x4C, ID 17144, SE 16761) refuse an `ArrowProjectile`
+  without one. That also holds after its shooter is gone and after a save and
+  load.
 
 ### Spells
 
@@ -1087,13 +1146,13 @@ actor; and spawned hazards, which are placed once when their effect starts.
 
 Draw and cast clips natively run the release paths. These hooks keep a
 registered actor from releasing anything but a native hand's spell; other
-actors pass through. The arrow hook is in `CombatIsolation`, the others in
-`SpellIsolation`. The vtable hooks install on every runtime; the spell fire
+actors pass through. The arrow release hook is in `CombatIsolation`, the others
+in `SpellIsolation`. The vtable hooks install on every runtime; the spell fire
 entry detour is ID 34407 (SE 33629).
 
 | Hook | Effect for a remote actor |
 | --- | --- |
-| `ArrowReleaseHandler::ExecuteHandler` (`arrowRelease`) | Returns handled without launching the arrow or spending ammo |
+| `ArrowReleaseHandler::ExecuteHandler` (`arrowRelease`) | Returns handled without launching the arrow or spending ammo; `ArrowPresentation` launches a harmless one ([Shots](#shots)) |
 | Spell fire (ID 34407, entry detour), from `MLh_SpellFire_Event`/`MRh_SpellFire_Event`, `Voice_SpellFire_Event`, and a casting caster's update | A native spell whose effects show (`GameplayPolicy::ShowsNativeFire`: always for a party member's and for a shared enemy's stand-in's shout, otherwise `ShowShoutEffects` for a shout's or power's spell and `ShowSpellEffects` for any other) runs the original: cost, application or launch, casting state 6 (`Remote actor native spell fire`, throttled), a Target Actor spell aimed at the source's [cast target](#spells). A stand-in, a native spell whose effects are hidden, or the voice spell of a shout under voice fire suppression ([Shouts and powers](#shout-and-power-receiver)) returns true without spending cost, applying or launching the spell, or entering casting state 6; a cast that is not concentration, running on a caster under cast or voice ownership ([Spells](#spells), [Shouts and powers](#shout-and-power-receiver)), is finished with `FinishCast`, as the skipped `FindTargets` (ID 34410) ends it. The voice caster's fire handler (ID 42818) then enters `kPostcast` as after a fired shout |
 | `ActorMagicCaster::CastSpellImmediate` (vfunc 1) | Does not cast, except on the caster whose native spell fire is running on that thread (a `thread_local`), in case the fire applies a self spell through it, an [active effect](#active-effects) spell, and a [party hit's damage spell](damage.md#application) |
 | `ActorMagicCaster::CheckCast` (vfunc 0xA) | Returns true with `kOK`, so magicka or the casting-disabled flag never interrupt |
@@ -1146,7 +1205,7 @@ so a hazard cast around the caster acts for it.
 | Explosion targets (ID 43849, SE 42677), call detour in its only caller, the explosion update (ID 43851, SE 42679) | Every reference the explosion found: actor cause, HitData, the enchantment, and the impulse (ID 39895). Sets `kTargetsProcessed`, as the original does first, so the update does not call it again |
 | Explosion forces (ID 43850, SE 42678), call detour in the explosion update | The impulses on bodies in the radius (`SetLinearImpulse`/`SetAngularImpulse`, IDs 78091/78092). Sets `kForcesApplied`, as the original does |
 | Spell projectile launch (ID 34452, SE 33672), call detours in its callers: `FindTargets` (ID 34410; SE's reaches it only through 33670) and the area and target-location casts (IDs 34450 and 34451, SE 33670 and 33671) | Returns true without launching when the current spell's projectile (`GetAVEffect`) has `kExplosionAltTrigger` and an `explosionProximity`: a rune. The callers only test the result, which the original always sets; `Projectile::Launch` (ID 44108) is not failed instead, because this caller uses the new projectile without a null check |
-| Impact effects (ID 44213, SE 43022) `(projectile, target, impact, …)`, call detours in each caller: `ProcessImpacts` (ID 44123 + 0x407, SE 42943 + 0x410), and the beam and flame hits (ID 44205 + 0x18A, SE 43014 + 0x1EA) | The impact data set's art, particles, decal, sound, and light, the hit reference's actor cause, and the hazard an impact places (a wall's flames). The cone's own impact pass (ID 43806) also calls it, but is not detoured: a remote cone records no impacts there, because its `HandleHits` is skipped |
+| Impact effects (ID 44213, SE 43022) `(projectile, target, impact, …)`, call detours in each caller: `ProcessImpacts` (ID 44123 + 0x407, SE 42943 + 0x410), and the beam and flame hits (ID 44205 + 0x18A, SE 43014 + 0x1EA) | The impact data set's art, particles, decal, sound, and light, the hit reference's actor cause, and the hazard an impact places (a wall's flames). The cone's own impact pass (ID 43806) also calls it, but is not detoured: a remote cone records no impacts there, because its `HandleHits` is skipped. An `ArrowProjectile`'s pass ([Shots](#shots)) |
 | Explosion factory (ID 43829, SE 42657) call in the projectile update (ID 44216 + 0x3C8, SE 43025 + 0x39F, call detour) | Returns no explosion for a remote projectile, read from the creation record at +0x20, where the update stores it. A null explosion is an ordinary result there, and the projectile is killed as after one |
 
 The explosion target and force hooks cover explosions a remote source creates
@@ -1259,7 +1318,7 @@ local player alone; a member's spells on local actors that are not the local
 player's enemies, such as followers and townspeople, harmful or beneficial,
 so a member cannot hurt or provoke them, and its heals on any local actor; remote weapon attacks that land on an actor, which
 [combat isolation](remote-actor.md#combat-isolation) always drops; and impact
-effects shown for an isolated projectile.
+effects shown for an isolated spell's projectile.
 
 `GameplayPolicy` holds the `[Gameplay]` values
 ([Configuration](configuration.md#gameplay)) in atomics that `Update` writes
@@ -1533,6 +1592,15 @@ Native hands ([Spells](#spells)):
     vanilla heals) applies the spell through the projectile spell impact
     (ID 34412) when it strikes the target.
 
+[Shots](#shots):
+
+38. A stand-in's launched arrow does not strike its own shooter, and the
+    projectile manager first updates it after the pass that launched it, so the
+    `weaponDamage` and `power` written right after the launch are what its
+    flight and impact read.
+39. The angles read once `kInited` is set are the player's final aim, before
+    gravity has turned the arrow noticeably.
+
 ## Acceptance criteria
 
 1. A remote actor converges to the source's drawn or sheathed stance without
@@ -1550,7 +1618,12 @@ Native hands ([Spells](#spells)):
    block.
 5. Drawing, holding, and releasing a bow plays the same on peers with the
    source's arrows in the quiver, and aiming, holding, and shooting a
-   crossbow plays its aim, release, and reload; nothing is fired or spent.
+   crossbow plays its aim, release, and reload; no ammo is spent. In a party,
+   each shot of a member, a shared enemy, or a companion shows one arrow or bolt
+   leaving with the release along the source's aim, slower from a partial draw
+   and none for a cancelled one. It lands with its impact's sound and decal,
+   harms no actor or object, and cannot be picked up. Outside a party none is
+   seen.
 6. A spell or scroll hand shows the source spell's hand art and light while
    drawn and plays its draw, charge, and loop sounds; a peer without the spell
    shows its art and light if it has those, and Healing Hands' look otherwise.
@@ -1706,7 +1779,18 @@ Native hands ([Spells](#spells)):
   fade the bat art attached to its 3D as well. Mist Form's start and end sounds,
   image space, and end shader, and the bats' reform shaders, come from the
   effects' scripts and are not shown.
-- A cancelled bow draw or crossbow aim shows as a release.
+- A cancelled bow draw or crossbow aim shows as a release, without an arrow.
+- A [shot](#shots) starts at the stand-in's bow, not the source's, in another
+  world, so it may land elsewhere or be stopped by an actor only this world has.
+  Its source's hit comes on its own and may show before the arrow arrives.
+- A stand-in's arrow shows no blood or impact sound on an actor, stays attached
+  to it, and does not push clutter. The noise of its landing is its shooter's,
+  so nearby NPCs may look for it.
+- Explosive ammunition vanishes where it strikes, without its explosion.
+- A mounted member's shots are not shown, since its stand-in draws no bow while
+  riding ([Mounts](native-interactions.md#mounts)).
+- Arrows a mod launches past the weapon's fire, such as extra arrows of a
+  multishot perk, are not shown.
 - A crossbow shot always shows the reload, also the source's last bolt,
   after which the source's graph stays in its release state.
 - A replacer clip that swings again after a hit in a plain attack is captured

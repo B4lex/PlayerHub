@@ -409,13 +409,15 @@ message SharedActorStates {
   repeated SharedActorState actors = 4;
 }
 
-// The graph input events one actor's graph accepted, in order.
+// The graph input events one actor's graph accepted, in order, and the shots it fired, in order; at
+// least one of either.
 message SharedActorGraphEvents {
   uint32 id = 1;
   repeated string events = 2;
+  repeated Shot shots = 3;
 }
 
-// From a roster's owner: graph events its actors accepted up to time. Relayed in order; the
+// From a roster's owner: graph events its actors accepted, and shots they fired, up to time. Relayed in order; the
 // SharedActorStates sent before it may arrive after it, replaced by a newer batch.
 message SharedActorActions {
   uint32 epoch = 1;

@@ -560,7 +560,7 @@ namespace CombatIsolation
         };
 
         // The arrowRelease annotation handler launches the nocked arrow and spends
-        // the ammo. A remote actor's bow draw keeps the arrow model it attached.
+        // the ammo. ArrowPresentation launches a remote actor's, which harms nothing.
         struct ArrowReleaseHandlerHook
         {
             static bool Thunk(RE::AnimHandler* a_handler, RE::Actor& a_actor, const RE::BSFixedString& a_tag)

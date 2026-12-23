@@ -33,6 +33,28 @@ namespace SharedActorGraphCapture
         {
             return s_queues[std::to_underlying(a_kind)];
         }
+
+        template <class Fill>
+        void Enqueue(const RE::IAnimationGraphManagerHolder* a_holder, const Fill& a_fill)
+        {
+            if (!s_active.load(std::memory_order_acquire))
+            {
+                return;
+            }
+            const std::scoped_lock lock{ s_lock };
+            const auto watched = std::ranges::lower_bound(s_watched, a_holder, {}, &Watched::holder);
+            if (watched == s_watched.end() || watched->holder != a_holder)
+            {
+                return;
+            }
+            auto& queue = GetQueue(watched->kind);
+            if (queue.events.size() >= kMaximumQueued)
+            {
+                ++queue.dropped;
+                return;
+            }
+            a_fill(queue.events.emplace_back(Captured{ .id = watched->id }));
+        }
     }
 
     const RE::IAnimationGraphManagerHolder* GetHolder(const RE::Actor& a_actor)
@@ -59,23 +81,12 @@ namespace SharedActorGraphCapture
 
     void Observe(const RE::IAnimationGraphManagerHolder* a_holder, const RE::BSFixedString& a_eventName)
     {
-        if (!s_active.load(std::memory_order_acquire))
-        {
-            return;
-        }
-        const std::scoped_lock lock{ s_lock };
-        const auto watched = std::ranges::lower_bound(s_watched, a_holder, {}, &Watched::holder);
-        if (watched == s_watched.end() || watched->holder != a_holder)
-        {
-            return;
-        }
-        auto& queue = GetQueue(watched->kind);
-        if (queue.events.size() >= kMaximumQueued)
-        {
-            ++queue.dropped;
-            return;
-        }
-        queue.events.push_back({ .id = watched->id, .event = a_eventName });
+        Enqueue(a_holder, [&](Captured& a_captured) { a_captured.event = a_eventName; });
+    }
+
+    void ObserveShot(const RE::IAnimationGraphManagerHolder* a_holder, const Multiplayer::Shot& a_shot)
+    {
+        Enqueue(a_holder, [&](Captured& a_captured) { a_captured.shot = a_shot; });
     }
 
     std::size_t Drain(Multiplayer::RosterKind a_kind, std::vector<Captured>& a_events)

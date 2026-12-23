@@ -159,6 +159,7 @@ namespace CompanionMirror
                 {
                     SharedActorCopy::AcceptEvents(
                         companion->second.copy, std::move(graphEvents.events), a_actions.sampleTime);
+                    SharedActorCopy::AcceptShots(companion->second.copy, graphEvents.shots, a_actions.sampleTime);
                 }
             }
         }

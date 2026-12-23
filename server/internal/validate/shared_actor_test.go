@@ -33,7 +33,9 @@ func validSharedActorStates() *pb.SharedActorStates {
 func validSharedActorActions() *pb.SharedActorActions {
 	return &pb.SharedActorActions{Epoch: 1, Time: MaximumTime, Actors: []*pb.SharedActorGraphEvents{
 		{Id: 0x100, Events: []string{"attackStart", "SoundPlay.NPCHumanCombatShieldBash"}},
-		{Id: 0x200, Events: []string{"AggroWarning State_to_1HM Readied State"}}}}
+		{Id: 0x200, Events: []string{"AggroWarning State_to_1HM Readied State"}},
+		{Id: 0x300, Events: []string{"attackRelease"}, Shots: []*pb.Shot{{Pitch: MaximumPitch, Power: 1}}},
+		{Id: 0x400, Shots: []*pb.Shot{{Pitch: -MaximumPitch, Heading: MaximumHeading, Power: MaximumShotPower}}}}}
 }
 
 func sharedActorMessage(m any) *pb.ClientMessage {
@@ -195,6 +197,12 @@ func TestSharedActorActions(t *testing.T) {
 		"no id":       func(a *pb.SharedActorActions) { a.Actors[0].Id = 0 },
 		"repeated id": func(a *pb.SharedActorActions) { a.Actors[1].Id = a.Actors[0].Id },
 		"no events":   func(a *pb.SharedActorActions) { a.Actors[0].Events = nil },
+		"shot":        func(a *pb.SharedActorActions) { a.Actors[3].Shots[0].Power = 0 },
+		"too many shots": func(a *pb.SharedActorActions) {
+			for len(a.Actors[3].Shots) <= MaximumSharedActorShots {
+				a.Actors[3].Shots = append(a.Actors[3].Shots, &pb.Shot{Power: 1})
+			}
+		},
 		"empty event": func(a *pb.SharedActorActions) { a.Actors[0].Events[0] = "" },
 		"long event": func(a *pb.SharedActorActions) {
 			a.Actors[0].Events[0] = strings.Repeat("a", MaximumSharedActorGraphEventBytes+1)

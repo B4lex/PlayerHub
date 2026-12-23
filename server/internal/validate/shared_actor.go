@@ -13,9 +13,11 @@ const (
 	// Graph events of one actor in one SharedActorActions message.
 	MaximumSharedActorGraphEvents     = 16
 	MaximumSharedActorGraphEventBytes = 96
-	MaximumSharedActorHealth          = 1000
-	MinimumSharedActorScale           = 0.01
-	MaximumSharedActorScale           = 10
+	// Shots of one actor in one SharedActorActions message.
+	MaximumSharedActorShots  = 4
+	MaximumSharedActorHealth = 1000
+	MinimumSharedActorScale  = 0.01
+	MaximumSharedActorScale  = 10
 	// A flying actor's fly and wing states follow the SharedActorFlag bits.
 	SharedActorFlyStateShift  = 16
 	sharedActorFlyStateMask   = 0x7 << SharedActorFlyStateShift
@@ -97,7 +99,8 @@ func sharedActorFlight(flags uint32) bool {
 		fly == uint32(pb.FlyState_FLY_STATE_CRUISING) || fly == uint32(pb.FlyState_FLY_STATE_ACTION))
 }
 
-// SharedActorActions checks a batch of graph events: each actor at most once, with at least one event.
+// SharedActorActions checks a batch of graph events and shots: each actor at most once, with at least one
+// of either.
 func SharedActorActions(a *pb.SharedActorActions) bool {
 	if a.GetEpoch() == 0 || a.GetTime() > MaximumTime || len(a.GetActors()) == 0 ||
 		len(a.GetActors()) > MaximumSharedActors {
@@ -105,11 +108,16 @@ func SharedActorActions(a *pb.SharedActorActions) bool {
 	}
 	seen := make(map[uint32]struct{}, len(a.GetActors()))
 	for _, e := range a.GetActors() {
-		if _, repeated := seen[e.GetId()]; repeated || e.GetId() == 0 || len(e.GetEvents()) == 0 ||
-			len(e.GetEvents()) > MaximumSharedActorGraphEvents {
+		if _, repeated := seen[e.GetId()]; repeated || e.GetId() == 0 || len(e.GetEvents())+len(e.GetShots()) == 0 ||
+			len(e.GetEvents()) > MaximumSharedActorGraphEvents || len(e.GetShots()) > MaximumSharedActorShots {
 			return false
 		}
 		seen[e.GetId()] = struct{}{}
+		for _, s := range e.GetShots() {
+			if !shot(s) {
+				return false
+			}
+		}
 		for _, event := range e.GetEvents() {
 			if !SharedActorGraphEvent(event) {
 				return false

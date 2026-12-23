@@ -728,7 +728,8 @@ namespace SharedActorPublisher
         {
             // An actor removed since its event was captured is no longer in the server's roster.
             const std::string_view name{ captured.event.c_str() ? captured.event.c_str() : "" };
-            if (!_trackedIDs.contains(captured.id) || !Multiplayer::IsValidSharedActorGraphEvent(name))
+            if (!_trackedIDs.contains(captured.id)
+                || (!captured.shot && !Multiplayer::IsValidSharedActorGraphEvent(name)))
             {
                 continue;
             }
@@ -738,9 +739,18 @@ namespace SharedActorPublisher
                 _actions.actors.push_back(Multiplayer::SharedActorGraphEvents{ .id = captured.id });
                 group = std::prev(_actions.actors.end());
             }
-            if (group->events.size() >= Multiplayer::kMaximumSharedActorGraphEvents)
+            const bool full = captured.shot ? group->shots.size() >= Multiplayer::kMaximumSharedActorShots
+                                            : group->events.size() >= Multiplayer::kMaximumSharedActorGraphEvents;
+            if (full)
             {
                 _events[kept++] = std::move(captured);
+                continue;
+            }
+            if (const auto& shot = captured.shot)
+            {
+                group->shots.push_back(*shot);
+                logs::debug("Shared actor fired a shot: id={:08X} pitch={:.3f} heading={:.3f} power={:.2f}",
+                    captured.id, shot->pitch, shot->heading, shot->power);
                 continue;
             }
             group->events.emplace_back(name);

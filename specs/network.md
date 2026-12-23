@@ -131,7 +131,7 @@ retries. What a refusal means for the client is in [Connection](#connection).
 | `Enter`, `Exit` | World presence. `Exit` when not in the world does nothing |
 | `Context` | A checkpoint's space and graph epoch ([below](#checkpoint-and-context)) |
 | `Checkpoint` | One quantized sample |
-| `Action` | One attack, beast action, idle event, or power ([Actions](#actions)) |
+| `Action` | One attack, beast action, idle event, power, or shot ([Actions](#actions)) |
 | `Appearance`, `Equipment`, `Effects` | Latest-wins presentation ([below](#appearance-and-equipment)) |
 | `ChatSend` | `{request_id, text, channel, recipient}`, answered with a `ChatResult` ([Chat](#chat)) |
 | `Ping` | `{request_id}`, answered with `Pong{request_id}` by the connection at once; the latency probe |
@@ -344,20 +344,22 @@ A change is refused without a reference face.
 
 ## Actions
 
-`Action` carries one attack, beast action, idle event, or power as a separate
-ordered stream, since a checkpoint field would collapse repeated actions.
+`Action` carries one attack, beast action, idle event, power, or shot as a
+separate ordered stream, since a checkpoint field would collapse repeated
+actions.
 
 | Field | Validation |
 | --- | --- |
 | `action_sequence` | `>= 1`, exactly the previous plus one per player, shared by every kind; the first one a server sees sets the boundary |
 | `graph_epoch` | equal to the player's context epoch |
 | `checkpoint_sequence` | `>= 1`, a published checkpoint no newer than the latest |
-| `kind` | a oneof, required: `attack`, `beast`, `idle`, or `power` |
+| `kind` | a oneof, required: `attack`, `beast`, `idle`, `power`, or `shot` |
 | `attack.action` | `NORMAL`, `LEFT`, `DUAL`, or `BASH` |
 | `attack.direction` | `NONE` for an attack that is not a power attack, else `STANDING`, `FORWARD`, `BACKWARD`, `LEFT`, `RIGHT` |
 | `beast` | a `BeastAction`: the `WEREWOLF_` values `1..19` (also the werebear's) or the `VAMPIRE_LORD_` values `32..51`; any other value is rejected |
 | `idle` | an idle graph event name ([Idle presentation](idle-presentation.md#capture)): a held idle name, or `OffsetStop` in any case |
 | `power` | a [form reference](#form-references), required: the lesser or greater power the player cast ([Combat presentation](combat-presentation.md#shouts-and-powers)) |
+| `shot` | a `Shot{pitch, heading, power}`, required: an arrow or bolt the player fired in a party ([Combat presentation](combat-presentation.md#shots)). `pitch` and `heading` have the units and ranges of a checkpoint's `look_pitch` and `heading`; `power` is per mille of a full draw, `1..1000` (`validate.MaximumShotPower`, `kMaximumQuantizedShotPower`) |
 
 A held idle name, in an action or the context, starts with `Idle` in any case
 and continues with at least one more character, all from `[A-Za-z0-9_]`, 5 to
@@ -367,8 +369,8 @@ plugin also checks it when decoding a `PeerContext`, `PeerEnter`, or
 `PeerAction` and when encoding. nanopb holds it in a 65-byte array and refuses
 a longer string while decoding.
 
-For an attack, the server also requires the latest checkpoint to have the
-weapon drawn and the context to have no shapeshift. A beast action needs a
+For an attack or a shot, the server also requires the latest checkpoint to have
+the weapon drawn and the context to have no shapeshift. A beast action needs a
 context whose form plays that graph (`validate.SameBeastGraph`: a werebear
 plays the werewolf's), and not the weapon drawn, since a beast howls and feeds
 sheathed. An idle event or a power needs a context without shapeshift, with the
@@ -1178,7 +1180,7 @@ per kind:
 | `SharedActorInfo` | `epoch`, `id` (the reference's FormID in the owner's game), `reference` (unset for a reference created at run time), `base`, `race`, `female`, `level`, `scale`, `equipment`, `effects` (its presented effects, as `Effects.effects`), `furniture` (the placed furniture it sits or lies in, as `Context.furniture`; unset for none, from its stand-up or wake on, and for furniture created at run time, [Shared actors](shared-actors.md#owner)), `flies` (its race flies, [Shared enemies](shared-enemies.md#dragons)), `dragon_script` (`dragonActorScript` is bound to it, [Shared enemies](shared-enemies.md#dragons)), `summoned` (a conjured creature, [Shared actors](shared-actors.md#arrival-and-departure)) | `epoch` and `id` non-zero; `base` and `race` valid form references, `reference` and `furniture` optional; `level` at most `MaximumLevel`; `scale` finite in `0.01..10`; `equipment` valid as a player's ([Equipment](#equipment)) without `default_outfit`, beast hands or armor, or `shout`; `effects` as an `Effects` message's ([Effects](#effects)) (`validate.SharedActorInfo`). 20 per s, burst 128 with `SharedActorRemove` (`sharedActorMessagesPerSecond`, `sharedActorMessageBurst`). A new `id` past 64 enemies (`validate.MaximumSharedActors`) or 16 companions (`validate.MaximumCompanions`) is `too many shared actors`. Kept as the actor's info, replacing the last, and relayed to the members in scope |
 | `SharedActorRemove` | `epoch`, `id` | both non-zero; an `id` the roster does not hold is ignored; otherwise removed and relayed |
 | `SharedActorStates` | `epoch`, `time` (as `Checkpoint.time`), `paused`, `actors`: at most 64 `SharedActorState{id, x, y, z, heading, health, flags, shout, pitch}` | `epoch` non-zero; `time` within the checkpoint's range; each `id` non-zero and once; `heading` within its steps; `health` per mille at most 1000 (`MaximumSharedActorHealth`); `flags` only `SharedActorFlag` bits `DEAD` 1, `WEAPON_DRAWN` 2, `IN_COMBAT` 4, `SNEAKING` 8, `CASTING_LEFT` 16, `CASTING_RIGHT` 32, `CAST_RELEASED_LEFT` 64, `CAST_RELEASED_RIGHT` 128, `DUAL_CASTING` 256, `SHOUTING` 512, `SHOUT_RELEASED` 1024, `SHOUT_TWO_WORDS` 2048, `SHOUT_THREE_WORDS` 4096, `SHOUT_FAILED` 8192, `IN_FURNITURE` 16384 (in furniture until its exit ends), `GHOST` 32768 (swings and projectiles pass through it), then a flying race's fly state in bits 16–18 and wing state in bits 19–20 with a checkpoint's values ([Checkpoint and context](#checkpoint-and-context)), the fly state at most `ACTION` and a wing state only with `CRUISING` or `ACTION` (`validate.sharedActorFlight`, `SharedActorFlags::IsValidFlight`), a release only with its hand's casting bit and `DUAL_CASTING` only with `CASTING_LEFT`, and the shout bits as a checkpoint's: `SHOUT_RELEASED` and the word bits only with `SHOUTING`, at most one word bit, `SHOUT_FAILED` only with `SHOUT_RELEASED` (`validate.sharedActorFlags`, `SharedActorFlags::IsValid`); `shout` a valid form reference, set exactly with `SHOUTING` (the shout it shouts, [Shared actors](shared-actors.md#owner)); `pitch` (a flying race's `data.angle.x`, 0 for others) as `look_pitch`, within ±`MaximumPitch`; positions in a checkpoint's quarter units, not checked. 25 per s, burst 40 (`sharedActorBatchesPerSecond`, `sharedActorBatchBurst`). An actor whose `id` the roster does not hold, such as one whose `SharedActorInfo` was refused, is taken out of the batch (`knownActors`), and a batch left without actors is dropped; each actor's position is kept for hit reach and the batch relayed latest-wins |
-| `SharedActorActions` | `epoch`, `time` (as `SharedActorStates.time`: its events were accepted up to it), `actors`: at most 64 `SharedActorGraphEvents{id, events}` | `epoch` non-zero; `time` within the checkpoint's range; at least one actor, each `id` non-zero and once, with 1..16 `events` (`MaximumSharedActorGraphEvents`), each printable ASCII of 1..96 bytes (`SharedActorGraphEvent`: vanilla names have spaces and dots, up to 92). Its own 25 per s, burst 40. Actors the roster does not hold are taken out as for `SharedActorStates`; relayed in order |
+| `SharedActorActions` | `epoch`, `time` (as `SharedActorStates.time`: its events were accepted, and its shots fired, up to it), `actors`: at most 64 `SharedActorGraphEvents{id, events, shots}` | `epoch` non-zero; `time` within the checkpoint's range; at least one actor, each `id` non-zero and once, with at least one event or shot: at most 16 `events` (`MaximumSharedActorGraphEvents`), each printable ASCII of 1..96 bytes (`SharedActorGraphEvent`: vanilla names have spaces and dots, up to 92), and at most 4 `shots` (`MaximumSharedActorShots`), each valid as an [action's](#actions). Its own 25 per s, burst 40. Actors the roster does not hold are taken out as for `SharedActorStates`; relayed in order |
 
 Server messages:
 
@@ -1194,9 +1196,10 @@ Server messages:
   invalid equipment; an audience or scope with an unknown kind; a
   `SharedActorStates` with a heading or pitch out of range, health over 1000,
   flags the server would reject, or a repeated actor; and a `SharedActorActions`
-  whose names fail `IsValidSharedActorGraphEvent`. nanopb holds 64 states and 16
-  events of 96 bytes each per actor; `SharedActorActions.actors` decodes one
-  actor at a time.
+  whose names fail `IsValidSharedActorGraphEvent`, whose shots the server would
+  reject, or with an actor that has neither. nanopb holds 64 states, and 16
+  events of 96 bytes each and 4 shots per actor; `SharedActorActions.actors`
+  decodes one actor at a time.
 - Received messages of every roster wait for the game thread in one queue of
   1024 that merges a states batch into the newest waiting message of its epoch
   if that is a states batch too (a newer state of an actor replaces the older),

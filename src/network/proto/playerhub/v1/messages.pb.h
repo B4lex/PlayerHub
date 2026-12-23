@@ -494,14 +494,17 @@ typedef struct _playerhub_v1_SharedActorStates {
     playerhub_v1_SharedActorState actors[64];
 } playerhub_v1_SharedActorStates;
 
-/* The graph input events one actor's graph accepted, in order. */
+/* The graph input events one actor's graph accepted, in order, and the shots it fired, in order; at
+ least one of either. */
 typedef struct _playerhub_v1_SharedActorGraphEvents {
     uint32_t id;
     pb_size_t events_count;
     char events[16][97];
+    pb_size_t shots_count;
+    playerhub_v1_Shot shots[4];
 } playerhub_v1_SharedActorGraphEvents;
 
-/* From a roster's owner: graph events its actors accepted up to time. Relayed in order; the
+/* From a roster's owner: graph events its actors accepted, and shots they fired, up to time. Relayed in order; the
  SharedActorStates sent before it may arrive after it, replaced by a newer batch. */
 typedef struct _playerhub_v1_SharedActorActions {
     uint32_t epoch;
@@ -1003,7 +1006,7 @@ extern "C" {
 #define playerhub_v1_SharedActorRemove_init_default {0, 0}
 #define playerhub_v1_SharedActorState_init_default {0, 0, 0, 0, 0, 0, 0, false, playerhub_v1_FormRef_init_default, 0}
 #define playerhub_v1_SharedActorStates_init_default {0, 0, 0, 0, {playerhub_v1_SharedActorState_init_default, playerhub_v1_SharedActorState_init_default, playerhub_v1_SharedActorState_init_default, playerhub_v1_SharedActorState_init_default, playerhub_v1_SharedActorState_init_default, playerhub_v1_SharedActorState_init_default, playerhub_v1_SharedActorState_init_default, playerhub_v1_SharedActorState_init_default, playerhub_v1_SharedActorState_init_default, playerhub_v1_SharedActorState_init_default, playerhub_v1_SharedActorState_init_default, playerhub_v1_SharedActorState_init_default, playerhub_v1_SharedActorState_init_default, playerhub_v1_SharedActorState_init_default, playerhub_v1_SharedActorState_init_default, playerhub_v1_SharedActorState_init_default, playerhub_v1_SharedActorState_init_default, playerhub_v1_SharedActorState_init_default, playerhub_v1_SharedActorState_init_default, playerhub_v1_SharedActorState_init_default, playerhub_v1_SharedActorState_init_default, playerhub_v1_SharedActorState_init_default, playerhub_v1_SharedActorState_init_default, playerhub_v1_SharedActorState_init_default, playerhub_v1_SharedActorState_init_default, playerhub_v1_SharedActorState_init_default, playerhub_v1_SharedActorState_init_default, playerhub_v1_SharedActorState_init_default, playerhub_v1_SharedActorState_init_default, playerhub_v1_SharedActorState_init_default, playerhub_v1_SharedActorState_init_default, playerhub_v1_SharedActorState_init_default, playerhub_v1_SharedActorState_init_default, playerhub_v1_SharedActorState_init_default, playerhub_v1_SharedActorState_init_default, playerhub_v1_SharedActorState_init_default, playerhub_v1_SharedActorState_init_default, playerhub_v1_SharedActorState_init_default, playerhub_v1_SharedActorState_init_default, playerhub_v1_SharedActorState_init_default, playerhub_v1_SharedActorState_init_default, playerhub_v1_SharedActorState_init_default, playerhub_v1_SharedActorState_init_default, playerhub_v1_SharedActorState_init_default, playerhub_v1_SharedActorState_init_default, playerhub_v1_SharedActorState_init_default, playerhub_v1_SharedActorState_init_default, playerhub_v1_SharedActorState_init_default, playerhub_v1_SharedActorState_init_default, playerhub_v1_SharedActorState_init_default, playerhub_v1_SharedActorState_init_default, playerhub_v1_SharedActorState_init_default, playerhub_v1_SharedActorState_init_default, playerhub_v1_SharedActorState_init_default, playerhub_v1_SharedActorState_init_default, playerhub_v1_SharedActorState_init_default, playerhub_v1_SharedActorState_init_default, playerhub_v1_SharedActorState_init_default, playerhub_v1_SharedActorState_init_default, playerhub_v1_SharedActorState_init_default, playerhub_v1_SharedActorState_init_default, playerhub_v1_SharedActorState_init_default, playerhub_v1_SharedActorState_init_default, playerhub_v1_SharedActorState_init_default}}
-#define playerhub_v1_SharedActorGraphEvents_init_default {0, 0, {"", "", "", "", "", "", "", "", "", "", "", "", "", "", "", ""}}
+#define playerhub_v1_SharedActorGraphEvents_init_default {0, 0, {"", "", "", "", "", "", "", "", "", "", "", "", "", "", "", ""}, 0, {playerhub_v1_Shot_init_default, playerhub_v1_Shot_init_default, playerhub_v1_Shot_init_default, playerhub_v1_Shot_init_default}}
 #define playerhub_v1_SharedActorActions_init_default {0, 0, {{NULL}, NULL}}
 #define playerhub_v1_SharedActorAudience_init_default {0, _playerhub_v1_RosterKind_MIN}
 #define playerhub_v1_SharedActorScope_init_default {0, 0, _playerhub_v1_RosterKind_MIN}
@@ -1070,7 +1073,7 @@ extern "C" {
 #define playerhub_v1_SharedActorRemove_init_zero {0, 0}
 #define playerhub_v1_SharedActorState_init_zero  {0, 0, 0, 0, 0, 0, 0, false, playerhub_v1_FormRef_init_zero, 0}
 #define playerhub_v1_SharedActorStates_init_zero {0, 0, 0, 0, {playerhub_v1_SharedActorState_init_zero, playerhub_v1_SharedActorState_init_zero, playerhub_v1_SharedActorState_init_zero, playerhub_v1_SharedActorState_init_zero, playerhub_v1_SharedActorState_init_zero, playerhub_v1_SharedActorState_init_zero, playerhub_v1_SharedActorState_init_zero, playerhub_v1_SharedActorState_init_zero, playerhub_v1_SharedActorState_init_zero, playerhub_v1_SharedActorState_init_zero, playerhub_v1_SharedActorState_init_zero, playerhub_v1_SharedActorState_init_zero, playerhub_v1_SharedActorState_init_zero, playerhub_v1_SharedActorState_init_zero, playerhub_v1_SharedActorState_init_zero, playerhub_v1_SharedActorState_init_zero, playerhub_v1_SharedActorState_init_zero, playerhub_v1_SharedActorState_init_zero, playerhub_v1_SharedActorState_init_zero, playerhub_v1_SharedActorState_init_zero, playerhub_v1_SharedActorState_init_zero, playerhub_v1_SharedActorState_init_zero, playerhub_v1_SharedActorState_init_zero, playerhub_v1_SharedActorState_init_zero, playerhub_v1_SharedActorState_init_zero, playerhub_v1_SharedActorState_init_zero, playerhub_v1_SharedActorState_init_zero, playerhub_v1_SharedActorState_init_zero, playerhub_v1_SharedActorState_init_zero, playerhub_v1_SharedActorState_init_zero, playerhub_v1_SharedActorState_init_zero, playerhub_v1_SharedActorState_init_zero, playerhub_v1_SharedActorState_init_zero, playerhub_v1_SharedActorState_init_zero, playerhub_v1_SharedActorState_init_zero, playerhub_v1_SharedActorState_init_zero, playerhub_v1_SharedActorState_init_zero, playerhub_v1_SharedActorState_init_zero, playerhub_v1_SharedActorState_init_zero, playerhub_v1_SharedActorState_init_zero, playerhub_v1_SharedActorState_init_zero, playerhub_v1_SharedActorState_init_zero, playerhub_v1_SharedActorState_init_zero, playerhub_v1_SharedActorState_init_zero, playerhub_v1_SharedActorState_init_zero, playerhub_v1_SharedActorState_init_zero, playerhub_v1_SharedActorState_init_zero, playerhub_v1_SharedActorState_init_zero, playerhub_v1_SharedActorState_init_zero, playerhub_v1_SharedActorState_init_zero, playerhub_v1_SharedActorState_init_zero, playerhub_v1_SharedActorState_init_zero, playerhub_v1_SharedActorState_init_zero, playerhub_v1_SharedActorState_init_zero, playerhub_v1_SharedActorState_init_zero, playerhub_v1_SharedActorState_init_zero, playerhub_v1_SharedActorState_init_zero, playerhub_v1_SharedActorState_init_zero, playerhub_v1_SharedActorState_init_zero, playerhub_v1_SharedActorState_init_zero, playerhub_v1_SharedActorState_init_zero, playerhub_v1_SharedActorState_init_zero, playerhub_v1_SharedActorState_init_zero, playerhub_v1_SharedActorState_init_zero}}
-#define playerhub_v1_SharedActorGraphEvents_init_zero {0, 0, {"", "", "", "", "", "", "", "", "", "", "", "", "", "", "", ""}}
+#define playerhub_v1_SharedActorGraphEvents_init_zero {0, 0, {"", "", "", "", "", "", "", "", "", "", "", "", "", "", "", ""}, 0, {playerhub_v1_Shot_init_zero, playerhub_v1_Shot_init_zero, playerhub_v1_Shot_init_zero, playerhub_v1_Shot_init_zero}}
 #define playerhub_v1_SharedActorActions_init_zero {0, 0, {{NULL}, NULL}}
 #define playerhub_v1_SharedActorAudience_init_zero {0, _playerhub_v1_RosterKind_MIN}
 #define playerhub_v1_SharedActorScope_init_zero  {0, 0, _playerhub_v1_RosterKind_MIN}
@@ -1229,6 +1232,7 @@ extern "C" {
 #define playerhub_v1_SharedActorStates_actors_tag 4
 #define playerhub_v1_SharedActorGraphEvents_id_tag 1
 #define playerhub_v1_SharedActorGraphEvents_events_tag 2
+#define playerhub_v1_SharedActorGraphEvents_shots_tag 3
 #define playerhub_v1_SharedActorActions_epoch_tag 1
 #define playerhub_v1_SharedActorActions_time_tag 2
 #define playerhub_v1_SharedActorActions_actors_tag 3
@@ -1678,9 +1682,11 @@ X(a, STATIC,   REPEATED, MESSAGE,  actors,            4)
 
 #define playerhub_v1_SharedActorGraphEvents_FIELDLIST(X, a) \
 X(a, STATIC,   SINGULAR, UINT32,   id,                1) \
-X(a, STATIC,   REPEATED, STRING,   events,            2)
+X(a, STATIC,   REPEATED, STRING,   events,            2) \
+X(a, STATIC,   REPEATED, MESSAGE,  shots,             3)
 #define playerhub_v1_SharedActorGraphEvents_CALLBACK NULL
 #define playerhub_v1_SharedActorGraphEvents_DEFAULT NULL
+#define playerhub_v1_SharedActorGraphEvents_shots_MSGTYPE playerhub_v1_Shot
 
 #define playerhub_v1_SharedActorActions_FIELDLIST(X, a) \
 X(a, STATIC,   SINGULAR, UINT32,   epoch,             1) \
@@ -2251,7 +2257,7 @@ extern const pb_msgdesc_t playerhub_v1_ServerMessage_msg;
 #define playerhub_v1_Pong_size                   6
 #define playerhub_v1_Role_size                   110
 #define playerhub_v1_SharedActorAudience_size    8
-#define playerhub_v1_SharedActorGraphEvents_size 1574
+#define playerhub_v1_SharedActorGraphEvents_size 1654
 #define playerhub_v1_SharedActorInfo_size        30995
 #define playerhub_v1_SharedActorRemove_size      12
 #define playerhub_v1_SharedActorScope_size       19

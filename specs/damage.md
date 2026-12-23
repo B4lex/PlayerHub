@@ -990,7 +990,8 @@ Hits between a leader's shared enemies and the other members'
 - A hit from a member whose stand-in is not spawned here, such as an arrow from
   beyond the interest radius, is dropped.
 - The victim's impact uses its stand-in's current weapon; for an arrow it is the
-  bow's impact, and no arrow is seen in flight.
+  bow's impact. The arrow seen in flight is a separate one that harms nothing
+  ([Shots](combat-presentation.md#shots)), so the hit may land before it.
 - Non-goal: enemies leaving a downed player alone. They keep attacking the
   ragdoll, without effect on its health, and may down the player again once
   the protected get-up ends. The engine's bleedout got this from counting as

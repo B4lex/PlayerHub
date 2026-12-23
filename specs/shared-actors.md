@@ -27,8 +27,8 @@ actor layer in [Remote actor](remote-actor.md#shared-actor-stand-ins).
 | `server/internal/validate/shared_actor.go` | The owner's messages: roster limits, graph event names, health, flags, scale |
 | `src/protocol/SharedActorState.h` | Plain values: kinds, IDs, epochs, flags, info, states, actions, scope |
 | `sync/sharedactors/SharedActorPublisher` | The owner's side: `Roster`, which a kind derives from to choose its actors (`Keeps`, `Collect`), tracks them, and sends infos, removals, states, and actions |
-| `actor/SharedActorGraphCapture` | The graph input events the tracked actors accept, a queue per kind, from the `AnimationFirewall` Character hook on any thread |
-| `sync/sharedactors/SharedActorCopy` | One stand-in: spawn, motion, furniture, health, death, graph event replay, arrival, and departure. `State::kind` says which kind it shows |
+| `actor/SharedActorGraphCapture` | The graph input events the tracked actors accept and the shots they fire, a queue per kind, from the `AnimationFirewall` Character hook and `ShotCapture` on any thread |
+| `sync/sharedactors/SharedActorCopy` | One stand-in: spawn, motion, furniture, health, death, graph event replay, shots, arrival, and departure. `State::kind` says which kind it shows |
 | `sync/sharedactors/SharedActorBase` | The base a stand-in is spawned from ([Missing base](shared-enemies.md#missing-base)) |
 | `actor/SummonPortals` | The portals a conjured creature comes and goes through |
 
@@ -134,11 +134,13 @@ kind:
 - **Actions:** `SharedActorGraphCapture` queues, from the `AnimationFirewall`
   Character hook (the base graph notify, ID 32901, behind the vfunc 1 thunk ID
   38048 that `Character` and `PlayerCharacter` share), each graph input event a
-  watched actor's graph accepted; the hook runs on AI worker threads, so the
-  queues (2048 events each) are locked and an atomic flag keeps the hook off the
-  lock while nothing is watched. After each states batch the publisher sends the
-  events with the pass's sample time, at most 16 per actor per message, the rest
-  carried to the next in order.
+  watched actor's graph accepted, and from `ShotCapture` each arrow or bolt it
+  fires ([Shots](combat-presentation.md#shots)); the hooks run on AI worker
+  threads, so the queues (2048 entries each) are locked and an atomic flag keeps
+  the hooks off the lock while nothing is watched. After each states batch the
+  publisher sends the events and shots with the pass's sample time, at most 16
+  events and 4 shots per actor per message, the rest carried to the next in
+  order.
 - **Pause:** a game paused in a menu skips the sync pass
   (`Main::QFrameAnimTime` stops), so `SyncCoordinator::OnPausedFrame`, called
   from `MainLoopHook`'s non-advancing branch, sends the last sent states with

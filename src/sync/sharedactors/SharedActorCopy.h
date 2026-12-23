@@ -4,6 +4,7 @@
 #include "actor/DragonCorpse.h"
 #include "actor/RemoteActor.h"
 #include "protocol/SharedActorState.h"
+#include "protocol/Shot.h"
 #include "sync/effects/EffectSync.h"
 #include "sync/enemies/EnemyLook.h"
 #include "sync/equipment/EquipmentSync.h"
@@ -42,6 +43,13 @@ namespace SharedActorCopy
     {
         std::string name;
         // The owner's sample time of the message that carried it.
+        std::uint32_t ownerTime{ 0 };
+    };
+
+    struct QueuedShot
+    {
+        Multiplayer::Shot shot;
+        // As a queued event's.
         std::uint32_t ownerTime{ 0 };
     };
 
@@ -115,6 +123,8 @@ namespace SharedActorCopy
         // headRefusedSeconds.
         std::deque<QueuedEvent> events;
         float headRefusedSeconds{ 0.0F };
+        // The owner's shots since the last Sync, which hands them to the stand-in.
+        std::vector<QueuedShot> shots;
         // Left of the wait for a lower health after the local player's hit, which points the source
         // meter at the stand-in.
         float meterHitSeconds{ 0.0F };
@@ -159,6 +169,7 @@ namespace SharedActorCopy
     void AcceptInfo(State& a_state, const Multiplayer::SharedActorInfo& a_info);
     void AcceptState(State& a_state, const Multiplayer::SharedActorState& a_source, std::uint32_t a_sampleTime);
     void AcceptEvents(State& a_state, std::vector<std::string>&& a_events, std::uint32_t a_ownerTime);
+    void AcceptShots(State& a_state, const std::vector<Multiplayer::Shot>& a_shots, std::uint32_t a_ownerTime);
     // The local player's hit on the source was sent: its damage reaches the stand-in only through
     // the owner's health, which a later state brings.
     void AcceptSentHit(State& a_state);

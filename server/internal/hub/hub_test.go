@@ -253,6 +253,9 @@ func describe(m *pb.ServerMessage) string {
 		if idle := body.PeerAction.Action.GetIdle(); idle != "" {
 			s += " idle " + idle
 		}
+		if shot := body.PeerAction.Action.GetShot(); shot != nil {
+			s += fmt.Sprintf(" shot %d %d %d", shot.Pitch, shot.Heading, shot.Power)
+		}
 		return s
 	case *pb.ServerMessage_PeerAppearance:
 		return fmt.Sprintf("appearance %d:%d", body.PeerAppearance.Slot, body.PeerAppearance.Appearance.Revision)
@@ -629,6 +632,27 @@ func TestPowerActionsNeedTheHumanForm(t *testing.T) {
 	f.send(a, shapeshift(2, pb.Shapeshift_SHAPESHIFT_WEREWOLF))
 	f.send(a, sheathedCheckpointAt(2, 10))
 	f.reject(a, power(2, 2), world.ErrIncompatibleStep)
+}
+
+func TestShotsNeedADrawnWeapon(t *testing.T) {
+	shot := func(sequence, anchor uint64) *pb.ClientMessage {
+		return &pb.ClientMessage{Message: &pb.ClientMessage_Action{Action: &pb.Action{ActionSequence: sequence,
+			GraphEpoch: 1, CheckpointSequence: anchor,
+			Kind: &pb.Action_Shot{Shot: &pb.Shot{Pitch: -100, Heading: 2048, Power: 700}}}}}
+	}
+	f := newFixture(t)
+	a, b := f.connect(), f.connect()
+	for _, slot := range []uint32{a, b} {
+		f.send(slot, enter())
+		f.send(slot, idleContext(1, ""))
+		f.send(slot, checkpointAt(1, 10))
+	}
+	f.hub.UpdateInterest()
+	f.drain(a, b)
+	f.send(a, shot(1, 1))
+	expect(t, f.received(b), "action 1:1 shot -100 2048 700")
+	f.send(a, sheathedCheckpointAt(2, 10))
+	f.reject(a, shot(2, 2), world.ErrIncompatibleStep)
 }
 
 func TestIdleChangesTheContext(t *testing.T) {

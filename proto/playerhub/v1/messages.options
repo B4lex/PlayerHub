@@ -32,3 +32,4 @@ playerhub.v1.SharedActorInfo.effects max_count:32
 # Decoded one actor at a time into the plugin's own buffer.
 playerhub.v1.SharedActorActions.actors type:FT_CALLBACK
 playerhub.v1.SharedActorGraphEvents.events max_count:16 max_size:97
+playerhub.v1.SharedActorGraphEvents.shots max_count:4

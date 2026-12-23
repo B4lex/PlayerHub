@@ -17,6 +17,7 @@ namespace Network
     inline constexpr std::uint32_t kHeadingSteps = 4096;
     inline constexpr float kPitchScale = 1024.0F;
     inline constexpr std::int32_t kMaximumQuantizedPitch = 1609;
+    inline constexpr std::uint32_t kMaximumQuantizedShotPower = 1000;
     inline constexpr std::uint32_t kMaximumQuantizedSpeed = 100000;
     inline constexpr std::uint32_t kDirectionSteps = 256;
     inline constexpr std::uint32_t kSampleTimeModulus = 16384;
@@ -140,6 +141,14 @@ namespace Network
     {
         constexpr float kTwoPi = 6.28318530717958647692F;
         return static_cast<float>(a_heading) * kTwoPi / static_cast<float>(kHeadingSteps);
+    }
+
+    // A shot always has some power; 0 is refused on the wire.
+    [[nodiscard]] inline std::uint32_t QuantizeShotPower(float a_power) noexcept
+    {
+        const float scaled = std::isfinite(a_power) ? a_power * static_cast<float>(kMaximumQuantizedShotPower) : 0.0F;
+        return static_cast<std::uint32_t>(
+            std::clamp(std::round(scaled), 1.0F, static_cast<float>(kMaximumQuantizedShotPower)));
     }
 
     [[nodiscard]] inline std::int32_t QuantizePosition(float a_units) noexcept

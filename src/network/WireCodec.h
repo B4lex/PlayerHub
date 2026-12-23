@@ -44,6 +44,8 @@ namespace Network::Wire
         std::uint64_t a_checkpointSequence, std::string_view a_event);
     [[nodiscard]] std::string EncodePowerAction(std::uint64_t a_actionSequence, std::uint64_t a_graphEpoch,
         std::uint64_t a_checkpointSequence, const Multiplayer::FormReference& a_power);
+    [[nodiscard]] std::string EncodeShotAction(std::uint64_t a_actionSequence, std::uint64_t a_graphEpoch,
+        std::uint64_t a_checkpointSequence, const Multiplayer::Shot& a_shot);
     [[nodiscard]] std::string EncodeAppearance(const Multiplayer::PlayerAppearance& a_appearance);
     [[nodiscard]] std::string EncodeEquipment(const Multiplayer::PlayerEquipment& a_equipment);
     [[nodiscard]] std::string EncodeEffects(const Multiplayer::PlayerEffects& a_effects);

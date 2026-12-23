@@ -184,6 +184,15 @@ message Attack {
   PowerDirection direction = 2;
 }
 
+// An arrow or bolt an actor's bow or crossbow launched.
+message Shot {
+  // Its direction, as Checkpoint.look_pitch and Checkpoint.heading.
+  sint32 pitch = 1;
+  uint32 heading = 2;
+  // Per mille of a full draw's power, which sets its speed; never 0.
+  uint32 power = 3;
+}
+
 message Action {
   uint64 action_sequence = 1;
   uint64 graph_epoch = 2;
@@ -195,6 +204,7 @@ message Action {
     string idle = 6;
     // A lesser or greater power the player cast.
     FormRef power = 7;
+    Shot shot = 8;
   }
 }
 

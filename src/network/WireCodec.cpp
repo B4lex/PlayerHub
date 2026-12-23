@@ -308,6 +308,25 @@ namespace Network::Wire
             return result;
         }
 
+        std::optional<Multiplayer::Shot> ReadShot(const playerhub_v1_Shot& a_shot)
+        {
+            if (!Detail::IsValidQuantizedPitch(a_shot.pitch) || a_shot.heading >= kHeadingSteps || a_shot.power == 0
+                || a_shot.power > kMaximumQuantizedShotPower)
+            {
+                return std::nullopt;
+            }
+            return Multiplayer::Shot{ .pitch = static_cast<float>(a_shot.pitch) / kPitchScale,
+                .heading = DequantizeHeading(a_shot.heading),
+                .power = static_cast<float>(a_shot.power) / static_cast<float>(kMaximumQuantizedShotPower) };
+        }
+
+        playerhub_v1_Shot WriteShot(const Multiplayer::Shot& a_shot)
+        {
+            return playerhub_v1_Shot{ .pitch = Detail::QuantizePitch(a_shot.pitch),
+                .heading = QuantizeHeading(a_shot.heading),
+                .power = QuantizeShotPower(a_shot.power) };
+        }
+
         std::expected<AnimationAction, std::string> ReadAction(
             Multiplayer::PeerSlot a_slot, const playerhub_v1_Action& a_action)
         {
@@ -346,6 +365,15 @@ namespace Network::Wire
                 if (!ReadFormReference(a_action.kind.power, result.power))
                 {
                     return std::unexpected("power");
+                }
+                return result;
+            }
+            if (a_action.which_kind == playerhub_v1_Action_shot_tag)
+            {
+                result.shot = ReadShot(a_action.kind.shot);
+                if (!result.shot)
+                {
+                    return std::unexpected("shot");
                 }
                 return result;
             }
@@ -1739,6 +1767,18 @@ namespace Network::Wire
         return EncodeClientMessage(playerhub_v1_ClientMessage_action_tag, playerhub_v1_Action_fields, &action);
     }
 
+    std::string EncodeShotAction(std::uint64_t a_actionSequence, std::uint64_t a_graphEpoch,
+        std::uint64_t a_checkpointSequence, const Multiplayer::Shot& a_shot)
+    {
+        playerhub_v1_Action action = playerhub_v1_Action_init_zero;
+        action.action_sequence = a_actionSequence;
+        action.graph_epoch = a_graphEpoch;
+        action.checkpoint_sequence = a_checkpointSequence;
+        action.which_kind = playerhub_v1_Action_shot_tag;
+        action.kind.shot = WriteShot(a_shot);
+        return EncodeClientMessage(playerhub_v1_ClientMessage_action_tag, playerhub_v1_Action_fields, &action);
+    }
+
     std::string EncodeAppearance(const Multiplayer::PlayerAppearance& a_appearance)
     {
         using Multiplayer::PlayerAppearance;
@@ -2099,7 +2139,9 @@ namespace Network::Wire
         for (std::size_t i = 0; i < a_actions.actors.size(); ++i)
         {
             const auto& actor = a_actions.actors[i];
-            if (actor.id == 0 || actor.events.empty() || actor.events.size() > Multiplayer::kMaximumSharedActorGraphEvents
+            if (actor.id == 0 || (actor.events.empty() && actor.shots.empty())
+                || actor.events.size() > Multiplayer::kMaximumSharedActorGraphEvents
+                || actor.shots.size() > Multiplayer::kMaximumSharedActorShots
                 || !std::ranges::all_of(actor.events, Multiplayer::IsValidSharedActorGraphEvent)
                 || std::ranges::any_of(a_actions.actors.begin(), a_actions.actors.begin() + i,
                     [&](const Multiplayer::SharedActorGraphEvents& a_other) { return a_other.id == actor.id; }))
@@ -2124,6 +2166,8 @@ namespace Network::Wire
                         return false;
                     }
                 }
+                written.shots_count = static_cast<pb_size_t>(actor.shots.size());
+                std::ranges::transform(actor.shots, written.shots, WriteShot);
                 if (!pb_encode_tag_for_field(a_stream, a_field)
                     || !pb_encode_submessage(a_stream, playerhub_v1_SharedActorGraphEvents_fields, &written))
                 {
@@ -2284,7 +2328,7 @@ namespace Network::Wire
         std::vector<Multiplayer::AppearanceFaceSlider> faceSliders;
         bool faceSlidersOverflow{ false };
         std::vector<Multiplayer::SharedActorGraphEvents> actorGraphEvents;
-        // An SharedActorActions entry past kMaximumSharedActors or with an invalid event.
+        // A SharedActorActions entry past kMaximumSharedActors or with an invalid event or shot.
         bool actorGraphEventsInvalid{ false };
 
         Buffer()
@@ -2364,7 +2408,7 @@ namespace Network::Wire
                 return false;
             }
             if (buffer->actorGraphEvents.size() >= Multiplayer::kMaximumSharedActors || entry.id == 0
-                || entry.events_count == 0)
+                || (entry.events_count == 0 && entry.shots_count == 0))
             {
                 buffer->actorGraphEventsInvalid = true;
                 return true;
@@ -2379,6 +2423,16 @@ namespace Network::Wire
                     return true;
                 }
                 result.events.emplace_back(event);
+            }
+            for (pb_size_t i = 0; i < entry.shots_count; ++i)
+            {
+                const auto shot = ReadShot(entry.shots[i]);
+                if (!shot)
+                {
+                    buffer->actorGraphEventsInvalid = true;
+                    return true;
+                }
+                result.shots.push_back(*shot);
             }
             return true;
         }

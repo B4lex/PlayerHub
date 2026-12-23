@@ -2,6 +2,7 @@
 #include "actor/ActorMovement.h"
 #include "actor/ActorRegistry.h"
 #include "actor/ActorRuntime.h"
+#include "actor/ArrowPresentation.h"
 #include "actor/AttackDispatch.h"
 #include "actor/GameplayPolicy.h"
 #include "actor/PrecisionIsolation.h"
@@ -384,6 +385,7 @@ namespace SyncCoordinator
             EquipmentSync::SyncEquipment(
                 local, a_delta, capturedAttack.has_value() || handPresentationStarted || shoutStarted);
             CombatSync::QueueLocalAttacks(capturedAttack, graphEpoch.changed);
+            CombatSync::QueueLocalShots(graphEpoch.changed, a_delta);
             VoiceSync::QueueLocalPowers(transformed, graphEpoch.changed);
             ShapeshiftSync::QueueLocalActions(graphEpoch.changed);
             // Before idles, which end the held idle when a window opens, and before the
@@ -563,11 +565,13 @@ namespace SyncCoordinator
                         CombatSync::HasQueuedActions(a_peer.combat));
                     CombatSync::SyncCombat(remote, a_peer.combat, actor, handsSettled);
                     CombatSync::SyncHandPresentation(remote, actor, handsSettled, a_delta);
+                    CombatSync::SyncShots(remote, a_peer.combat, actor, a_delta);
                     VoiceSync::SyncVoice(
                         remote, a_peer.voice, actor, EquipmentSync::GetShout(a_peer.equipment), a_delta);
                 }
                 else
                 {
+                    ArrowPresentation::Clear(actor);
                     VoiceSync::ClearRemote(a_peer.voice, actor);
                 }
                 const auto presentableState = furniturePlaying

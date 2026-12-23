@@ -17,17 +17,19 @@ const (
 	MaximumLocalFormID     = 0xFFFFFF
 	MaximumHeading         = 4095
 	MaximumPitch           = 1609
-	MaximumSpeed           = 100000
-	MaximumDirection       = 255
-	MaximumTime            = 16383
-	MaximumMovementState   = 6
-	movementStateMask      = 0x7
-	knownFlags             = 0x3FFFFFFF
-	MaximumFlyState        = uint32(pb.FlyState_FLY_STATE_ACTION)
-	FlyStateShift          = 25
-	flyStateMask           = 0x7 << FlyStateShift
-	WingStateShift         = 28
-	wingStateMask          = 0x3 << WingStateShift
+	// Per mille of a full draw's power.
+	MaximumShotPower     = 1000
+	MaximumSpeed         = 100000
+	MaximumDirection     = 255
+	MaximumTime          = 16383
+	MaximumMovementState = 6
+	movementStateMask    = 0x7
+	knownFlags           = 0x3FFFFFFF
+	MaximumFlyState      = uint32(pb.FlyState_FLY_STATE_ACTION)
+	FlyStateShift        = 25
+	flyStateMask         = 0x7 << FlyStateShift
+	WingStateShift       = 28
+	wingStateMask        = 0x3 << WingStateShift
 
 	SkeletonLayoutHuman       = 2
 	SkeletonLayoutHumanChange = 3 // a change from the stream's last pose (wire.ResolveSkeletonPose)
@@ -375,6 +377,11 @@ func SameBeastGraph(form, actionForm pb.Shapeshift) bool {
 	return actionForm != pb.Shapeshift_SHAPESHIFT_NONE && form == actionForm
 }
 
+func shot(s *pb.Shot) bool {
+	return s.GetPitch() >= -MaximumPitch && s.GetPitch() <= MaximumPitch && s.GetHeading() <= MaximumHeading &&
+		s.GetPower() >= 1 && s.GetPower() <= MaximumShotPower
+}
+
 func Action(a *pb.Action) error {
 	if a.GetActionSequence() == 0 || a.GetGraphEpoch() == 0 || a.GetCheckpointSequence() == 0 {
 		return ErrAction
@@ -392,6 +399,11 @@ func Action(a *pb.Action) error {
 		return nil
 	case *pb.Action_Power:
 		if kind.Power == nil || !formRef(kind.Power) {
+			return ErrAction
+		}
+		return nil
+	case *pb.Action_Shot:
+		if !shot(kind.Shot) {
 			return ErrAction
 		}
 		return nil

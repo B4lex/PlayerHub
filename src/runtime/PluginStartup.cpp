@@ -4,6 +4,7 @@
 #include "actor/ActorSkeleton.h"
 #include "actor/AimPresentation.h"
 #include "actor/AnimationFirewall.h"
+#include "actor/ArrowPresentation.h"
 #include "actor/DamageScale.h"
 #include "actor/DestructionStages.h"
 #include "actor/DetectionPresentation.h"
@@ -21,6 +22,7 @@
 #include "actor/RemoteCollision.h"
 #include "actor/ScenePackageSuppression.h"
 #include "actor/SharedActorList.h"
+#include "actor/ShotCapture.h"
 #include "actor/SKEEInterfaces.h"
 #include "actor/SpellIsolation.h"
 #include "actor/SurvivalPolicy.h"
@@ -64,6 +66,8 @@ namespace PluginStartup
             CombatIsolation::InstallHooks();
             EnemyHUD::InstallHooks();
             HitCapture::InstallHooks();
+            ShotCapture::InstallHooks();
+            ArrowPresentation::InstallHooks();
             HitApplication::InstallHooks();
             PartySpellHealth::InstallHooks();
             HarmPresentation::InstallHooks();
@@ -81,10 +85,11 @@ namespace PluginStartup
             VoicePresentation::InstallHooks();
 
             logs::info(
-                "Installed remote-replica actor policy, damage/kill firewall, party hits, party spell health, enemy "
-                "health scale, party bleedout, magic firewall, spell world isolation, animation firewall, aim targets, "
-                "alias and scene package suppression, reaction suppression, detection movement, pass-through "
-                "collision, jump sound attenuation, skeleton pose and face replacement, and dragon seating");
+                "Installed remote-replica actor policy, damage/kill firewall, party hits, shot capture, remote "
+                "arrows, party spell health, enemy health scale, party bleedout, magic firewall, spell world "
+                "isolation, animation firewall, aim targets, alias and scene package suppression, reaction "
+                "suppression, detection movement, pass-through collision, jump sound attenuation, skeleton pose and "
+                "face replacement, and dragon seating");
         }
 
         void OnDataLoaded()
@@ -121,7 +126,7 @@ namespace PluginStartup
             + ReactionSuppression::kTrampolineSize + DetectionPresentation::kTrampolineSize
             + RemoteCollision::kTrampolineSize + ScenePackageSuppression::kTrampolineSize
             + JumpSound::kTrampolineSize + ActorSkeleton::kTrampolineSize + ActorFace::kTrampolineSize
-            + EnemyHealthScale::kTrampolineSize + UI::Overlay::kTrampolineSize;
+            + EnemyHealthScale::kTrampolineSize + ShotCapture::kTrampolineSize + UI::Overlay::kTrampolineSize;
     }
 
     void Install()

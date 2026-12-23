@@ -198,6 +198,10 @@ func TestAction(t *testing.T) {
 	power := func(ref *pb.FormRef) *pb.Action {
 		return &pb.Action{ActionSequence: 1, GraphEpoch: 1, CheckpointSequence: 1, Kind: &pb.Action_Power{Power: ref}}
 	}
+	shot := func(pitch int32, heading, power uint32) *pb.Action {
+		return &pb.Action{ActionSequence: 1, GraphEpoch: 1, CheckpointSequence: 1,
+			Kind: &pb.Action_Shot{Shot: &pb.Shot{Pitch: pitch, Heading: heading, Power: power}}}
+	}
 	for name, a := range map[string]*pb.Action{
 		"normal":        attack(pb.AttackAction_ATTACK_ACTION_NORMAL, pb.PowerDirection_POWER_DIRECTION_NONE),
 		"bash":          attack(pb.AttackAction_ATTACK_ACTION_BASH, pb.PowerDirection_POWER_DIRECTION_NONE),
@@ -211,6 +215,8 @@ func TestAction(t *testing.T) {
 		"longest idle":  idle("Idle" + strings.Repeat("a", MaximumIdleEventBytes-4)),
 		"offset stop":   idle("OffsetStop"),
 		"power":         power(&pb.FormRef{Plugin: "Skyrim.esm", FormId: 0x0E40DF}),
+		"shot up":       shot(-MaximumPitch, 0, 1),
+		"shot down":     shot(MaximumPitch, MaximumHeading, MaximumShotPower),
 	} {
 		if err := Action(a); err != nil {
 			t.Errorf("%s rejected", name)
@@ -220,6 +226,12 @@ func TestAction(t *testing.T) {
 	zeroAction.ActionSequence, zeroEpoch.GraphEpoch, zeroCheckpoint.CheckpointSequence = 0, 0, 0
 	for name, a := range map[string]*pb.Action{
 		"no kind":              {ActionSequence: 1, GraphEpoch: 1, CheckpointSequence: 1},
+		"empty shot":           {ActionSequence: 1, GraphEpoch: 1, CheckpointSequence: 1, Kind: &pb.Action_Shot{}},
+		"shot too high":        shot(-MaximumPitch-1, 0, 1),
+		"shot too low":         shot(MaximumPitch+1, 0, 1),
+		"shot heading":         shot(0, MaximumHeading+1, 1),
+		"shot without power":   shot(0, 0, 0),
+		"shot over power":      shot(0, 0, MaximumShotPower+1),
 		"empty attack":         {ActionSequence: 1, GraphEpoch: 1, CheckpointSequence: 1, Kind: &pb.Action_Attack{}},
 		"unspecified attack":   attack(pb.AttackAction_ATTACK_ACTION_UNSPECIFIED, pb.PowerDirection_POWER_DIRECTION_NONE),
 		"unknown action":       attack(5, pb.PowerDirection_POWER_DIRECTION_NONE),

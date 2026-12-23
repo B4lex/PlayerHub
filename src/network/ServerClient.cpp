@@ -638,6 +638,15 @@ namespace Network
                     static_cast<unsigned long long>(a_action.graphEpoch),
                     static_cast<unsigned long long>(a_action.checkpointSequence));
             }
+            else if (a_action.shot)
+            {
+                logs::debug("Animation sync received shot: player={} pitch={:.3f} heading={:.3f} power={:.2f} "
+                            "actionSequence={} graphEpoch={} checkpointSequence={}",
+                    a_action.playerID, a_action.shot->pitch, a_action.shot->heading, a_action.shot->power,
+                    static_cast<unsigned long long>(a_action.actionSequence),
+                    static_cast<unsigned long long>(a_action.graphEpoch),
+                    static_cast<unsigned long long>(a_action.checkpointSequence));
+            }
             else
             {
                 logs::debug(
@@ -1250,6 +1259,26 @@ namespace Network
             a_power.plugin, a_power.localFormID, static_cast<unsigned long long>(actionSequence),
             static_cast<unsigned long long>(a_graphEpoch), static_cast<unsigned long long>(a_checkpointSequence));
         Send(Wire::EncodePowerAction(actionSequence, a_graphEpoch, a_checkpointSequence, a_power));
+    }
+
+    void PublishLocalShotAction(
+        const Multiplayer::Shot& a_shot, std::uint64_t a_graphEpoch, std::uint64_t a_checkpointSequence)
+    {
+        PROFILE_FUNCTION();
+        if (!IsConnected() || a_graphEpoch == 0 || a_checkpointSequence == 0)
+        {
+            return;
+        }
+        std::uint64_t actionSequence;
+        {
+            const std::scoped_lock lock{ publishLock };
+            actionSequence = ++localActionSequence;
+        }
+        logs::debug("Animation sync publishing shot: pitch={:.3f} heading={:.3f} power={:.2f} actionSequence={} "
+                    "graphEpoch={} checkpointSequence={}",
+            a_shot.pitch, a_shot.heading, a_shot.power, static_cast<unsigned long long>(actionSequence),
+            static_cast<unsigned long long>(a_graphEpoch), static_cast<unsigned long long>(a_checkpointSequence));
+        Send(Wire::EncodeShotAction(actionSequence, a_graphEpoch, a_checkpointSequence, a_shot));
     }
 
     bool PublishChatMessage(Multiplayer::ChatChannel a_channel, PeerSlot a_recipient, std::string_view a_text,

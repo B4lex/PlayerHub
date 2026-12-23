@@ -585,7 +585,8 @@ namespace SpellIsolation
         // hazard an impact places, such as a wall spell's flames.
         bool SuppressesImpactEffects(RE::Projectile* a_projectile, RE::TESObjectREFR* a_target)
         {
-            if (!IsRemoteProjectile(a_projectile)
+            // An arrow's are only for show, and it hits nothing (ArrowPresentation).
+            if (!IsRemoteProjectile(a_projectile) || a_projectile->Is(RE::FormType::ProjectileArrow)
                 || (MayAffectWorld(*a_projectile)
                     && GameplayPolicy::MayReach(GameplayPolicy::Classify(*a_projectile),
                         GetRemoteSourceActor(a_projectile).get(), a_target)))

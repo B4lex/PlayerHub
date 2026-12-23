@@ -156,6 +156,8 @@ namespace ActorRegistry
     [[nodiscard]] std::uint32_t ConsumeCombatSanitizationRequests(const RE::Actor& a_actor);
     [[nodiscard]] std::uint32_t ConsumeBashExits(const RE::Actor& a_actor);
     [[nodiscard]] std::uint32_t ConsumeArrowReleases(const RE::Actor& a_actor);
+    // The same annotation, counted apart for ArrowPresentation.
+    [[nodiscard]] std::uint32_t ConsumeShotReleases(const RE::Actor& a_actor);
     // DragonEffects' event bits. Recorded on any thread.
     void RecordDragonEffect(const RE::TESObjectREFR* a_holder, std::uint32_t a_eventBit);
     [[nodiscard]] std::uint32_t ConsumeDragonEffects(const RemoteActor& a_remote);

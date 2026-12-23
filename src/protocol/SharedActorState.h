@@ -5,6 +5,7 @@
 #include "protocol/FlyState.h"
 #include "protocol/FormReference.h"
 #include "protocol/Session.h"
+#include "protocol/Shot.h"
 
 #include <cmath>
 #include <cstddef>
@@ -44,6 +45,8 @@ namespace Multiplayer
     // Per actor and SharedActorActions message; the nanopb max_count and max_size of
     // SharedActorGraphEvents.events.
     inline constexpr std::size_t kMaximumSharedActorGraphEvents = 16;
+    // Per actor and SharedActorActions message; the nanopb max_count of SharedActorGraphEvents.shots.
+    inline constexpr std::size_t kMaximumSharedActorShots = 4;
     inline constexpr std::size_t kMaximumSharedActorGraphEventBytes = 96;
     // Health travels in per mille of the maximum.
     inline constexpr std::uint16_t kMaximumSharedActorHealth = 1000;
@@ -207,14 +210,16 @@ namespace Multiplayer
         std::vector<SharedActorState> actors;
     };
 
-    // The graph input events one actor's graph accepted, in order.
+    // The graph input events one actor's graph accepted, in order, and the shots it fired, in order; at
+    // least one of either.
     struct SharedActorGraphEvents
     {
         SharedActorID id{ 0 };
         std::vector<std::string> events;
+        std::vector<Shot> shots;
     };
 
-    // Graph events accepted up to sampleTime.
+    // Graph events accepted, and shots fired, up to sampleTime.
     struct SharedActorActions
     {
         RosterEpoch epoch{ 0 };

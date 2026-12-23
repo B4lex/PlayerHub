@@ -6,10 +6,12 @@
 #include "protocol/MovementState.h"
 #include "protocol/PeerSlot.h"
 #include "protocol/Shapeshift.h"
+#include "protocol/Shot.h"
 #include "protocol/FacePose.h"
 #include "protocol/SkeletonPose.h"
 
 #include <cstdint>
+#include <optional>
 
 namespace Network
 {
@@ -120,10 +122,11 @@ namespace Network
     struct AnimationAction
     {
         Multiplayer::PeerSlot playerID{ 0 };
-        // A beast action, an idle event, or a power replaces the attack.
+        // A beast action, an idle event, a power, or a shot replaces the attack.
         Multiplayer::BeastAction beast{ Multiplayer::BeastAction::kNone };
         Multiplayer::IdleEvent idle;
         Multiplayer::FormReference power;
+        std::optional<Multiplayer::Shot> shot;
         Attack attack{};
         std::uint64_t actionSequence{ 0 };
         std::uint64_t graphEpoch{ 0 };

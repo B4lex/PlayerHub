@@ -1024,6 +1024,11 @@ An event the graph refuses holds the events behind it while it is retried:
 - any other event, such as an attack while the draw that precedes it still
   plays, is retried for 0.25 s.
 
+Shots that came with the events are not replayed: `SharedActorCopy::SyncShots`
+hands them to `ArrowPresentation` after the replay
+([Shots](combat-presentation.md#shots)), under the same 1 s age limit. A
+stand-in that is concealed or not ready launches none.
+
 Refused and late-taken events are logged (`Shared actor stand-in graph refused an
 event`, `Shared actor stand-in graph took a retried event`) with the time waited and
 the event's age; debug builds add the stand-in's active clips. The mirror's
@@ -1436,8 +1441,8 @@ land as hits; replay drops paired events ([Replay](#replay)).
 - A stand-in made from another base of its enemy's race, or a storm atronach,
   has that base's name and look, not its enemy's
   ([Missing base](#missing-base)); a storm atronach strikes in melee for its
-  enemy's bow shots too, and shows no blocks or shouts, so an enemy's shout
-  through it does not harm the member.
+  enemy's bow shots too, without an arrow, and shows no blocks or shouts, so an
+  enemy's shout through it does not harm the member.
 - An effect on an enemy, such as a burn, shows only to whoever dealt it, and a
   member's spell on it not even to the leader.
 - Only the leader's Dragonrend grounds a shared dragon. A member's native magic

@@ -134,17 +134,18 @@ if inWorld:
     GraphEventSurvey::LogLocalGraphEvents  # debug builds only
     EquipmentSync::SyncEquipment           # flushed when an attack, presentation, or shout started
     CombatSync::QueueLocalAttacks
+    CombatSync::QueueLocalShots            # the player's arrows and bolts, in a party
     VoiceSync::QueueLocalPowers            # powers the spell cast event sink captured
     ShapeshiftSync::QueueLocalActions      # beast actions the graph input hook captured
     IdleSync::QueueLocalIdles              # idle events it captured; the held idle
     CheckpointPublisher::PublishLocalCheckpoint
-        disconnected: discard queued attacks, beast actions, idle events, and powers;
+        disconnected: discard queued attacks, shots, beast actions, idle events, and powers;
                       reset hand and voice presentation to this pass's
         published: CombatSync::PublishLocalAttacks, ShapeshiftSync::PublishLocalActions,
                    IdleSync::PublishLocalIdles, then VoiceSync::PublishLocalPowers
     AppearanceSync::SyncAppearance
     EffectSync::SyncLocalEffects           # the presented active effects, polled
-else: discard captured attacks, beast actions, and idle events
+else: discard captured attacks, shots, beast actions, and idle events
 TradeSync::Sync                           # trade events, overlay commands, cancels, offers, a commit
 unsynced = UnsyncedCells::UpdateLocal     # the player's cell, or null
 if no local cell: EnemyMirror::Sync and CompanionMirror::Sync(out of the world), return
@@ -183,7 +184,7 @@ otherwise:
     unless furniture owns the actor:
         a beast: ShapeshiftSync::SyncBeast # beast actions, levitation, casts, Mist Form and bats
         otherwise: IdleSync::SyncIdle      # release, then queued or held idles
-                   CombatSync::SyncCombat, SyncHandPresentation
+                   CombatSync::SyncCombat, SyncHandPresentation, SyncShots
                    VoiceSync::SyncVoice    # the shout, then one queued power
     furniture or a beast: VoiceSync::ClearRemote
     AnimationSync::GetPresentableState     # none while furniture owns the actor

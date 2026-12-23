@@ -1437,7 +1437,8 @@ around it.
 19. A source knocked down by Unrelenting Force or a giant shows the fall,
     ragdoll, and get-up on peers.
 20. Solid or passable, a remote actor's swing, bash, and bow shot do nothing
-    locally (the bow launches no arrow), and the local player's attacks on it
+    locally (an arrow it launches is for show,
+    [Shots](combat-presentation.md#shots)), and the local player's attacks on it
     show no damage, sound, blood, stagger, or reaction, unless friendly fire
     lets a party hit land ([Damage](damage.md)). The player's arrow stops on a
     solid remote actor.
@@ -1478,9 +1479,9 @@ around it.
   source's clip, not a viewer's replacer. A window shows the source's variant
   of a modded animation without its props, sounds, or contrails.
 - Weapon hits between the local player and a remote actor show nothing, not
-  even impact sound or blood. A remote bow or crossbow draws and releases but
-  launches no arrow or bolt, so a member's arrows and bolts reach objects only
-  through its [destruction stages](#destruction-stages).
+  even impact sound or blood. The arrows and bolts a member's stand-in
+  launches damage nothing ([Shots](combat-presentation.md#shots)), so its shots
+  reach objects only through its [destruction stages](#destruction-stages).
 - Each world decides a member's object hit on its own (with Precision, the
   source's by the weapon's collision and the others by the stand-in's vanilla
   reach cast), so a stand-in's replay can damage an object more or less than

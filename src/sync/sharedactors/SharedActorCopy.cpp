@@ -10,6 +10,7 @@
 #include "actor/ActorSpawner.h"
 #include "actor/AnimationEvents.h"
 #include "actor/AnimationFirewall.h"
+#include "actor/ArrowPresentation.h"
 #include "actor/CombatIsolation.h"
 #include "actor/DragonCorpse.h"
 #include "actor/DragonEffects.h"
@@ -280,6 +281,26 @@ namespace SharedActorCopy
             const auto before = a_state.events.size();
             std::erase_if(a_state.events, stale);
             CountsOf(a_state).stale += static_cast<std::uint32_t>(before - a_state.events.size());
+        }
+
+        // After Replay, whose release the shots go with.
+        void SyncShots(
+            State& a_state, RemoteActor& a_remote, std::optional<std::uint32_t> a_ownerTime, float a_delta)
+        {
+            const auto shots = std::exchange(a_state.shots, {});
+            if (IsConcealed(a_state))
+            {
+                ArrowPresentation::Clear(a_remote);
+                return;
+            }
+            for (const auto& [shot, ownerTime] : shots)
+            {
+                if (!a_ownerTime || SecondsBetween(ownerTime, *a_ownerTime) <= kMaximumEventAgeSeconds)
+                {
+                    ArrowPresentation::QueueShot(a_remote, shot);
+                }
+            }
+            ArrowPresentation::Update(a_remote, a_delta);
         }
 
         // Its exit included, while the info's furniture is already empty.
@@ -620,6 +641,7 @@ namespace SharedActorCopy
             DragonCorpse::Stop(a_state.burn);
             a_state.events.clear();
             a_state.headRefusedSeconds = 0.0F;
+            a_state.shots.clear();
         }
 
         void Lose(State& a_state, const Multiplayer::SharedActorInfo& a_info)
@@ -1008,6 +1030,18 @@ namespace SharedActorCopy
         }
     }
 
+    void AcceptShots(State& a_state, const std::vector<Multiplayer::Shot>& a_shots, std::uint32_t a_ownerTime)
+    {
+        if (!a_state.actor || !a_state.actor->ready || a_state.actor->dead)
+        {
+            return;
+        }
+        for (const auto& shot : a_shots)
+        {
+            a_state.shots.push_back({ .shot = shot, .ownerTime = a_ownerTime });
+        }
+    }
+
     void AcceptSentHit(State& a_state)
     {
         a_state.meterHitSeconds = ActorHealth::kMeterHitSeconds;
@@ -1169,6 +1203,10 @@ namespace SharedActorCopy
             {
                 Replay(a_state, *actor, a_ownerTime, a_delta);
             }
+        }
+        if (remote.ready)
+        {
+            SyncShots(a_state, remote, a_ownerTime, a_delta);
         }
         if (remote.ready && !a_state.scriptsDetached)
         {

@@ -26,9 +26,17 @@ namespace CombatSync
         float retryElapsed{ 0.0F };
     };
 
+    struct PendingShot
+    {
+        Network::AnimationAction action;
+        float age{ 0.0F };
+    };
+
     struct RemoteState
     {
         std::deque<PendingAnimationAction> pendingAnimationActions;
+        // A party member's shots, apart from its attacks: a shot waits only for its checkpoint.
+        std::deque<PendingShot> pendingShots;
         float attackSpeedScale{ 1.0F };
         float attackCatchUpPeakScale{ 1.0F };
     };
@@ -48,6 +56,7 @@ namespace CombatSync
     [[nodiscard]] bool CaptureLocalHandPresentation(const LocalFrame& a_local);
     [[nodiscard]] Multiplayer::HandPresentation SampleLocalHandPresentation();
     void QueueLocalAttacks(std::optional<Network::Attack> a_capturedAttack, bool a_graphEpochChanged);
+    void QueueLocalShots(bool a_graphEpochChanged, float a_delta);
     void DiscardLocalCombat();
     void PublishLocalAttacks(const Network::PlayerTransform& a_checkpoint);
 
@@ -61,4 +70,5 @@ namespace CombatSync
     [[nodiscard]] bool HasQueuedActions(const RemoteState& a_state);
     void SyncCombat(const RemoteFrame& a_remote, RemoteState& a_state, RemoteActor& a_actor, bool a_handsSettled);
     void SyncHandPresentation(const RemoteFrame& a_remote, RemoteActor& a_actor, bool a_handsSettled, float a_delta);
+    void SyncShots(const RemoteFrame& a_remote, RemoteState& a_state, RemoteActor& a_actor, float a_delta);
 }

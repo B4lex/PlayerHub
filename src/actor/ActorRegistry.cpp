@@ -45,6 +45,7 @@ namespace ActorRegistry
             std::atomic<std::uint32_t> pendingWeaponTransitionEnds{ 0 };
             std::atomic<std::uint32_t> pendingBashExits{ 0 };
             std::atomic<std::uint32_t> pendingArrowReleases{ 0 };
+            std::atomic<std::uint32_t> pendingShotReleases{ 0 };
             std::atomic<std::uint32_t> pendingDragonEffects{ 0 };
             std::atomic<std::uint32_t> pendingFurnitureExitClipEnds{ 0 };
             std::uint32_t hitObservationCount{ 0 };
@@ -854,6 +855,7 @@ namespace ActorRegistry
         if (ASCIICase::Equals(a_eventName, "arrowRelease"))
         {
             ++registration->pendingArrowReleases;
+            ++registration->pendingShotReleases;
         }
         return observation;
     }
@@ -1064,6 +1066,13 @@ namespace ActorRegistry
         const auto lock = LockUnlessMainThread();
         auto* registration = Find(a_actor);
         return registration ? registration->pendingArrowReleases.exchange(0) : 0;
+    }
+
+    std::uint32_t ConsumeShotReleases(const RE::Actor& a_actor)
+    {
+        const auto lock = LockUnlessMainThread();
+        auto* registration = Find(a_actor);
+        return registration ? registration->pendingShotReleases.exchange(0) : 0;
     }
 
     void RecordDragonEffect(const RE::TESObjectREFR* a_holder, std::uint32_t a_eventBit)

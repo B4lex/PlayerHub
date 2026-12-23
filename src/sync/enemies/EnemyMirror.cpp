@@ -951,6 +951,7 @@ namespace EnemyMirror
                 {
                     SharedActorCopy::AcceptEvents(
                         enemy->second.copy, std::move(graphEvents.events), a_actions.sampleTime);
+                    SharedActorCopy::AcceptShots(enemy->second.copy, graphEvents.shots, a_actions.sampleTime);
                 }
             }
         }
