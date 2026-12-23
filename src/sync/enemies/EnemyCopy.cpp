@@ -22,6 +22,7 @@
 #include "runtime/FrameTime.h"
 #include "runtime/Profiling.h"
 #include "sync/ActorLifecycle.h"
+#include "sync/enemies/EnemyBase.h"
 #include "sync/enemies/EnemyLook.h"
 #include "text/ASCIICase.h"
 
@@ -62,10 +63,6 @@ namespace EnemyCopy
         // A stand-in stops only after this long below kStandingSpeed: a late sample, whose motion
         // ends before it arrives, does not stop it.
         constexpr float kStopHoldSeconds = 0.2F;
-        // EncWisp, the floating light of Skyrim.esm, for a base this game does not have.
-        const Multiplayer::FormReference kWispBase{ "Skyrim.esm", 0x0002C3C7 };
-        // EncDragon01FireNoScript of Skyrim.esm, for a flying enemy's base this game does not have.
-        const Multiplayer::FormReference kDragonBase{ "Skyrim.esm", 0x000F8115 };
         // A graph may refuse an event while it finishes a transition the stand-in entered later
         // than its source, such as a draw before an attack.
         constexpr float kRefusedEventRetrySeconds = 0.25F;
@@ -418,18 +415,12 @@ namespace EnemyCopy
         // a_copyBase: the member's own copy's, when the stand-in is made from it.
         RE::TESNPC* ResolveBase(State& a_state, const Multiplayer::EnemyInfo& a_info, RE::TESNPC* a_copyBase)
         {
-            auto* base = a_copyBase ? a_copyBase : FormLookup::ResolveForm<RE::TESNPC>(a_info.base);
-            const bool missing = !base || base->IsPlayer();
-            // Any dragon's graph is its enemy's, so it flies and takes its events.
-            a_state.wisp = missing && !a_info.flies;
-            if (missing)
-            {
-                base = FormLookup::ResolveForm<RE::TESNPC>(a_state.wisp ? kWispBase : kDragonBase);
-            }
-            const auto* race = base ? base->GetRace() : nullptr;
-            a_state.flies = !a_state.wisp && ActorFlight::IsFlyingRace(race);
-            a_state.humanoid = !a_state.wisp && race && race->data.flags.any(RE::RACE_DATA::Flag::kPlayable);
-            return base;
+            const auto choice = EnemyBase::Choose(a_info, a_copyBase);
+            const auto* race = choice.base ? choice.base->GetRace() : nullptr;
+            a_state.substitute = choice.substitute;
+            a_state.flies = ActorFlight::IsFlyingRace(race);
+            a_state.humanoid = race && race->data.flags.any(RE::RACE_DATA::Flag::kPlayable);
+            return choice.base;
         }
 
         // A creature that carries a weapon or armor (draugr, falmer, skeletons) rolls its own from
@@ -437,8 +428,9 @@ namespace EnemyCopy
         // started wearing them.
         bool UpdateWearsEquipment(State& a_state, const Multiplayer::PlayerEquipment& a_equipment)
         {
-            // A dragon's armor is its script's blood and skin effects.
-            if (a_state.wearsEquipment || a_state.wisp || a_state.flies)
+            // A dragon's armor is its script's blood and skin effects, and a substitute's its race's
+            // storm, whose graph holds no weapon either.
+            if (a_state.wearsEquipment || a_state.substitute || a_state.flies)
             {
                 return false;
             }
@@ -484,8 +476,8 @@ namespace EnemyCopy
             if (!a_state.actor)
             {
                 a_state.retryRemaining = kSpawnRetrySeconds;
-                logs::debug("Enemy stand-in not spawned: enemy={:08X} base={}|{:06X} wisp={}", a_info.id,
-                    a_info.base.plugin, a_info.base.localFormID, a_state.wisp);
+                logs::debug("Enemy stand-in not spawned: enemy={:08X} base={}|{:06X} substitute={}", a_info.id,
+                    a_info.base.plugin, a_info.base.localFormID, a_state.substitute);
                 return;
             }
             ActorRegistry::SetEnemy(*a_state.actor, !a_state.humanoid);
@@ -497,14 +489,14 @@ namespace EnemyCopy
             // A perch is flown to by its flight events, never entered as furniture.
             a_state.perchPending = a_state.flies && a_state.furniture != 0;
             a_state.awaitingSeat = !a_state.flies && IsEnemyInFurniture(a_state);
-            if (a_state.furniture != 0 && !a_state.flies)
+            if (a_state.furniture != 0 && !a_state.flies && !a_state.substitute)
             {
                 // Seated or lying as its enemy already is, without an entry idle.
                 ActorFurniture::ResumeFurniture(*a_state.actor, a_state.furniture);
             }
             RemoteCollision::SetSolid(*a_state.actor, !IsConcealed(a_state) && !a_state.passable);
             a_state.wearsEquipment = false;
-            a_state.spellsPending = !a_state.wisp;
+            a_state.spellsPending = true;
             a_state.spellAttempts = 0;
             a_state.spellRetryElapsed = kSpellRetrySeconds;
             a_state.scaled = false;
@@ -519,11 +511,11 @@ namespace EnemyCopy
                 StartWearingEquipment(a_state, std::move(equipment));
             }
             logs::debug(
-                "Spawned enemy stand-in: enemy={:08X} base={}|{:06X} resolved={:08X} wisp={} flies={} humanoid={} "
-                "wearsEquipment={} copyLook={} furniture={:08X} actor={:08X}",
-                a_info.id, a_info.base.plugin, a_info.base.localFormID, base->GetFormID(), a_state.wisp,
-                a_state.flies, a_state.humanoid, a_state.wearsEquipment, a_state.look.has_value(), a_state.furniture,
-                a_state.actor->handle.native_handle());
+                "Spawned enemy stand-in: enemy={:08X} base={}|{:06X} race={}|{:06X} resolved={:08X} substitute={} "
+                "flies={} humanoid={} wearsEquipment={} copyLook={} furniture={:08X} actor={:08X}",
+                a_info.id, a_info.base.plugin, a_info.base.localFormID, a_info.race.plugin, a_info.race.localFormID,
+                base->GetFormID(), a_state.substitute, a_state.flies, a_state.humanoid, a_state.wearsEquipment,
+                a_state.look.has_value(), a_state.furniture, a_state.actor->handle.native_handle());
         }
 
         // The local player's hit never lowers the stand-in's own health, so the engine's health
@@ -602,7 +594,7 @@ namespace EnemyCopy
             {
                 movement = MovementState::kSneakingIdle;
             }
-            const bool weaponDrawn = !a_state.wisp && (a_shown.flags & Multiplayer::EnemyFlags::kWeaponDrawn) != 0
+            const bool weaponDrawn = (a_shown.flags & Multiplayer::EnemyFlags::kWeaponDrawn) != 0
                 && (!a_state.wearsEquipment || EquipmentSync::IsReadyForWeaponDraw(a_state.equipment));
             return Multiplayer::AnimationState{
                 .movementState = movement, .jumping = false, .weaponDrawn = weaponDrawn
@@ -892,7 +884,7 @@ namespace EnemyCopy
             logs::debug("Enemy stand-in started wearing its enemy's equipment: enemy={:08X}", a_info.id);
             StartWearingEquipment(a_state, std::move(equipment));
         }
-        else if (!a_state.wisp)
+        else
         {
             a_state.spellsPending = true;
             a_state.spellAttempts = 0;
@@ -936,12 +928,15 @@ namespace EnemyCopy
 
     void AcceptEvents(State& a_state, std::vector<std::string>&& a_events, std::uint32_t a_leaderTime)
     {
-        // Events reach only a stand-in that can play them; a later sample sets the rest. A wisp's
-        // graph is not its source's.
-        const bool playable = a_state.actor && a_state.actor->ready && !a_state.actor->dead && !a_state.wisp;
+        // Events reach only a stand-in that can play them; a later sample sets the rest.
+        const bool playable = a_state.actor && a_state.actor->ready && !a_state.actor->dead;
         for (auto& event : a_events)
         {
-            if (!playable || !IsReplayed(event))
+            if (playable && a_state.substitute)
+            {
+                event = EnemyBase::GetSubstituteEvent(event);
+            }
+            if (!playable || event.empty() || !IsReplayed(event))
             {
                 ++s_counts.skipped;
                 continue;
@@ -1047,8 +1042,8 @@ namespace EnemyCopy
         bool furniturePlaying = false;
         if (const auto actor = remote.handle.get(); actor && remote.ready)
         {
-            // A wisp's graph has no furniture: it waits concealed until its enemy is out.
-            if (!a_state.wisp && !a_state.flies)
+            // A substitute's graph has no furniture: it waits concealed until its enemy is out.
+            if (!a_state.substitute && !a_state.flies)
             {
                 furniturePlaying = SyncFurniture(a_state, remote, *actor, a_info, a_delta);
             }
@@ -1070,7 +1065,7 @@ namespace EnemyCopy
             Lose(a_state, a_info);
             return;
         }
-        if (remote.ready && !a_state.wisp)
+        if (remote.ready)
         {
             if (a_state.spellsPending)
             {
@@ -1080,7 +1075,11 @@ namespace EnemyCopy
                 }
             }
             SyncCasts(a_state, remote, shown, target.weaponDrawn, a_delta);
-            SyncShout(a_state, remote, shown, a_delta);
+            if (!a_state.substitute)
+            {
+                // A substitute's graph has no voice events, so a shout would hold its voice unfired.
+                SyncShout(a_state, remote, shown, a_delta);
+            }
             EffectSync::SyncEnemyEffects(a_state.effects, a_info.id, remote, a_delta);
         }
         if (remote.ready && a_state.perchPending)

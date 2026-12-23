@@ -866,8 +866,8 @@ both; its skeleton bodies are still passed through for the player.
 ## Shared enemy stand-ins
 
 `EnemyCopy` spawns a party leader's shared enemy through `ActorSpawner` from
-its resolved base, or for a base the game lacks `EncWisp`, a vanilla dragon for
-a flying enemy, and runs it through
+its resolved base, or for a base the game lacks one of the same race or a
+substitute ([Missing base](shared-enemies.md#missing-base)), and runs it through
 `ActorRuntime::Update` like a remote player's actor: readiness, the firewall,
 survival, collision placement, and `ActorMovement`. It differs in that:
 

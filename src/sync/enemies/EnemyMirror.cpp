@@ -1,5 +1,6 @@
 #include "sync/enemies/EnemyMirror.h"
 #include "actor/ActorDeath.h"
+#include "actor/ActorFlight.h"
 #include "actor/ActorFurniture.h"
 #include "actor/ActorRegistry.h"
 #include "actor/DragonCorpse.h"
@@ -24,6 +25,7 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <iterator>
 #include <memory>
 #include <optional>
 #include <string_view>
@@ -111,6 +113,18 @@ namespace EnemyMirror
         };
         std::vector<KillWait> s_killWaits;
 
+        // A held copy woken to leave its furniture for the place of its stand-in, which has left the
+        // roster and shows until the copy is there.
+        struct Takeover
+        {
+            RE::ActorHandle copy;
+            std::unordered_map<EnemyID, Enemy>::node_type enemy;
+            float elapsed{ 0.0F };
+            bool placed{ false };
+            std::uint32_t placedPasses{ 0 };
+        };
+        std::vector<Takeover> s_takeovers;
+
         // The wait's enemy in the current roster, or the end.
         std::unordered_map<EnemyID, Enemy>::iterator FindEnemy(const KillWait& a_wait)
         {
@@ -159,18 +173,23 @@ namespace EnemyMirror
             kForget,
         };
 
-        void RemoveCopies(CopyRemoval a_removal = CopyRemoval::kRemove)
+        void RemoveStandIn(EnemyCopy::State& a_copy, CopyRemoval a_removal)
+        {
+            if (a_removal == CopyRemoval::kForget)
+            {
+                EnemyCopy::Forget(a_copy);
+            }
+            else
+            {
+                EnemyCopy::Remove(a_copy);
+            }
+        }
+
+        void RemoveCopies(CopyRemoval a_removal)
         {
             for (auto& [id, enemy] : s_enemies)
             {
-                if (a_removal == CopyRemoval::kForget)
-                {
-                    EnemyCopy::Forget(enemy.copy);
-                }
-                else
-                {
-                    EnemyCopy::Remove(enemy.copy);
-                }
+                RemoveStandIn(enemy.copy, a_removal);
                 enemy.shownCopy = {};
                 SetHeldCopy(enemy, {});
             }
@@ -274,10 +293,10 @@ namespace EnemyMirror
             return KillResult::kStarted;
         }
 
-        // A shown, living stand-in other than a wisp, whose bodies a copy's ragdoll may take.
+        // A shown, living stand-in other than a substitute, whose bodies a copy's ragdoll may take.
         RE::NiPointer<RE::Actor> GetRagdollSource(const EnemyCopy::State& a_copy)
         {
-            if (!a_copy.actor || !a_copy.actor->ready || EnemyCopy::IsConcealed(a_copy) || a_copy.wisp)
+            if (!a_copy.actor || !a_copy.actor->ready || EnemyCopy::IsConcealed(a_copy) || a_copy.substitute)
             {
                 return nullptr;
             }
@@ -497,6 +516,141 @@ namespace EnemyMirror
             return std::ranges::contains(s_killWaits, a_handle, &KillWait::copy);
         }
 
+        // Why a held copy stays where it is as its stand-in goes, or null when it takes the
+        // stand-in's place.
+        const char* GetStayReason(RE::Actor& a_actor, const Enemy& a_enemy, const LocalPlacement::Place& a_place)
+        {
+            if (!LocalPlacement::IsReachable(a_actor, a_place)
+                || (a_place.placeOf && !LocalPlacement::IsInAttachedCell(*a_place.placeOf)))
+            {
+                return "unreachable";
+            }
+            if (ActorFlight::IsFlyingRace(a_actor))
+            {
+                // Its frozen graph keeps its fly state: on the ground, it would fall from the air, and
+                // on a perch, hold the perch's pose elsewhere.
+                const auto own = ActorFlight::ReadFlyState(a_actor);
+                const auto shown = Multiplayer::EnemyFlags::GetFlyState(a_enemy.copy.to.flags);
+                if (own == Multiplayer::FlyState::kPerching || shown == Multiplayer::FlyState::kPerching
+                    || Multiplayer::IsAirborne(own) != Multiplayer::IsAirborne(shown))
+                {
+                    return "flight";
+                }
+            }
+            const auto furniture = a_actor.GetOccupiedFurniture().get();
+            return furniture && furniture->GetFormID() == a_enemy.copy.furniture ? "same furniture" : nullptr;
+        }
+
+        // Before an enemy's stand-in goes: under [Gameplay] QuestingMode its held copy moves there,
+        // still hidden, so once released it goes on from where the member last saw the enemy. Returns
+        // one that must first leave its furniture, over the next passes.
+        RE::Actor* TakeStandInPlace(EnemyID a_id, const Enemy& a_enemy)
+        {
+            if (a_enemy.info.reference.IsEmpty() || HeldActors::Count() == 0 || !GameplayPolicy::IsQuestingMode())
+            {
+                return nullptr;
+            }
+            auto* actor = FormLookup::ResolveForm<RE::Actor>(a_enemy.info.reference);
+            if (!actor || !HeldActors::IsHeldHandle(actor->GetHandle()) || actor->IsDisabled() || actor->IsDead()
+                || !actor->Is3DLoaded() || !LocalPlacement::IsInAttachedCell(*actor))
+            {
+                return nullptr;
+            }
+            RE::NiPointer<RE::Actor> standIn;
+            const auto place = FindEnemyPlace(a_enemy.copy, standIn);
+            const auto* stayReason = GetStayReason(*actor, a_enemy, place);
+            const bool inFurniture = ActorFurniture::OccupiesLocalFurniture(*actor);
+            const bool moved = !stayReason && !inFurniture && HeldActors::Move(*actor, place);
+            logs::debug("Local copy at its enemy stand-in's end: enemy={:08X} actor={:08X} standIn={} moved={} "
+                        "inFurniture={} stays={}",
+                a_id, actor->GetFormID(), standIn != nullptr, moved, inFurniture, stayReason ? stayReason : "");
+            // One woken for its kill leaves its furniture for that.
+            return inFurniture && !stayReason && !IsWokenCopy(actor->GetHandle()) ? actor : nullptr;
+        }
+
+        // The enemy leaves the roster, and its stand-in goes unless its copy takes its place later.
+        void RetireEnemy(std::unordered_map<EnemyID, Enemy>::iterator a_enemy)
+        {
+            auto& [id, enemy] = *a_enemy;
+            KeepPendingKill(enemy);
+            auto* seated = TakeStandInPlace(id, enemy);
+            if (!seated)
+            {
+                EnemyCopy::Remove(enemy.copy);
+                s_enemies.erase(a_enemy);
+                return;
+            }
+            HeldActors::SetAwake(*seated, true, "enemy stand-in going");
+            s_takeovers.push_back(Takeover{ .copy = seated->GetHandle(), .enemy = s_enemies.extract(a_enemy) });
+        }
+
+        bool FinishTakeover(Takeover& a_takeover, bool a_member, float a_delta)
+        {
+            a_takeover.elapsed += FrameTime::Clamp(a_delta);
+            auto& enemy = a_takeover.enemy.mapped();
+            const auto actor = a_takeover.copy.get();
+            // One whose cell detached is released already; one woken for its kill belongs to that.
+            const bool owned = actor && HeldActors::IsHeldHandle(a_takeover.copy) && !IsWokenCopy(a_takeover.copy);
+            if (owned && !actor->IsDead())
+            {
+                if (!a_takeover.placed)
+                {
+                    const bool active = ActorDeath::IsGraphActive(*actor);
+                    if (!active && a_takeover.elapsed < kGraphWaitSeconds)
+                    {
+                        return false;
+                    }
+                    const auto placement = PlaceWokenCopy(*actor, &enemy);
+                    a_takeover.placed = true;
+                    logs::debug("Local copy left its furniture for its enemy stand-in's place: enemy={:08X} "
+                                "actor={:08X} standIn={} graphActive={} waited={:.2f} left={} moved={}",
+                        a_takeover.enemy.key(), actor->GetFormID(), placement.standIn, active, a_takeover.elapsed,
+                        placement.left, placement.moved);
+                    return false;
+                }
+                if (++a_takeover.placedPasses < kPlacementPasses)
+                {
+                    return false;
+                }
+            }
+            if (owned && a_member)
+            {
+                HeldActors::SetAwake(*actor, false, "took its enemy stand-in's place");
+            }
+            else if (owned)
+            {
+                HeldActors::Release(*actor, "took its enemy stand-in's place");
+            }
+            EnemyCopy::Remove(enemy.copy);
+            return true;
+        }
+
+        void FinishTakeovers(bool a_member, float a_delta)
+        {
+            std::erase_if(s_takeovers, [a_member, a_delta](Takeover& a_takeover) {
+                return FinishTakeover(a_takeover, a_member, a_delta);
+            });
+        }
+
+        // Every held actor but the copies still leaving their furniture.
+        void ReleaseHeldCopies(std::string_view a_reason)
+        {
+            static std::vector<RE::ActorHandle> kept;
+            kept.clear();
+            std::ranges::transform(s_takeovers, std::back_inserter(kept), &Takeover::copy);
+            HeldActors::ReleaseAll(a_reason, kept);
+        }
+
+        // The copies stay in their furniture.
+        void DropTakeovers(CopyRemoval a_removal)
+        {
+            for (auto& takeover : s_takeovers)
+            {
+                RemoveStandIn(takeover.enemy.mapped().copy, a_removal);
+            }
+            s_takeovers.clear();
+        }
+
         // The copy is held and the stand-in shown in the same pass.
         void CompleteHandoff(EnemyID a_id, Enemy& a_enemy, const char* a_reason)
         {
@@ -688,12 +842,11 @@ namespace EnemyMirror
             }
             logs::debug("Enemy scope: leader={} epoch={} previousEpoch={} roster={} reason={}", a_scope.leader,
                 a_scope.epoch, s_scope.epoch, s_enemies.size(), a_reason);
-            RemoveCopies();
-            for (const auto& [id, enemy] : s_enemies)
+            while (!s_enemies.empty())
             {
-                KeepPendingKill(enemy);
+                RetireEnemy(s_enemies.begin());
             }
-            s_enemies.clear();
+            EnemyHUD::SetFighting({});
             s_scope = a_scope;
             s_paused = false;
             s_leaderTime.reset();
@@ -734,9 +887,7 @@ namespace EnemyMirror
             {
                 return;
             }
-            EnemyCopy::Remove(enemy->second.copy);
-            KeepPendingKill(enemy->second);
-            s_enemies.erase(enemy);
+            RetireEnemy(enemy);
             ++s_removed;
             logs::debug("Leader enemy removed: enemy={:08X}", a_remove.id);
         }
@@ -805,9 +956,31 @@ namespace EnemyMirror
         void ReleaseForLoad(std::string_view a_reason, CopyRemoval a_removal)
         {
             DropKillWaits();
+            DropTakeovers(a_removal);
+            if (a_removal == CopyRemoval::kRemove)
+            {
+                for (const auto& [id, enemy] : s_enemies)
+                {
+                    // No pass is left for one that must leave its furniture first: it stays.
+                    (void)TakeStandInPlace(id, enemy);
+                }
+            }
             HeldActors::ReleaseAll(a_reason);
             RemoveCopies(a_removal);
             s_holdScanElapsed = kHoldScanIntervalSeconds;
+        }
+
+        void SetStandInsExcludedFromSaves(bool a_excluded)
+        {
+            for (const auto& [id, enemy] : s_enemies)
+            {
+                EnemyCopy::SetExcludedFromSaves(enemy.copy, a_excluded);
+            }
+            for (const auto& takeover : s_takeovers)
+            {
+                EnemyCopy::SetExcludedFromSaves(takeover.enemy.mapped().copy, a_excluded);
+            }
+            s_excludedFromSaves = a_excluded;
         }
 
         class MenuEventSink final : public RE::BSTEventSink<RE::MenuOpenCloseEvent>
@@ -1051,9 +1224,11 @@ namespace EnemyMirror
         if (!member)
         {
             DropKillWaits();
-            HeldActors::ReleaseAll("not sharing a party's enemies");
+            // Before the release, so the copies show only in their stand-ins' places.
             SetScope({}, "not sharing a party's enemies");
             s_pendingKills.clear();
+            FinishTakeovers(false, a_delta);
+            ReleaseHeldCopies("not sharing a party's enemies");
             return;
         }
         if (!a_player || !a_inWorld)
@@ -1070,6 +1245,7 @@ namespace EnemyMirror
         }
         // Also once the scope ended, for copies whose enemies it removed.
         FinishKills(*a_player, a_delta);
+        FinishTakeovers(true, a_delta);
         if (s_scope.epoch == 0)
         {
             return;
@@ -1129,11 +1305,7 @@ namespace EnemyMirror
         {
             return;
         }
-        for (const auto& [id, enemy] : s_enemies)
-        {
-            EnemyCopy::SetExcludedFromSaves(enemy.copy, true);
-        }
-        s_excludedFromSaves = true;
+        SetStandInsExcludedFromSaves(true);
         HeldActors::PrepareForSave();
     }
 
@@ -1149,11 +1321,7 @@ namespace EnemyMirror
         {
             return;
         }
-        for (const auto& [id, enemy] : s_enemies)
-        {
-            EnemyCopy::SetExcludedFromSaves(enemy.copy, false);
-        }
-        s_excludedFromSaves = false;
+        SetStandInsExcludedFromSaves(false);
     }
 
     void AppendHitTargets(std::vector<HitCapture::Target>& a_targets, std::vector<RE::ActorHandle>& a_handles)

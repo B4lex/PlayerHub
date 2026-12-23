@@ -18,6 +18,9 @@ namespace LocalPlacement
 
     [[nodiscard]] bool IsInAttachedCell(const RE::Actor& a_actor);
 
-    // Game thread: false when a_place names nowhere the actor may go, or the actor is in furniture.
+    // Whether a_place names somewhere the actor may go.
+    [[nodiscard]] bool IsReachable(const RE::Actor& a_actor, const Place& a_place);
+
+    // Game thread: false when a_place is not reachable, or the actor is in furniture.
     bool Move(RE::Actor& a_actor, const Place& a_place);
 }

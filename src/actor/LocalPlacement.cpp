@@ -10,21 +10,32 @@ namespace LocalPlacement
         return cell && cell->IsAttached();
     }
 
+    bool IsReachable(const RE::Actor& a_actor, const Place& a_place)
+    {
+        if (a_place.placeOf)
+        {
+            return true;
+        }
+        const auto* cell = a_actor.GetParentCell();
+        if (!a_place.position || !cell)
+        {
+            return false;
+        }
+        if (cell->IsInteriorCell())
+        {
+            return true;
+        }
+        auto* tes = RE::TES::GetSingleton();
+        return tes && tes->GetCell(*a_place.position) == cell;
+    }
+
     bool Move(RE::Actor& a_actor, const Place& a_place)
     {
         if (!GameThread::Require("LocalPlacement::Move"))
         {
             return false;
         }
-        auto* cell = a_actor.GetParentCell();
-        bool positionInCell = false;
-        if (!a_place.placeOf && a_place.position && cell)
-        {
-            auto* tes = RE::TES::GetSingleton();
-            const auto* target = cell->IsInteriorCell() ? cell : tes ? tes->GetCell(*a_place.position) : nullptr;
-            positionInCell = target == cell;
-        }
-        if (!a_place.placeOf && !positionInCell)
+        if (!IsReachable(a_actor, a_place))
         {
             return false;
         }
@@ -34,6 +45,7 @@ namespace LocalPlacement
         {
             return false;
         }
+        const auto* cell = a_actor.GetParentCell();
         if (a_place.placeOf && a_place.placeOf->GetParentCell() == cell)
         {
             a_actor.SetPosition(a_place.placeOf->GetPosition(), true);

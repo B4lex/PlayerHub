@@ -257,30 +257,37 @@ namespace HeldActors
         s_held.erase(held);
     }
 
-    void ReleaseAll(std::string_view a_reason)
+    void ReleaseAll(std::string_view a_reason, std::span<const RE::ActorHandle> a_kept)
     {
         if (!GameThread::Require("HeldActors::ReleaseAll") || s_held.empty())
         {
             return;
         }
+        const auto before = s_held.size();
         std::size_t restored = 0;
-        for (const auto& held : s_held)
-        {
-            PrecisionIsolation::Release(held.handle);
-            const auto actor = held.handle.get();
-            if (!actor)
+        std::erase_if(s_held, [&](const Held& a_held) {
+            if (std::ranges::contains(a_kept, a_held.handle))
             {
-                logs::debug("Held local actor gone at release: actor={:08X}", held.formID);
-                continue;
+                return false;
             }
-            Unhold(*actor, held);
-            ++restored;
+            PrecisionIsolation::Release(a_held.handle);
+            if (const auto actor = a_held.handle.get())
+            {
+                Unhold(*actor, a_held);
+                ++restored;
+            }
+            else
+            {
+                logs::debug("Held local actor gone at release: actor={:08X}", a_held.formID);
+            }
+            Track(a_held.pointer, false);
+            return true;
+        });
+        if (const auto released = before - s_held.size(); released != 0)
+        {
+            logs::debug("Released held local actors: held={} restored={} kept={} reason={}", released, restored,
+                s_held.size(), a_reason);
         }
-        logs::debug("Released held local actors: held={} restored={} reason={}", s_held.size(), restored, a_reason);
-        s_held.clear();
-        const std::unique_lock lock{ s_mutex };
-        s_actors.clear();
-        s_count.store(0, std::memory_order_relaxed);
     }
 
     std::size_t Count()

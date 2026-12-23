@@ -6,6 +6,7 @@
 
 #include <cstddef>
 #include <optional>
+#include <span>
 #include <string_view>
 
 // The local game's own actors taken out of play while a party member sees its leader's enemies:
@@ -36,7 +37,8 @@ namespace HeldActors
     // health rises again; any other keeps 1 point. None when the actor is not held.
     std::optional<Health> SetHealthShare(RE::Actor& a_actor, float a_share);
     void Release(RE::Actor& a_actor, std::string_view a_reason);
-    void ReleaseAll(std::string_view a_reason);
+    // Every held actor but those in a_kept.
+    void ReleaseAll(std::string_view a_reason, std::span<const RE::ActorHandle> a_kept = {});
     [[nodiscard]] std::size_t Count();
 
     // The AI and activation flags are restored for the save writer and taken back once the save

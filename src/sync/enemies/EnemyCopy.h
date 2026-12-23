@@ -18,9 +18,8 @@
 #include <string>
 #include <vector>
 
-// One of the party leader's enemies shown in a member's world: a stand-in spawned from the
-// member's own copy's base, else the leader's resolved base, or a wisp when the member's game
-// lacks it, or a vanilla dragon for a flying one.
+// One of the party leader's enemies shown in a member's world: a stand-in spawned from the base
+// EnemyBase chooses.
 namespace EnemyCopy
 {
     struct Sample
@@ -60,7 +59,9 @@ namespace EnemyCopy
         EffectSync::RemoteState effects;
         // Of the resolved base: a playable race.
         bool humanoid{ false };
-        bool wisp{ false };
+        // A storm atronach in place of an enemy this game lacks the base and the race of; its graph
+        // is not its enemy's.
+        bool substitute{ false };
         // Of the resolved base: a flying race, a dragon.
         bool flies{ false };
         ActorFlight::Flight flight;

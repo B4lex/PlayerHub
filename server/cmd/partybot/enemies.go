@@ -37,7 +37,8 @@ const (
 	enemyWatchSeconds = 5.0
 	// Like a reference created at run time, so no member hides a reference of its own.
 	firstEnemyID = 0xFF0B0001
-	// A plugin no player has, so members show the enemy as a wisp.
+	// A plugin no player has, so members make the stand-in from another base of the enemy's race, or
+	// from a storm atronach when the race is missing too.
 	missingEnemyPlugin = "PartyBotEnemies.esp"
 )
 
@@ -46,8 +47,8 @@ type enemyAttack struct {
 	power bool
 }
 
-// enemyKind is a vanilla actor base whose attacks and staggers use event names its behavior graph
-// accepted in the step 0 capture.
+// enemyKind is an actor base whose attacks and staggers use event names its vanilla behavior graph
+// accepts, or names no vanilla graph has when its race is missing.
 type enemyKind struct {
 	name       string
 	base, race *pb.FormRef
@@ -66,6 +67,10 @@ func skyrimForm(id uint32) *pb.FormRef {
 	return &pb.FormRef{Plugin: "Skyrim.esm", FormId: id}
 }
 
+func missingForm(id uint32) *pb.FormRef {
+	return &pb.FormRef{Plugin: missingEnemyPlugin, FormId: id}
+}
+
 var enemyKinds = []*enemyKind{
 	{name: "bandit", base: skyrimForm(0x3DE8A), race: skyrimForm(0x13746), level: 9, equipment: banditEquipment,
 		walk: 90, run: 320, reach: 130, stagger: "staggerStart", weapon: skyrimForm(0x12EB7), weaponType: 1,
@@ -74,12 +79,20 @@ var enemyKinds = []*enemyKind{
 		walk: 110, run: 420, reach: 110, stagger: "staggerStart",
 		attacks: []enemyAttack{{"attackStart_Attack2", false}, {"attackStart_Attack2", false},
 			{"attackStart_ForwardPower", true}}},
-	{name: "wisp", base: &pb.FormRef{Plugin: missingEnemyPlugin, FormId: 0x800},
-		race: &pb.FormRef{Plugin: missingEnemyPlugin, FormId: 0x801}, level: 10, walk: 90, run: 300, reach: 140,
-		attacks: []enemyAttack{{"", false}}},
+	{name: "stranger", base: missingForm(0x800), race: missingForm(0x801), level: 10, walk: 90, run: 300,
+		reach: 140, stagger: "staggerStart",
+		attacks: []enemyAttack{{"attackStart_Unknown", false}, {"attackStart_Unknown", false},
+			{"attackPowerStart_Unknown", true}}},
 	{name: "dragon", base: skyrimForm(0x1CA03), race: skyrimForm(0x12E82), level: 10, reach: 700, flies: true,
 		attacks: []enemyAttack{{"attackStartBite", false}, {"attackStartBiteLeft", false},
 			{"attackStartWingRight", false}}},
+	{name: "modded troll", base: missingForm(0x802), race: skyrimForm(0x13205), level: 14, walk: 100, run: 380,
+		reach: 150, stagger: "staggerStart",
+		attacks: []enemyAttack{{"attackStartLeftA", false}, {"attackStartRightA", false},
+			{"attackStartForwardPower", true}}},
+	{name: "modded bandit", base: missingForm(0x803), race: skyrimForm(0x13746), level: 9, equipment: banditEquipment,
+		walk: 90, run: 320, reach: 130, stagger: "staggerStart", weapon: skyrimForm(0x12EB7), weaponType: 1,
+		attacks: []enemyAttack{{"attackStart", false}, {"attackStart", false}, {"attackPowerStartForward", true}}},
 }
 
 // banditEquipment is EncBandit01Melee1HTankNordM's look: iron armor, sword, and shield.

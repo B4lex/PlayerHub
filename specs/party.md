@@ -428,8 +428,11 @@ server's `max_players_per_address` need it raised.
   is printed with its sender, object, and health.
 - `enemies <n>` (0..64) makes a leading bot a scripted shared-enemy leader, to
   test the member side alone; its party must share enemies, as a new one does. By turns its enemies are `EncBandit01Melee1HTankNordM`
-  in iron gear, `EncWolf`, and a base and race from `PartyBotEnemies.esp`,
-  which no player has, so members show a wisp, and `EncDragon01Fire`. IDs are `0xFF…`, like references
+  in iron gear, `EncWolf`, a base and race from `PartyBotEnemies.esp`,
+  which no player has, `EncDragon01Fire`, and a `TrollRace` and an iron-geared
+  `NordRace` enemy whose bases are from that plugin, so members show the third
+  and the last two as for a [missing
+  base](shared-enemies.md#missing-base). IDs are `0xFF…`, like references
   created at run time, so no member hides a reference of its own. They patrol
   rings around the bot, run at the target while it is a party member (`target`
   another bot to fight it), and attack it. The dragon instead circles 2500 units
