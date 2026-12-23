@@ -269,6 +269,26 @@ namespace RemoteCollision
             return changed;
         }
 
+        // Havok checks the filter of a body pair only as their bounds start to overlap, so a bare
+        // write keeps a contact but brings none back. A copy's furniture exit (ID 39912) queues the
+        // character body's filter as it was, the hold's bit included, through this task (ID 36928),
+        // which also has Havok check every pair again (ID 37006): the body lost its contact with the
+        // ground, and the actor sank into it once released. The queue keeps its order, so this write
+        // runs after an exit's still in it.
+        void QueueFilterUpdate(const RE::hkpRigidBody& a_body)
+        {
+            auto* queue = RE::TaskQueueInterface::GetSingleton();
+            // Skyrim keeps a Havok body's own object as its user data.
+            auto* object = reinterpret_cast<RE::bhkWorldObject*>(a_body.userData);
+            if (!queue || !object)
+            {
+                return;
+            }
+            using QueueSetFilter = void(RE::TaskQueueInterface*, RE::bhkWorldObject*, std::uint32_t);
+            static REL::Relocation<QueueSetFilter> queueSetFilter{ RELOCATION_ID(35953, 36928) };
+            queueSetFilter(queue, object, a_body.collidable.broadPhaseHandle.collisionFilterInfo.filter);
+        }
+
         // Every physics step, the rigid-body controller's post-simulation callback
         // (ID 79185) sends its body's position, with the body's rotation applied
         // to its center offset, to the actor's move-finish sink, which places the
@@ -346,6 +366,10 @@ namespace RemoteCollision
                 filter.SetNoCollision(a_isolated);
                 logs::debug("Character body collision {}: actor={:08X} owner={}", a_isolated ? "disabled" : "restored",
                     a_actor.GetHandle().native_handle(), a_owner);
+            }
+            if (!a_isolated && !a_actor.IsDead())
+            {
+                QueueFilterUpdate(*body);
             }
         }
         const bool skeletonIsolated = a_isolated && !a_actor.IsDead();

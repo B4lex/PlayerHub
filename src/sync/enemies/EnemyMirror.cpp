@@ -1220,6 +1220,7 @@ namespace EnemyMirror
         {
             return;
         }
+        HeldActors::LogSettled(a_delta);
         const bool member = IsHoldingMember();
         if (!member)
         {

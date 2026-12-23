@@ -795,7 +795,8 @@ actor, so a seated or dying actor still stands on the world. Each pass
 reasserts it, since a rebuilt controller collides again. The filter core
 (ID 78553) rejects any pair where either side has the bit, unless the first
 side's layer is 0x2C. The bit is set without `updateCollisionFilterOnEntity`,
-so it applies to new contacts and queries. `Remote actor character body
+so it applies to new contacts and queries; a held local actor's release does
+update them ([Shared enemies](shared-enemies.md#release)). `Remote actor character body
 collision disabled` and `restored` log each change.
 
 ### Body write-back

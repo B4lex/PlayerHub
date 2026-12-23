@@ -1,8 +1,10 @@
 #include "actor/HeldActors.h"
 #include "actor/ActorDeath.h"
 #include "actor/ActorHealth.h"
+#include "actor/GroundProbe.h"
 #include "actor/PrecisionIsolation.h"
 #include "actor/RemoteCollision.h"
+#include "runtime/FrameTime.h"
 #include "runtime/GameThread.h"
 
 #include <algorithm>
@@ -19,6 +21,10 @@ namespace HeldActors
         constexpr std::string_view kCollisionOwner = "held";
         // Points of health of a living actor that is not down.
         constexpr float kLivingHealth = 1.0F;
+        constexpr float kSettleSeconds = 1.0F;
+        // Within an actor's height above, so a ceiling is not taken for the ground.
+        constexpr float kSettleProbeAbove = 96.0F;
+        constexpr float kSettleProbeBelow = 256.0F;
 
         struct Held
         {
@@ -33,8 +39,16 @@ namespace HeldActors
             bool awake{ false };
         };
 
+        struct Released
+        {
+            RE::ActorHandle handle;
+            RE::NiPoint3 position;
+            float elapsed{ 0.0F };
+        };
+
         // Game thread.
         std::vector<Held> s_held;
+        std::vector<Released> s_released;
         bool s_restoredForSave = false;
 
         // Read by engine hooks on any thread; the pointer is only compared.
@@ -100,6 +114,29 @@ namespace HeldActors
                 root->SetAppCulled(false);
             }
             RemoteCollision::SetHeldBodiesIsolated(a_actor, false, kCollisionOwner);
+            if (a_actor.Is3DLoaded() && !a_actor.IsDead())
+            {
+                s_released.push_back(Released{ .handle = a_held.handle, .position = position });
+            }
+        }
+
+        void LogSettledActor(RE::Actor& a_actor, const Released& a_released)
+        {
+            const auto position = a_actor.GetPosition();
+            const auto moved = position - a_released.position;
+            auto* cell = a_actor.GetParentCell();
+            const auto ground = cell
+                ? GroundProbe::FindSupport(*cell, position, kSettleProbeAbove, kSettleProbeBelow).ground
+                : std::nullopt;
+            const auto* controller = a_actor.GetCharController();
+            const auto* body = controller ? controller->GetRigidBody() : nullptr;
+            logs::debug(
+                "Released local actor settled: actor={:08X} waited={:.2f} position=({:.1f},{:.1f},{:.1f}) "
+                "moved=({:.1f},{:.1f},{:.1f}) ground={} overGround={:.1f} supported={} collides={}",
+                a_actor.GetFormID(), a_released.elapsed, position.x, position.y, position.z, moved.x, moved.y, moved.z,
+                ground.has_value(), ground ? position.z - ground->z : 0.0F,
+                controller && controller->flags.all(RE::CHARACTER_FLAGS::kSupport),
+                body && !body->collidable.broadPhaseHandle.collisionFilterInfo.QNoCollision());
         }
     }
 
@@ -130,6 +167,7 @@ namespace HeldActors
         Hide(a_actor);
         PrecisionIsolation::Exclude(held.handle);
         s_held.push_back(held);
+        std::erase_if(s_released, [&held](const Released& a_released) { return a_released.handle == held.handle; });
         logs::debug("Held local actor: actor={:08X} base={:08X} reason={} aiEnabled={} fighting={} dead={}",
             a_actor.GetFormID(), a_actor.GetActorBase() ? a_actor.GetActorBase()->GetFormID() : 0, a_reason,
             held.aiEnabled, fighting, a_actor.IsDead());
@@ -293,6 +331,27 @@ namespace HeldActors
     std::size_t Count()
     {
         return s_held.size();
+    }
+
+    void LogSettled(float a_delta)
+    {
+        if (s_released.empty() || !GameThread::Require("HeldActors::LogSettled"))
+        {
+            return;
+        }
+        std::erase_if(s_released, [a_delta](Released& a_released) {
+            a_released.elapsed += FrameTime::Clamp(a_delta);
+            if (a_released.elapsed < kSettleSeconds)
+            {
+                return false;
+            }
+            const auto actor = a_released.handle.get();
+            if (actor && actor->Is3DLoaded() && !actor->IsDead() && LocalPlacement::IsInAttachedCell(*actor))
+            {
+                LogSettledActor(*actor, a_released);
+            }
+            return true;
+        });
     }
 
     void PrepareForSave()

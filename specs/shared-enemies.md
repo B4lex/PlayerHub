@@ -22,8 +22,7 @@ leaves WantToStand early ([Leader](#leader)) have not run in game. Dragons
 ([Dragons](#dragons)): a corpse that burns without giving its soul and the tail
 and wing effects of `DragonEffects` have not run in game. No run has shown a
 swing passing a held copy by ([Hold](#hold)). A copy taking its enemy's health
-([Copy health](#copy-health)) and one taking its stand-in's place
-([Takeover](#takeover)) have not run in game.
+([Copy health](#copy-health)) has not been confirmed in game.
 
 ## Scope
 
@@ -355,9 +354,30 @@ a party that shares enemies, wherever it is, not only near the leader:
   there: Skyrim's movement job still integrates it with gravity, and without
   collision it would fall out of the world, so the
   [movement update hook](remote-actor.md#skipped-movement-update) skips it
-  while `HeldActors::IsFrozen` holds (living and not woken). `Restoring held
-  local actor` logs each release with how far the actor strayed from its
-  place.
+  while `HeldActors::IsFrozen` holds (living and not woken).
+
+#### Release
+
+`RemoteCollision::SetHeldBodiesIsolated` writes the no-collision bit straight
+into the bodies' filters. Havok checks a pair's filter only as the bodies'
+bounds start to overlap, so a frozen actor keeps its contact with the ground
+through the hold. The engine's furniture exit removes it: its state change
+(ID 39912) queues the character body's filter as it is, with the hold's bit,
+as a task (ID 36928) that writes it and has Havok check every pair again
+(ID 37006, `updateCollisionFilterOnEntity`). A body moved onto other ground
+while it has the bit may gain no contact there either. With the bit only
+cleared again, such an actor sank into the ground once released.
+
+- On release a living actor's character body therefore gets its filter through
+  the same task (`QueueFilterUpdate`), so Havok makes its contacts anew. The
+  queue keeps its order, so the write lands after that of an exit from the same
+  pass. A dead actor's ragdoll lies on the world by itself and gets the plain
+  write.
+- `Restoring held local actor` logs each release with how far the actor strayed
+  from its place. `Released local actor settled` logs a living one again 1 s
+  later (`HeldActors::LogSettled`, `kSettleSeconds`) unless it was held again:
+  its position, how far it moved, its height over the ground, and whether its
+  controller is supported and its body collides.
 
 ### Stand-ins
 
@@ -1287,6 +1307,11 @@ land as hits; replay drops paired events ([Replay](#replay)).
     picks one of four swings, and both of its power attacks from its combat idle
     state, `recoilStart` only during a swing, and `staggerStart` from any state
     (read from the file; its attacks have not been replayed in game).
+33. A released actor whose character body lost its contact with the ground
+    gains it again from the filter task (ID 36928), also while its bounds
+    already overlap the ground's. That the task has Havok look for the body's
+    pairs again and drop those its filter rejects was checked by disassembly on
+    1.7.104, and the same task on 1.5.97.
 
 ## Acceptance criteria
 
@@ -1335,7 +1360,8 @@ land as hits; replay drops paired events ([Replay](#replay)).
     its own wake box activated is awake. With `[Gameplay] QuestingMode` on, each
     living copy of a shared enemy appears where its stand-in was as that
     vanishes, also one held in a chair or coffin the enemy had left; other
-    actors, and with the setting off every one, return where they were held. A
+    actors, and with the setting off every one, return where they were held.
+    Each stands on the ground and goes on from there, without sinking into it. A
     save made in a party and loaded outside it has no held or spawned actor in a changed state.
 12. 64 shared enemies add no measurable frame time on the leader or a member
     beyond the stand-ins' own rendering.

@@ -37,6 +37,7 @@ namespace RemoteCollision
     void SetSkeletonIsolated(RE::Actor& a_actor, RemoteActor& a_remote, bool a_isolated, std::string_view a_owner);
 
     // A local actor's character body and, while it lives, its bone bodies without collision or
-    // ray hits, while the plugin holds it out of play. Repeated calls change only what differs.
+    // ray hits, while the plugin holds it out of play. Repeated isolation changes only what differs;
+    // a living actor given back regains its contacts, such as the ground's.
     void SetHeldBodiesIsolated(RE::Actor& a_actor, bool a_isolated, std::string_view a_owner);
 }

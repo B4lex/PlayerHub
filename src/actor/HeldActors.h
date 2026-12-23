@@ -40,6 +40,8 @@ namespace HeldActors
     // Every held actor but those in a_kept.
     void ReleaseAll(std::string_view a_reason, std::span<const RE::ActorHandle> a_kept = {});
     [[nodiscard]] std::size_t Count();
+    // Each pass: logs where a released living actor stands a moment later, and whether on the ground.
+    void LogSettled(float a_delta);
 
     // The AI and activation flags are restored for the save writer and taken back once the save
     // is written.
