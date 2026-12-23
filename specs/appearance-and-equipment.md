@@ -671,10 +671,19 @@ process has queued equips (`MiddleHighProcessData::itemstoEquipUnequip`). The
 actor update (ID 41381) drains them on a job thread (ID 39814) into
 `ActorEquipManager::EquipObject` (ID 38894) with each entry's inventory extra
 list, and `RemoveItem` frees the extra lists of what it removes, so removing an
-item with a queued equip crashed the game in that drain. A remote player's
+item with a queued equip crashes the game in that drain. A remote player's
 runtime base never queues one; an enemy stand-in's base has its own inventory
 and outfit, and queues equips of its own weapons once spawned
 ([Shared enemies](shared-enemies.md#stand-ins)).
+
+The wait does not cover equips queued during the pass. Removing a weapon from a
+living actor out of combat makes `RemoveItem` (IDs 19689 and 37797, SE 19263 and
+36781) queue the best remaining weapon, once with its extra list and once
+without, and the pass may remove that weapon next. `RemoveItem` purges the queue
+of the removed object (ID 39822, SE 38792) only where the entry's extra list is
+the one it was given, and the pass gives none. The `RemoveItems` helper, which
+makes every removal from a remote actor, therefore first clears the extra list
+of the object's queued entries, so that the purge drops them.
 
 Hand timing:
 

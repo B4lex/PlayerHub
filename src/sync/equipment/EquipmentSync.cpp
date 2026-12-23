@@ -175,14 +175,43 @@ namespace EquipmentSync
 
         // The actor update (ID 41381, on a job thread) drains MiddleHighProcessData's queued equips
         // (ID 39814) into ActorEquipManager::EquipObject (ID 38894) with each entry's inventory
-        // extra list. RemoveItem frees the extra lists of what it removes, so removing an item
-        // with a queued equip leaves the queue a dangling list (a crash in ID 11696 on 1.6.1170,
-        // with a spawned enemy's own bow queued from its default inventory).
-        bool HasQueuedEquips(const RE::Actor& a_actor)
+        // extra list.
+        RE::QueuedItem* GetQueuedEquips(const RE::Actor& a_actor)
         {
             const auto* process = a_actor.GetActorRuntimeData().currentProcess;
             const auto* middleHigh = process ? process->middleHigh : nullptr;
-            return middleHigh && middleHigh->itemstoEquipUnequip;
+            return middleHigh ? middleHigh->itemstoEquipUnequip : nullptr;
+        }
+
+        bool HasQueuedEquips(const RE::Actor& a_actor)
+        {
+            return GetQueuedEquips(a_actor) != nullptr;
+        }
+
+        // RemoveItem frees the extra lists of what it removes, and a queued equip that still points
+        // to one crashes the drain (in ID 11696). Waiting for an empty queue before a pass is not
+        // enough: removing a weapon from a living actor out of combat makes RemoveItem itself
+        // (IDs 19689 and 37797, SE 19263 and 36781) queue the best remaining weapon, which the
+        // pass may remove next. RemoveItem purges the queue (ID 39822, SE 38792) only of entries
+        // with the extra list it was given, here none, so the entries must drop theirs first.
+        void RemoveItems(RE::Actor& a_actor, RE::TESBoundObject* a_object, std::int32_t a_count)
+        {
+            for (auto* item = GetQueuedEquips(a_actor); item; item = item->next)
+            {
+                if (item->object != a_object || !item->equipParams.extraDataList)
+                {
+                    continue;
+                }
+                item->equipParams.extraDataList = nullptr;
+                static std::uint32_t released = 0;
+                if (const auto count = ++released; ActorConstants::ShouldLogOccurrence(count))
+                {
+                    logs::debug("Equipment sync released a queued equip of a removed item: actor={:08X} "
+                                "object={:08X} count={}",
+                        a_actor.GetHandle().native_handle(), a_object->GetFormID(), count);
+                }
+            }
+            a_actor.RemoveItem(a_object, a_count, RE::ITEM_REMOVE_REASON::kRemove, nullptr, nullptr);
         }
 
         bool IsNonPlayable(const RE::TESObjectARMO& a_armor)
@@ -804,8 +833,7 @@ namespace EquipmentSync
                     = std::ranges::find(a_remote.beastArmor, object) != a_remote.beastArmor.end() ? 1 : 0;
                 if (data.first > requiredCount)
                 {
-                    a_actor.RemoveItem(
-                        object, data.first - requiredCount, RE::ITEM_REMOVE_REASON::kRemove, nullptr, nullptr);
+                    RemoveItems(a_actor, object, data.first - requiredCount);
                     ++a_removed;
                 }
             }
@@ -1252,8 +1280,7 @@ namespace EquipmentSync
             const auto requiredCount = required.contains(object) ? required[object] : 0;
             if (data.first > requiredCount)
             {
-                actor->RemoveItem(
-                    object, data.first - requiredCount, RE::ITEM_REMOVE_REASON::kRemove, nullptr, nullptr);
+                RemoveItems(*actor, object, data.first - requiredCount);
                 ++removed;
             }
         }
