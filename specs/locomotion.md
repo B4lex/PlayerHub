@@ -369,7 +369,8 @@ source walks) until the source changes state again.
 - `ReconcileGraphStance` samples every 0.1 s while the dispatch is latched on
   the target and nothing else owns the graph: grounded, not sprinting, no
   attack or reassert pending, no unsettled weapon transition, no bow draw,
-  cast, block, or idle.
+  cast, block, or idle, and not in flight, since `dragonbehavior.hkx` tags its
+  hover states with `iState` 2.
   - A sneak disagreement held 0.5 s, longer than a `sneakStop` blend through
     the variable fallback, re-latches the opposite sneak variant
     (`ToggleSneak`).
@@ -412,7 +413,8 @@ drives them.
 - A beast's draw and sheathe have no clip exit annotation, so the transition
   completes when Skyrim's weapon state reaches drawn or sheathed, or at the
   2.5 s bound; `IdleForceDefaultState`, which the beast graphs lack, is never
-  sent.
+  sent. A [shared enemy stand-in](remote-actor.md#shared-enemy-stand-ins) of a
+  race that is not playable (`RemoteActor::creature`) is treated the same way.
 - The idle turn machines number states as the human ones do, so the
   [idle turn hold](#turning) applies unchanged.
 
@@ -477,14 +479,19 @@ does not attenuate, so every remote jump would be heard at full volume anywhere.
 
 - The footstep sink (ID 36209) marks a registered actor's `JumpUp` or `JumpDown`
   for the dispatching thread; other footsteps pay one pooled-string comparison.
-- Its call to `PlayImpactDataSounds` (ID 36209 + 0x53D) scales the volume of a
+- Its call to `PlayImpactDataSounds` (ID 36212) scales the volume of a
   sound whose `BGSStandardSoundDef` output model lacks
   `kAttenuatesWithDistance` by the distance from `BSAudio::audioListener`,
   with `SOMMono01800`'s curve (vanilla NPC landings on soft ground): full to
   150 units, then 100, 50, 20, 5, and 0 % evenly to 1800 units; beyond, the
   sound is not played.
-- The pool's call to `BSSoundHandle::Play` (ID 36208 + 0x182) sets that volume
+- The pool's call to `BSSoundHandle::Play` (ID 36208) sets that volume
   just before play.
+
+Both calls are found by their target within the caller
+([Detours](remote-actor.md#detours)), as 1.6.1170 lays the footstep sink out
+differently from 1.7.104; each is its caller's only call to that function on
+1.5.97 and 1.7.104.
 
 The play hook is installed first and the others only if it succeeded, so a jump
 is never routed without its volume.

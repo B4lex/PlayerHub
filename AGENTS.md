@@ -2,10 +2,16 @@
 This project adds non-intrusive multiplayer to Skyrim. Each player keeps an
 independent world and sees other players as remote actors. The plugin shares
 player presentation: position, movement and animations, actions, appearance,
-and equipped items. Remote players' actions should not change another player's
-world. Loot, quests, enemies, and other world state are outside the sync scope.
-The one exception is an item trade both players accept, which changes only each
-player's own inventory (`specs/trade.md`).
+and equipped items. Outside a party, remote players' actions should not change
+another player's world, and loot, quests, enemies, and other world state are
+outside the sync scope; the one exception is an item trade both players accept,
+which changes only each player's own inventory (`specs/trade.md`).
+
+Within a party this changes (`specs/party.md`): members' actions act natively in
+each other's worlds, such as their hits, spells, and the objects they break,
+and the leader can share the weather, the time, and its enemies. The goal is
+that each player's own game advances quests from what the members do in its
+world, so quest state is never sent over the network.
 
 Players should be able to use different modpacks. Treat vanilla animations,
 behaviors, and capabilities as the common baseline, and fall back to them when

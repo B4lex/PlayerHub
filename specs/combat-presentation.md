@@ -4,8 +4,10 @@
 
 Not run in game: dual casts ([Spells](#spells)),
 [active effects](#active-effects), powers and a remote actor's shouted words
-([Shouts and powers](#shouts-and-powers)), and the `[Gameplay]` settings'
-non-default values ([Isolation settings](#isolation-settings)).
+([Shouts and powers](#shouts-and-powers)), the `[Gameplay]` settings'
+non-default values, a party member's spells and shouts acting on the
+local world ([Reach](#reach)), and a Target Actor spell aimed at its cast
+target ([Spells](#spells)).
 
 ## Scope
 
@@ -52,7 +54,7 @@ attack data records.
 | `actor/SelfEffects` | Which of a remote actor's own effects may stay on it (the self allowlist, `kActorScriptEffects`, `kIgnoredEffects`, effects a sync stage owns) and which are presented from the source's active effects (`IsPresented`) |
 | `sync/effects/EffectSync` | Source capture and publishing of the presented active effects; receiver hold, resolution, and reconciliation |
 | `actor/EffectPresentation` | The runtime spells that carry presented effects, and their application to and removal from a remote actor |
-| `actor/GameplayPolicy` | The `[Gameplay]` values for hooks on any thread, the source classification, and `MayAffectWorld` ([Isolation settings](#isolation-settings)) |
+| `actor/GameplayPolicy` | The `[Gameplay]` values for hooks on any thread, the source classification, `MayAffectWorld`, and `MayReach` ([Reach](#reach)), and the killer a kill counts for ([Remote actor](remote-actor.md#kill-credit)) |
 | `sync/voice/VoiceSync` | Source shout and power capture and publishing; receiver power queue and the shout stage |
 | `actor/VoicePresentation` | `ApplyShout`, `CastPower`, `Release`: the actor's native shout and power casts and their ownership of the voice graph events |
 | `actor/AnimationEvents.h` | Event names and `GetPowerAttackEventDirection` |
@@ -436,8 +438,12 @@ spell, it also sees what the spell does when it fires, as a native NPC cast:
 its self effects on the caster, and its projectiles, beams, and sprays in
 flight. None of it acts on or marks the peer's world
 ([Spell world isolation](#spell-world-isolation)).
+A [shared enemy](shared-enemies.md#stand-ins) stand-in casts through the same
+path from its enemy's cast flags.
 
-While `[Gameplay] ShowSpellEffects` is on, a hand holding a fire-and-forget
+While the remote player's spells show (`[Gameplay] ShowSpellEffects`, or
+always for a party member: [Hidden effects](#spell-world-isolation)), a hand
+holding a fire-and-forget
 or concentration `SpellItem` that the receiver has holds the receiver's own
 version of that spell (a native hand),
 whose own data picks the clips and whose fire runs natively. Any other spell
@@ -493,6 +499,21 @@ spell satisfies, so the left cast plays `RitualSpellStart` or
   so the attack action takes the `CastDualMagic` branch. Any other left cast
   clears both, since a graph reset can drop a cast without the
   `FinishCastImpl` that clears them.
+- **Cast target.** While a hand casts a Target Actor spell, the source sends
+  the checkpoint's `cast_target`: the session of the party member whose
+  stand-in is the crosshair's target (`CrosshairPickData::target`, which
+  `FindTargets`, ID 34410, takes for the player through ID 34457), found by
+  `HitCapture::FindSession`, or none; the last one sampled since the previous
+  checkpoint is kept. Each pass `CombatSync::SyncHandPresentation` resolves
+  it to the local player or that member's stand-in
+  (`HitCapture::FindStandIn`) and keeps it with `ActorRegistry::SetCastTarget`.
+  The spell fire hook sets the caster's `desiredTarget` (+0x20) to it before a
+  native Target Actor spell fires, empty without one: `FindTargets` aims at
+  `desiredTarget`, and without one asks the actor's combat controller (ID
+  34457), which a remote actor lacks, so the spell would land on nobody. The
+  spell then launches its projectile at the target, and its impact applies
+  the spell where [Reach](#reach) allows, such as a member's Healing Hands on
+  the local player ([Damage](damage.md#heals)).
 - **Release.** A fire-and-forget caster waits in `kReady` after its ready
   action. Once the checkpoint reports the hand released, the receiver does
   what `MagicCaster::StartCast` (ID 34445) does for the player's release and
@@ -528,8 +549,12 @@ spell satisfies, so the left cast plays `RitualSpellStart` or
   or casting without a release.
 - While a cast is held or stopping, the registry marks cast ownership, and the
   firewall passes cast events, which the caster sends then and on later updates
-  ([Remote actor](remote-actor.md#animation-firewall)). Names are matched
-  ignoring case: the left release idle sends `MLH_SpellRelease_event`.
+  ([Remote actor](remote-actor.md#animation-firewall)): names starting with
+  `MLh_`, `MRh_`, `DualMagic_`, `RitualSpell`, or a creature caster's
+  `Spell_` (a flame atronach's `Spell_FireForget_LH`, `Spell_Ready`,
+  `Spell_Release`, `Spell_Interrupt`), or containing `Cast`
+  (`AnimationEvents::IsCastAnimationEvent`). Names are matched ignoring case:
+  the left release idle sends `MLH_SpellRelease_event`.
 
 ### Staves
 
@@ -553,7 +578,7 @@ native hand's. Non-goals: the staff's charge, which the source spends alone.
   that casts nothing carries neither. The cast and release fields come from
   the staff's caster as for a spell hand.
 - **Resolution.** `SpellStandIn::ResolveStaff` resolves the enchantment as
-  `Resolve` resolves a spell hand's spell: while `ShowSpellEffects` is on, the
+  `Resolve` resolves a spell hand's spell: while the player's spells show, the
   receiver's version of a fire-and-forget or concentration staff enchantment
   casts natively; otherwise the staff casts a stand-in with that
   enchantment's look and cast shape, the sent look, or Healing Hands' look.
@@ -599,12 +624,14 @@ fire applies.
   without a form. If the art or light exists but cannot be referenced, neither
   is sent, since a partial look would read as a spell without that part.
 - **Resolution** (`SpellStandIn::Resolve`), in order:
-  1. Outside a vampire lord's hands, while `[Gameplay] ShowSpellEffects` is
-     on, the spell resolves to a `SpellItem` of type spell, fire-and-forget or
-     concentration: the hand holds it, the receiver's version (`native`).
-     `EquipmentSync::EnsureResolved` resolves the hands again when the setting
+  1. Outside a vampire lord's hands, while the player's spells show
+     ([Hidden effects](#spell-world-isolation)), the spell resolves to a
+     `SpellItem` of type spell, fire-and-forget or concentration: the hand
+     holds it, the receiver's version (`native`).
+     `EquipmentSync::EnsureResolved` resolves the hands again when that
      differs from the value they were resolved with
-     (`RemoteState::resolvedNativeSpells`).
+     (`RemoteState::resolvedNativeSpells`), as when the setting changes or the
+     player joins or leaves the party.
   2. It resolves to another `SpellItem` or a `ScrollItem`: a stand-in with its
      art, light, sounds, and cast shape, as the receiver's version, so the
      receiver's visual mods apply. A scroll keeps a stand-in because
@@ -785,7 +812,9 @@ ends the ownership.
   actor last held starts a shout once the actor's
   `voiceState` is `kNone` and the actor is ready: a settled graph, no
   recovery, locomotion reassert, attack, idle, or weapon transition, not
-  swimming, and the weapon fully drawn or sheathed. `ApplyShout` calls the
+  swimming, and the weapon fully drawn or sheathed. A dragon's stand-in in
+  the air or on a perch does not wait for its weapon (`ignoresWeapon`,
+  [Shared enemies](shared-enemies.md#dragons)). `ApplyShout` calls the
   shout start (ID 38804) with the shout in `selectedPower`, the voice
   ownership set, and `kCastingDisabled` cleared, at most every 0.25 s.
 - **Charge.** While charging, `currentShoutVariation` follows the checkpoint's
@@ -823,7 +852,8 @@ ends the ownership.
   `selectedPower` holds the shout from its start, and the dialogue hook
   passes the shout topics
   ([Remote actor](remote-actor.md#reaction-suppression)).
-- **Hidden effects.** While `[Gameplay] ShowShoutEffects` is off, the shout
+- **Hidden effects.** While the player's shouts are hidden
+  (`[Gameplay] ShowShoutEffects` off, outside the party), the shout
   starts, charges, speaks its words, and plays its release clip as above,
   and its fire is suppressed ([Isolation](#isolation)); `CastPower` casts no
   power.
@@ -842,6 +872,18 @@ ends the ownership.
   `released`), `Voice sync ending lingering shout` (the `kPostcast` end
   conditions), `Voice sync suppresses the fire of a shout that failed on its
   source`, and `Voice sync cast remote power`.
+- A shared enemy's stand-in shouts through the same `ApplyShout`, from its
+  enemy's states ([Shared enemies](shared-enemies.md#stand-ins)). While one
+  holds voice ownership, the `IsInCombat` condition answers true for it:
+  `VoicePresentation::InstallHooks` replaces the condition function in the
+  `IsInCombat` script command (`SCRIPT_FUNCTION::conditionFunction`, which
+  `TESConditionItem::IsTrue`, ID 29924, reads on each call) and keeps the
+  previous one as the original, which answers `Actor::IsInCombat` (ID
+  38562): a combat controller that has not stopped, which a stand-in never
+  has. A creature's voice start idle may require combat (`DraugrVoiceStart`,
+  `Skyrim.esm` `0x0C18FC`); without its start, the graph refuses the release
+  idle and the shout fails unfired. A condition with a parameter, which asks
+  about a combat state, is left to the original.
 
 A shout's and a power's spells fire through spell fire as native spells, so
 [spell world isolation](#spell-world-isolation) keeps them from the local
@@ -1007,11 +1049,12 @@ actor; and spawned hazards, which are placed once when their effect starts.
   ninth makes the oldest take effect.
 - **Resolution.** Each effect resolves by its reference to the receiver's
   `EffectSetting`; one the receiver lacks or does not class as presented is
-  skipped and logged. While `[Gameplay] ShowSpellEffects` is off nothing
-  resolves, so every applied effect is removed.
+  skipped and logged. While the player's spells are hidden
+  ([Hidden effects](#spell-world-isolation)) nothing resolves, so every
+  applied effect is removed.
 - **Application.** `EffectPresentation` keeps one runtime spell per effect, a
   copy of Candlelight (`Skyrim.esm` `0x043324`, one effect without conditions)
-  whose effect entry is replaced. Its casting type follows the effect's, so
+  whose effect entry and name are replaced by the effect's. Its casting type follows the effect's, so
   the effect runs as its record expects. A constant effect becomes an ability,
   added with `Actor::AddSpell` and ended with `RemoveSpell`; its magnitude is
   set on the shared spell before each add. A fire-and-forget effect becomes a
@@ -1028,10 +1071,13 @@ actor; and spawned hazards, which are placed once when their effect starts.
   `kMaximumReapplies` (3) times, one per check; a failed application counts
   as one. A new actor starts with
   nothing applied.
-- **One owner.** While `ShowSpellEffects` is on, the `AddTarget` hook drops a
-  presented effect from any other source on a remote actor itself: a native
-  spell's or power's fire, its race's abilities, and its worn enchantments,
-  logging `Dropped remote actor effect that effect sync presents`. So an
+- **One owner.** While the player's spells show, the `AddTarget` hook drops a
+  presented effect from any other source on a remote player's actor itself: a
+  native spell's or power's fire, its race's abilities, and its worn
+  enchantments, logging `Dropped remote actor effect that effect sync
+  presents`. A [shared enemy's](shared-enemies.md#stand-ins) stand-in takes
+  its enemy's effects from `EnemyInfo` the same way, whatever the setting
+  says, so the hook always drops them from its own sources. So an
   effect shows once and ends when the source's does, also when the receiver's
   copy of the spell lasts longer. The runtime spells pass the self allowlist
   as any self effect does, and the `CastSpellImmediate` hook lets them
@@ -1048,8 +1094,8 @@ entry detour is ID 34407 (SE 33629).
 | Hook | Effect for a remote actor |
 | --- | --- |
 | `ArrowReleaseHandler::ExecuteHandler` (`arrowRelease`) | Returns handled without launching the arrow or spending ammo |
-| Spell fire (ID 34407, entry detour), from `MLh_SpellFire_Event`/`MRh_SpellFire_Event`, `Voice_SpellFire_Event`, and a casting caster's update | A native spell whose effects show (`GameplayPolicy::ShowsNativeFire`: `ShowShoutEffects` for a shout's or power's spell, `ShowSpellEffects` for any other) runs the original: cost, application or launch, casting state 6 (`Remote actor native spell fire`, throttled). A stand-in, a native spell whose effects are hidden, or the voice spell of a shout under voice fire suppression ([Shouts and powers](#shout-and-power-receiver)) returns true without spending cost, applying or launching the spell, or entering casting state 6; a cast that is not concentration, running on a caster under cast or voice ownership ([Spells](#spells), [Shouts and powers](#shout-and-power-receiver)), is finished with `FinishCast`, as the skipped `FindTargets` (ID 34410) ends it. The voice caster's fire handler (ID 42818) then enters `kPostcast` as after a fired shout |
-| `ActorMagicCaster::CastSpellImmediate` (vfunc 1) | Does not cast, except on the caster whose native spell fire is running on that thread (a `thread_local`), in case the fire applies a self spell through it |
+| Spell fire (ID 34407, entry detour), from `MLh_SpellFire_Event`/`MRh_SpellFire_Event`, `Voice_SpellFire_Event`, and a casting caster's update | A native spell whose effects show (`GameplayPolicy::ShowsNativeFire`: always for a party member's and for a shared enemy's stand-in's shout, otherwise `ShowShoutEffects` for a shout's or power's spell and `ShowSpellEffects` for any other) runs the original: cost, application or launch, casting state 6 (`Remote actor native spell fire`, throttled), a Target Actor spell aimed at the source's [cast target](#spells). A stand-in, a native spell whose effects are hidden, or the voice spell of a shout under voice fire suppression ([Shouts and powers](#shout-and-power-receiver)) returns true without spending cost, applying or launching the spell, or entering casting state 6; a cast that is not concentration, running on a caster under cast or voice ownership ([Spells](#spells), [Shouts and powers](#shout-and-power-receiver)), is finished with `FinishCast`, as the skipped `FindTargets` (ID 34410) ends it. The voice caster's fire handler (ID 42818) then enters `kPostcast` as after a fired shout |
+| `ActorMagicCaster::CastSpellImmediate` (vfunc 1) | Does not cast, except on the caster whose native spell fire is running on that thread (a `thread_local`), in case the fire applies a self spell through it, an [active effect](#active-effects) spell, and a [party hit's damage spell](damage.md#application) |
 | `ActorMagicCaster::CheckCast` (vfunc 0xA) | Returns true with `kOK`, so magicka or the casting-disabled flag never interrupt |
 
 The hooks tell the two apart by the caster's `currentSpell`: stand-ins are
@@ -1061,28 +1107,31 @@ Spell fire itself is hooked, because hooking the `M?h_SpellFire_Event`
 handlers does not stop the caster reaching state 6. Melee, bash, and
 arrow hits are dropped by [combat isolation](remote-actor.md#combat-isolation).
 The magic firewall keeps hostile and detrimental effects from local sources
-off remote actors ([Remote actor](remote-actor.md#survival-and-ai-policy)).
+off remote actors ([Remote actor](remote-actor.md#survival-and-ai-policy)),
+but for those a captured hit [shows](damage.md#shown-effects).
 
 ### Spell world isolation
 
 Goal: a native hand's spell, shout, or power shows its cast, its flight, and
-its effects on the caster, and, while isolated (the default,
-[Isolation settings](#isolation-settings)), leaves no trace in the
-receiver's world. Projectiles, beams, and sprays fly and vanish where they
+its effects on the caster, and, unless it is a party member's while friendly
+fire is on ([Reach](#reach)), leaves no trace in the receiver's world. Projectiles, beams, and sprays fly and vanish where they
 strike, without an explosion, impact art, particles, decal, sound, or light;
 a rune is never launched, and a wall
 spell places no flames. Self effects that stay on the caster (a flesh spell's
 shader, Candlelight, invisibility, a cloak's aura, a ward, and a hazard cast
 around the caster, such as Blizzard or Circle of Protection) apply to the
 remote actor. No local actor, the local player, or any object takes damage,
-a hit, a stagger, an effect, a push, or destruction; no creature is summoned
+a hit, a stagger, an effect, a push, or destruction, except that a party
+member's spell damages objects whatever friendly fire says
+([Object damage](remote-actor.md#object-damage)); no creature is summoned
 or reanimated, and no weapon is bound.
 
 `SpellIsolation` drops each part where the engine applies it, so the fire,
 launch, and flight stay native. A source is remote when it is a registered
-actor, or a projectile, explosion, or hazard acting for one: a projectile's
-`shooter` or `actorCause`, an explosion's `actorOwner` or `actorCause`, a
-hazard's `ownerActor`, or any reference's `GetActorCause`.
+actor, or a projectile, explosion, or hazard acting for one
+(`SpellIsolation::FindSourceActor`): a projectile's `shooter`, an explosion's
+or hazard's owner (`actorOwner`, `ownerActor`), or else the reference's
+`GetActorCause`, which is a projectile's or explosion's `actorCause`.
 `Hazard::SetActorCause` (ID 43966) stores its cause's actor as `ownerActor`,
 so a hazard cast around the caster acts for it.
 
@@ -1091,7 +1140,7 @@ so a hazard cast around the caster acts for it.
 | `MagicTarget::AddTarget` (vfunc 1) of `Character` and `PlayerCharacter` (both ID 38786, SE 37832, chained after the [magic firewall](remote-actor.md#survival-and-ai-policy)) and `NonActorMagicTarget` (vtable 1, its `MagicTarget` base at +0x10; vtable 0 is `BSExtraData`) | Any effect on another actor or an object, and on the caster itself any archetype but value modifiers (`kValueModifier`, `kDualValueModifier`, `kPeakValueModifier`, `kValueAndParts`, `kAccumulateMagnitude`), `kInvisibility`, `kLight`, `kNightEye`, `kEtherealize`, `kDisguise`, `kCloak`, `kSpawnHazard` (not for a shout or power), and the `kScript` effects in `kActorScriptEffects`, except an effect in `kIgnoredEffects`; on the caster also a presented effect from anything but its [active effect](#active-effects) spell. Returns false, as the magic firewall does |
 | Projectile spell impact (ID 34412, SE 33634) `(caster, location, projectile, target, …)`, call detours in its callers: `Projectile::ProcessImpacts` (ID 44123, SE 42943), the beam, flame, and arrow impacts (ID 44206, SE 43015), and a lobber's detonation (ID 34411, SE 33633) | The spell where a projectile struck. Every impact casts through it with the shooter's own caster. This includes target-location summons |
 | HitData processing (ID 38586, SE 37633) `(target, hitData)` | A hit whose `aggressor` is remote: damage, stagger, hit impulse, hit effects, `TESHitEvent`. Spell projectiles (ID 44123 + 0x269), beams (ID 44204 + 0x3AA), and explosions (ID 43849 + 0x412) reach it without the actor hit hook |
-| `TaskQueueInterface::QueueUpdateDestructibleObject` (ID 36909, SE 35934), call detours in its callers: IDs 14168, 25818, 44123 (`ProcessImpacts`), and 56107 (SE 14069, 25298, 42943, 55578) | Destruction damage whose cause is a remote source |
+| `TaskQueueInterface::QueueUpdateDestructibleObject` (ID 36909, SE 35934), call detours in its callers: IDs 14168, 25818, 44123 (`ProcessImpacts`), and 56107 (SE 14069, 25298, 42943, 55578) | Destruction damage whose cause is a remote source, except a party member's on a reference that is not an actor ([Object damage](remote-actor.md#object-damage)), unless an applied destruction already counts it ([Destruction stages](remote-actor.md#destruction-stages)). `ProcessImpacts` passes the projectile's shooter as the cause. Every update first marks the local side's damage for [destruction stages](remote-actor.md#destruction-stages) |
 | Projectile impact impulse (ID 44215, SE 43024), call detour in its only caller, `ProcessImpacts` | The push on the rigid body a projectile struck (`ScaleGameplayImpulseForce`, ID 26004, then the body's point impulse) |
 | `ConeProjectile::HandleHits` (vfunc 0xBE, ID 43802, SE 42634; reached only through its vtable) | Everything a cone touches, such as Unrelenting Force or a breath shout: the push on each non-actor rigid body, which the cone applies itself (`SetLinearImpulse`/`SetAngularImpulse`, IDs 78091/78092) rather than through ID 44215, and its hits on references. Returns true, as the original does on its only exit |
 | Explosion targets (ID 43849, SE 42677), call detour in its only caller, the explosion update (ID 43851, SE 42679) | Every reference the explosion found: actor cause, HitData, the enchantment, and the impulse (ID 39895). Sets `kTargetsProcessed`, as the original does first, so the update does not call it again |
@@ -1107,6 +1156,22 @@ caster. A rune's proximity detonation (ID 44217, and
 never launched, and any other remote projectile that detonates vanishes
 without an explosion or a spell.
 
+A party member's heal passes every hook above whatever friendly fire says,
+onto the local player and remote actors alone ([Reach](#reach)). A party
+member's spells and shouts while friendly fire is on pass every hook
+above, so they act on local actors, the local player, and
+objects as a local caster's would, runes, wall flames, and pushes included,
+except summons and reanimations, which the `AddTarget` hook drops for every
+source (`kSummonCreature`, `kReanimate`), and their scripted self effects
+(below). On the local player their health damage is cut and their HitData
+damage cleared, since the member's party hit carries it
+([Damage](damage.md#native-spells)). The `AddTarget` hook also lets through the
+damage spells that apply a member's hit onto the local player.
+
+The local player's own spell on a member's stand-in hits it as any local spell
+would, except that the HitData of a spell projectile or explosion is
+neutralized as a captured melee hit's is ([Damage](damage.md#spells)).
+
 Only spell fire and HitData processing are entry-detoured: they have eight
 or more callers, which differ between runtimes (spell fire's caster update
 call exists only on AE). Every other function is detoured at each of its
@@ -1120,7 +1185,12 @@ jumps elsewhere: PapyrusExtender does this for the impact effects at
 `kDataLoaded`. Common combat and engine plugins (powerofthree's, Precision,
 Valhalla Combat, MaxsuIFrame, TrueHUD, DodgeFramework, EngineFixes, Blade and
 Blunt) patch calls inside spell fire and HitData processing or call them, but
-none hooks their entries.
+none hooks their entries. Other plugins in larger load orders do: an entry
+another plugin already branches away from, and an impact effects call another
+plugin already detoured, are chained to that plugin's code
+([Detours](remote-actor.md#detours)). Each impact effects caller carries its
+call's argument setup bytes for this, the same on 1.5.97 and 1.7.104, and its
+own hook instance, so each site calls on to what it called before.
 
 Native casts depend on every detour above, but a detour can fail to install
 (a prologue or call site another plugin changed), and that is only logged.
@@ -1143,7 +1213,8 @@ spawned hazard's own spells reach targets through new `AddTarget` calls with
 the remote actor or the hazard as their source, so the aura and the hazard
 around the caster show while their effects are dropped. The allowlist applies to every effect
 whose source is the remote actor itself, including its abilities and
-equipment enchantments.
+equipment enchantments, except a shared enemy's stand-in's abilities, whose
+scripted effects stay ([Shared enemies](shared-enemies.md#stand-ins)).
 
 `kActorScriptEffects` lets through the vanilla `kScript` effects a player can
 have that show and whose scripts act on the actor alone (in `Skyrim.esm`,
@@ -1171,13 +1242,21 @@ Mist Form's alpha, Dragon Aspect's armor art
 shaders, and sounds. Slow Time's, Aura Whisper's, and Subterfuge's
 `magicImodScript` effects are of archetypes the allowlist already drops.
 
-### Isolation settings
+### Reach
 
-Goal: each player decides how far other players' spells and shouts reach
-into their own world, and whether their effects show. The defaults show the
-effects and keep the world isolated. Non-goals: remote spells or shouts that
-reach the local player alone, since a spell or shout that is not isolated acts
-on the whole local world; remote weapon attacks that land, which
+Goal: other players' spells and shouts leave the local world untouched,
+except a party member's while friendly fire is on, which act on the local
+player, on objects, and on local actors hostile to the local player as a local
+caster's would, so party members fight together with their spells' full
+effects, and a party member's heal, which acts on the local player whatever
+friendly fire says, since it governs harm alone; each player decides whether
+remote spell and shout effects show.
+Non-goals: a setting for the reach, since a member's reach follows friendly
+fire and nothing else needs it (the former `IsolateSpellEffects` and
+`IsolateShoutEffects` were removed for that); a member's spells that reach the
+local player alone; a member's spells on local actors that are not the local
+player's enemies, such as followers and townspeople, harmful or beneficial,
+so a member cannot hurt or provoke them, and its heals on any local actor; remote weapon attacks that land on an actor, which
 [combat isolation](remote-actor.md#combat-isolation) always drops; and impact
 effects shown for an isolated projectile.
 
@@ -1187,7 +1266,10 @@ first in `SyncCoordinator::OnFrame` after the configuration revision changes,
 so the hooks read them on any thread and a change applies from the next pass.
 
 - **Source.** `GameplayPolicy::Classify` names what a remote effect or hit
-  comes from. A magic item is a shout for a voice power, power, or lesser
+  comes from. A magic item is a heal for a spell, staff, or scroll with a heal
+  effect (`IsHealEffect`: a plain or dual value modifier on health, neither
+  hostile nor detrimental) and no hostile or detrimental effect (`IsHeal`); a
+  shout for a voice power, power, or lesser
   power; an attack for an enchantment or a poison (a weapon's, ammunition's,
   or exploding ammunition's explosion's); a spell otherwise, including a
   staff's enchantment, a scroll, and an ability. An arrow or bolt projectile
@@ -1197,29 +1279,70 @@ so the hooks read them on any thread and a change applies from the next pass.
   destruction); a hazard and anything else is a spell. A HitData goes by its
   `sourceRef`, the projectile or explosion, and without one is an attack when
   it has a `weapon` or the melee or bash flag, else a spell.
-- **Reach.** `MayAffectWorld` is true for a spell while
-  `IsolateSpellEffects` is off and for a shout while `IsolateShoutEffects`
-  is off, and never for an attack, so a weapon's enchantment or poison and
-  an arrow never reach anything.
+- **Reach.** `MayAffectWorld(source, actor)` is true for a party member's
+  remote actor (`ActorRegistry::IsPartyMember`): for a heal, and for any
+  other spell or shout while it is one of `HitCapture`'s damage targets, the
+  party members' stand-ins while friendly fire is on
+  ([Damage](damage.md#capture)). A [shared enemy's](shared-enemies.md#hits)
+  stand-in, also a damage target, reaches with its shouts and powers alone. It
+  is never true for an attack, so a weapon's enchantment or poison and an arrow reach the
+  local player only through the member's hit. The remote actor is the
+  source's as [Spell world isolation](#spell-world-isolation) finds it
+  (`SpellIsolation::GetRemoteSourceActor`), a HitData's `aggressor`, or the
+  rune launch's caster.
+- **Target.** `MayReach(source, caster, target)` passes a heal on the local player and
+  remote actors alone, a stand-in for show only, since its health follows its
+  member's. Anything else it passes on the local player, objects, and remote
+  actors, and on a local actor only while `Actor::IsHostileToActor` (ID 37537)
+  holds for it against the local player and it is not an enemy the local
+  player shares as a party leader (`HitCapture::IsAttacker`), which the
+  member's hit already damages ([Shared enemies](shared-enemies.md#hits)). That also holds for an actor whose
+  combat group targets the player, so a neutral actor the player fights is
+  reached until the fight ends. It is read at each application, not cached.
+  Whatever the source, a shared enemy's stand-in reaches no actor but the
+  local player: the enemy's allies and the party's stand-ins take its shout in their own worlds.
+  `AddTarget` on anything but the caster, HitData processing, the actor hit
+  ([Combat isolation](remote-actor.md#combat-isolation)), and the impact
+  effects drop a world-reaching source's effect, hit, or impact on a target
+  it refuses. An explosion's targets pass applies its hits and enchantment
+  through those hooks; `ExplosionTargetsHook` keeps the explosion's source on
+  its thread for the pass, so the `KnockExplosion` hook drops the knock of a
+  refused actor
+  (`SpellIsolation::MayKnock`, path `ExplosionKnock`). The projectile spell
+  impact is not gated by target, so an area spell striking a non-enemy still
+  reaches enemies in its area.
 - **Hooks.** The `SpellIsolation` hooks (`AddTarget` on anything but the
   caster, the projectile spell impact, HitData processing, destructible
   damage, impact effects, impact impulse, cone hits, explosion targets and
   forces, the rune launch, the explosion factory) drop what `MayAffectWorld`
-  refuses for their source.
+  refuses for their source; the destructible damage hook first passes a party
+  member's damage to an object ([Object damage](remote-actor.md#object-damage)).
   On the caster, `AddTarget` passes a self-contained effect as above and, while
-  its source may affect the world, any other effect but those a sync stage
-  owns: bound weapons (equipment), werewolf and vampire lord transformations
-  (shapeshifts), and `kIgnoredEffects`. HitData processing always drops a
-  remote aggressor's hit on a remote actor.
-- **Hidden effects.** `ShowSpellEffects` off makes every hand a stand-in
+  its source may affect the world, any other effect except two kinds. One is
+  those a sync stage owns: bound weapons (equipment), werewolf and vampire
+  lord transformations (shapeshifts), and `kIgnoredEffects`. The other is
+  scripted ones (`SelfEffects::IsScripted`), whose scripts on the stand-in
+  could change the local world or the local player: a `kScript` effect
+  outside `kActorScriptEffects`, such as Transmute, and a shout's or power's
+  spawned hazard, such as Storm Call's weather. HitData processing always
+  drops a remote aggressor's hit on a remote actor.
+- **Hidden effects.** The `[Gameplay]` show settings apply to remote players
+  outside the local player's party; a party member's spells and shouts always
+  show, whatever the settings and friendly fire, so in a party nothing is
+  hidden, and so do a shared enemy's stand-in's shouts
+  ([Shared enemies](shared-enemies.md#stand-ins)), which are not a player's. `SyncCoordinator::SyncPeer` marks each peer's actor every pass
+  (`ActorRegistry::SetPartyMember`, also kept on `RemoteActor::partyMember`
+  for its next registration), and `GameplayPolicy::ShowsSpellEffects` and
+  `ShowsShoutEffects` take the actor or its membership. For anyone else,
+  `ShowSpellEffects` off makes every hand a stand-in
   ([Spell look](#spell-look)), the spell fire hook suppresses a native
   hand's fire until the hands are resolved again, and no
-  [active effect](#active-effects) is applied. `ShowShoutEffects` off
+  [active effect](#active-effects) is applied; `ShowShoutEffects` off
   suppresses a shout's fire and casts no power
   ([Shout and power receiver](#shout-and-power-receiver)).
 
 Native casts still need every detour (`IsolatesNativeCasts`), whatever the
-isolation settings, since the stand-in suppression and the cast finish live
+reach, since the stand-in suppression and the cast finish live
 in the same hooks.
 
 ## Engine assumptions
@@ -1353,7 +1476,7 @@ Native hands ([Spells](#spells)):
 27. A power cast through ID 34409 without a target applies a self power to
     the remote actor and fires an aimed one along its facing.
 
-[Isolation settings](#isolation-settings):
+[Reach](#reach):
 
 28. The voice fire handler (ID 42818) runs spell fire on the voice caster in
     `kPrecast` and enters `kPostcast` (ID 39526) when it returns true, resets
@@ -1361,25 +1484,32 @@ Native hands ([Spells](#spells)):
 29. A ranged hit's HitData `sourceRef` is its projectile or explosion, an
     explosion from exploding ammunition keeps the `weaponSource`, and a spell
     explosion's `magicCaster` holds the spell once it applies it.
+30. `Actor::IsHostileToActor` against the local player is true for every
+    actor that would attack the player, including one the player's crime or
+    attack turned on it and one whose combat group (ID 38571) targets the
+    player, and false for followers and neutral actors, also when called from
+    a projectile, explosion, or magic thread. A remote explosion's knock of a
+    living target reaches `KnockExplosion` directly from its targets pass
+    (ID 43849 + 0x5A3) on the pass's thread.
 
 [Active effects](#active-effects) (SE behavior not checked):
 
-30. `Actor::AddSpell` (ID 38716, SE 37771) applies a permanent spell (an
+31. `Actor::AddSpell` (ID 38716, SE 37771) applies a permanent spell (an
     ability, disease, or addiction, ID 11290) through ID 34464, which runs the
     instant caster's `FindTargets` (ID 34410) without `CastSpellImmediate`, so
     an ability reaches `AddTarget` with the actor as caster and target.
-31. `ActorMagicCaster::CastSpellImmediate` (ID 34404) stores its magnitude
+32. `ActorMagicCaster::CastSpellImmediate` (ID 34404) stores its magnitude
     override at caster `+0x3C` while it runs `FindTargets` and then clears it.
-32. An effect in a runtime ability or self spell looks as when its own item
+33. An effect in a runtime ability or self spell looks as when its own item
     applies it: invisibility's refraction, a light, a shader for as long as
     the effect with `kFXPersist`, and its art. An ability's effect lasts until
     `RemoveSpell`, and dispelling a timed effect removes its shader and art.
-33. `MagicItem::Copy` gives the copy its own effect entries, as the
+34. `MagicItem::Copy` gives the copy its own effect entries, as the
     [spell stand-ins](#spell-look) also rely on.
 
 [Aim](#aim):
 
-34. The vanilla bow draw and aimed cast behaviors take their aim from a
+35. The vanilla bow draw and aimed cast behaviors take their aim from a
     `BSDirectAtModifier` in modes 2 and 3, the player's `data.angle.x`
     follows the camera's pitch in third person while the weapon is drawn, and
     a remote actor's native spell projectiles leave along its aim
@@ -1387,9 +1517,17 @@ Native hands ([Spells](#spells)):
 
 [Staves](#staves):
 
-35. Nothing replaces a selection on a remote actor's weapon hand but its
+36. Nothing replaces a selection on a remote actor's weapon hand but its
     equipment changes; reconciliation would select it again at its next
     check.
+
+[Spells](#spells), cast target:
+
+37. `FindTargets` (ID 34410) reads `MagicCaster::desiredTarget` for a Target
+    Actor spell when the spell fires, nothing clears it between the spell fire
+    hook and that read, and its projectile (`HealFakeProjectile` for the
+    vanilla heals) applies the spell through the projectile spell impact
+    (ID 34412) when it strikes the target.
 
 ## Acceptance criteria
 
@@ -1423,8 +1561,14 @@ Native hands ([Spells](#spells)):
    in flight, which vanish where they strike.
 8. Sheathing, jumping, or sitting ends a draw, cast, or block first. A late
    joiner sees an ongoing draw, cast, or block.
-9. Nothing is hit, staggered, damaged, pushed, or destroyed, and no local
-   actor, object, or the local player receives an effect, including from a
+9. Except for a party member's spells and shouts while friendly fire is on
+   on the local player, objects, and local actors hostile to the local player
+   or fighting them, and its heals on the local player whatever friendly fire
+   says ([Reach](#reach)), and a party member's spells damaging objects
+   whatever friendly fire says
+   ([Object damage](remote-actor.md#object-damage)), nothing is hit,
+   staggered, damaged, pushed, or destroyed, and no local actor, object, or the local player receives an
+   effect, including from a
    native hand's projectiles, beams, sprays, cloaks, and hazards. A native
    projectile leaves no explosion, impact effect, decal, or wall flames, and a
    rune is not launched. A native summon, reanimation, bound weapon, or
@@ -1461,7 +1605,12 @@ Native hands ([Spells](#spells)):
     changes space, and after the actor respawns. An effect ends on peers when
     the source's ends, including invisibility that an attack breaks. A peer
     without the effect shows nothing for it, and `ShowSpellEffects` off shows
-    none.
+    none for a player outside the party.
+15. A party member's Healing Hands or Heal Other aimed at the local player's
+    stand-in lands on the local player with its native projectile and shader,
+    and one aimed at another member's stand-in shows on that member's actor,
+    whatever friendly fire says; aimed at anything else it lands on nobody in
+    the local world.
 
 ## Known limitations
 
@@ -1500,22 +1649,28 @@ Native hands ([Spells](#spells)):
 - A native hand's spell aims along the remote actor's facing and the
   source's [look pitch](#aim) from the remote actor's own position, not at
   what the source's crosshair is on, so its projectiles and beams may strike
-  elsewhere than on the source. Where it strikes shows nothing, and its hit
-  art and shaders on local targets do not show, since its effects never
-  attach there.
+  elsewhere than on the source. Unless it is a party member's while friendly
+  fire is on, where it strikes shows nothing, and its hit art and shaders on
+  local targets do not show, since its effects never attach there.
 - A remote actor's self effects with an archetype outside the allowlist
   ([Spell world isolation](#spell-world-isolation)) do not show at all, and
   scripts attached to an allowed self effect still run on the remote actor.
 - Non-goals: showing a peer's summons, reanimated thralls, or bound weapons.
-  Each would be a local actor or item with its own synchronization. With
-  `IsolateSpellEffects` off, a remote summon or thrall is a local actor
-  under the remote actor's command, not the peer's creature.
-- With spells or shouts not isolated, a local actor they harm never turns
-  hostile to the remote actor: [combat isolation](remote-actor.md#combat-isolation)
-  keeps its hostility hooks whatever the settings.
-- A hazard's effects go by the hazard's own spell, and an explosion without
-  a caster's spell counts as a spell, so a shout's hazard or explosion
-  follows `IsolateSpellEffects` rather than `IsolateShoutEffects`.
+  Each would be a local actor or item with its own synchronization; a summon
+  or thrall cast here would be a local actor under the stand-in's command, not
+  the peer's creature, so none is created, also for a party member whose spells
+  reach the local world.
+- A local enemy a party member's spells or shouts harm never turns hostile to
+  the stand-in: [combat isolation](remote-actor.md#combat-isolation) keeps its
+  hostility hooks whatever the reach.
+- A party member's spells and shouts change the local world (local enemies'
+  health and deaths, pushed clutter, runes, wall flames), which the member
+  does not see: worlds stay unsynchronized. Whether an actor is an enemy is
+  each player's own world's answer, so a member may strike an actor that is
+  hostile to the member but untouched on a peer.
+- A member's explosion or projectile still pushes the dead body of a local
+  actor that is not the player's enemy, as it pushes clutter: the targets
+  pass's impulse on a dead actor is not gated.
 - A native hand's light is the spell's own, not its
   [fake light](appearance-and-equipment.md#fake-lights) version, so a spell
   whose hand light casts shadows takes a shadow-casting light slot.

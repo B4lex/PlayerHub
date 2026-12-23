@@ -26,15 +26,27 @@ namespace GraphRecovery
             return func(holder);
         }
 
-        bool IsActorInHitReaction(RE::Actor& a_actor)
+        bool IsActorInHitReaction(RE::Actor& a_actor, const RemoteActor& a_remote)
         {
+            const auto* actorState = a_actor.AsActorState();
+            if (a_actor.IsInRagdollState()
+                || (actorState && actorState->GetKnockState() != RE::KNOCK_STATE_ENUM::kNormal)
+                || a_actor.GetActorRuntimeData().boolBits.all(RE::Actor::BOOL_BITS::kParalyzed))
+            {
+                return true;
+            }
+            if (a_remote.enemy)
+            {
+                // IsStaggering and IsRecoiling are graph variables, which an enemy stand-in's
+                // replayed staggerStart and recoilStart set as its leader-side enemy reacts. A
+                // revert would cut that reaction and leave the graph in its sheathed default
+                // state while ActorState stays drawn, so the graph refuses every later attack.
+                return false;
+            }
             static const RE::BSFixedString isRecoilingVariable{ "IsRecoiling" };
             bool isRecoiling = false;
             const bool recoilAvailable = a_actor.GetGraphVariableBool(isRecoilingVariable, isRecoiling);
-            const auto* actorState = a_actor.AsActorState();
-            return a_actor.IsStaggering() || (recoilAvailable && isRecoiling) || a_actor.IsInRagdollState()
-                || (actorState && actorState->GetKnockState() != RE::KNOCK_STATE_ENUM::kNormal)
-                || a_actor.GetActorRuntimeData().boolBits.all(RE::Actor::BOOL_BITS::kParalyzed);
+            return a_actor.IsStaggering() || (recoilAvailable && isRecoiling);
         }
 
         void Begin(RE::Actor& a_actor, RemoteActor& a_remote, std::uint32_t a_observedHitEvents)
@@ -103,7 +115,7 @@ namespace GraphRecovery
         PROFILE_FUNCTION();
         auto& state = a_remote.animation.recovery;
         const auto pendingHitObservations = ActorRegistry::ConsumeHitObservations(a_remote);
-        const bool isInterrupted = a_actor.Is3DLoaded() && IsActorInHitReaction(a_actor);
+        const bool isInterrupted = a_actor.Is3DLoaded() && IsActorInHitReaction(a_actor, a_remote);
 
         if (pendingHitObservations != 0)
         {

@@ -409,25 +409,22 @@ msgstr ""
 "Otwiera okno z listą twoich znajomych oraz graczy wyciszonych i ukrytych."
 
 msgctxt "ControlsAcceptTrade"
-msgid "Accept trade"
-msgstr "Przyjmij wymianę"
+msgid "Accept invitation"
+msgstr "Przyjmij zaproszenie"
 
 msgctxt "ControlsAcceptTradeComment"
-msgid "Accepts another player's trade offer while it waits for an answer."
-msgstr "Przyjmuje ofertę wymiany innego gracza, gdy czeka ona na odpowiedź."
+msgid "Accepts another player's trade or party invitation while it waits for an answer."
+msgstr "Przyjmuje zaproszenie innego gracza do wymiany lub drużyny, dopóki czeka ono na odpowiedź."
 
 msgctxt "ControlsDeclineTrade"
-msgid "Decline trade"
-msgstr "Odrzuć wymianę"
+msgid "Decline invitation"
+msgstr "Odrzuć zaproszenie"
 
 msgctxt "ControlsDeclineTradeComment"
 msgid ""
-"Declines another player's trade offer, or withdraws your own, while it "
-"waits\n"
-"for an answer."
-msgstr ""
-"Odrzuca ofertę wymiany innego gracza lub wycofuje twoją, gdy czeka ona na "
-"odpowiedź."
+"Declines another player's trade or party invitation, or withdraws your own\n"
+"trade offer, while it waits for an answer."
+msgstr "Odrzuca zaproszenie innego gracza do wymiany lub drużyny albo wycofuje twoją ofertę wymiany, dopóki czeka ona na odpowiedź."
 
 msgctxt "GameplayGroupEffects"
 msgid "Effects"
@@ -439,9 +436,9 @@ msgstr "Pokazuj efekty zaklęć"
 
 msgctxt "GameplayShowSpellEffectsComment"
 msgid ""
-"Shows what other players' spells do: projectiles, beams, and effects on the\n"
-"caster."
-msgstr "Pokazuje działanie zaklęć innych graczy: pociski, promienie i efekty na rzucającym."
+"Shows what the spells of players outside your party do: projectiles, beams,\n"
+"and effects on the caster. Your party members' spells always show."
+msgstr "Pokazuje działanie zaklęć graczy spoza twojej drużyny: pociski, promienie i efekty na rzucającym. Zaklęcia członków twojej drużyny są zawsze widoczne."
 
 msgctxt "GameplayShowShoutEffects"
 msgid "Show shout effects"
@@ -449,37 +446,29 @@ msgstr "Pokazuj efekty krzyków"
 
 msgctxt "GameplayShowShoutEffectsComment"
 msgid ""
-"Shows the breath, wave, or projectile of other players' shouts, and what\n"
-"their shouts and powers do to them."
-msgstr "Pokazuje oddech, falę lub pocisk krzyków innych graczy oraz działanie ich krzyków i mocy na nich samych."
+"Shows the breath, wave, or projectile of shouts by players outside your party,\n"
+"and what their shouts and powers do to them. Your party members' shouts\n"
+"always show."
+msgstr "Pokazuje oddech, falę lub pocisk krzyków graczy spoza twojej drużyny oraz działanie ich krzyków i mocy na nich samych. Krzyki członków twojej drużyny są zawsze widoczne."
+
+msgctxt "GameplayGroupParty"
+msgid "Party"
+msgstr "Drużyna"
+
+msgctxt "GameplayQuestingMode"
+msgid "Questing mode"
+msgstr "Tryb zadań"
+
+msgctxt "GameplayQuestingModeComment"
+msgid ""
+"Counts your party's kills as your own, for your quests and cleared\n"
+"locations. Your own copies of your party leader's enemies lose health as\n"
+"they do, and die where they fall."
+msgstr "Zalicza zabójstwa drużyny jako twoje własne, na potrzeby twoich zadań i oczyszczonych lokacji. Twoje własne kopie wrogów lidera twojej drużyny tracą zdrowie razem z nimi i giną tam, gdzie tamci padną."
 
 msgctxt "GameplayGroupIsolation"
 msgid "Isolation"
 msgstr "Izolacja"
-
-msgctxt "GameplayIsolateSpellEffects"
-msgid "Isolate spell effects"
-msgstr "Izoluj efekty zaklęć"
-
-msgctxt "GameplayIsolateSpellEffectsComment"
-msgid "Keeps other players' spells out of your world."
-msgstr "Trzyma zaklęcia innych graczy z dala od twojego świata."
-
-msgctxt "GameplayIsolateShoutEffects"
-msgid "Isolate shout effects"
-msgstr "Izoluj efekty krzyków"
-
-msgctxt "GameplayIsolateShoutEffectsComment"
-msgid "Keeps other players' shouts and powers out of your world."
-msgstr "Trzyma krzyki i moce innych graczy z dala od twojego świata."
-
-msgctxt "GameplayDisableCollision"
-msgid "Disable collision"
-msgstr "Wyłącz kolizję"
-
-msgctxt "GameplayDisableCollisionComment"
-msgid "Lets you walk through other players."
-msgstr "Pozwala przechodzić przez innych graczy."
 
 msgctxt "GameplayUnsyncedLocationsComment"
 msgid "Interiors where you see and hear no other players. They still see you there."
@@ -1750,3 +1739,207 @@ msgid "Hold to talk with push to talk. Not used with voice activation."
 msgstr ""
 "Przytrzymaj, aby mówić w trybie naciśnij, aby mówić. Nieużywany przy "
 "aktywacji głosem."
+
+msgctxt "ChatParty"
+msgid "Party"
+msgstr "Drużyna"
+
+msgctxt "ChatPartyTargetHint"
+msgid "Send to the members of your party."
+msgstr "Wyślij do członków swojej drużyny."
+
+msgctxt "ChatPartyFilterHint"
+msgid "Messages from the members of your party."
+msgstr "Wiadomości od członków twojej drużyny."
+
+msgctxt "ChatNotInParty"
+msgid "You are not in a party"
+msgstr "Nie jesteś w drużynie"
+
+msgctxt "PartyLeave"
+msgid "Leave"
+msgstr "Opuść"
+
+msgctxt "PlayerMenuInviteParty"
+msgid "Invite to party"
+msgstr "Zaproś do drużyny"
+
+msgctxt "PlayerMenuInvitePartyHint"
+msgid "Ask them to join your party, or to form one with you as its leader."
+msgstr "Zaproś do swojej drużyny albo załóż z nim drużynę, którą poprowadzisz."
+
+msgctxt "PlayerMenuInvitePartyFull"
+msgid "Your party has no free place."
+msgstr "W twojej drużynie nie ma wolnego miejsca."
+
+msgctxt "PlayerMenuWithdrawParty"
+msgid "Withdraw party invitation"
+msgstr "Wycofaj zaproszenie do drużyny"
+
+msgctxt "PlayerMenuAcceptParty"
+msgid "Accept party invitation"
+msgstr "Przyjmij zaproszenie do drużyny"
+
+msgctxt "PlayerMenuDeclineParty"
+msgid "Decline party invitation"
+msgstr "Odrzuć zaproszenie do drużyny"
+
+msgctxt "PartyRemoveMember"
+msgid "Remove from party"
+msgstr "Usuń z drużyny"
+
+msgctxt "PartyMemberDown"
+msgid "Downed"
+msgstr "Powalony"
+
+#. {} is the other player's name
+#, c++-format
+msgctxt "PartyPromptInvited"
+msgid "{} invites you to a party"
+msgstr "{} zaprasza cię do drużyny"
+
+msgctxt "PartyManage"
+msgid "Manage"
+msgstr "Zarządzaj"
+
+msgctxt "PartyManageTitle"
+msgid "Manage party"
+msgstr "Zarządzaj drużyną"
+
+msgctxt "PartyFriendlyFire"
+msgid "Friendly fire"
+msgstr "Ogień sojuszniczy"
+
+msgctxt "PartyFriendlyFireHint"
+msgid "Party members can damage each other."
+msgstr "Członkowie drużyny mogą się nawzajem ranić."
+
+msgctxt "PartySyncTimeOfDay"
+msgid "Sync time of day"
+msgstr "Synchronizuj porę dnia"
+
+msgctxt "PartySyncTimeOfDayHint"
+msgid "Party members follow the leader's time of day."
+msgstr "Członkowie drużyny mają porę dnia lidera."
+
+msgctxt "PartySyncWeather"
+msgid "Sync weather"
+msgstr "Synchronizuj pogodę"
+
+msgctxt "PartySyncWeatherHint"
+msgid "Party members follow the leader's weather while both are outdoors in the same world."
+msgstr "Członkowie drużyny mają pogodę lidera, gdy są z nim na zewnątrz w tym samym świecie."
+
+msgctxt "PartySyncEnemies"
+msgid "Sync enemies (Experimental)"
+msgstr "Synchronizuj wrogów (eksperymentalne)"
+
+msgctxt "PartySyncEnemiesHint"
+msgid "Party members near the leader see and fight its enemies."
+msgstr "Członkowie drużyny w pobliżu lidera widzą jego wrogów i walczą z nimi."
+
+msgctxt "PartyDisband"
+msgid "Disband"
+msgstr "Rozwiąż"
+
+#. {} is the other player's name
+#, c++-format
+msgctxt "PartyInviteSent"
+msgid "Party invitation sent to {}"
+msgstr "Wysłano zaproszenie do drużyny: {}"
+
+#. {} is the other player's name
+#, c++-format
+msgctxt "PartyInviteUnavailable"
+msgid "{} cannot be invited right now"
+msgstr "Nie można teraz zaprosić: {}"
+
+msgctxt "PartyFull"
+msgid "Your party is full"
+msgstr "Twoja drużyna jest pełna"
+
+#. {} is the other player's name
+#, c++-format
+msgctxt "PartyInviteDeclined"
+msgid "{} declined your party invitation"
+msgstr "{} odrzucił twoje zaproszenie do drużyny"
+
+#. {} is the other player's name
+#, c++-format
+msgctxt "PartyInviteNoAnswer"
+msgid "{} did not answer your party invitation"
+msgstr "{} nie odpowiedział na twoje zaproszenie do drużyny"
+
+#. {} is the other player's name
+#, c++-format
+msgctxt "PartyInviteDisconnected"
+msgid "The party invitation ended because {} disconnected"
+msgstr "Zaproszenie do drużyny wygasło, bo {} się rozłączył"
+
+#. {} is the other player's name
+#, c++-format
+msgctxt "PartyInvitationExpired"
+msgid "The party invitation from {} expired"
+msgstr "Zaproszenie do drużyny od {} wygasło"
+
+#. {} is the other player's name
+#, c++-format
+msgctxt "PartyInvitationWithdrawn"
+msgid "{} withdrew the party invitation"
+msgstr "{} wycofał zaproszenie do drużyny"
+
+#. {} is the other player's name
+#, c++-format
+msgctxt "PartyInvitationUnavailable"
+msgid "The party invitation from {} is no longer valid"
+msgstr "Zaproszenie do drużyny od {} jest już nieaktualne"
+
+msgctxt "PartyJoined"
+msgid "You joined the party"
+msgstr "Dołączyłeś do drużyny"
+
+#. {} is the other player's name
+#, c++-format
+msgctxt "PartyMemberJoined"
+msgid "{} joined the party"
+msgstr "{} dołączył do drużyny"
+
+#. {} is the other player's name
+#, c++-format
+msgctxt "PartyMemberLeft"
+msgid "{} left the party"
+msgstr "{} opuścił drużynę"
+
+#. {} is the other player's name
+#, c++-format
+msgctxt "PartyMemberKicked"
+msgid "{} was removed from the party"
+msgstr "{} został usunięty z drużyny"
+
+#. {} is the other player's name
+#, c++-format
+msgctxt "PartyMemberDisconnected"
+msgid "{} disconnected"
+msgstr "{} się rozłączył"
+
+msgctxt "PartyRejoined"
+msgid "You are back in your party"
+msgstr "Wróciłeś do swojej drużyny"
+
+#. {} is the other player's name
+#, c++-format
+msgctxt "PartyMemberReconnected"
+msgid "{} is back in the party"
+msgstr "{} wrócił do drużyny"
+
+msgctxt "PartyYouLeft"
+msgid "You left the party"
+msgstr "Opuściłeś drużynę"
+
+msgctxt "PartyYouKicked"
+msgid "You were removed from the party"
+msgstr "Zostałeś usunięty z drużyny"
+
+msgctxt "PartyDisbanded"
+msgid "The party was disbanded"
+msgstr "Drużyna została rozwiązana"

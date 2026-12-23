@@ -647,15 +647,20 @@ namespace ActorAnimation
             const auto write = [&rejected](bool a_accepted, VariableBit a_bit) {
                 rejected |= a_accepted ? 0U : a_bit;
             };
-            const bool speedAccepted = a_actor.SetGraphVariableFloat(strings->speed, graphSpeed);
-            write(speedAccepted, kSpeedVariable);
-            write(a_actor.SetGraphVariableFloat(strings->speedSampled, graphSpeed), kSampledSpeedVariable);
-            write(a_actor.SetGraphVariableFloat(speedDampedVariable, graphSpeed), kDampedSpeedVariable);
+            // An airborne stand-in stands on foot, and its flight channels own its speed and turn.
+            const bool flying = ActorRegistry::IsFlying(a_actor);
+            const bool speedAccepted = !flying && a_actor.SetGraphVariableFloat(strings->speed, graphSpeed);
+            if (!flying)
+            {
+                write(speedAccepted, kSpeedVariable);
+                write(a_actor.SetGraphVariableFloat(strings->speedSampled, graphSpeed), kSampledSpeedVariable);
+                write(a_actor.SetGraphVariableFloat(speedDampedVariable, graphSpeed), kDampedSpeedVariable);
+                write(a_actor.SetGraphVariableFloat(strings->turnDelta, 0.0F), kTurnVariable);
+            }
             // The source's graph keeps its last Direction while standing, and the
             // directional blend stays active then.
             write(a_actor.SetGraphVariableFloat(strings->direction, a_remote.movement.animationDirection),
                 kDirectionVariable);
-            write(a_actor.SetGraphVariableFloat(strings->turnDelta, 0.0F), kTurnVariable);
             write(a_actor.SetGraphVariableBool(strings->isSprinting, isSprinting), kSprintVariable);
             // The vanilla locomotion, sneak, jump, and landing state machines pick
             // their sprint or non-sprint state from iSyncSprintState when entered,
@@ -899,7 +904,9 @@ namespace ActorAnimation
                 && IsAnimationStateSettled(a_remote) && !target.jumping && !IsSprinting(target.movementState)
                 && !dispatch.reassertReason && !state.attack.pending && !state.recovery.inProgress
                 && !WeaponTransition::IsUnsettled(a_remote) && !HandPresentation::IsPlaying(a_remote)
-                && !IdlePresentation::IsPlaying(a_remote) && !a_swimming;
+                && !IdlePresentation::IsPlaying(a_remote) && !a_swimming
+                // dragonbehavior.hkx tags its hover states with iState 2, the sneak branches' tag.
+                && !ActorRegistry::IsFlying(a_actor);
             if (!reconcilable)
             {
                 stance.sampleElapsed = 0.0F;
@@ -1021,6 +1028,7 @@ namespace ActorAnimation
         state.targetAnimationState = a_animationState;
         ActorRegistry::SetAuthoritativeDirection(a_remote);
         ActorRegistry::SetAuthoritativeWeaponDrawnState(a_remote, a_animationState.weaponDrawn);
+        ActorRegistry::SetMovementState(a_remote, a_animationState.movementState);
         RequestAnimationUpdate(state);
         if (previousAnimationState != a_animationState)
         {

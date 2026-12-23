@@ -50,6 +50,8 @@ namespace Multiplayer
         bool castReleasedRight{ false };
         bool dualCasting{ false };
         bool blocking{ false };
+        // The session whose actor a casting hand's Target Actor spell targets; 0 for none.
+        std::uint64_t castTarget{ 0 };
 
         [[nodiscard]] constexpr bool IsCasting(bool a_leftHand) const noexcept
         {

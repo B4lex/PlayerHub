@@ -124,6 +124,15 @@ func Message(m *pb.ClientMessage) error {
 	if handled, err := trade(m); handled {
 		return err
 	}
+	if handled, err := party(m); handled {
+		return err
+	}
+	if handled, err := combat(m); handled {
+		return err
+	}
+	if handled, err := enemy(m); handled {
+		return err
+	}
 	switch body := m.Message.(type) {
 	case *pb.ClientMessage_Enter, *pb.ClientMessage_Exit, *pb.ClientMessage_Chat:
 		return nil
@@ -169,7 +178,7 @@ func Checkpoint(c *pb.Checkpoint) error {
 		c.GetFlags()&^knownFlags != 0 || c.GetFlags()&movementStateMask > MaximumMovementState ||
 		!castFlags(c.GetFlags()) || !shoutFlags(c.GetFlags()) || !mountFlags(c.GetFlags()) ||
 		!SkeletonPose(c.GetSkeleton()) || !FacePose(c.GetFace()) ||
-		len(c.GetFace()) > 0 && len(c.GetSkeleton()) == 0 {
+		len(c.GetFace()) > 0 && len(c.GetSkeleton()) == 0 || !castTarget(c) {
 		return ErrCheckpoint
 	}
 	return nil
@@ -184,6 +193,12 @@ func castFlags(flags uint32) bool {
 	return requires(pb.CheckpointFlag_CHECKPOINT_FLAG_CAST_RELEASED_LEFT, pb.CheckpointFlag_CHECKPOINT_FLAG_CASTING_LEFT) &&
 		requires(pb.CheckpointFlag_CHECKPOINT_FLAG_CAST_RELEASED_RIGHT, pb.CheckpointFlag_CHECKPOINT_FLAG_CASTING_RIGHT) &&
 		requires(pb.CheckpointFlag_CHECKPOINT_FLAG_DUAL_CASTING, pb.CheckpointFlag_CHECKPOINT_FLAG_CASTING_LEFT)
+}
+
+// castTarget reports whether a cast target comes with a casting hand.
+func castTarget(c *pb.Checkpoint) bool {
+	const casting = uint32(pb.CheckpointFlag_CHECKPOINT_FLAG_CASTING_LEFT | pb.CheckpointFlag_CHECKPOINT_FLAG_CASTING_RIGHT)
+	return c.GetCastTarget() == 0 || c.GetFlags()&casting != 0
 }
 
 // shoutFlags reports whether the release and word flags come with the shouting flag, at most
@@ -560,26 +575,34 @@ func Equipment(e *pb.Equipment) error {
 }
 
 func Effects(e *pb.Effects) error {
-	if e.GetRevision() == 0 || len(e.GetEffects()) > MaximumEffects {
+	if e.GetRevision() == 0 || !activeEffects(e.GetEffects()) {
 		return ErrEffects
+	}
+	return nil
+}
+
+// activeEffects checks a list of effects: at most MaximumEffects, each effect once.
+func activeEffects(effects []*pb.ActiveEffect) bool {
+	if len(effects) > MaximumEffects {
+		return false
 	}
 	type key struct {
 		plugin string
 		formID uint32
 	}
-	seen := make(map[key]struct{}, len(e.GetEffects()))
-	for _, effect := range e.GetEffects() {
+	seen := make(map[key]struct{}, len(effects))
+	for _, effect := range effects {
 		if effect.Effect == nil || !formRef(effect.Effect) ||
 			!between(effect.GetMagnitude(), -MaximumMagnitude, MaximumMagnitude) {
-			return ErrEffects
+			return false
 		}
 		k := key{effect.Effect.GetPlugin(), effect.Effect.GetFormId()}
 		if _, duplicate := seen[k]; duplicate {
-			return ErrEffects
+			return false
 		}
 		seen[k] = struct{}{}
 	}
-	return nil
+	return true
 }
 
 func Hello(h *pb.Hello) error {

@@ -128,15 +128,39 @@ func run(ctx context.Context, c config.Config, log *slog.Logger, profile bool) e
 		sessions.UseBudget(delivery.NewBudget(c.Budget.UplinkBytesPerSecond, c.Budget.PerRecipientBytesPerSecond))
 		entersPerSecond = c.Budget.EntersPerSecond
 	}
+	// Sharing is off at a zero distance.
+	enemies := hub.EnemyOptions{}
+	if c.Enemies.Enabled {
+		enemies.ShareDistance = c.Enemies.ShareDistance
+	}
 	h := hub.New(hub.Options{
-		EntersPerSecond:    entersPerSecond,
-		ChatNearbyRadius:   c.Chat.NearbyRadius,
-		TradeRequestRadius: c.Trade.RequestRadius,
-		TradeKeepRadius:    c.Trade.KeepRadius,
-		TradeInviteSeconds: c.Trade.InviteSeconds,
-		VoiceRadius:        c.Voice.Radius,
-		ActionsPerSecond:   c.Limits.ActionsPerSecond,
-		ActionBurst:        c.Limits.ActionBurst,
+		EntersPerSecond:       entersPerSecond,
+		ChatNearbyRadius:      c.Chat.NearbyRadius,
+		TradeRequestRadius:    c.Trade.RequestRadius,
+		TradeKeepRadius:       c.Trade.KeepRadius,
+		TradeInviteSeconds:    c.Trade.InviteSeconds,
+		PartyInviteSeconds:    c.Party.InviteSeconds,
+		PartyReconnectSeconds: c.Party.ReconnectSeconds,
+		VoiceRadius:           c.Voice.Radius,
+		Combat: hub.CombatOptions{
+			PartyDamage: c.Combat.PartyDamage,
+			PvP: hub.Curve{Scale: c.Combat.PvPScale, Exponent: c.Combat.PvPExponent, Pivot: c.Combat.PvPPivot,
+				Cap: c.Combat.PvPHitCap},
+			MeleeReach:         c.Combat.MeleeReach,
+			ArrowReach:         c.Combat.ArrowReach,
+			SpellReach:         c.Combat.SpellReach,
+			ReachSpeed:         c.Combat.ReachSpeed,
+			MeleeHitsPerSecond: c.Combat.MeleeHitsPerSecond,
+			MeleeHitBurst:      c.Combat.MeleeHitBurst,
+			ArrowHitsPerSecond: c.Combat.ArrowHitsPerSecond,
+			ArrowHitBurst:      c.Combat.ArrowHitBurst,
+			SpellHitsPerSecond: c.Combat.SpellHitsPerSecond,
+			SpellHitBurst:      c.Combat.SpellHitBurst,
+		},
+		Enemies:          enemies,
+		OnHitRejected:    recorder.HitRejected,
+		ActionsPerSecond: c.Limits.ActionsPerSecond,
+		ActionBurst:      c.Limits.ActionBurst,
 		Interest: interest.Config{
 			EnterRadius:       c.Interest.EnterRadius,
 			LeaveRadius:       c.Interest.LeaveRadius,

@@ -666,6 +666,16 @@ every 0.25 s, and the inventory is read in full only when they match or every
 Checking the live state also undoes the actor's own AI auto-equip, outfit
 re-application, and unequip-on-hit.
 
+A mutation pass waits, without spending one of the 4, while the actor's
+process has queued equips (`MiddleHighProcessData::itemstoEquipUnequip`). The
+actor update (ID 41381) drains them on a job thread (ID 39814) into
+`ActorEquipManager::EquipObject` (ID 38894) with each entry's inventory extra
+list, and `RemoveItem` frees the extra lists of what it removes, so removing an
+item with a queued equip crashed the game in that drain. A remote player's
+runtime base never queues one; an enemy stand-in's base has its own inventory
+and outfit, and queues equips of its own weapons once spawned
+([Shared enemies](shared-enemies.md#stand-ins)).
+
 Hand timing:
 
 - Armor applies immediately in every graph state. Hand and ammo swaps are
@@ -675,6 +685,9 @@ Hand timing:
   bow draw nocks the right arrow and a staff casts its own spell.
   `AreHandsSettled` gates attack dispatch and hand presentation, and
   `IsReadyForWeaponDraw` holds a first draw, at most 1 s.
+  `IsSettled` also requires `armorMatches`, the worn armor and the inventory,
+  and gates when a hidden enemy stand-in may show
+  ([Stand-ins](shared-enemies.md#stand-ins)).
 - Retiring an actor keeps the equipment state; the new reference reconciles
   from it. Equipment never triggers a respawn.
 

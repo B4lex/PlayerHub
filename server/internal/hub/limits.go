@@ -15,6 +15,19 @@ const (
 	tradeOfferBurst        = 20.0
 	// Plugin queries share the offers' rate.
 	tradePendingPluginQueries = 8
+
+	partyRequestsPerSecond = 0.5
+	partyRequestBurst      = 3.0
+	partyVitalsPerSecond   = 5.0
+	partyVitalsBurst       = 10.0
+	partySettingsPerSecond = 1.0
+	partySettingsBurst     = 5.0
+	// The leader sends its environment every 5 s and on a change, at most once a second.
+	partyEnvironmentPerSecond = 2.0
+	partyEnvironmentBurst     = 5.0
+	// One explosion can move several objects to a new stage at once.
+	objectDestructionsPerSecond = 8.0
+	objectDestructionBurst      = 16.0
 )
 
 type chatThrottle struct {

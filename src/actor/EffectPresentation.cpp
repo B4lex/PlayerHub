@@ -50,6 +50,7 @@ namespace EffectPresentation
                 return nullptr;
             }
             spell->Copy(std::addressof(a_template));
+            spell->fullName = a_effect.GetFullName();
             auto* entry = spell->effects.empty() ? nullptr : spell->effects.front();
             if (!entry)
             {

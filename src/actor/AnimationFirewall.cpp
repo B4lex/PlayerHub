@@ -2,6 +2,8 @@
 #include "actor/ActorConstants.h"
 #include "actor/ActorRegistry.h"
 #include "actor/AnimationEvents.h"
+#include "actor/DragonEffects.h"
+#include "actor/EnemyGraphCapture.h"
 #include "actor/RemoteActor.h"
 #include "runtime/Profiling.h"
 #include "text/ASCIICase.h"
@@ -20,6 +22,8 @@ namespace AnimationFirewall
     {
         using ActorConstants::ShouldLogOccurrence;
         using AnimationEvents::IsCastAnimationEvent;
+        using AnimationEvents::IsCombatStanceEvent;
+        using AnimationEvents::IsFlightEvent;
         using AnimationEvents::IsVoiceAnimationEvent;
         using AnimationEvents::IsWeaponTransitionEndEvent;
         using AnimationEvents::IsWeaponTransitionTraceEvent;
@@ -64,21 +68,6 @@ namespace AnimationFirewall
                 || Equals(a_eventName, "turnStop") || ASCIICase::StartsWith(a_eventName, "cannedTurn");
         }
 
-        // Flight requests, the events of Skyrim.esm's dragon flight idles (FlyStartTakeOff,
-        // FlyStartCruise, HoverStart, FlyStopDefault, and their variants), which the local AI
-        // may send a remote flying mount.
-        constexpr bool IsFlightEvent(std::string_view a_eventName) noexcept
-        {
-            using ASCIICase::StartsWith;
-            return StartsWith(a_eventName, "TakeOff") || StartsWith(a_eventName, "FlyStart")
-                || StartsWith(a_eventName, "FlyStop") || StartsWith(a_eventName, "HoverStart")
-                || StartsWith(a_eventName, "HoverStop") || ASCIICase::Equals(a_eventName, "HoverToCruise");
-        }
-
-        static_assert(IsFlightEvent("FlyStopDefault"));
-        static_assert(IsFlightEvent("takeOff_Vertical"));
-        static_assert(!IsFlightEvent("FlightCruising"));
-
         static_assert(IsMountGaitEvent("MoveStop"));
         static_assert(IsMountGaitEvent("cannedTurnLeft90"));
         static_assert(!IsMountGaitEvent("HorseEnter"));
@@ -113,6 +102,17 @@ namespace AnimationFirewall
                 }
                 ActorRegistry::ObserveFurnitureExitGraphOutput(a_event->holder, eventName);
                 const std::string_view eventView{ eventName };
+                if (const auto dragonEffect = DragonEffects::GetEventBit(eventView); dragonEffect != 0)
+                {
+                    ActorRegistry::RecordDragonEffect(a_event->holder, dragonEffect);
+                    return RE::BSEventNotifyControl::kContinue;
+                }
+                // The annotation of MTFlight_Roar.hkx at its roar's sound.
+                if (ASCIICase::Equals(eventView, "NPCDragonFlightRoarTag"))
+                {
+                    logs::debug("Dragon stand-in roar sounds: reference={:08X}", a_event->holder->GetFormID());
+                    return RE::BSEventNotifyControl::kContinue;
+                }
                 const bool isJumpLandEnd = eventView == "JumpLandEnd";
                 const bool isWeaponTransitionEnd
                     = IsWeaponTransitionEndEvent(eventView, true) || IsWeaponTransitionEndEvent(eventView, false);
@@ -184,19 +184,22 @@ namespace AnimationFirewall
                 bool isSwimStopEvent = false;
                 bool blockMountGaitEvent = false;
                 const auto* eventName = a_eventName.c_str();
-                if (const auto registration = ActorRegistry::FindGraphInput(a_holder))
+                const auto registration = ActorRegistry::FindGraphInput(a_holder);
+                if (registration)
                 {
                     firewallEnabled = registration->animationFirewallEnabled;
                     actorHandle = registration->actorHandle;
                     const std::string_view eventView = eventName ? std::string_view{ eventName } : std::string_view{};
                     // Weapon draw/sheathe requests can reach this hook from an
                     // animation worker after the authoritative request was queued.
-                    allowClientManagedEvent = IsClientManagedAnimationEvent(eventView);
+                    allowClientManagedEvent = IsClientManagedAnimationEvent(eventView)
+                        || (registration->creature && IsCombatStanceEvent(eventView));
                     allowNativeGraphEvent
                         = registration->furnitureAnimationOwned || registration->dead || registration->mounted;
                     allowCastEvent = (registration->castAnimationOwned && IsCastAnimationEvent(eventView))
                         || (registration->voiceAnimationOwned && IsVoiceAnimationEvent(eventView));
-                    // A seated rider's riding graph follows its mount.
+                    // A seated rider's riding graph follows its mount. The local AI may ask a remote
+                    // flying actor to take off or land.
                     blockMountGaitEvent = (registration->gaitDriven && !registration->mounted
                                               && IsMountGaitEvent(eventView))
                         || (registration->flightDriven && IsFlightEvent(eventView));
@@ -211,6 +214,10 @@ namespace AnimationFirewall
                     && (!firewallEnabled || allowClientManagedEvent || allowNativeGraphEvent || allowCastEvent))
                 {
                     const bool accepted = PROFILE_HOOK_ORIGINAL(_original(a_holder, a_eventName));
+                    if (!registration && accepted)
+                    {
+                        EnemyGraphCapture::Observe(a_holder, a_eventName);
+                    }
                     if (firewallEnabled && (isSwimStartEvent || isSwimStopEvent))
                     {
                         if (accepted)

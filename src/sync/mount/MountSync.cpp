@@ -25,12 +25,6 @@ namespace MountSync
         constexpr float kRadiansToDegrees = 57.2957795130823208768F;
         constexpr float kTwoPi = 6.28318530717958647692F;
 
-        bool IsFlyingRace(const RE::Actor& a_actor)
-        {
-            const auto* race = a_actor.GetRace();
-            return race && race->data.flags.any(RE::RACE_DATA::Flag::kFlies);
-        }
-
         float GetGraphFloat(RE::Actor& a_actor, const char* a_name)
         {
             float value = 0.0F;
@@ -116,14 +110,10 @@ namespace MountSync
         {
             mount.actor.reset();
         }
-        if (mount.actor && IsFlyingRace(*mount.actor))
+        if (mount.actor && ActorFlight::IsFlyingRace(*mount.actor))
         {
             mount.flying = true;
-            const auto* state = mount.actor->AsActorState();
-            const auto flyState = state ? static_cast<std::uint32_t>(state->GetFlyState()) : 0U;
-            mount.flyState = flyState <= static_cast<std::uint32_t>(Multiplayer::kMaximumFlyState)
-                ? static_cast<Multiplayer::FlyState>(flyState)
-                : Multiplayer::FlyState::kNone;
+            mount.flyState = ActorFlight::ReadFlyState(*mount.actor);
             mount.wingState = ActorFlight::ReadWingState(*mount.actor, mount.flyState);
         }
         const auto mountID = mount.actor ? mount.actor->GetFormID() : 0;

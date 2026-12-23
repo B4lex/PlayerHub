@@ -36,6 +36,8 @@ namespace ActorRegistry
             std::uint32_t blockedMagicEffects{ 0 };
             std::uint32_t blockedHealthDamage{ 0 };
             std::atomic<std::uint32_t> pendingHitObservations{ 0 };
+            // Party hits whose TESHitEvent the hit observation skips; under the exclusive lock.
+            std::uint32_t pendingPartyHitMarks{ 0 };
             std::atomic<std::uint32_t> pendingCombatSanitizations{ 0 };
             std::atomic<std::uint32_t> pendingJumpLandEnds{ 0 };
             std::atomic<std::uint32_t> pendingSwimStarts{ 0 };
@@ -43,6 +45,7 @@ namespace ActorRegistry
             std::atomic<std::uint32_t> pendingWeaponTransitionEnds{ 0 };
             std::atomic<std::uint32_t> pendingBashExits{ 0 };
             std::atomic<std::uint32_t> pendingArrowReleases{ 0 };
+            std::atomic<std::uint32_t> pendingDragonEffects{ 0 };
             std::atomic<std::uint32_t> pendingFurnitureExitClipEnds{ 0 };
             std::uint32_t hitObservationCount{ 0 };
             // Main-loop thread only.
@@ -65,10 +68,17 @@ namespace ActorRegistry
             bool flightDriven{ false };
             FlightChannels flightChannels{};
             bool networkPlaced{ false };
+            bool partyMember{ false };
+            bool enemy{ false };
+            bool creature{ false };
+            bool solid{ false };
             float authoritativeSpeed{ 0.0F };
+            Multiplayer::MovementState movementState{ Multiplayer::MovementState::kIdle };
             float attackSpeedScale{ 1.0F };
             // Unset for an actor that takes no aim, such as a mount.
             std::optional<float> lookPitch;
+            // The actor its Target Actor spells target; empty for none.
+            RE::ObjectRefHandle castTarget;
             bool landingCompletionObservationAllowed{ false };
             bool observeJumpLandEndEvent{ false };
             bool observeWeaponTransitionEndEvent{ false };
@@ -255,6 +265,10 @@ namespace ActorRegistry
         registration.authoritativeWeaponDrawn = a_remote.animation.targetAnimationState.weaponDrawn;
         registration.furnitureAnimationOwned = a_remote.furniture.furnitureAnimationOwned;
         registration.networkPlaced = a_remote.collision.networkPlaced;
+        registration.partyMember = a_remote.partyMember;
+        registration.enemy = a_remote.enemy;
+        registration.creature = a_remote.creature;
+        registration.solid = a_remote.collision.solid;
         registration.authoritativeSpeed = a_remote.animation.publishedGraphSpeed;
         registration.observeWeaponTransitionEndEvent = a_remote.animation.targetAnimationState.weaponDrawn;
         IndexRegistration(s_byMagicTarget, registration.magicTarget, registration);
@@ -475,6 +489,12 @@ namespace ActorRegistry
         SetCounted(a_remote, &Registration::flightDriven, s_flightDrivenCount, true);
     }
 
+    void ClearFlight(const RemoteActor& a_remote)
+    {
+        SetCounted(a_remote, &Registration::flightDriven, s_flightDrivenCount, false);
+        SetCounted(a_remote, &Registration::gaitDriven, s_gaitDrivenCount, false);
+    }
+
     std::optional<FlightChannels> GetFlightChannels(const RE::Actor* a_actor)
     {
         if (!a_actor || s_flightDrivenCount.load(std::memory_order_relaxed) == 0)
@@ -487,6 +507,11 @@ namespace ActorRegistry
         return registration && registration->flightDriven
             ? std::optional<FlightChannels>{ registration->flightChannels }
             : std::nullopt;
+    }
+
+    bool IsFlying(const RE::Actor& a_actor)
+    {
+        return GetFlightChannels(&a_actor).has_value();
     }
 
     void SetNetworkPlaced(const RemoteActor& a_remote, bool a_networkPlaced)
@@ -505,6 +530,61 @@ namespace ActorRegistry
         const auto* registration = Find(a_actor);
         // A dead actor is left to Skyrim's death and ragdoll.
         return registration && registration->networkPlaced && !registration->dead;
+    }
+
+    void SetPartyMember(RemoteActor& a_remote, bool a_member)
+    {
+        a_remote.partyMember = a_member;
+        SetShared(a_remote, &Registration::partyMember, a_member);
+    }
+
+    bool IsPartyMember(const RE::Actor* a_actor)
+    {
+        if (!a_actor)
+        {
+            return false;
+        }
+
+        const auto lock = LockSharedUnlessMainThread();
+        const auto* registration = Find(a_actor);
+        return registration && registration->partyMember;
+    }
+
+    void SetEnemy(RemoteActor& a_remote, bool a_creature)
+    {
+        a_remote.enemy = true;
+        a_remote.creature = a_creature;
+        SetShared(a_remote, &Registration::enemy, true);
+        SetShared(a_remote, &Registration::creature, a_creature);
+    }
+
+    bool IsEnemy(const RE::Actor* a_actor)
+    {
+        if (!a_actor)
+        {
+            return false;
+        }
+
+        const auto lock = LockSharedUnlessMainThread();
+        const auto* registration = Find(a_actor);
+        return registration && registration->enemy;
+    }
+
+    void SetSolid(const RemoteActor& a_remote, bool a_solid)
+    {
+        SetShared(a_remote, &Registration::solid, a_solid);
+    }
+
+    bool IsPassable(const RE::Actor* a_actor)
+    {
+        if (!a_actor)
+        {
+            return false;
+        }
+
+        const auto lock = LockSharedUnlessMainThread();
+        const auto* registration = Find(a_actor);
+        return registration && !registration->solid;
     }
 
     void SetAttackSpeedScale(const RemoteActor& a_remote, float a_scale)
@@ -587,6 +667,25 @@ namespace ActorRegistry
             : std::nullopt;
     }
 
+    void SetMovementState(const RemoteActor& a_remote, Multiplayer::MovementState a_state)
+    {
+        SetShared(a_remote, &Registration::movementState, a_state);
+    }
+
+    std::optional<Multiplayer::MovementState> GetMovementState(const RE::Actor* a_actor)
+    {
+        if (!a_actor || s_networkPlacedCount.load(std::memory_order_relaxed) == 0)
+        {
+            return std::nullopt;
+        }
+
+        const auto lock = LockSharedUnlessMainThread();
+        const auto* registration = Find(a_actor);
+        return registration && registration->networkPlaced && !registration->dead
+            ? std::optional{ registration->movementState }
+            : std::nullopt;
+    }
+
     void SetLookPitch(const RemoteActor& a_remote, float a_pitch)
     {
         SetShared(a_remote, &Registration::lookPitch, std::optional<float>{ a_pitch });
@@ -602,6 +701,23 @@ namespace ActorRegistry
         const auto lock = LockSharedUnlessMainThread();
         const auto* registration = Find(a_actor);
         return registration ? registration->lookPitch : std::nullopt;
+    }
+
+    void SetCastTarget(const RemoteActor& a_remote, RE::ObjectRefHandle a_target)
+    {
+        SetShared(a_remote, &Registration::castTarget, a_target);
+    }
+
+    RE::ObjectRefHandle GetCastTarget(const RE::Actor* a_actor)
+    {
+        if (!a_actor)
+        {
+            return {};
+        }
+
+        const auto lock = LockSharedUnlessMainThread();
+        const auto* registration = Find(a_actor);
+        return registration ? registration->castTarget : RE::ObjectRefHandle{};
     }
 
     std::optional<GraphInput> FindGraphInput(const RE::IAnimationGraphManagerHolder* a_holder)
@@ -620,7 +736,8 @@ namespace ActorRegistry
             .dead = registration->dead,
             .mounted = registration->mounted,
             .gaitDriven = registration->gaitDriven,
-            .flightDriven = registration->flightDriven };
+            .flightDriven = registration->flightDriven,
+            .creature = registration->creature };
     }
 
     void RecordSwimTransition(const RE::IAnimationGraphManagerHolder* a_holder, bool a_started)
@@ -805,6 +922,27 @@ namespace ActorRegistry
         return { registration->actorHandle, ++registration->hitObservationCount };
     }
 
+    void MarkPartyHit(const RE::Actor* a_actor)
+    {
+        std::scoped_lock lock{ s_mutex };
+        if (auto* registration = a_actor ? Find(a_actor) : nullptr)
+        {
+            ++registration->pendingPartyHitMarks;
+        }
+    }
+
+    bool ConsumePartyHitMark(const RE::Actor* a_actor)
+    {
+        std::scoped_lock lock{ s_mutex };
+        auto* registration = a_actor ? Find(a_actor) : nullptr;
+        if (!registration || registration->pendingPartyHitMarks == 0)
+        {
+            return false;
+        }
+        --registration->pendingPartyHitMarks;
+        return true;
+    }
+
     std::uint32_t ConsumeHitObservations(const RemoteActor& a_remote)
     {
         const auto lock = LockUnlessMainThread();
@@ -880,6 +1018,23 @@ namespace ActorRegistry
         const auto lock = LockUnlessMainThread();
         auto* registration = Find(a_actor);
         return registration ? registration->pendingArrowReleases.exchange(0) : 0;
+    }
+
+    void RecordDragonEffect(const RE::TESObjectREFR* a_holder, std::uint32_t a_eventBit)
+    {
+        const auto lock = LockSharedUnlessMainThread();
+        auto* registration = Find(static_cast<const RE::IAnimationGraphManagerHolder*>(a_holder));
+        if (registration)
+        {
+            registration->pendingDragonEffects.fetch_or(a_eventBit);
+        }
+    }
+
+    std::uint32_t ConsumeDragonEffects(const RemoteActor& a_remote)
+    {
+        const auto lock = LockUnlessMainThread();
+        auto* registration = Find(a_remote.animationGraphHolder);
+        return registration ? registration->pendingDragonEffects.exchange(0) : 0;
     }
 
     std::uint32_t ConsumeCombatSanitizationRequests(const RE::Actor& a_actor)

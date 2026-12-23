@@ -8,7 +8,7 @@ option go_package = "playerhub/server/internal/wire/pb;pb";
 
 enum Protocol {
   PROTOCOL_UNSPECIFIED = 0;
-  PROTOCOL_VERSION = 16;
+  PROTOCOL_VERSION = 17;
 }
 
 message Hello {
@@ -27,6 +27,7 @@ enum ChatChannel {
   CHAT_CHANNEL_GLOBAL = 0;
   CHAT_CHANNEL_NEARBY = 1;
   CHAT_CHANNEL_WHISPER = 2;
+  CHAT_CHANNEL_PARTY = 3;
 }
 
 message ChatSend {
@@ -149,6 +150,278 @@ message TradePluginReply {
   repeated uint32 missing = 2;
 }
 
+// Invites the player in the slot to the sender's party, or to form one with the sender as leader.
+message PartyRequest {
+  uint32 slot = 1;
+}
+
+// From the invited player: accepts or declines. From the sender, accept false: withdraws.
+message PartyAnswer {
+  uint32 invite_id = 1;
+  bool accept = 2;
+}
+
+message PartyLeave {}
+
+// From the leader: removes the member with that session, online or not.
+message PartyKick {
+  uint64 session_id = 1;
+}
+
+// From a client: its own health, session_id unset. From the server: a party member's.
+message PartyVitals {
+  uint64 session_id = 1;
+  // Per mille of the player's maximum health.
+  uint32 health = 2;
+  // The player's maximum health in whole points, fortify effects included; 0 when unknown.
+  uint32 maximum_health = 3;
+}
+
+// From the leader: the party's settings, all of them in each message.
+message PartySettings {
+  bool friendly_fire = 1;
+  // Members follow the leader's time of day.
+  bool shared_time = 2;
+  // Members follow the leader's weather.
+  bool shared_weather = 3;
+  // Members near the leader see and fight its enemies.
+  bool shared_enemies = 4;
+}
+
+// A weather's classification, by its lowest flag.
+enum WeatherClass {
+  WEATHER_CLASS_NONE = 0;
+  WEATHER_CLASS_PLEASANT = 1;
+  WEATHER_CLASS_CLOUDY = 2;
+  WEATHER_CLASS_RAINY = 3;
+  WEATHER_CLASS_SNOW = 4;
+}
+
+// From the leader while its party shares time or weather, relayed to the other connected members.
+message PartyEnvironment {
+  // The game hour, 0 to below 24.
+  float hour = 1;
+  // The leader's worldspace while it is outdoors and its party shares weather; otherwise unset, with
+  // the weather fields unset too.
+  FormRef worldspace = 2;
+  // The leader's current weather; unset for one without a plugin.
+  FormRef weather = 3;
+  WeatherClass weather_class = 4;
+}
+
+enum HitKind {
+  HIT_KIND_UNSPECIFIED = 0;
+  HIT_KIND_MELEE = 1;
+  HIT_KIND_BASH = 2;
+  HIT_KIND_ARROW = 3;
+  // A spell, staff, or shout: effects only.
+  HIT_KIND_SPELL = 4;
+  // A spell's or staff's health restored: HEALTH effects only, between party members whatever
+  // their friendly fire.
+  HIT_KIND_HEAL = 5;
+}
+
+// Bits of Hit.flags.
+enum HitFlag {
+  HIT_FLAG_NONE = 0;
+  HIT_FLAG_POWER_ATTACK = 1;
+  HIT_FLAG_LEFT_HAND = 2;
+  HIT_FLAG_TIMED_BASH = 4;
+  HIT_FLAG_CRITICAL = 8;
+  HIT_FLAG_SNEAK = 16;
+}
+
+enum HitEffectType {
+  HIT_EFFECT_TYPE_UNSPECIFIED = 0;
+  HIT_EFFECT_TYPE_FIRE = 1;
+  HIT_EFFECT_TYPE_FROST = 2;
+  HIT_EFFECT_TYPE_SHOCK = 3;
+  HIT_EFFECT_TYPE_POISON = 4;
+  HIT_EFFECT_TYPE_HEALTH = 5;
+}
+
+message HitEffect {
+  HitEffectType type = 1;
+  // The share over the whole duration, x 10000 like Hit.physical.
+  uint32 amount = 2;
+  uint32 duration_ms = 3;
+}
+
+// One effect of a player-made enchantment or poison, at the item's own values.
+message ItemEffect {
+  FormRef effect = 1;
+  float magnitude = 2;
+  uint32 area = 3;
+  uint32 duration = 4;
+  float cost = 5;
+}
+
+// A weapon's enchantment or poison that landed with a melee hit or arrow, which the victim casts
+// natively from the attacker's actor. Its health damage travels in Hit.effects.
+message HitItem {
+  bool poison = 1;
+  // A plugin's item, or the effects of one a player made; never both.
+  FormRef item = 2;
+  repeated ItemEffect effects = 3;
+}
+
+// From a client: a hit it dealt, on a player (session_id), on its party leader's enemy
+// (target_enemy_id), or, from a leader, by one of its enemies on a member (session_id and
+// attacker_enemy_id). From the server: a hit the recipient took or its enemy took, with session_id
+// the sender's and age_ms set.
+message Hit {
+  uint32 sequence = 1;
+  uint64 session_id = 2;
+  // The leader's enemy a member hit; session_id is 0 from the client.
+  uint32 target_enemy_id = 3;
+  HitKind kind = 4;
+  // HitFlag bits.
+  uint32 flags = 5;
+  // The share before the target's defense, x 10000, of the reference health at the enemy's level on a
+  // hit on or by an enemy, otherwise at the target's.
+  uint32 physical = 6;
+  repeated HitEffect effects = 7;
+  // The engine's stagger magnitude, x 1000.
+  uint32 stagger = 8;
+  FormRef weapon = 9;
+  uint32 weapon_type = 10;
+  uint32 age_ms = 11;
+  repeated HitItem items = 12;
+  // The leader's enemy that dealt the hit to session_id.
+  uint32 attacker_enemy_id = 13;
+}
+
+// From a client: a destructible object its player's side damaged reached a new destruction stage in
+// its world, session_id unset. Relayed to the other party members placed in the sender's space, with
+// session_id the sender's.
+message ObjectDestruction {
+  uint64 session_id = 1;
+  // The placed reference.
+  FormRef object = 2;
+  // The object's health after the change, per mille of its maximum; 0 only when it has none left.
+  uint32 health = 3;
+}
+
+// From the party leader: one of its enemies, when first shared and when its equipment, effects, or
+// furniture change. Relayed to the members in its enemy scope, and sent to a member entering the
+// scope.
+message EnemyInfo {
+  uint32 epoch = 1;
+  // The reference's FormID in the leader's game: an identifier only, unique for the epoch.
+  uint32 id = 2;
+  // The placed reference; unset for one created at run time.
+  FormRef reference = 3;
+  // The actor base, or a leveled actor's pick from its leveled list.
+  FormRef base = 4;
+  FormRef race = 5;
+  bool female = 6;
+  uint32 level = 7;
+  // The reference's scale.
+  float scale = 8;
+  Equipment equipment = 9;
+  // Its magic effects that show on it, as Effects.effects.
+  repeated ActiveEffect effects = 10;
+  // The placed furniture it sits or lies in, as Context.furniture: unset for none, from the stand-up
+  // or wake on, and for furniture created at run time.
+  FormRef furniture = 11;
+  // Its race flies: a dragon.
+  bool flies = 12;
+  // Its dragonActorScript is bound: it plays the script's effects, and its corpse burns for its soul.
+  bool dragon_script = 13;
+}
+
+// From the leader: the enemy is no longer shared. Relayed like EnemyInfo.
+message EnemyRemove {
+  uint32 epoch = 1;
+  uint32 id = 2;
+}
+
+// Bits of EnemyState.flags. Bits 16-18 carry a flying race's FlyState, and bits 19-20 its WingState,
+// nonzero only while it cruises or acts in flight.
+enum EnemyFlag {
+  ENEMY_FLAG_NONE = 0;
+  ENEMY_FLAG_DEAD = 1;
+  ENEMY_FLAG_WEAPON_DRAWN = 2;
+  ENEMY_FLAG_IN_COMBAT = 4;
+  ENEMY_FLAG_SNEAKING = 8;
+  ENEMY_FLAG_CASTING_LEFT = 16;
+  ENEMY_FLAG_CASTING_RIGHT = 32;
+  // Only with the hand's casting flag.
+  ENEMY_FLAG_CAST_RELEASED_LEFT = 64;
+  ENEMY_FLAG_CAST_RELEASED_RIGHT = 128;
+  // Only with ENEMY_FLAG_CASTING_LEFT.
+  ENEMY_FLAG_DUAL_CASTING = 256;
+  // As the Checkpoint's shout flags; the others only with ENEMY_FLAG_SHOUTING.
+  ENEMY_FLAG_SHOUTING = 512;
+  ENEMY_FLAG_SHOUT_RELEASED = 1024;
+  // The words a shout charges beyond its first; at most one is set.
+  ENEMY_FLAG_SHOUT_TWO_WORDS = 2048;
+  ENEMY_FLAG_SHOUT_THREE_WORDS = 4096;
+  // Only with ENEMY_FLAG_SHOUT_RELEASED.
+  ENEMY_FLAG_SHOUT_FAILED = 8192;
+  // In furniture until its exit ends, while EnemyInfo.furniture is already unset.
+  ENEMY_FLAG_IN_FURNITURE = 16384;
+  // Swings and projectiles pass through it, as through one a script made a ghost.
+  ENEMY_FLAG_GHOST = 32768;
+}
+
+message EnemyState {
+  uint32 id = 1;
+  // Position in quarter units and heading, as a Checkpoint's.
+  sint32 x = 2;
+  sint32 y = 3;
+  sint32 z = 4;
+  uint32 heading = 5;
+  // Per mille of the enemy's maximum health.
+  uint32 health = 6;
+  // EnemyFlag bits.
+  uint32 flags = 7;
+  // The shout it shouts; set exactly with ENEMY_FLAG_SHOUTING.
+  FormRef shout = 8;
+  // A flying race's data.angle.x, as Checkpoint.look_pitch: its body's pitch in flight, its aim on
+  // the ground. 0 for any other race.
+  sint32 pitch = 9;
+}
+
+// From the leader: the states of the enemies due since the previous batch. Relayed latest-wins.
+message EnemyStates {
+  uint32 epoch = 1;
+  // The leader's sample time, as Checkpoint.time.
+  uint32 time = 2;
+  // The leader's game is paused in a menu.
+  bool paused = 3;
+  repeated EnemyState enemies = 4;
+}
+
+// The graph input events one enemy's graph accepted, in order.
+message EnemyGraphEvents {
+  uint32 id = 1;
+  repeated string events = 2;
+}
+
+// From the leader: graph events its enemies accepted up to time. Relayed in order; the EnemyStates
+// sent before it may arrive after it, replaced by a newer batch.
+message EnemyActions {
+  uint32 epoch = 1;
+  // As EnemyStates.time.
+  uint32 time = 2;
+  repeated EnemyGraphEvents enemies = 3;
+}
+
+// To the party leader: the epoch of its enemy sharing while its party shares enemies and a member
+// is near it; 0 otherwise.
+// Every new epoch asks for the whole roster again.
+message EnemyAudience {
+  uint32 epoch = 1;
+}
+
+// To a member: the leader whose enemies it receives and their epoch; leader 0 when none. The
+// leader's roster follows as EnemyInfo messages.
+message EnemyScope {
+  uint64 leader = 1;
+  uint32 epoch = 2;
+}
+
 message ClientMessage {
   reserved 21;
 
@@ -174,6 +447,19 @@ message ClientMessage {
     TradePluginQuery trade_plugin_query = 19;
     TradePluginReply trade_plugin_reply = 20;
     Effects effects = 22;
+    PartyRequest party_request = 23;
+    PartyAnswer party_answer = 24;
+    PartyLeave party_leave = 25;
+    PartyKick party_kick = 26;
+    PartyVitals party_vitals = 27;
+    PartySettings party_settings = 28;
+    Hit hit = 29;
+    PartyEnvironment party_environment = 30;
+    EnemyInfo enemy_info = 31;
+    EnemyRemove enemy_remove = 32;
+    EnemyStates enemy_states = 33;
+    EnemyActions enemy_actions = 34;
+    ObjectDestruction object_destruction = 35;
   }
 }
 
@@ -200,6 +486,7 @@ enum ChatRejection {
   CHAT_REJECTION_RATE_LIMITED = 2;
   CHAT_REJECTION_NOT_IN_WORLD = 3;
   CHAT_REJECTION_UNKNOWN_RECIPIENT = 4;
+  CHAT_REJECTION_NOT_IN_PARTY = 5;
 }
 
 // NONE accepts the ChatSend.
@@ -333,6 +620,79 @@ message TradeClose {
   TradeCloseReason reason = 2;
 }
 
+message PartyInvite {
+  uint32 invite_id = 1;
+  PlayerIdentity sender = 2;
+  PlayerIdentity recipient = 3;
+}
+
+enum PartyInviteCloseReason {
+  PARTY_INVITE_CLOSE_REASON_UNSPECIFIED = 0;
+  PARTY_INVITE_CLOSE_REASON_ACCEPTED = 1;
+  PARTY_INVITE_CLOSE_REASON_DECLINED = 2;
+  PARTY_INVITE_CLOSE_REASON_EXPIRED = 3;
+  PARTY_INVITE_CLOSE_REASON_BUSY = 4;
+  PARTY_INVITE_CLOSE_REASON_FULL = 5;
+  PARTY_INVITE_CLOSE_REASON_UNAVAILABLE = 6;
+  PARTY_INVITE_CLOSE_REASON_CANCELLED = 7;
+  PARTY_INVITE_CLOSE_REASON_DISCONNECTED = 8;
+}
+
+// invite_id 0 refuses a PartyRequest.
+message PartyInviteClose {
+  uint32 invite_id = 1;
+  PartyInviteCloseReason reason = 2;
+}
+
+// player.slot is 0 while the member is disconnected and its seat is kept.
+message PartyMember {
+  PlayerIdentity player = 1;
+  // Per mille of the member's maximum health.
+  uint32 health = 2;
+  // The member's maximum health in whole points; 0 until the member sends it.
+  uint32 maximum_health = 3;
+  // The level of the member's latest Appearance; 0 until it sends one.
+  uint32 level = 4;
+  // The race of the member's latest Appearance; unset until it sends one.
+  FormRef race = 5;
+}
+
+enum FriendlyFire {
+  // The server does not allow party damage.
+  FRIENDLY_FIRE_UNAVAILABLE = 0;
+  FRIENDLY_FIRE_OFF = 1;
+  FRIENDLY_FIRE_ON = 2;
+}
+
+enum PartyChange {
+  // A refresh, or the state a connection is sent after its roster.
+  PARTY_CHANGE_NONE = 0;
+  PARTY_CHANGE_JOINED = 1;
+  PARTY_CHANGE_LEFT = 2;
+  PARTY_CHANGE_KICKED = 3;
+  PARTY_CHANGE_DISCONNECTED = 4;
+  PARTY_CHANGE_RECONNECTED = 5;
+  PARTY_CHANGE_TIMED_OUT = 6;
+  PARTY_CHANGE_DISBANDED = 7;
+}
+
+// The recipient's whole party after a change; party_id 0 when it is in none, with the
+// change that ended its membership. subject is the session the change is about.
+message PartyState {
+  uint32 party_id = 1;
+  uint64 leader = 2;
+  repeated PartyMember members = 3;
+  PartyChange change = 4;
+  uint64 subject = 5;
+  FriendlyFire friendly_fire = 6;
+  // Members follow the leader's time of day; a new party starts with it on.
+  bool shared_time = 7;
+  // Members follow the leader's weather; a new party starts with it off.
+  bool shared_weather = 8;
+  // Members near the leader see and fight its enemies; a new party starts with it off.
+  bool shared_enemies = 9;
+}
+
 message ServerMessage {
   oneof message {
     Welcome welcome = 1;
@@ -360,5 +720,18 @@ message ServerMessage {
     Pong pong = 23;
     PeerEffects peer_effects = 24;
     Roles roles = 25;
+    PartyInvite party_invite = 26;
+    PartyInviteClose party_invite_close = 27;
+    PartyState party_state = 28;
+    PartyVitals party_vitals = 29;
+    Hit hit = 30;
+    PartyEnvironment party_environment = 31;
+    EnemyAudience enemy_audience = 32;
+    EnemyScope enemy_scope = 33;
+    EnemyInfo enemy_info = 34;
+    EnemyRemove enemy_remove = 35;
+    EnemyStates enemy_states = 36;
+    EnemyActions enemy_actions = 37;
+    ObjectDestruction object_destruction = 38;
   }
 }

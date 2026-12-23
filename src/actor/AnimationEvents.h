@@ -19,6 +19,32 @@ namespace AnimationEvents
     static_assert(IsWeaponTransitionTraceEvent("Unequip_OutMoving"));
     static_assert(IsWeaponTransitionTraceEvent("weaponDraw"));
     static_assert(!IsWeaponTransitionTraceEvent("FootLeft"));
+    // A creature's draw and sheathe: Actor::DrawWeaponMagicHands sends combatStanceStart before
+    // weaponDraw, and the frostbite spider's graph leaves NonCombatState only on it; its attacks
+    // need iCombatStance 1.
+    constexpr bool IsCombatStanceEvent(std::string_view a_eventName) noexcept
+    {
+        return ASCIICase::Equals(a_eventName, "combatStanceStart")
+            || ASCIICase::Equals(a_eventName, "combatStanceStop");
+    }
+
+    static_assert(IsCombatStanceEvent("CombatStanceStart"));
+    static_assert(!IsCombatStanceEvent("spitStanceStart"));
+
+    // Flight requests, the events of Skyrim.esm's dragon flight idles (FlyStartTakeOff,
+    // FlyStartCruise, HoverStart, FlyStopDefault, and their variants).
+    constexpr bool IsFlightEvent(std::string_view a_eventName) noexcept
+    {
+        using ASCIICase::StartsWith;
+        return StartsWith(a_eventName, "TakeOff") || StartsWith(a_eventName, "FlyStart")
+            || StartsWith(a_eventName, "FlyStop") || StartsWith(a_eventName, "HoverStart")
+            || StartsWith(a_eventName, "HoverStop") || ASCIICase::Equals(a_eventName, "HoverToCruise");
+    }
+
+    static_assert(IsFlightEvent("FlyStopDefault"));
+    static_assert(IsFlightEvent("takeOff_Vertical"));
+    static_assert(!IsFlightEvent("FlightCruising"));
+
     constexpr bool IsWeaponTransitionEndEvent(std::string_view a_eventName, bool a_weaponDrawn) noexcept
     {
         // Spell hands draw and sheathe through the magic equip branch instead.
@@ -29,9 +55,11 @@ namespace AnimationEvents
     }
 
     // Graph event names are case-insensitive, and the left release idle sends MLH_SpellRelease_event.
+    // Creature casters' idles send Spell_*: a flame atronach's Spell_FireForget_LH, Spell_Ready,
+    // Spell_Release, and Spell_Interrupt.
     constexpr bool IsCastAnimationEvent(std::string_view a_eventName) noexcept
     {
-        for (const std::string_view prefix : { "MLh_", "MRh_", "DualMagic_", "RitualSpell" })
+        for (const std::string_view prefix : { "MLh_", "MRh_", "DualMagic_", "RitualSpell", "Spell_" })
         {
             if (ASCIICase::Equals(a_eventName.substr(0, prefix.size()), prefix))
             {
@@ -45,6 +73,7 @@ namespace AnimationEvents
     static_assert(IsCastAnimationEvent("DualMagic_SpellAimedStart"));
     static_assert(IsCastAnimationEvent("RitualSpellAimConcentrationStart"));
     static_assert(IsCastAnimationEvent("BeginCastLeft"));
+    static_assert(IsCastAnimationEvent("Spell_FireForget_LH"));
     static_assert(!IsCastAnimationEvent("attackStart"));
 
     // The voice idles' events (Skyrim.esm VoiceRoot and its children): shoutStart, the

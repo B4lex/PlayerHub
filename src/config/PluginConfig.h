@@ -120,6 +120,7 @@ namespace Config
         static constexpr std::uint32_t kMinimumChatLines = 15;
         static constexpr std::uint32_t kMaximumChatLines = 40;
         static constexpr float kMaximumChatPosition = 100.0F;
+        static constexpr float kMaximumPartyPosition = 100.0F;
         static constexpr std::uint32_t kMaximumNameplateDistance = 4000;
 
         // Empty follows the game's language.
@@ -138,6 +139,9 @@ namespace Config
         // Close to the left edge and above the vanilla magicka bar.
         float chatPositionHorizontal{ 1.0F };
         float chatPositionVertical{ 8.0F };
+        // The panel's upper left corner, in line with the chat's left edge.
+        float partyPositionHorizontal{ 1.0F };
+        float partyPositionVertical{ 70.0F };
 
         bool operator==(const UISettings&) const = default;
     };
@@ -160,9 +164,7 @@ namespace Config
     {
         bool showSpellEffects{ true };
         bool showShoutEffects{ true };
-        bool isolateSpellEffects{ true };
-        bool isolateShoutEffects{ true };
-        bool disableCollision{ true };
+        bool questingMode{ true };
 
         bool operator==(const GameplaySettings&) const = default;
     };

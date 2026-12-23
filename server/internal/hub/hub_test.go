@@ -319,6 +319,38 @@ func describe(m *pb.ServerMessage) string {
 			s += fmt.Sprintf(" -%d", slot)
 		}
 		return s
+	case *pb.ServerMessage_PartyInvite:
+		i := body.PartyInvite
+		return fmt.Sprintf("party invite %d %d>%d", i.InviteId, i.Sender.GetSlot(), i.Recipient.GetSlot())
+	case *pb.ServerMessage_PartyInviteClose:
+		c := body.PartyInviteClose
+		return fmt.Sprintf("party close %d %s", c.InviteId, strings.TrimPrefix(c.Reason.String(), "PARTY_INVITE_CLOSE_REASON_"))
+	case *pb.ServerMessage_PartyState:
+		return describeParty(body.PartyState)
+	case *pb.ServerMessage_PartyVitals:
+		s := fmt.Sprintf("party vitals %d %d", body.PartyVitals.SessionId, body.PartyVitals.Health)
+		if body.PartyVitals.MaximumHealth != 0 {
+			s += fmt.Sprintf("/%d", body.PartyVitals.MaximumHealth)
+		}
+		return s
+	case *pb.ServerMessage_PartyEnvironment:
+		e := body.PartyEnvironment
+		s := fmt.Sprintf("environment %g", e.Hour)
+		if e.Worldspace != nil {
+			s += fmt.Sprintf(" in %x", e.Worldspace.FormId)
+		}
+		if e.Weather != nil {
+			s += fmt.Sprintf(" weather %x", e.Weather.FormId)
+		}
+		if e.WeatherClass != pb.WeatherClass_WEATHER_CLASS_NONE {
+			s += " " + strings.ToLower(strings.TrimPrefix(e.WeatherClass.String(), "WEATHER_CLASS_"))
+		}
+		return s
+	case *pb.ServerMessage_Hit:
+		return describeHit(body.Hit)
+	case *pb.ServerMessage_ObjectDestruction:
+		d := body.ObjectDestruction
+		return fmt.Sprintf("destruction %x from %d health %d", d.Object.FormId, d.SessionId, d.Health)
 	case *pb.ServerMessage_Roster:
 		s := "roster"
 		for _, e := range body.Roster.Joined {
@@ -329,7 +361,55 @@ func describe(m *pb.ServerMessage) string {
 		}
 		return s
 	}
-	return "unknown"
+	return describeEnemyMessage(m)
+}
+
+// describeParty lists members as slot:session, with the health unless full, the maximum
+// health once known, the level after ^ and the race's form ID after ~ once known, and
+// "off" while disconnected, the leader first; friendly fire shows only when it is not on.
+func describeParty(state *pb.PartyState) string {
+	change := strings.ToLower(strings.TrimPrefix(state.Change.String(), "PARTY_CHANGE_"))
+	if state.PartyId == 0 {
+		if state.Change == pb.PartyChange_PARTY_CHANGE_NONE {
+			return "party none"
+		}
+		return fmt.Sprintf("party none %s %d", change, state.Subject)
+	}
+	s := fmt.Sprintf("party %d leader %d", state.PartyId, state.Leader)
+	for _, m := range state.Members {
+		s += fmt.Sprintf(" %d:%d", m.Player.GetSlot(), m.Player.GetSessionId())
+		if m.Health != 1000 {
+			s += fmt.Sprintf("@%d", m.Health)
+		}
+		if m.MaximumHealth != 0 {
+			s += fmt.Sprintf("/%d", m.MaximumHealth)
+		}
+		if m.Level != 0 {
+			s += fmt.Sprintf("^%d", m.Level)
+		}
+		if m.Race != nil {
+			s += fmt.Sprintf("~%x", m.Race.FormId)
+		}
+	}
+	if state.Change != pb.PartyChange_PARTY_CHANGE_NONE {
+		s += fmt.Sprintf(" %s %d", change, state.Subject)
+	}
+	switch state.FriendlyFire {
+	case pb.FriendlyFire_FRIENDLY_FIRE_OFF:
+		s += " ff-off"
+	case pb.FriendlyFire_FRIENDLY_FIRE_UNAVAILABLE:
+		s += " ff-unavailable"
+	}
+	if !state.SharedTime {
+		s += " time-off"
+	}
+	if state.SharedWeather {
+		s += " weather-on"
+	}
+	if !state.SharedEnemies {
+		s += " enemies-off"
+	}
+	return s
 }
 
 func expect(t *testing.T, got []string, want ...string) {
@@ -828,17 +908,17 @@ func TestWhisper(t *testing.T) {
 	f.received(a)
 	f.clock.Advance(5.1)
 	f.reject(a, whisper(14, b, "hi"), ErrUnknownRecipient)
-	expect(t, f.received(again), fmt.Sprintf("welcome %d", again), "roster +1 Ulfric +3 Galmar +5 Ulfric Stormcloak")
+	expect(t, f.received(again), fmt.Sprintf("welcome %d", again), "roster +1 Ulfric +3 Galmar +5 Ulfric Stormcloak", "party none")
 }
 
 func TestRoster(t *testing.T) {
 	f := newFixture(t)
 	a := f.connectAs("Lydia")
-	expect(t, f.received(a), "welcome 1", "roster +1 Lydia")
+	expect(t, f.received(a), "welcome 1", "roster +1 Lydia", "party none")
 	v := f.hub.Connect(world.KindReplay, nil)
 	f.send(v, appearance(1, "Ghost"))
 	b := f.connectAs("Serana")
-	expect(t, f.received(b), "welcome 3", "roster +1 Lydia +3 Serana")
+	expect(t, f.received(b), "welcome 3", "roster +1 Lydia +3 Serana", "party none")
 	expect(t, f.received(a), "roster +3 Serana")
 
 	f.hub.Disconnect(v)
@@ -852,9 +932,9 @@ func TestRoster(t *testing.T) {
 	if replaced != a {
 		t.Fatalf("replaced %d", replaced)
 	}
-	expect(t, f.received(c), "welcome 4", "roster +4 Lydia")
+	expect(t, f.received(c), "welcome 4", "roster +4 Lydia", "party none")
 	d := f.connectAs("Aela")
-	expect(t, f.received(d), "welcome 5", "roster +4 Lydia +5 Aela")
+	expect(t, f.received(d), "welcome 5", "roster +4 Lydia +5 Aela", "party none")
 	expect(t, f.received(c), "roster +5 Aela")
 }
 
@@ -945,7 +1025,7 @@ func TestSessionConnectingAgainReplacesItsConnection(t *testing.T) {
 	f.reject(first, enter(), ErrUnknownPlayer)
 
 	f.send(b, whisper(1, second, "hi"))
-	expect(t, f.received(second), fmt.Sprintf("welcome %d", second), "roster +2 Serana +3 Lydia",
+	expect(t, f.received(second), fmt.Sprintf("welcome %d", second), "roster +2 Serana +3 Lydia", "party none",
 		"chat whisper 2 Serana to 3 Lydia: hi")
 
 	f.hub.Disconnect(first)
@@ -1006,7 +1086,7 @@ func TestExclusionsTakeEffectAtOnce(t *testing.T) {
 func TestRosterAndChatCarrySessions(t *testing.T) {
 	f := newFixture(t)
 	a, b := f.connectAs("Lydia"), f.connectAs("Serana")
-	if joined := f.messages(a)[2].GetRoster().GetJoined(); len(joined) != 1 || joined[0].GetSessionId() != 2 {
+	if joined := f.messages(a)[3].GetRoster().GetJoined(); len(joined) != 1 || joined[0].GetSessionId() != 2 {
 		t.Fatalf("join: %v", joined)
 	}
 	roster := f.messages(b)[1].GetRoster().GetJoined()
@@ -1042,7 +1122,7 @@ func TestVanishFollowsTheSessionAtOnce(t *testing.T) {
 	f.placeAt(again, 1, 0)
 	f.hub.UpdateInterest()
 	expect(t, f.received(b), "roster -1", "roster +3 Lydia")
-	expect(t, f.received(again), "welcome 3", "roster +2 Serana +3 Lydia", "enter 2 state 2", "nearby +2")
+	expect(t, f.received(again), "welcome 3", "roster +2 Serana +3 Lydia", "party none", "enter 2 state 2", "nearby +2")
 
 	f.send(b, vanish(1, false))
 	expect(t, f.received(b), "enter 3 state 1")
@@ -1054,7 +1134,7 @@ func TestVanishFollowsTheSessionAtOnce(t *testing.T) {
 	f.hub.SetVanished(c, []uint64{1})
 	f.placeAt(c, 1, 50)
 	f.hub.UpdateInterest()
-	expect(t, f.received(c), "welcome 4", "roster +2 Serana +3 Lydia +4 Aela", "enter 2 state 2", "nearby +2 +3")
+	expect(t, f.received(c), "welcome 4", "roster +2 Serana +3 Lydia +4 Aela", "party none", "enter 2 state 2", "nearby +2 +3")
 }
 
 func TestVanishedSessionsAreBounded(t *testing.T) {

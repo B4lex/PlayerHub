@@ -42,6 +42,14 @@ namespace ActorSpawner
                 a_reference.inGameFormFlags.reset(kPermanentlyDeleted);
             }
         }
+
+        void Unbind(RemoteActor& a_remote, RE::Actor* a_actor)
+        {
+            ActorRegistry::Unregister(a_remote);
+            PrecisionIsolation::Release(a_remote.handle);
+            RaceMenuOverlays::Release(a_remote.handle, a_actor);
+            RaceMenuBodyMorphs::Release(a_remote.handle, a_actor);
+        }
     }
 
     std::optional<RemoteActor> Spawn(RE::TESNPC* a_npcBase, const RE::NiPoint3& a_targetPosition, float a_targetHeading,
@@ -119,8 +127,16 @@ namespace ActorSpawner
             static_cast<unsigned long long>(remoteActor.animation.requestedRevision));
         ActorRegistry::Register(remoteActor, *actor);
         PrecisionIsolation::Exclude(remoteActor.handle);
-        SurvivalPolicy::ApplyRemoteReplicaPolicy(*actor);
+        SurvivalPolicy::ApplyRemoteReplicaPolicy(*actor, remoteActor.health);
         return std::optional<RemoteActor>{ std::move(remoteActor) };
+    }
+
+    void Forget(RemoteActor& a_remote)
+    {
+        if (GameThread::Require("ForgetControlledNPC"))
+        {
+            Unbind(a_remote, nullptr);
+        }
     }
 
     void Remove(RemoteActor& a_remote)
@@ -135,10 +151,7 @@ namespace ActorSpawner
         {
             ActorFurniture::ReleaseFurniture(*actorPtr, a_remote);
         }
-        ActorRegistry::Unregister(a_remote);
-        PrecisionIsolation::Release(a_remote.handle);
-        RaceMenuOverlays::Release(a_remote.handle, actorPtr.get());
-        RaceMenuBodyMorphs::Release(a_remote.handle, actorPtr.get());
+        Unbind(a_remote, actorPtr.get());
         if (!actorPtr)
         {
             return;
@@ -154,6 +167,31 @@ namespace ActorSpawner
         // the record binds to whichever dynamic form receives the same ID while
         // the save is replayed, and the load crashes.
         SetReferenceExcludedFromSaves(*actor, true);
+    }
+
+    bool DetachScripts(const RemoteActor& a_remote)
+    {
+        if (!GameThread::Require("DetachRemoteActorScripts"))
+        {
+            return false;
+        }
+        const auto actor = a_remote.handle.get();
+        auto* vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
+        auto* policy = vm ? vm->GetObjectHandlePolicy() : nullptr;
+        if (!actor || !policy)
+        {
+            return false;
+        }
+        const auto handle = policy->GetHandleForObject(static_cast<RE::VMTypeID>(RE::Actor::FORMTYPE), actor.get());
+        if (handle == policy->EmptyHandle())
+        {
+            return false;
+        }
+        // The engine unbinds a deleted reference the same way. A bound script would be saved under the
+        // actor's form ID (ID 53522) though the actor is not, and a later load may give that ID to
+        // another reference.
+        vm->RemoveAllBoundObjects(handle);
+        return true;
     }
 
     bool IsSpawnLocationLoaded(const RE::NiPoint3& a_position)

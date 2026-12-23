@@ -73,7 +73,8 @@ sidebar ([UI overlay](ui-overlay.md#settings-window)).
   (`ParseColor`). It takes the swatches the window offers.
 - `Layout` is a window measure the player sets by dragging that window: an
   unsigned value within both limits, not shown in the window, with a plain
-  English comment for the file.
+  English comment for the file. `LayoutPercent` is the same for a window's
+  place: a `FinePercent` value without a slider.
 - `ShowNextIf` makes the next setting's row or group heading depend on a value
   described before it, or on the build; reading and saving ignore it.
 - `Comment` names a group of the settings after it: a comment line in a new
@@ -234,7 +235,8 @@ Vanilla helmets and hoods cover `Hair` and `Circlet`, not `Head`.
 Four groups: Display (`Language`, `Scale`, `AccentColor`, `BorderColor`,
 `BorderThickness`, `BackgroundOpacity`), Players (`Nameplates`, `NameplateDistance`), Chat
 (`CloseChatOnSend`, `ChatWidth`, `ChatLines`, `ChatPositionHorizontal`,
-`ChatPositionVertical`), and Items (`ItemPreview`).
+`ChatPositionVertical`, and in the file `PartyPositionHorizontal` and
+`PartyPositionVertical`), and Items (`ItemPreview`).
 
 | Key | Meaning | Default |
 | --- | --- | --- |
@@ -252,6 +254,8 @@ Four groups: Display (`Language`, `Scale`, `AccentColor`, `BorderColor`,
 | `ChatLines` | Lines of history the open chat shows, `9..40`; set by dragging its top or bottom edge, and not shown in the settings window | `15` |
 | `ChatPositionHorizontal` | Distance of the open chat's left edge from the screen's left edge in percent of the screen's width, `0..100` with any fraction; the chat stays there and its size is limited to the room left on the screen; also set by dragging the open chat or its left edge ([UI overlay](ui-overlay.md#position)) | `1` |
 | `ChatPositionVertical` | Distance of the open chat's bottom edge from the screen's bottom edge in percent of the screen's height, `0..100` with any fraction; the default keeps it above the magicka bar; also set by dragging the open chat or its bottom edge | `8` |
+| `PartyPositionHorizontal` | Distance of the party panel's left edge from the screen's left edge in percent of the screen's width, `0..100` with any fraction; set by dragging the panel while the chat is open ([UI overlay](ui-overlay.md#party-panel)) and not shown in the settings window | `1` |
+| `PartyPositionVertical` | Distance of the party panel's top edge from the screen's bottom edge in percent of the screen's height, `0..100` with any fraction; set and shown as `PartyPositionHorizontal` | `70` |
 
 ### `[Controls]`
 
@@ -268,8 +272,8 @@ buttons in the game's language.
 | `OpenSettings` | Opens and closes the settings window | `F4` |
 | `OpenChat` | Opens the chat ([UI overlay](ui-overlay.md#window-and-input)) | `Enter` |
 | `ManagePlayers` | Opens the [player manager](ui-overlay.md#player-manager) alone, without the chat | `O` |
-| `AcceptTrade` | Accepts another player's trade invitation while it waits for an answer ([Trade](trade.md#invitation)). It is the game's only while no invitation waits | `Y` |
-| `DeclineTrade` | Declines another player's trade invitation, or withdraws the player's own, while it waits | `N` |
+| `AcceptTrade` | Accepts another player's trade invitation ([Trade](trade.md#invitation)) or party invitation ([Party](party.md#invitation)) while it waits for an answer, the trade's first. It is the game's only while no invitation waits | `Y` |
+| `DeclineTrade` | Declines another player's trade or party invitation, or withdraws the player's own trade invitation, while it waits | `N` |
 | `Microphone` | Held to be heard with push-to-talk; unused with voice activation ([Voice chat](voice-chat.md#activation)). The game keeps the key's own action | `V` |
 
 - A key is `F1`–`F12`, a letter `A`–`Z`, a digit `0`–`9`, `Minus`,
@@ -299,20 +303,27 @@ buttons in the game's language.
 
 ### `[Gameplay]`
 
-How other players' actions show and how far they reach into the local world,
-in two groups: Effects (`ShowSpellEffects`, `ShowShoutEffects`) and Isolation
-(`IsolateSpellEffects`, `IsolateShoutEffects`, `DisableCollision`). Each
-applies to what this client shows of remote actors. Remote weapon attacks
-always hit nothing ([Remote actor](remote-actor.md#combat-isolation)).
+How other players' actions show, in the Effects group (`ShowSpellEffects`,
+`ShowShoutEffects`); what the party does for this world's quests, in the
+Party group (`ID::kGameplayGroupParty`, `QuestingMode`); the Isolation
+group (`ID::kGameplayGroupIsolation`) holds the unsynced locations button
+below. Each Effects setting applies to what this client shows of remote
+players outside its party; a party member's spells and shouts,
+and a shared enemy's shouts, always show
+([Combat presentation](combat-presentation.md#spell-world-isolation)).
+How far remote actions reach into the local world
+follows party membership and friendly fire, not a setting: remote weapon
+attacks always hit nothing ([Remote actor](remote-actor.md#combat-isolation)),
+remote spells and shouts act on nothing except a party member's while friendly
+fire is on ([Combat presentation](combat-presentation.md#spell-world-isolation)),
+and collision follows membership ([Party](party.md#collision)).
 `GameplayPolicy` mirrors the section for the hooks that read it.
 
 | Key | Meaning | Default |
 | --- | --- | --- |
 | `ShowSpellEffects` | Remote hands may hold the receiver's own spell, and remote staves cast the receiver's own enchantment ([Combat presentation](combat-presentation.md#staves)), whose fire shows natively; off, every hand holds or casts a stand-in, which shows the cast and the spell's look in hand only ([Combat presentation](combat-presentation.md#spells)). It also governs the lasting effects shown on remote players from their active effects ([Combat presentation](combat-presentation.md#active-effects)) | `true` |
 | `ShowShoutEffects` | Remote shouts and powers fire their spells; off, a shout still charges, speaks its words, and plays its release, without its breath, wave, projectile, or self effects, and a power casts nothing ([Combat presentation](combat-presentation.md#shout-and-power-receiver)) | `true` |
-| `IsolateSpellEffects` | Remote spells act on nothing; off, they act on the local world as a local NPC's would ([Combat presentation](combat-presentation.md#isolation-settings)) | `true` |
-| `IsolateShoutEffects` | The same for remote shouts and powers | `true` |
-| `DisableCollision` | The local player passes through remote actors; off, a network-placed remote actor or mount collides as a local NPC does, with the local player, NPCs, projectiles, clutter, traps, and trigger volumes ([Remote actor](remote-actor.md#solid-remote-actors)); weapon hits between them still do not land | `true` |
+| `QuestingMode` | The party's kills count for this world's quests and cleared locations. A kill by a remote player's stand-in in this world, such as a member's on the leader's enemy, is the local player's ([Remote actor](remote-actor.md#kill-credit)). As a party member sharing its leader's enemies, this world's own copy of an enemy that dies in the leader's world dies too, where its stand-in fell, killed by the local player ([Shared enemies](shared-enemies.md#local-kills)); until then the copy's health follows the enemy's ([Shared enemies](shared-enemies.md#copy-health)), and a living copy takes its stand-in's place when that goes, as at the party's end ([Shared enemies](shared-enemies.md#takeover)). A shared dragon gives the player its soul ([Shared enemies](shared-enemies.md#dragons)). Off, a stand-in's kill stays its own and the copies return alive, where they were held and at the health they had, after the party | `true` |
 
 The page ends with a button that opens the
 [unsynced locations](sync-pipeline.md#unsynced-locations)
@@ -352,7 +363,7 @@ its enter radius (8192 by default), so 15000 leaves room for a larger one. A fil
 | --- | --- | --- |
 | `Gateway` | The route to the official server: `Primary`, `Secondary`, or `Cloudflare` ([Gateways](#gateways)); applies on the next connection attempt and only while `CustomServer` is `false` | `Primary` |
 | `ViewRadius` | Game units within which other players are shown, `0..15000`, slider step `100`; sent in `Hello` and clamped by the server ([Interest and delivery](interest-and-delivery.md#subscriptions)); applies on the next connection | `0`, the server's range |
-| `SpawnsPerSecond` | Remote actor and mount spawns started per second at most, `0..100`; `0` is unlimited and shown by the schema's zero name ([Sync pipeline](sync-pipeline.md#actor-lifecycle)) | `20` |
+| `SpawnsPerSecond` | Remote actor, mount, and [shared enemy](shared-enemies.md#stand-ins) spawns started per second at most, `0..100`; `0` is unlimited and shown by the schema's zero name ([Sync pipeline](sync-pipeline.md#actor-lifecycle)) | `20` |
 | `LightsLimit` | Lights on remote actors that light the scene at most, nearest to the camera first, `0..8` (`AdvancedSettings::kMaximumRemoteLights`); `0` leaves every one dark and has no zero name; the effects stay ([Remote actor](remote-actor.md#light-budget)) | `0` |
 | `StatusPanel` | Shows the [status panel](ui-overlay.md#status-panel), a debugging readout | `false` |
 
@@ -369,8 +380,8 @@ revision before the snapshot never misses a change.
 | --- | --- | --- |
 | `ActorLifecycle` | main loop | reading `SpawnsPerSecond` once per pass in `RefillSpawnAllowance` |
 | `RemoteLights` | main loop | reading `LightsLimit` in the first pass after the revision changes |
-| `GameplayPolicy` | main loop | reading `[Gameplay]` first in `SyncCoordinator::OnFrame` after the revision changes, into atomics the isolation hooks read on any thread |
-| `EquipmentSync` hands | main loop | resolving a remote actor's hands again when `ShowSpellEffects` differs from the value they were resolved with |
+| `GameplayPolicy` | main loop | reading `[Gameplay]` first in `SyncCoordinator::OnFrame` after the revision changes, into atomics the spell and kill hooks read on any thread |
+| `EquipmentSync` hands | main loop | resolving a remote actor's hands again when whether its spells show (`ShowSpellEffects`, or its party membership) differs from the value they were resolved with |
 | `DefaultLook` | main loop | `Refresh`, first in `SyncCoordinator::OnFrame`, resolving every item again when `[DefaultLook]` differs |
 | `EquipmentSync` | main loop | the next capture selecting from the new outfit and publishing a new revision |
 | `AppearanceSync` | main loop | the next capture taking the new default race, which publishes a new revision for a modded race |
@@ -388,6 +399,7 @@ revision before the snapshot never misses a change.
 | `Overlay` | overlay | selecting the text language from `Language` before the frame when the revision changes, and reloading the fonts when it changes the Han font order |
 | `ChatSize` | overlay | reading `ChatWidth` and `ChatLines` each frame the chat draws, outside a drag |
 | `ChatPosition` | overlay | reading `ChatPositionHorizontal` and `ChatPositionVertical` each frame the chat or its recent lines draw, outside a drag |
+| `PartyPosition` | overlay | reading `PartyPositionHorizontal` and `PartyPositionVertical` each frame the party panel draws, outside a drag |
 | `VoiceIndicator` | overlay | reading `[Voice] Indicator` and its two positions each frame the player is heard |
 
 ## Saving
@@ -413,9 +425,10 @@ on its edges ([UI overlay](ui-overlay.md#size)) or one that moves it
 
 `Config::GetDirectory` is the directory of `PlayerHub.ini`, which also holds
 `PlayerHub.session` ([Network](network.md#session)), `PlayerHub.players`
-([Network](network.md#player-filters)), and the `PlayerHub/fonts/`,
+([Network](network.md#player-filters)), the `PlayerHub/fonts/`,
 `PlayerHub/frame/`, and `PlayerHub/locale/` assets
-([UI overlay](ui-overlay.md#themed-faces)).
+([UI overlay](ui-overlay.md#themed-faces)), and the `PlayerHub/shared-actors/`
+lists ([Shared enemies](shared-enemies.md#shared-actor-list)).
 
 ## Acceptance criteria
 

@@ -4,6 +4,7 @@
 #include <REX/W32/D3D11.h>
 #include <imgui.h>
 
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <span>
@@ -34,6 +35,8 @@ namespace UI::GPU
     // The renderer's device and context and the frame target the overlay draws on.
     [[nodiscard]] std::optional<Frame> GetFrame();
 
+    [[nodiscard]] REX::W32::ID3D11Device* GetDevice();
+
     struct RenderTarget
     {
         ComPtr<REX::W32::ID3D11Texture2D> texture;
@@ -49,7 +52,8 @@ namespace UI::GPU
         std::uint32_t a_width, std::uint32_t a_height, REX::W32::DXGI_FORMAT a_format);
 
     // a_source is HLSL whose entry point takes the full-screen triangle's `Vertex` (position in
-    // target pixels, uv over the target) and returns the color. Logs why it failed.
+    // target pixels, uv over the target), or its own input for AddShaded, and returns the color.
+    // Logs why it failed.
     [[nodiscard]] ComPtr<REX::W32::ID3D11PixelShader> CompilePixelShader(
         REX::W32::ID3D11Device& a_device, std::string_view a_source, const char* a_entryPoint);
 
@@ -110,4 +114,16 @@ namespace UI::GPU
     // Returns false, drawing nothing, when the blend states could not be created.
     bool AddImage(ImDrawList& a_drawList, REX::W32::ID3D11ShaderResourceView& a_view, const ImVec2& a_min,
         const ImVec2& a_max, const ImVec2& a_uvMin, const ImVec2& a_uvMax, Blend a_blend);
+
+    // The most constants AddShaded takes; a multiple of 16, as a constant buffer's size must be.
+    inline constexpr std::size_t kShadedConstantBytes = 64;
+
+    // Draws a_min to a_max with a_shader in place of Dear ImGui's pixel shader, after its vertex
+    // shader and with its blending. The shader takes `float4 position : SV_POSITION`,
+    // `float4 color : COLOR0` (a_color), and `float2 uv : TEXCOORD0` (a_uvMin to a_uvMax), and
+    // finds a_constants in cbuffer b0. Returns false, drawing nothing, when a_constants do not
+    // fit or the constant buffer could not be created.
+    bool AddShaded(ImDrawList& a_drawList, REX::W32::ID3D11PixelShader& a_shader,
+        std::span<const std::byte> a_constants, const ImVec2& a_min, const ImVec2& a_max, const ImVec2& a_uvMin,
+        const ImVec2& a_uvMax, ImU32 a_color);
 }

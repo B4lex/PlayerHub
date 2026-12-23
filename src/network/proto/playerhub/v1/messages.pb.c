@@ -60,6 +60,66 @@ PB_BIND(playerhub_v1_TradePluginQuery, playerhub_v1_TradePluginQuery, AUTO)
 PB_BIND(playerhub_v1_TradePluginReply, playerhub_v1_TradePluginReply, 2)
 
 
+PB_BIND(playerhub_v1_PartyRequest, playerhub_v1_PartyRequest, AUTO)
+
+
+PB_BIND(playerhub_v1_PartyAnswer, playerhub_v1_PartyAnswer, AUTO)
+
+
+PB_BIND(playerhub_v1_PartyLeave, playerhub_v1_PartyLeave, AUTO)
+
+
+PB_BIND(playerhub_v1_PartyKick, playerhub_v1_PartyKick, AUTO)
+
+
+PB_BIND(playerhub_v1_PartyVitals, playerhub_v1_PartyVitals, AUTO)
+
+
+PB_BIND(playerhub_v1_PartySettings, playerhub_v1_PartySettings, AUTO)
+
+
+PB_BIND(playerhub_v1_PartyEnvironment, playerhub_v1_PartyEnvironment, 2)
+
+
+PB_BIND(playerhub_v1_HitEffect, playerhub_v1_HitEffect, AUTO)
+
+
+PB_BIND(playerhub_v1_ItemEffect, playerhub_v1_ItemEffect, 2)
+
+
+PB_BIND(playerhub_v1_HitItem, playerhub_v1_HitItem, 2)
+
+
+PB_BIND(playerhub_v1_Hit, playerhub_v1_Hit, 4)
+
+
+PB_BIND(playerhub_v1_ObjectDestruction, playerhub_v1_ObjectDestruction, 2)
+
+
+PB_BIND(playerhub_v1_EnemyInfo, playerhub_v1_EnemyInfo, 4)
+
+
+PB_BIND(playerhub_v1_EnemyRemove, playerhub_v1_EnemyRemove, AUTO)
+
+
+PB_BIND(playerhub_v1_EnemyState, playerhub_v1_EnemyState, 2)
+
+
+PB_BIND(playerhub_v1_EnemyStates, playerhub_v1_EnemyStates, 4)
+
+
+PB_BIND(playerhub_v1_EnemyGraphEvents, playerhub_v1_EnemyGraphEvents, 2)
+
+
+PB_BIND(playerhub_v1_EnemyActions, playerhub_v1_EnemyActions, AUTO)
+
+
+PB_BIND(playerhub_v1_EnemyAudience, playerhub_v1_EnemyAudience, AUTO)
+
+
+PB_BIND(playerhub_v1_EnemyScope, playerhub_v1_EnemyScope, AUTO)
+
+
 PB_BIND(playerhub_v1_ClientMessage, playerhub_v1_ClientMessage, 4)
 
 
@@ -132,7 +192,35 @@ PB_BIND(playerhub_v1_TradeCommit, playerhub_v1_TradeCommit, AUTO)
 PB_BIND(playerhub_v1_TradeClose, playerhub_v1_TradeClose, AUTO)
 
 
+PB_BIND(playerhub_v1_PartyInvite, playerhub_v1_PartyInvite, 2)
+
+
+PB_BIND(playerhub_v1_PartyInviteClose, playerhub_v1_PartyInviteClose, AUTO)
+
+
+PB_BIND(playerhub_v1_PartyMember, playerhub_v1_PartyMember, 2)
+
+
+PB_BIND(playerhub_v1_PartyState, playerhub_v1_PartyState, 2)
+
+
 PB_BIND(playerhub_v1_ServerMessage, playerhub_v1_ServerMessage, 4)
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 
 

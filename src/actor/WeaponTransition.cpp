@@ -131,13 +131,13 @@ namespace WeaponTransition
             state.animationObserved = true;
             state.waitElapsed = 0.0F;
         }
-        const bool beastGraph = a_remote.form != Multiplayer::Shapeshift::kNone;
+        const bool beastGraph = a_remote.form != Multiplayer::Shapeshift::kNone || a_remote.creature;
         if (beastGraph && state.reassertPending && !state.completionObserved
             && weaponState == (target.weaponDrawn ? RE::WEAPON_STATE::kDrawn : RE::WEAPON_STATE::kSheathed))
         {
             // The beast graphs have no equip or unequip clips with exit annotations
-            // (WerewolfBehavior.hkx takes weapEquip straight into CombatIdle), so the
-            // engine's weapon state completes the transition.
+            // (WerewolfBehavior.hkx takes weapEquip straight into CombatIdle), and a creature's
+            // graph may lack them too, so the engine's weapon state completes the transition.
             state.completionObserved = true;
         }
         // A takeoff interrupts a playing draw or sheathe while WEAPON_STATE keeps

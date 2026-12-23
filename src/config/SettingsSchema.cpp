@@ -356,6 +356,14 @@ namespace Config
                 ID::kUIChatHorizontalComment, UISettings::kMaximumChatPosition);
             a_visitor.FinePercent("ChatPositionVertical", ID::kUIChatVertical, a_settings.chatPositionVertical,
                 ID::kUIChatVerticalComment, UISettings::kMaximumChatPosition);
+            a_visitor.LayoutPercent("PartyPositionHorizontal", a_settings.partyPositionHorizontal,
+                "Distance of the party panel's left edge from the screen's left edge, in percent of the screen\n"
+                "width. Dragging the panel while the chat is open sets it.",
+                UISettings::kMaximumPartyPosition);
+            a_visitor.LayoutPercent("PartyPositionVertical", a_settings.partyPositionVertical,
+                "Distance of the party panel's top edge from the screen's bottom edge, in percent of the screen\n"
+                "height. Dragging the panel while the chat is open sets it.",
+                UISettings::kMaximumPartyPosition);
 
             a_visitor.Comment(ID::kUIGroupItems);
             a_visitor.Bool("ItemPreview", ID::kUIItemPreview, a_settings.itemPreview, ID::kUIItemPreviewComment);
@@ -428,13 +436,11 @@ namespace Config
             a_visitor.Bool("ShowShoutEffects", ID::kGameplayShowShoutEffects, a_settings.showShoutEffects,
                 ID::kGameplayShowShoutEffectsComment);
 
+            a_visitor.Comment(ID::kGameplayGroupParty);
+            a_visitor.Bool("QuestingMode", ID::kGameplayQuestingMode, a_settings.questingMode,
+                ID::kGameplayQuestingModeComment);
+
             a_visitor.Comment(ID::kGameplayGroupIsolation);
-            a_visitor.Bool("IsolateSpellEffects", ID::kGameplayIsolateSpellEffects, a_settings.isolateSpellEffects,
-                ID::kGameplayIsolateSpellEffectsComment);
-            a_visitor.Bool("IsolateShoutEffects", ID::kGameplayIsolateShoutEffects, a_settings.isolateShoutEffects,
-                ID::kGameplayIsolateShoutEffectsComment);
-            a_visitor.Bool("DisableCollision", ID::kGameplayDisableCollision, a_settings.disableCollision,
-                ID::kGameplayDisableCollisionComment);
 
             a_visitor.UnsyncedLocations(ID::kGameplayUnsyncedLocationsManage, ID::kGameplayUnsyncedLocationsComment);
         }
