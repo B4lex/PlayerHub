@@ -2223,6 +2223,8 @@ type PartySettings struct {
 	SharedWeather bool `protobuf:"varint,3,opt,name=shared_weather,json=sharedWeather,proto3" json:"shared_weather,omitempty"`
 	// Members near the leader see and fight its enemies.
 	SharedEnemies bool `protobuf:"varint,4,opt,name=shared_enemies,json=sharedEnemies,proto3" json:"shared_enemies,omitempty"`
+	// Extra health of the leader's enemies for each other connected member, 0..100 percent.
+	EnemyHealth   uint32 `protobuf:"varint,5,opt,name=enemy_health,json=enemyHealth,proto3" json:"enemy_health,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2283,6 +2285,13 @@ func (x *PartySettings) GetSharedEnemies() bool {
 		return x.SharedEnemies
 	}
 	return false
+}
+
+func (x *PartySettings) GetEnemyHealth() uint32 {
+	if x != nil {
+		return x.EnemyHealth
+	}
+	return 0
 }
 
 // From the leader while its party shares time or weather, relayed to the other connected members.
@@ -5552,8 +5561,11 @@ type PartyState struct {
 	SharedTime bool `protobuf:"varint,7,opt,name=shared_time,json=sharedTime,proto3" json:"shared_time,omitempty"`
 	// Members follow the leader's weather; a new party starts with it off.
 	SharedWeather bool `protobuf:"varint,8,opt,name=shared_weather,json=sharedWeather,proto3" json:"shared_weather,omitempty"`
-	// Members near the leader see and fight its enemies; a new party starts with it off.
+	// Members near the leader see and fight its enemies; a new party starts with it on.
 	SharedEnemies bool `protobuf:"varint,9,opt,name=shared_enemies,json=sharedEnemies,proto3" json:"shared_enemies,omitempty"`
+	// Extra health of the leader's enemies for each other connected member, 0..100 percent; 0 while
+	// the server shares no enemies.
+	EnemyHealth   uint32 `protobuf:"varint,10,opt,name=enemy_health,json=enemyHealth,proto3" json:"enemy_health,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -5649,6 +5661,13 @@ func (x *PartyState) GetSharedEnemies() bool {
 		return x.SharedEnemies
 	}
 	return false
+}
+
+func (x *PartyState) GetEnemyHealth() uint32 {
+	if x != nil {
+		return x.EnemyHealth
+	}
+	return 0
 }
 
 type ServerMessage struct {
@@ -6399,13 +6418,14 @@ const file_playerhub_v1_messages_proto_rawDesc = "" +
 	"\n" +
 	"session_id\x18\x01 \x01(\x04R\tsessionId\x12\x16\n" +
 	"\x06health\x18\x02 \x01(\rR\x06health\x12%\n" +
-	"\x0emaximum_health\x18\x03 \x01(\rR\rmaximumHealth\"\xa3\x01\n" +
+	"\x0emaximum_health\x18\x03 \x01(\rR\rmaximumHealth\"\xc6\x01\n" +
 	"\rPartySettings\x12#\n" +
 	"\rfriendly_fire\x18\x01 \x01(\bR\ffriendlyFire\x12\x1f\n" +
 	"\vshared_time\x18\x02 \x01(\bR\n" +
 	"sharedTime\x12%\n" +
 	"\x0eshared_weather\x18\x03 \x01(\bR\rsharedWeather\x12%\n" +
-	"\x0eshared_enemies\x18\x04 \x01(\bR\rsharedEnemies\"\xcf\x01\n" +
+	"\x0eshared_enemies\x18\x04 \x01(\bR\rsharedEnemies\x12!\n" +
+	"\fenemy_health\x18\x05 \x01(\rR\venemyHealth\"\xcf\x01\n" +
 	"\x10PartyEnvironment\x12\x12\n" +
 	"\x04hour\x18\x01 \x01(\x02R\x04hour\x125\n" +
 	"\n" +
@@ -6656,7 +6676,7 @@ const file_playerhub_v1_messages_proto_rawDesc = "" +
 	"\x06health\x18\x02 \x01(\rR\x06health\x12%\n" +
 	"\x0emaximum_health\x18\x03 \x01(\rR\rmaximumHealth\x12\x14\n" +
 	"\x05level\x18\x04 \x01(\rR\x05level\x12)\n" +
-	"\x04race\x18\x05 \x01(\v2\x15.playerhub.v1.FormRefR\x04race\"\xf1\x02\n" +
+	"\x04race\x18\x05 \x01(\v2\x15.playerhub.v1.FormRefR\x04race\"\x94\x03\n" +
 	"\n" +
 	"PartyState\x12\x19\n" +
 	"\bparty_id\x18\x01 \x01(\rR\apartyId\x12\x16\n" +
@@ -6668,7 +6688,9 @@ const file_playerhub_v1_messages_proto_rawDesc = "" +
 	"\vshared_time\x18\a \x01(\bR\n" +
 	"sharedTime\x12%\n" +
 	"\x0eshared_weather\x18\b \x01(\bR\rsharedWeather\x12%\n" +
-	"\x0eshared_enemies\x18\t \x01(\bR\rsharedEnemies\"\xeb\x13\n" +
+	"\x0eshared_enemies\x18\t \x01(\bR\rsharedEnemies\x12!\n" +
+	"\fenemy_health\x18\n" +
+	" \x01(\rR\venemyHealth\"\xeb\x13\n" +
 	"\rServerMessage\x121\n" +
 	"\awelcome\x18\x01 \x01(\v2\x15.playerhub.v1.WelcomeH\x00R\awelcome\x12;\n" +
 	"\vchat_result\x18\x02 \x01(\v2\x18.playerhub.v1.ChatResultH\x00R\n" +

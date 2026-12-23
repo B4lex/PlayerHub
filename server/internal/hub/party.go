@@ -19,17 +19,23 @@ var (
 	ErrNotInParty         = errors.New("not in a party")
 )
 
+// Half again an enemy's health for each other connected member, so a fight stays a little easier
+// for more players, who miss and go down too.
+const defaultEnemyHealth = 50
+
 type party struct {
 	id     uint32
 	leader uint64
 	// In joining order, the leader first.
 	seats []*partySeat
 	// Set by the leader; a new party starts with friendly fire, shared time, and shared enemies
-	// on, and shared weather off.
+	// on, shared weather off, and defaultEnemyHealth.
 	friendlyFire  bool
 	sharedTime    bool
 	sharedWeather bool
 	sharedEnemies bool
+	// Extra health of the leader's enemies for each other connected member, in percent.
+	enemyHealth uint32
 }
 
 // A member's place in its party, kept by session while it is disconnected.
@@ -193,7 +199,8 @@ func (h *Hub) answerParty(m *member, answer *pb.PartyAnswer) error {
 		if h.nextParty == 0 {
 			h.nextParty++
 		}
-		p = &party{id: h.nextParty, leader: sender.Session, friendlyFire: true, sharedTime: true, sharedEnemies: true}
+		p = &party{id: h.nextParty, leader: sender.Session, friendlyFire: true, sharedTime: true, sharedEnemies: true,
+			enemyHealth: defaultEnemyHealth}
 		h.parties[p.id] = p
 		h.addSeat(p, sender)
 		// The sender's other invitations now join the party they formed.
@@ -262,6 +269,10 @@ func (h *Hub) partyState(p *party, change pb.PartyChange, subject uint64) []byte
 	state := &pb.PartyState{PartyId: p.id, Leader: p.leader, Change: change, Subject: subject,
 		Members: make([]*pb.PartyMember, 0, len(p.seats)), FriendlyFire: h.friendlyFire(p),
 		SharedTime: p.sharedTime, SharedWeather: p.sharedWeather, SharedEnemies: p.sharedEnemies}
+	// A client does not know whether the server shares enemies, and would scale ones nobody helps with.
+	if h.opts.Sharing.Enemies {
+		state.EnemyHealth = p.enemyHealth
+	}
 	for _, s := range p.seats {
 		state.Members = append(state.Members, &pb.PartyMember{
 			Player: &pb.PlayerIdentity{Slot: s.slot, Name: s.name, SessionId: s.session, Role: s.role},

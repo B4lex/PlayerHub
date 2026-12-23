@@ -24,6 +24,9 @@ and wing effects of `DragonEffects` have not run in game. No run has shown a
 swing passing a held copy by ([Hold](#hold)). A copy taking its enemy's health
 ([Copy health](#copy-health)) has not been confirmed in game. The summons of
 the leader's enemies and the dead they raise have not been shared in game.
+[Health scaling](#health-scaling) has only been seen in game with two members
+and melee hits: spells, poisons, arrows, falls, the predicted lethal hits, and a
+party changing size during a fight have not.
 
 ## Scope
 
@@ -64,7 +67,9 @@ Non-goals:
 
 - Followers and summons of the players, which are [companions](companions.md).
   An enemy's summons are enemies ([Leader](#leader)).
-- Enemy scaling by party size, shared loot, doors, traps, and world events.
+- Scaling the enemies' damage or number by party size (their health is,
+  [Health scaling](#health-scaling)), shared loot, doors, traps, and world
+  events.
 - Prey: wildlife that flees, which the game counts as hostile
   ([Leader](#leader)).
 - Kill moves, which no world plays in a party ([Kill moves](#kill-moves)).
@@ -77,6 +82,7 @@ Non-goals:
 | --- | --- |
 | `sync/enemies/EnemyPublisher` | Leader: which actors are shared, as a `SharedActorPublisher::Roster`, the actors the player's side fought, and the attackers `HitCapture` captures |
 | `actor/EnemyRules` | Which actors may be shared, the hostility and dormant enemy rules the leader shares by and the member holds by, and who counts as the player's side in a fight |
+| `actor/EnemyHealthScale` | Leader: the damage its enemies take, cut by the party's size ([Health scaling](#health-scaling)) |
 | `actor/SharedActorList` | The actor bases listed in `PlayerHub/shared-actors/`, read at `kDataLoaded` |
 | `sync/enemies/EnemyMirror` | Member: scope, roster, states and actions to stand-ins, the hold scan, releases around loads and saves, hit targets and attackers for `DamageSync` and the hits it sent, copies' health, local kills, takeovers |
 | `sync/sharedactors/SharedActorCopy` | Member: one stand-in ([Shared actors](shared-actors.md#stand-in)); for an enemy also hidden until it takes its copy's place |
@@ -1093,6 +1099,48 @@ All hits judge in the attacker's world and apply in the victim's, through
   which harms the member natively, is not captured
   (`HitCapture::CaptureSpellEffect`).
 
+### Health scaling
+
+Goal: an enemy lasts longer the more members there are to fight it, by an
+amount the leader sets. Non-goals: scaling the enemies' damage, and counting
+companions.
+
+- **Factor:** an enemy counts for 1 + (connected members − 1) ×
+  `PartyState.enemy_health` / 100 times its own health
+  (`Multiplayer::GetEnemyHealthFactor`), so at the default of 50 for 1.5 times
+  with two members and 3 times with five. Every connected member counts,
+  wherever it is, so the leader's enemies are as tough with nobody near it; a
+  member keeping its seat while disconnected does not. The factor is 1 while the
+  party does not share enemies, when each member fights its own, and the server
+  sends 0 percent while `enemies.enabled` is off ([Network](network.md#party)).
+- **How:** the damage an enemy takes is divided by the factor in the leader's
+  world, where all of it lands: the leader's, its companions', and the members'
+  and their companions' hits, spells, enchantments, and poisons, and falls.
+  Members scale nothing: their stand-ins follow the enemy's health share.
+  Stagger, effects other than health damage, and what an absorb effect gives its
+  caster stay whole.
+- Raising the maximum health instead was rejected: Skyrim saves the modifier,
+  so it would have to be taken off around every save and release, a member
+  joining or leaving would move the health of an enemy in a fight, and scripts
+  that compare health in points would see other values. Cutting each player's
+  outgoing hits was too: it needs its own handling for each kind of hit, where
+  the damage lands in one function.
+- **Whose:** `EnemyHealthScale` scales damage to the actors the leader shares,
+  by the rules it shares them by ([Leader](#leader)), since it has no roster
+  while no member is near: one in the roster (`HitCapture::IsSharedEnemy`), or
+  one that passes `EnemyRules::MayShare` and is hostile (`IsEnemy`) or takes the
+  damage from the player's side (`IsPlayerSide`).
+- **Where:** an entry detour of `Actor::DoDamage` (ID 37335, SE 36345), which
+  applies Skyrim's own difficulty multiplier the same way. Skyrim predicts a
+  lethal hit apart from it, through ID 37506 (SE 36506), which returns a health
+  change with the difficulty applied; its calls for a hit's fatal flag (ID 44017,
+  SE 42845), a killing spell (ID 34416, SE 33638), and the kill camera of the
+  player's projectiles (ID 44283 twice, SE 43088 and 43118) are detoured to
+  scale too, so an arrow the enemy survives shows no kill camera.
+- `PartySync` sets the factor with each party view it publishes, 1 for anyone
+  but the leader. Log: `Enemy health factor` on a change, and `Scaled damage to
+  enemy` (throttled).
+
 ### Kill moves
 
 No kill move starts in a party ([Party](party.md#kill-moves)), so a lethal
@@ -1256,6 +1304,9 @@ land as hits; replay drops paired events ([Replay](#replay)).
 35. A frozen conjurer's summon effect does not advance, so its held summon
     stays until the release and then expires as in play.
 
+36. An enemy loses health to hits, magic effects, and falls only through ID
+    37335. Its callers were read on 1.7.104 and match on 1.5.97.
+
 ## Acceptance criteria
 
 1. A member near the leader sees each of the leader's loaded hostile humanoids
@@ -1360,9 +1411,22 @@ land as hits; replay drops paired events ([Replay](#replay)).
 20. A shared dragon's corpse burns to a skeleton once the member is near it. In
     questing mode the member absorbs one soul from it, also from a dragon the
     leader's game created at run time; otherwise its souls stay as they were.
+21. With two members connected and enemy health at 100, a hit of the leader and
+    one of the member each take half as much of an enemy's health as at 0, and
+    so do a burn, a poison, and a companion's hit; staggers stay the same. A
+    third member connecting makes it a third at once, without a jump in the
+    enemy's health, and a member disconnecting undoes its part. Damage to the
+    leader, its followers, and prey does not change, nor any damage with shared
+    enemies off or outside a party.
 
 ## Known limitations
 
+- A flat heal of an enemy, such as a potion's or a spell's, restores as many
+  points as ever, so it undoes more hits the higher the
+  [factor](#health-scaling).
+- Damage that a script or another mod writes to an enemy's health directly, past
+  ID 37335, is not [scaled](#health-scaling), and a health bar mod shows the
+  enemy's own points.
 - A member sees and hits its leader's enemies farther out than the two players
   see each other (`interest.enter_radius`,
   [Interest and delivery](interest-and-delivery.md#subscriptions)): anywhere in

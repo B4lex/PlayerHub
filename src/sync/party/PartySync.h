@@ -54,6 +54,8 @@ namespace PartySync
         bool sharedTime{ false };
         bool sharedWeather{ false };
         bool sharedEnemies{ false };
+        // Extra health of the leader's enemies for each other connected member, in percent.
+        std::uint8_t enemyHealth{ 0 };
 
         [[nodiscard]] bool IsMember(Multiplayer::SessionID a_session) const;
         [[nodiscard]] bool IsInvited(Multiplayer::PeerSlot a_player) const;
@@ -71,6 +73,7 @@ namespace PartySync
     void SetSharedTime(bool a_on);
     void SetSharedWeather(bool a_on);
     void SetSharedEnemies(bool a_on);
+    void SetEnemyHealth(std::uint8_t a_percent);
     [[nodiscard]] bool CopyView(std::uint64_t& a_revision, View& a_view);
     [[nodiscard]] bool IsInParty();
     // Any thread: whether another player's invitation waits for the local player's answer.

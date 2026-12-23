@@ -1838,6 +1838,14 @@ msgctxt "PartySyncEnemiesHint"
 msgid "Party members near the leader see and fight its enemies."
 msgstr "Członkowie drużyny w pobliżu lidera widzą jego wrogów i walczą z nimi."
 
+msgctxt "PartyEnemyHealth"
+msgid "Enemy health per member"
+msgstr "Zdrowie wrogów na członka"
+
+msgctxt "PartyEnemyHealthHint"
+msgid "Extra health of the leader's enemies for each other connected member. They take less damage to match."
+msgstr "Dodatkowe zdrowie wrogów lidera za każdego innego połączonego członka drużyny. Otrzymują odpowiednio mniej obrażeń."
+
 msgctxt "PartyDisband"
 msgid "Disband"
 msgstr "Rozwiąż"

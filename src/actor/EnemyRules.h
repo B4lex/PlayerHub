@@ -7,12 +7,12 @@ namespace EnemyRules
     // Any thread: whose summon, raised dead, or thrall a_actor is, or null.
     [[nodiscard]] RE::NiPointer<RE::Actor> GetCommander(const RE::Actor& a_actor);
 
-    // An actor that may be shared as an enemy: not prey, a remote actor, or on the player's side.
+    // Any thread: an actor that may be shared as an enemy: not prey, a remote actor, or on the player's side.
     [[nodiscard]] bool MayShare(RE::Actor& a_actor, RE::PlayerCharacter& a_player);
 
     // The caller checks MayShare first, once for all the rules it asks.
 
-    // An actor a party leader shares, and a member holds out of play: hostile to the player,
+    // Any thread: an actor a party leader shares, and a member holds out of play: hostile to the player,
     // fighting it, or commanded by such an actor.
     [[nodiscard]] bool IsEnemy(RE::Actor& a_actor, RE::PlayerCharacter& a_player);
 

@@ -180,7 +180,8 @@ on|off` makes them hit the leader's nearest enemy
 - Dragons a player calls (Odahviing, Durnehviir) are neither summons nor
   followers to the engine and are not shown.
 - A player's arrow or spell stops on another member's companion without effect.
-- No enemy scaling: more companions make the leader's fights easier.
+- [Health scaling](shared-enemies.md#health-scaling) counts members, not
+  companions, so more companions make the leader's fights easier.
 - A companion joins a fight between two of the leader's enemies too, since
   `IN_COMBAT` does not say whom an enemy fights.
 - A companion's death explosion in its owner's world has no owner, so it does not

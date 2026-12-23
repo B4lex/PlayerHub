@@ -541,7 +541,7 @@ func (b *bot) enemyByID(id uint32) *scriptedEnemy {
 }
 
 // enemyHitTaken applies a member's hit on one of the bot's enemies, each of which has the reference
-// health at its level.
+// health at its level, times the party's enemy health factor.
 func (b *bot) enemyHitTaken(h *pb.Hit) {
 	attacker := b.sessionName(h.GetSessionId(), &b.party)
 	if id := h.GetAttackerCompanionId(); id != 0 {
@@ -563,7 +563,7 @@ func (b *bot) enemyHitTaken(h *pb.Hit) {
 	for _, effect := range h.GetEffects() {
 		damage += float64(effect.GetAmount())
 	}
-	damage = damage * validate.MaximumSharedActorHealth / validate.HitShareScale
+	damage = damage * validate.MaximumSharedActorHealth / validate.HitShareScale / b.party.enemyHealthFactor()
 	enemy.health = max(0, enemy.health-damage)
 	line := fmt.Sprintf("%s hit %s: %s %.0f‰, health %.0f‰", attacker, b.enemyName(enemy),
 		enumName(h.GetKind().String(), "HIT_KIND_"), damage, enemy.health)

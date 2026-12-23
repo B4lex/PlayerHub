@@ -2105,12 +2105,14 @@ The leader's window for managing the party, over the open chat. It holds a
 title with a close button, the [friendly fire](party.md#friendly-fire) switch
 while the server allows party damage, and below it the shared time and shared
 weather switches ([Shared weather and time](party.md#shared-weather-and-time))
-and the [shared enemies](shared-enemies.md#sharing) switch.
+and the [shared enemies](shared-enemies.md#sharing) switch, with the
+[enemy health](shared-enemies.md#health-scaling) slider under it.
 
-- Each switch row (`DrawSwitch`) has the label on the left and a
-  `Controls::Toggle` at the right edge; hovering either shows a hint saying
-  what the setting does. A click shows the requested value until the next
-  copied view, so it does not flick back while the server answers.
+- Each row (`BeginRow`) has the label on the left and its control at the right
+  edge, a `Controls::Toggle` in a switch row (`DrawSwitch`); hovering either
+  shows a hint saying what the setting does. A click shows the requested value
+  until the next copied view, so it does not flick back while the server
+  answers.
 - Friendly fire (`DrawFriendlyFire`, `##PartyFriendlyFire`) is hidden while
   `View::friendlyFire` is `UNAVAILABLE`; a click calls
   `PartySync::SetFriendlyFire` (`requestedFriendlyFire`).
@@ -2123,6 +2125,12 @@ and the [shared enemies](shared-enemies.md#sharing) switch.
   its label marking the feature experimental, and follows
   `View::sharedEnemies`; a click calls `PartySync::SetSharedEnemies`
   (`requestedSharedEnemies`).
+- Enemy health (`DrawEnemyHealth`, `##PartyEnemyHealth`) shows while shared
+  enemies is on: a slider over `0..100` percent in steps of 5
+  (`kEnemyHealthStep`) that follows `View::enemyHealth`. The value under the
+  mouse (`draggedEnemyHealth`) is kept through new views and sent once on
+  release with `PartySync::SetEnemyHealth` (`requestedEnemyHealth`), since the
+  server takes one change of the settings a second.
 
 - `PartyManager` draws it and `ChatWindow` places and begins it as it does
   the [player manager](#player-manager) (`BeginManager`, `##PartyManager`):

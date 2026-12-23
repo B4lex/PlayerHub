@@ -70,7 +70,7 @@ Non-goals:
 | `ui/party/PartyPosition` | The panel's place on screen and the drag that moves it ([UI overlay](ui-overlay.md#party-panel-position)) |
 | `ui/party/PartyManage` | The buttons in the panel framed for the open chat: manage, for the leader, and leave or disband ([UI overlay](ui-overlay.md#party-panel)) |
 | `ui/party/PartyManager` | The leader's party manager window that manage opens ([UI overlay](ui-overlay.md#party-manager)) |
-| `server/internal/hub/combat.go` | The leader's `PartySettings`: friendly fire, shared time, shared weather, and shared enemies, which each `PartyState` carries ([Friendly fire](#friendly-fire)) |
+| `server/internal/hub/combat.go` | The leader's `PartySettings`: friendly fire, shared time, shared weather, shared enemies, and enemy health, which each `PartyState` carries ([Friendly fire](#friendly-fire)) |
 | `server/internal/hub/environment.go` | The leader's `PartyEnvironment` relayed to the other members ([Shared weather and time](#shared-weather-and-time)) |
 | `sync/environment/EnvironmentSync` | The leader's weather and hour sent, a member's clock and weather following them ([Shared weather and time](#shared-weather-and-time)) |
 | `server/internal/hub/destruction.go` | A member's `ObjectDestruction` relayed to the other members in its space ([Destruction stages](remote-actor.md#destruction-stages)) |
@@ -272,7 +272,10 @@ off.
 
 The same message and state carry `shared_enemies`, the leader's
 [shared enemies](shared-enemies.md#sharing) switch below these two
-(`PartySync::SetSharedEnemies`), on for a new party.
+(`PartySync::SetSharedEnemies`), on for a new party, and `enemy_health`, how much
+tougher those enemies get for each other connected member
+([Health scaling](shared-enemies.md#health-scaling),
+`PartySync::SetEnemyHealth`), 50 percent for a new party.
 
 ### The leader
 
@@ -413,7 +416,9 @@ server's `max_players_per_address` need it raised.
   the server's checks only then.
 - `share time|weather|enemies on|off` sets the party's shared time, weather,
   or enemies ([Shared weather and time](#shared-weather-and-time),
-  [Shared enemies](shared-enemies.md#sharing)) as its leader.
+  [Shared enemies](shared-enemies.md#sharing)) as its leader, and `enemies
+  health <percent>` its enemy health
+  ([Health scaling](shared-enemies.md#health-scaling)).
   `sky <hour> [weather] [class]` makes a leading bot send
   `PartyEnvironment` with that hour every 5 s while the party shares either, the
   hour running at timescale 20, and while the party shares weather and the bot
@@ -444,13 +449,13 @@ server's `max_players_per_address` need it raised.
   `attacker_enemy_id`. The bot sends the roster at each audience epoch,
   `SharedActorStates` every tick (every 0.5 s while paused), and
   `SharedActorActions` after each batch. A member's hit takes its share of
-  health; a stagger or power attack staggers any but the dragon, and health 0
-  sets `DEAD`. A corpse is replaced by a new enemy after 20 s. `enemies
-  attack|hits|pause on|off` switch the attacks, their hits, and the `paused`
-  flag; while paused, enemies freeze and members' hits are dropped. A member bot
-  prints its enemy scope and, on a roster or pause change, the leader's roster
-  with its rates; `hit enemy <share> [kind] [power]` hits the leader's nearest
-  live enemy.
+  health, divided by the party's enemy health factor; a stagger or power attack
+  staggers any but the dragon, and health 0 sets `DEAD`. A corpse is replaced by
+  a new enemy after 20 s. `enemies attack|hits|pause on|off` switch the attacks,
+  their hits, and the `paused` flag; while paused, enemies freeze and members'
+  hits are dropped. A member bot prints its enemy scope and, on a roster or
+  pause change, the leader's roster with its rates; `hit enemy <share> [kind]
+  [power]` hits the leader's nearest live enemy.
 - `companions <n>` (0..16) gives a bot scripted
   [companions](companions.md), by turns `EncAtronachFlame`, `EncSummonFamiliar`,
   and `HousecarlWhiterun`, which follow the bot. `companions attack on|off` makes

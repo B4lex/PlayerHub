@@ -5,6 +5,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"playerhub/server/internal/validate"
 )
 
 const help = `Party:
@@ -35,6 +37,8 @@ Weather and time:
 Enemies:
   share enemies on|off        turn the party's shared enemies on or off, on for a new party; only
                               the leader may
+  enemies health <percent>    extra health of the leader's enemies for each other connected member
+                              (0..100), 50 for a new party; only the leader may
   enemies <n>                 as the party's leader, share n scripted enemies (0..64) around the bot,
                               by turns a Nord bandit, a wolf, a stranger (a base and race from a
                               plugin no one has), a dragon, which circles, lands by the target,
@@ -162,6 +166,15 @@ func (b *bot) command(name string, args []string) {
 	case "hit":
 		b.hitCommand(args)
 	case "enemies":
+		if argAt(args, 0) == "health" {
+			percent, err := strconv.ParseUint(argAt(args, 1), 10, 32)
+			if err != nil || len(args) != 2 || percent > validate.MaximumEnemyHealth {
+				b.say("usage: enemies health <0..%d>", validate.MaximumEnemyHealth)
+				return
+			}
+			b.setEnemyHealth(uint32(percent))
+			return
+		}
 		b.enemiesCommand(args)
 	case "companions":
 		b.companionsCommand(args)

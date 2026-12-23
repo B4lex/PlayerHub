@@ -29,12 +29,15 @@ namespace UI
         void Draw();
 
     private:
-        // A label with a hint and a switch at the right edge.
+        // A label with a hint, and the cursor left for a control of a_width at the right edge.
+        static void BeginRow(Text::ID a_label, const char* a_hint, float a_width);
+        // A row with a switch.
         [[nodiscard]] static bool DrawSwitch(Text::ID a_label, Text::ID a_hint, const char* a_id, bool& a_on);
         void DrawFriendlyFire();
         void DrawSharedTime();
         void DrawSharedWeather();
         void DrawSharedEnemies();
+        void DrawEnemyHealth();
 
         bool open{ false };
         bool focusRequested{ false };
@@ -46,6 +49,9 @@ namespace UI
         std::optional<bool> requestedSharedTime;
         std::optional<bool> requestedSharedWeather;
         std::optional<bool> requestedSharedEnemies;
+        std::optional<std::uint8_t> requestedEnemyHealth;
+        // Under the mouse, sent once on release; a new view does not take it back.
+        std::optional<std::uint8_t> draggedEnemyHealth;
 
         ImVec2 shownMin;
         ImVec2 shownMax;

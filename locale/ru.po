@@ -1841,6 +1841,14 @@ msgctxt "PartySyncEnemiesHint"
 msgid "Party members near the leader see and fight its enemies."
 msgstr "Участники группы рядом с лидером видят его врагов и сражаются с ними."
 
+msgctxt "PartyEnemyHealth"
+msgid "Enemy health per member"
+msgstr "Здоровье врагов за участника"
+
+msgctxt "PartyEnemyHealthHint"
+msgid "Extra health of the leader's enemies for each other connected member. They take less damage to match."
+msgstr "Дополнительное здоровье врагов лидера за каждого другого подключённого участника. Они получают соответственно меньше урона."
+
 msgctxt "PartyDisband"
 msgid "Disband"
 msgstr "Распустить"

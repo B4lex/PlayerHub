@@ -835,6 +835,10 @@ namespace Network::Wire
             {
                 return std::unexpected("party state friendly fire");
             }
+            if (a_state.enemy_health > Multiplayer::kMaximumEnemyHealth)
+            {
+                return std::unexpected("party state enemy health");
+            }
             Multiplayer::PartyState result{ .id = a_state.party_id,
                 .leader = a_state.leader,
                 .change = static_cast<Multiplayer::PartyChange>(a_state.change),
@@ -842,7 +846,8 @@ namespace Network::Wire
                 .friendlyFire = static_cast<Multiplayer::FriendlyFire>(a_state.friendly_fire),
                 .sharedTime = a_state.shared_time,
                 .sharedWeather = a_state.shared_weather,
-                .sharedEnemies = a_state.shared_enemies };
+                .sharedEnemies = a_state.shared_enemies,
+                .enemyHealth = static_cast<std::uint8_t>(a_state.enemy_health) };
             if (result.id == 0)
             {
                 if (a_state.members_count != 0 || a_state.leader != 0)
@@ -1938,7 +1943,8 @@ namespace Network::Wire
     std::string EncodePartySettings(const Multiplayer::PartySettings& a_settings)
     {
         playerhub_v1_PartySettings settings{
-            a_settings.friendlyFire, a_settings.sharedTime, a_settings.sharedWeather, a_settings.sharedEnemies
+            a_settings.friendlyFire, a_settings.sharedTime, a_settings.sharedWeather, a_settings.sharedEnemies,
+            a_settings.enemyHealth
         };
         return EncodeClientMessage(
             playerhub_v1_ClientMessage_party_settings_tag, playerhub_v1_PartySettings_fields, &settings);

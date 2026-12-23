@@ -29,12 +29,30 @@ type partyMirror struct {
 	sharedTime    bool
 	sharedWeather bool
 	sharedEnemies bool
+	// In percent for each other connected member.
+	enemyHealth uint32
 }
 
 // settings is the party's settings as the leader would send them unchanged.
 func (p *partyMirror) settings() *pb.PartySettings {
 	return &pb.PartySettings{FriendlyFire: p.friendlyFire == pb.FriendlyFire_FRIENDLY_FIRE_ON,
-		SharedTime: p.sharedTime, SharedWeather: p.sharedWeather, SharedEnemies: p.sharedEnemies}
+		SharedTime: p.sharedTime, SharedWeather: p.sharedWeather, SharedEnemies: p.sharedEnemies,
+		EnemyHealth: p.enemyHealth}
+}
+
+// enemyHealthFactor is how many times its own health an enemy of the leader has, as the plugin
+// scales it.
+func (p *partyMirror) enemyHealthFactor() float64 {
+	others := -1
+	for _, m := range p.members {
+		if m.GetPlayer().GetSlot() != 0 {
+			others++
+		}
+	}
+	if !p.sharedEnemies {
+		return 1
+	}
+	return 1 + float64(max(0, others))*float64(p.enemyHealth)/100
 }
 
 func (p *partyMirror) member(session uint64) *pb.PartyMember {
@@ -206,7 +224,7 @@ func (b *bot) receiveState(st *pb.PartyState) {
 	previous := b.party
 	b.party = partyMirror{id: st.GetPartyId(), leader: st.GetLeader(), members: st.GetMembers(),
 		friendlyFire: st.GetFriendlyFire(), sharedTime: st.GetSharedTime(), sharedWeather: st.GetSharedWeather(),
-		sharedEnemies: st.GetSharedEnemies()}
+		sharedEnemies: st.GetSharedEnemies(), enemyHealth: st.GetEnemyHealth()}
 	if st.GetPartyId() == 0 || !(st.GetSharedTime() || st.GetSharedWeather()) {
 		b.leaderEnvironment = nil
 	}
@@ -273,10 +291,11 @@ func (b *bot) describeParty(change pb.PartyChange, subject string) string {
 		}
 		members[i] = fmt.Sprintf("%s %d%%", entry, m.GetHealth()/10)
 	}
-	return fmt.Sprintf("party %d, %s: %s; friendly fire %s; shared time %s; shared weather %s; shared enemies %s",
+	return fmt.Sprintf("party %d, %s: %s; friendly fire %s; shared time %s; shared weather %s; "+
+		"shared enemies %s, health +%d%% per member",
 		b.party.id, describeChange(change, subject), strings.Join(members, ", "),
 		friendlyFireName(b.party.friendlyFire), onOff(b.party.sharedTime), onOff(b.party.sharedWeather),
-		onOff(b.party.sharedEnemies))
+		onOff(b.party.sharedEnemies), b.party.enemyHealth)
 }
 
 func (b *bot) setHealth(perMille float64) {

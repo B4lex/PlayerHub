@@ -1,6 +1,7 @@
 #include "sync/party/PartySync.h"
 #include "actor/ActorHealth.h"
 #include "actor/CombatIsolation.h"
+#include "actor/EnemyHealthScale.h"
 #include "actor/PlayerDown.h"
 #include "runtime/FrameTime.h"
 #include "runtime/GameThread.h"
@@ -50,12 +51,14 @@ namespace PartySync
                 kFriendlyFire,
                 kSharedTime,
                 kSharedWeather,
-                kSharedEnemies
+                kSharedEnemies,
+                kEnemyHealth
             };
 
             Kind kind{ Kind::kInvite };
             PlayerIdentity player;
             bool accept{ false };
+            std::uint8_t percent{ 0 };
         };
 
         struct Received
@@ -156,6 +159,7 @@ namespace PartySync
             view.sharedTime = s_party.id != 0 && s_party.sharedTime;
             view.sharedWeather = s_party.id != 0 && s_party.sharedWeather;
             view.sharedEnemies = s_party.id != 0 && s_party.sharedEnemies;
+            view.enemyHealth = s_party.enemyHealth;
             if (s_received && !s_received->answered)
             {
                 view.invitation
@@ -168,6 +172,7 @@ namespace PartySync
             }
             s_inParty.store(s_party.id != 0, std::memory_order_release);
             CombatIsolation::SetInParty(s_party.id != 0);
+            EnemyHealthScale::SetFactor(view.localLeader ? Multiplayer::GetEnemyHealthFactor(s_party) : 1.0F);
             s_hasInvitation.store(view.invitation.has_value(), std::memory_order_release);
             const std::scoped_lock lock{ s_viewLock };
             s_view = std::move(view);
@@ -444,10 +449,11 @@ namespace PartySync
                     "Party {} friendly fire: {}", a_state.id, Multiplayer::GetFriendlyFireName(a_state.friendlyFire));
             }
             if (a_state.sharedTime != previous.sharedTime || a_state.sharedWeather != previous.sharedWeather
-                || a_state.sharedEnemies != previous.sharedEnemies || previous.id != a_state.id)
+                || a_state.sharedEnemies != previous.sharedEnemies || a_state.enemyHealth != previous.enemyHealth
+                || previous.id != a_state.id)
             {
-                logs::debug("Party {} shared time: {}, weather: {}, enemies: {}", a_state.id, a_state.sharedTime,
-                    a_state.sharedWeather, a_state.sharedEnemies);
+                logs::debug("Party {} shared time: {}, weather: {}, enemies: {}, enemy health: +{}% per member",
+                    a_state.id, a_state.sharedTime, a_state.sharedWeather, a_state.sharedEnemies, a_state.enemyHealth);
             }
             PostChange(previous, a_state, local);
             s_party = std::move(a_state);
@@ -548,6 +554,7 @@ namespace PartySync
                 case Command::Kind::kSharedTime:
                 case Command::Kind::kSharedWeather:
                 case Command::Kind::kSharedEnemies:
+                case Command::Kind::kEnemyHealth:
                 {
                     if (s_party.id == 0
                         || (a_command.kind == Command::Kind::kFriendlyFire
@@ -559,7 +566,8 @@ namespace PartySync
                         .friendlyFire = s_party.friendlyFire == Multiplayer::FriendlyFire::kOn,
                         .sharedTime = s_party.sharedTime,
                         .sharedWeather = s_party.sharedWeather,
-                        .sharedEnemies = s_party.sharedEnemies });
+                        .sharedEnemies = s_party.sharedEnemies,
+                        .enemyHealth = s_party.enemyHealth });
                     switch (a_command.kind)
                     {
                         case Command::Kind::kFriendlyFire:
@@ -573,6 +581,9 @@ namespace PartySync
                             break;
                         case Command::Kind::kSharedEnemies:
                             settings.sharedEnemies = a_command.accept;
+                            break;
+                        case Command::Kind::kEnemyHealth:
+                            settings.enemyHealth = a_command.percent;
                             break;
                         default:
                             break;
@@ -723,6 +734,11 @@ namespace PartySync
     void SetSharedEnemies(bool a_on)
     {
         PushCommand(Command{ .kind = Command::Kind::kSharedEnemies, .accept = a_on });
+    }
+
+    void SetEnemyHealth(std::uint8_t a_percent)
+    {
+        PushCommand(Command{ .kind = Command::Kind::kEnemyHealth, .percent = a_percent });
     }
 
     const Multiplayer::PartyState& GetParty()

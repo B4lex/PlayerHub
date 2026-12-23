@@ -24,8 +24,12 @@ func TestHit(t *testing.T) {
 		t.Fatalf("valid hit rejected: %v", err)
 	}
 	if err := Message(&pb.ClientMessage{Message: &pb.ClientMessage_PartySettings{
-		PartySettings: &pb.PartySettings{FriendlyFire: true}}}); err != nil {
+		PartySettings: &pb.PartySettings{FriendlyFire: true, EnemyHealth: MaximumEnemyHealth}}}); err != nil {
 		t.Fatalf("party settings rejected: %v", err)
+	}
+	if err := Message(&pb.ClientMessage{Message: &pb.ClientMessage_PartySettings{
+		PartySettings: &pb.PartySettings{EnemyHealth: MaximumEnemyHealth + 1}}}); err == nil {
+		t.Fatal("party settings with too much enemy health accepted")
 	}
 	effect := func(e *pb.HitEffect) func(*pb.Hit) {
 		return func(h *pb.Hit) { h.Effects = []*pb.HitEffect{e} }

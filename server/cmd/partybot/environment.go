@@ -34,6 +34,24 @@ func weatherClassName(c pb.WeatherClass) string {
 // setShared turns the party's shared time, weather, or enemies on or off, keeping the other
 // settings.
 func (b *bot) setShared(what string, on bool) {
+	b.changeSettings(func(settings *pb.PartySettings) {
+		switch what {
+		case "time":
+			settings.SharedTime = on
+		case "weather":
+			settings.SharedWeather = on
+		case "enemies":
+			settings.SharedEnemies = on
+		}
+	})
+}
+
+// setEnemyHealth sets the extra health of the leader's enemies for each other member, in percent.
+func (b *bot) setEnemyHealth(percent uint32) {
+	b.changeSettings(func(settings *pb.PartySettings) { settings.EnemyHealth = percent })
+}
+
+func (b *bot) changeSettings(change func(*pb.PartySettings)) {
 	if b.party.id == 0 {
 		b.say("not in a party")
 		return
@@ -42,14 +60,7 @@ func (b *bot) setShared(what string, on bool) {
 		b.say("the bot does not lead its party; the server ignores the setting")
 	}
 	settings := b.party.settings()
-	switch what {
-	case "time":
-		settings.SharedTime = on
-	case "weather":
-		settings.SharedWeather = on
-	case "enemies":
-		settings.SharedEnemies = on
-	}
+	change(settings)
 	b.postSettings(settings)
 }
 

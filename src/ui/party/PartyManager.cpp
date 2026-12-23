@@ -12,6 +12,8 @@ namespace UI
     {
         constexpr ImVec2 kSizeFonts{ 26.0F, 22.0F };
         constexpr float kTitleScale = 1.25F;
+        constexpr float kSliderFonts = 7.0F;
+        constexpr int kEnemyHealthStep = 5;
     }
 
     ImVec2 PartyManager::GetSize()
@@ -35,6 +37,7 @@ namespace UI
     {
         open = false;
         focusRequested = false;
+        draggedEnemyHealth.reset();
     }
 
     void PartyManager::Refresh()
@@ -49,6 +52,7 @@ namespace UI
             requestedSharedTime.reset();
             requestedSharedWeather.reset();
             requestedSharedEnemies.reset();
+            requestedEnemyHealth.reset();
         }
         if (!view.localLeader)
         {
@@ -56,17 +60,21 @@ namespace UI
         }
     }
 
-    bool PartyManager::DrawSwitch(Text::ID a_label, Text::ID a_hint, const char* a_id, bool& a_on)
+    void PartyManager::BeginRow(Text::ID a_label, const char* a_hint, float a_width)
     {
-        const auto& style = ImGui::GetStyle();
-        ImGui::Dummy(ImVec2{ 0.0F, style.ItemSpacing.y });
+        ImGui::Dummy(ImVec2{ 0.0F, ImGui::GetStyle().ItemSpacing.y });
         const auto right = ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x;
         ImGui::AlignTextToFramePadding();
-        const auto* hint = Text::GetCString(a_hint);
         ImGui::TextUnformatted(Text::GetCString(a_label));
-        ImGui::SetItemTooltip("%s", hint);
+        ImGui::SetItemTooltip("%s", a_hint);
         ImGui::SameLine();
-        ImGui::SetCursorPosX(right - Controls::GetToggleWidth());
+        ImGui::SetCursorPosX(right - a_width);
+    }
+
+    bool PartyManager::DrawSwitch(Text::ID a_label, Text::ID a_hint, const char* a_id, bool& a_on)
+    {
+        const auto* hint = Text::GetCString(a_hint);
+        BeginRow(a_label, hint, Controls::GetToggleWidth());
         const bool changed = Controls::Toggle(a_id, a_on);
         ImGui::SetItemTooltip("%s", hint);
         return changed;
@@ -116,6 +124,33 @@ namespace UI
         }
     }
 
+    void PartyManager::DrawEnemyHealth()
+    {
+        if (!requestedSharedEnemies.value_or(view.sharedEnemies))
+        {
+            draggedEnemyHealth.reset();
+            return;
+        }
+        const auto* hint = Text::GetCString(Text::ID::kPartyEnemyHealthHint);
+        const auto width = std::round(kSliderFonts * ImGui::GetFontSize());
+        BeginRow(Text::ID::kPartyEnemyHealth, hint, width);
+        ImGui::SetNextItemWidth(width);
+        int percent = draggedEnemyHealth.value_or(requestedEnemyHealth.value_or(view.enemyHealth));
+        if (ImGui::SliderInt("##PartyEnemyHealth", &percent, 0, Multiplayer::kMaximumEnemyHealth, "+%d%%",
+                ImGuiSliderFlags_AlwaysClamp))
+        {
+            draggedEnemyHealth = static_cast<std::uint8_t>(
+                (percent + kEnemyHealthStep / 2) / kEnemyHealthStep * kEnemyHealthStep);
+        }
+        // The server takes one change of the settings a second.
+        if (draggedEnemyHealth && !ImGui::IsItemActive())
+        {
+            requestedEnemyHealth = std::exchange(draggedEnemyHealth, std::nullopt);
+            PartySync::SetEnemyHealth(*requestedEnemyHealth);
+        }
+        ImGui::SetItemTooltip("%s", hint);
+    }
+
     void PartyManager::Draw()
     {
         const auto& style = ImGui::GetStyle();
@@ -139,5 +174,6 @@ namespace UI
         DrawSharedTime();
         DrawSharedWeather();
         DrawSharedEnemies();
+        DrawEnemyHealth();
     }
 }

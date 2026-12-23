@@ -8,6 +8,7 @@
 #include "actor/DestructionStages.h"
 #include "actor/DetectionPresentation.h"
 #include "actor/EnemyHUD.h"
+#include "actor/EnemyHealthScale.h"
 #include "actor/HarmPresentation.h"
 #include "actor/HitApplication.h"
 #include "actor/HitCapture.h"
@@ -66,6 +67,7 @@ namespace PluginStartup
             HitApplication::InstallHooks();
             PartySpellHealth::InstallHooks();
             HarmPresentation::InstallHooks();
+            EnemyHealthScale::InstallHooks();
             PlayerDown::InstallHooks();
             SpellIsolation::InstallHooks();
             ReactionSuppression::InstallHooks();
@@ -79,10 +81,10 @@ namespace PluginStartup
             VoicePresentation::InstallHooks();
 
             logs::info(
-                "Installed remote-replica actor policy, damage/kill firewall, party hits, party spell health, party "
-                "bleedout, magic firewall, spell world isolation, animation firewall, aim targets, alias and scene "
-                "package suppression, reaction suppression, detection movement, pass-through collision, jump sound "
-                "attenuation, skeleton pose and face replacement, and dragon seating");
+                "Installed remote-replica actor policy, damage/kill firewall, party hits, party spell health, enemy "
+                "health scale, party bleedout, magic firewall, spell world isolation, animation firewall, aim targets, "
+                "alias and scene package suppression, reaction suppression, detection movement, pass-through "
+                "collision, jump sound attenuation, skeleton pose and face replacement, and dragon seating");
         }
 
         void OnDataLoaded()
@@ -119,7 +121,7 @@ namespace PluginStartup
             + ReactionSuppression::kTrampolineSize + DetectionPresentation::kTrampolineSize
             + RemoteCollision::kTrampolineSize + ScenePackageSuppression::kTrampolineSize
             + JumpSound::kTrampolineSize + ActorSkeleton::kTrampolineSize + ActorFace::kTrampolineSize
-            + UI::Overlay::kTrampolineSize;
+            + EnemyHealthScale::kTrampolineSize + UI::Overlay::kTrampolineSize;
     }
 
     void Install()

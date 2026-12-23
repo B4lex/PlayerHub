@@ -9,7 +9,7 @@ import (
 func sharing(friendlyFire, time, weather bool) *pb.ClientMessage {
 	return &pb.ClientMessage{Message: &pb.ClientMessage_PartySettings{
 		PartySettings: &pb.PartySettings{FriendlyFire: friendlyFire, SharedTime: time, SharedWeather: weather,
-			SharedEnemies: true}}}
+			SharedEnemies: true, EnemyHealth: defaultEnemyHealth}}}
 }
 
 func environment(hour float32, weather uint32) *pb.ClientMessage {

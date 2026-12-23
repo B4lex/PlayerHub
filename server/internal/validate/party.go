@@ -13,6 +13,8 @@ const (
 	MaximumHealthPoints = 1_000_000
 	// ObjectDestruction.health is per mille.
 	MaximumObjectHealth = 1000
+	// PartySettings.enemy_health is a percentage for each other member.
+	MaximumEnemyHealth = 100
 )
 
 var ErrParty = errors.New("invalid party message")

@@ -23,6 +23,8 @@ namespace Multiplayer
     inline constexpr std::uint16_t kMaximumPartyHealth = 1000;
     // The server's validate.MaximumHealthPoints, for a maximum health in whole points.
     inline constexpr std::uint32_t kMaximumHealthPoints = 1'000'000;
+    // The server's validate.MaximumEnemyHealth.
+    inline constexpr std::uint8_t kMaximumEnemyHealth = 100;
 
     enum class PartyInviteCloseReason : std::uint8_t
     {
@@ -160,6 +162,8 @@ namespace Multiplayer
         bool sharedTime{ false };
         bool sharedWeather{ false };
         bool sharedEnemies{ false };
+        // Extra health of the leader's enemies for each other connected member, in percent.
+        std::uint8_t enemyHealth{ 0 };
 
         [[nodiscard]] const PartyMember* FindMember(SessionID a_session) const
         {
@@ -169,6 +173,18 @@ namespace Multiplayer
         }
     };
 
+    // How many times its own health an enemy of the leader counts for.
+    [[nodiscard]] inline float GetEnemyHealthFactor(const PartyState& a_party)
+    {
+        const auto connected = std::ranges::count_if(
+            a_party.members, [](const PartyMember& a_member) { return a_member.player.playerID != 0; });
+        if (!a_party.sharedEnemies || connected < 2)
+        {
+            return 1.0F;
+        }
+        return 1.0F + static_cast<float>(connected - 1) * static_cast<float>(a_party.enemyHealth) / 100.0F;
+    }
+
     // The leader's settings for its party, all of them in each message.
     struct PartySettings
     {
@@ -176,6 +192,7 @@ namespace Multiplayer
         bool sharedTime{ false };
         bool sharedWeather{ false };
         bool sharedEnemies{ false };
+        std::uint8_t enemyHealth{ 0 };
     };
 
     struct PartyVitals

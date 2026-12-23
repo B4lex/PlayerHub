@@ -732,9 +732,11 @@ neither (`DamageSync`'s `MayLand`):
   native actor hit on the enemy with the member's stand-in as aggressor,
   measured by the leader's reference health at the level it published
   (`EnemyPublisher::FindEnemy`); the enemy's own armor, perks, resistances,
-  and block decide, and the hit's effects and weapon items are cast on it as
-  on the player. `PartySpellHealth` cuts a remote effect's health loss on a
-  shared enemy as on the player, since the hit's effects carry it.
+  and block decide, what lands is cut by the party's
+  [health scaling](shared-enemies.md#health-scaling), and the hit's effects and
+  weapon items are cast on it as on the player. `PartySpellHealth` cuts a
+  remote effect's health loss on a shared enemy as on the player, since the
+  hit's effects carry it.
 - The [curve](#curve) does not run on hits on or by a shared enemy.
 - A member's native spell never harms a shared enemy in the leader's world
   (`GameplayPolicy::MayReach`), and an enemy stand-in's spells never affect the

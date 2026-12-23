@@ -106,7 +106,7 @@ func enemyAttackerHit(sequence uint32, target uint64, id uint32, physical uint32
 
 func sharingEnemies(on bool) *pb.ClientMessage {
 	return &pb.ClientMessage{Message: &pb.ClientMessage_PartySettings{
-		PartySettings: &pb.PartySettings{SharedTime: true, SharedEnemies: on}}}
+		PartySettings: &pb.PartySettings{SharedTime: true, SharedEnemies: on, EnemyHealth: defaultEnemyHealth}}}
 }
 
 // enemyParty forms a party of n led by the first player that shares enemies, all placed along the
@@ -178,6 +178,60 @@ func TestTheLeaderTurnsEnemySharingOnAndOff(t *testing.T) {
 	f.send(p[0], sharingEnemies(true))
 	expect(t, f.enemyLines(p[0]), "shared enemies audience 4")
 	expect(t, f.enemyLines(p[1]), "shared enemies of 1 epoch 4")
+}
+
+// enemyHealths lists the enemy health of each party state the player received.
+func (f *fixture) enemyHealths(slot uint32) []uint32 {
+	var percents []uint32
+	for _, m := range f.messages(slot) {
+		if state := m.GetPartyState(); state != nil {
+			percents = append(percents, state.GetEnemyHealth())
+		}
+	}
+	return percents
+}
+
+func enemyHealth(percent uint32) *pb.ClientMessage {
+	return &pb.ClientMessage{Message: &pb.ClientMessage_PartySettings{
+		PartySettings: &pb.PartySettings{SharedTime: true, SharedEnemies: true, EnemyHealth: percent}}}
+}
+
+func TestTheLeaderSetsEnemyHealth(t *testing.T) {
+	f, p, _ := enemyParty(t, DefaultSharing(), 0, 100)
+	f.reject(p[1], enemyHealth(100), ErrNotPartyLeader)
+	for _, step := range []struct {
+		percent uint32
+		want    []uint32
+	}{{defaultEnemyHealth, nil}, {100, []uint32{100}}, {100, nil}, {0, []uint32{0}}} {
+		f.send(p[0], enemyHealth(step.percent))
+		for _, slot := range p {
+			if got := f.enemyHealths(slot); !slices.Equal(got, step.want) {
+				t.Fatalf("player %d got enemy health %v after %d, want %v", slot, got, step.percent, step.want)
+			}
+		}
+	}
+}
+
+func TestANewPartysEnemyHealth(t *testing.T) {
+	for name, test := range map[string]struct {
+		sharing SharingOptions
+		want    uint32
+	}{
+		"sharing":    {DefaultSharing(), defaultEnemyHealth},
+		"no sharing": {SharingOptions{Distance: DefaultSharing().Distance}, 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := clock.NewFake()
+			f := &fixture{t: t, clock: c, boxes: make(map[uint32]*delivery.Outbox),
+				hub: New(Options{Clock: c, Sharing: test.sharing})}
+			a, b := f.connectAs("Lydia"), f.connectAs("Serana")
+			f.drain(a, b)
+			f.join(1, a, b)
+			if got := f.enemyHealths(b); !slices.Equal(got, []uint32{test.want}) {
+				t.Fatalf("a new party has enemy health %v, want %d", got, test.want)
+			}
+		})
+	}
 }
 
 func TestANewPartySharesEnemies(t *testing.T) {

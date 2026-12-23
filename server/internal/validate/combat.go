@@ -32,7 +32,7 @@ var ErrHit = errors.New("invalid hit")
 func combat(m *pb.ClientMessage) (bool, error) {
 	switch body := m.Message.(type) {
 	case *pb.ClientMessage_PartySettings:
-		return true, nil
+		return true, checkParty(body.PartySettings.GetEnemyHealth() <= MaximumEnemyHealth)
 	case *pb.ClientMessage_Hit:
 		return true, Hit(body.Hit)
 	}
