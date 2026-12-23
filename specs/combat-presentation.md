@@ -1120,7 +1120,8 @@ actor; and spawned hazards, which are placed once when their effect starts.
   self spell lasting `kTimedDurationSeconds` (24 h), cast on the actor by its
   instant caster through `CastSpellImmediate` with the source's magnitude as
   the override, and ended by dispelling that spell's active effects. The
-  runtime spells are never deleted.
+  runtime spells are never deleted, and `IsPresentationSpell` recognizes them
+  by pointer (engine assumption 12).
 - **Reconciliation.** `EffectSync::SyncEffects`, once the actor is ready and
   its 3D is loaded (shaders and art attach to loaded 3D), runs when the
   resolved list changes and every `kCheckIntervalSeconds` (1 s): it removes
@@ -1463,7 +1464,11 @@ Attacks and hand presentation:
     spell's `GetAVEffect` so a stand-in shows the source's
     look, and swapping stand-ins on a drawn hand replaces the art and light.
 12. The runtime stand-in forms stay valid across save loads, as runtime actor
-    bases do ([Appearance and equipment](appearance-and-equipment.md#actor-base)).
+    bases do ([Appearance and equipment](appearance-and-equipment.md#actor-base)),
+    but not their form IDs: the load gives a runtime form whose ID a record of
+    the save uses a new one (ID 35588, called by the load at IDs 35566, 35600,
+    and 35604). A runtime form kept across loads is therefore recognized by its
+    pointer.
 13. Setting the high process `isDualCasting` and the caster's dual flag before
     `RequestCastImpl` plays the `DualMagic_*` charge, release, and loop clips with
     both hands' art while the right caster stays idle, as on the source.

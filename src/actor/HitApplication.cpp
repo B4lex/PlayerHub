@@ -71,9 +71,10 @@ namespace HitApplication
         std::map<std::uint32_t, RE::SpellItem*> s_healSpells;
         RE::EffectSetting* s_silentHealEffect = nullptr;
         bool s_silentHealEffectMade = false;
-        // The same spells for the isolation hooks on any thread.
-        std::mutex s_spellIDsLock;
-        std::vector<RE::FormID> s_spellIDs;
+        // The same spells for the isolation hooks on any thread. By pointer: loading a save gives a
+        // runtime form whose ID the save uses a new one (ID 35588).
+        std::mutex s_castSpellsLock;
+        std::vector<const RE::MagicItem*> s_castSpells;
 
         // The item Apply casts, for the isolation hooks while its targets are added on this thread.
         thread_local const RE::MagicItem* t_castItem = nullptr;
@@ -215,9 +216,11 @@ namespace HitApplication
             // and the template has none.
             spell->hostileCount = a_hostile ? 1 : 0;
             {
-                const std::scoped_lock lock{ s_spellIDsLock };
-                s_spellIDs.push_back(spell->GetFormID());
+                const std::scoped_lock lock{ s_castSpellsLock };
+                s_castSpells.push_back(spell);
             }
+            logs::debug("Party hit spell created: spell={:08X} effect={:08X} hostile={} seconds={}", spell->GetFormID(),
+                a_effect.GetFormID(), a_hostile, a_seconds);
             return spell;
         }
 
@@ -616,7 +619,7 @@ namespace HitApplication
         {
             return false;
         }
-        const std::scoped_lock lock{ s_spellIDsLock };
-        return std::ranges::contains(s_spellIDs, a_item->GetFormID());
+        const std::scoped_lock lock{ s_castSpellsLock };
+        return std::ranges::contains(s_castSpells, a_item);
     }
 }

@@ -390,7 +390,11 @@ native hit; every kind then applies its effects:
   would also run the player's own caster perks, such as Augmented Flames, on
   the damage it takes.
   `SpellIsolation` lets these spells (`HitApplication::IsHitSpell`) through
-  its `CastSpellImmediate` and `AddTarget` hooks. The effects: fire
+  its `CastSpellImmediate` and `AddTarget` hooks. They are recognized by
+  pointer, not by form ID, which a save load can change
+  ([Engine assumptions](combat-presentation.md#engine-assumptions), 12): an
+  unrecognized one is refused, so later hits and heals would do nothing.
+  The effects: fire
   `0004605A`, frost `0004605B`, shock `0004605C` (the frost and shock effects
   also drain stamina and magicka as they do in vanilla), poison `0003EB42`
   (`AlchDamageHealth`, `PoisonResist`; the vanilla contact poison effects carry
@@ -400,7 +404,8 @@ native hit; every kind then applies its effects:
   poison item that was cast and the other types beside a cast enchantment
   ([Weapon items](#weapon-items)). Each spell takes its effect's name in
   place of the template's. One spell per type, duration, and silence, created
-  when first used and never deleted.
+  when first used, logged once as `Party hit spell created`, and never
+  deleted.
 - A log line, `Applied party hit`, gives the share, damage, yardstick, block,
   health before and after, each effect's type, share, and seconds, and whether
   the hit was lethal.
@@ -927,7 +932,7 @@ Hits between a leader's shared enemies and the other members'
     concentration heal held on a member sends one heal per half second whose
     health matches the time held. A player who is down gains nothing until the
     get-up, and a player outside the party never heals a member or is healed
-    by one.
+    by one. Heals and spell hits keep landing after either player loads a save.
 14. A melee hit or arrow with an absorb enchantment, or an absorb spell, on a
     shared enemy's stand-in, or on a member's with friendly fire on, shows the
     drain and raises the attacker's health, stamina, or magicka; a fire, frost,
