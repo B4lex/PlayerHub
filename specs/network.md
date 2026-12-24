@@ -138,7 +138,7 @@ retries. What a refusal means for the client is in [Connection](#connection).
 | `Vanish` | `{session_id, vanished}`: stop or resume receiving a session's player ([Vanish](#vanish)) |
 | `Inspect` | `{slot}`: ask for a player's level and place, answered with an `Inspection` ([Inspection](#inspection)) |
 | `TradeRequest`, `TradeAnswer`, `TradeOffer`, `TradeReport`, `TradePluginQuery`, `TradePluginReply`, `TradeAccept`, `TradeCancel` | A trade between two players ([Trade](#trade)) |
-| `PartyRequest`, `PartyAnswer`, `PartyLeave`, `PartyKick`, `PartyVitals`, `PartySettings`, `PartyEnvironment` | A party's invitations, membership, health, settings, and the leader's weather and time ([Party](#party)) |
+| `PartyRequest`, `PartyAnswer`, `PartyLeave`, `PartyKick`, `PartyVitals`, `PartySettings`, `PartyEnvironment`, `PartyTeleport` | A party's invitations, membership, health, settings, the leader's weather and time, and a teleport to a member ([Party](#party)) |
 | `ObjectDestruction` | A destruction stage the sender's side reached on an object ([Party](#party)) |
 | `Hit` | A hit the sender dealt a party member, it or its companion its leader's shared enemy, or, from a leader, one of its enemies a member or a member's companion ([Hits](#hits)) |
 | `SharedActorInfo`, `SharedActorRemove`, `SharedActorStates`, `SharedActorActions` | A party leader's shared enemies, or a member's companions ([Shared actors](#shared-actors)) |
@@ -563,7 +563,7 @@ The lasting effects that show on the player's actor
 | `NearbyPlayers` | `joined` and `left`, packed slots entering and leaving the recipient's Nearby chat reach ([Nearby players](#nearby-players)) |
 | `Inspection` | `slot`, `level`, `interior_cell`, `worldspace`, `location` of the player an `Inspect` named ([Inspection](#inspection)) |
 | `TradeInvite`, `TradeOpen`, `TradeOffer`, `TradeReport`, `TradePluginQuery`, `TradePluginReply`, `TradeAccept`, `TradeCommit`, `TradeClose` | A trade's progress ([Trade](#trade)) |
-| `PartyInvite`, `PartyInviteClose`, `PartyState`, `PartyVitals`, `PartyEnvironment` | A party's invitations, membership, members' health, settings, and the leader's weather and time ([Party](#party)) |
+| `PartyInvite`, `PartyInviteClose`, `PartyState`, `PartyVitals`, `PartyEnvironment`, `PartyDestination` | A party's invitations, membership, members' health, settings, the leader's weather and time, and where a member to teleport to stands ([Party](#party)) |
 | `ObjectDestruction` | A destruction stage a party member's side reached on an object ([Party](#party)) |
 | `Hit` | A hit a party member or a shared enemy dealt the recipient, or a member dealt the recipient's shared enemy ([Hits](#hits)) |
 | `SharedActorAudience`, `SharedActorScope`, `SharedActorInfo`, `SharedActorRemove`, `SharedActorStates`, `SharedActorActions` | Shared enemies and companions ([Shared actors](#shared-actors)) |
@@ -1012,6 +1012,7 @@ Client messages:
 | `PartySettings` | `friendly_fire`, `shared_time`, `shared_weather`, `shared_enemies`, `enemy_health` | `enemy_health` `0..100` percent (`validate.MaximumEnemyHealth`). All settings in each message. From the leader (`not the party leader`, `not in a party`); `friendly fire unavailable` for `friendly_fire` true while `combat.party_damage` is false, which leaves friendly fire as it is otherwise. 1 per s, burst 5 (`partySettingsPerSecond`, `partySettingsBurst`). A change of any is logged (`party friendly fire`, `party shared time`, `party shared weather`, `party shared enemies`, `party enemy health`) and sent to every member as a `PartyState` with change `NONE` and the leader as subject; a change of `shared_enemies` then updates the party's [enemy sharing](shared-enemies.md#sharing) at once |
 | `PartyEnvironment` | `hour`, `worldspace`, `weather`, `weather_class` | `hour` finite in `0..24` (24 excluded); `weather_class` `NONE`, `PLEASANT`, `CLOUDY`, `RAINY`, or `SNOW`; without a `worldspace` (the leader indoors, or its party not sharing weather) no `weather` and class `NONE`; `worldspace` and a set `weather` valid form references (`validate.PartyEnvironment`). From the leader (`not the party leader`, `not in a party`). 2 per s, burst 5 (`partyEnvironmentPerSecond`, `partyEnvironmentBurst`). Dropped without an error while the party shares neither time nor weather; otherwise relayed unchanged to the other connected members. Nothing is kept ([Shared weather and time](party.md#shared-weather-and-time)) |
 | `ObjectDestruction` | `session_id`, `object`, `health` | `session_id` unset; `object` a valid form reference, the placed reference; `health` `0..1000` per mille of the object's maximum (`validate.MaximumObjectHealth`), 0 only when none is left (`validate.ObjectDestruction`). From a member (`not in a party`). 8 per s, burst 16, since one explosion can move several objects (`objectDestructionsPerSecond`, `objectDestructionBurst`). Dropped without an error while the sender is not placed; otherwise relayed with the sender's `session_id` to the other connected members placed in its space. Nothing is kept ([Destruction stages](remote-actor.md#destruction-stages)) |
+| `PartyTeleport` | `session_id` | `session_id` non-zero, another member's (`not in a party`, `not a party member`). 1 per s, burst 3 (`partyTeleportsPerSecond`, `partyTeleportBurst`). Answered with a `PartyDestination`, also with an error once in a party, since the client waits for it. It names a place only while both players are placed and the member is not within the sender's Nearby reach (`Hub.hearsNearby`) ([Teleport](party.md#teleport)) |
 
 Server messages:
 
@@ -1023,6 +1024,7 @@ Server messages:
 | `PartyVitals` | `session_id` of the member, its `health`, and its `maximum_health` |
 | `PartyEnvironment` | The leader's, as it sent it; to the other connected members while the party shares time or weather |
 | `ObjectDestruction` | The member's `object` and `health` with its `session_id`; to the other connected members placed in its space |
+| `PartyDestination` | `session_id` of the member; `interior_cell` or `worldspace` of its latest `Context`, and `x`, `y`, `z`, and `heading` of its latest `Checkpoint`. Neither place when it cannot be teleported to; to the sender of the `PartyTeleport` only |
 
 - Party and invitation IDs are `uint32` counters per server run, never 0.
   The hub keeps parties by ID and by session (`partySessions`), so a
@@ -1054,7 +1056,10 @@ Server messages:
   while in a party. It rejects an `ObjectDestruction` without a session or a
   valid `object`, or with `health` over 1000, and encodes none with a session
   or failing the same check (`Multiplayer::IsValidObjectDestruction`);
-  received ones wait in a queue of 64 that drops the oldest.
+  received ones wait in a queue of 64 that drops the oldest. It rejects a
+  `PartyDestination` without a session, with both places or an invalid one, or
+  with a heading outside its 4096 steps, and `PartyTeleport` ignores one it did
+  not ask for.
 - `[party]` in the server's configuration: `invite_seconds` (30),
   `reconnect_seconds` (60), both positive.
 

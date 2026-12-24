@@ -130,6 +130,7 @@ namespace Network
     void PublishPartyVitals(std::uint16_t a_health, std::uint32_t a_maximumHealth);
     void PublishPartySettings(const Multiplayer::PartySettings& a_settings);
     void PublishPartyEnvironment(const Multiplayer::PartyEnvironment& a_environment);
+    void PublishPartyTeleport(Multiplayer::SessionID a_session);
     void PublishHit(const Multiplayer::Hit& a_hit);
     void PublishSharedActorInfo(const Multiplayer::SharedActorInfo& a_info);
     void PublishSharedActorRemove(const Multiplayer::SharedActorRemove& a_remove);

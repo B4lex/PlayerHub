@@ -13,6 +13,7 @@
 #include "ui/party/PartyManage.h"
 #include "ui/party/PartyPosition.h"
 #include "ui/party/PartyShadow.h"
+#include "ui/party/PortalButton.h"
 #include "ui/party/RacePortrait.h"
 #include "ui/widgets/Controls.h"
 #include "ui/widgets/RoleBadge.h"
@@ -54,6 +55,8 @@ namespace UI
         // Shares per second per share left to drain, but at least kTrailDrainMinimum.
         constexpr float kTrailDrainRate = 1.05F;
         constexpr float kTrailDrainMinimum = 0.0875F;
+        // How often the framed panel copies the players nearby, whom no one teleports to.
+        constexpr float kNearbySeconds = 0.5F;
         constexpr ImVec4 kNameColor{ 1.0F, 1.0F, 1.0F, 1.0F };
         // U+E021 of the logo font.
         constexpr const char* kLeaderGlyph = "\xEE\x80\xA1";
@@ -123,13 +126,19 @@ namespace UI
                     s_memberMenuOpen = false;
                     s_memberMenuRequested = false;
                     position.Release();
+                    nearbySeconds = 0.0F;
                 }
                 if (!shown)
                 {
                     wasFramed = false;
                     return;
                 }
-                UpdateTrails(FrameTime::Clamp(ImGui::GetIO().DeltaTime));
+                const auto delta = FrameTime::Clamp(ImGui::GetIO().DeltaTime);
+                UpdateTrails(delta);
+                if (framed)
+                {
+                    FindNearby(delta);
+                }
                 if (const auto roster = ChatRoster::GetRevision(); changed || roster != rosterRevision)
                 {
                     rosterRevision = roster;
@@ -174,8 +183,7 @@ namespace UI
                         s_framedRect = window->Rect();
                     }
                     // The frame's background takes the shadow's place behind the rows.
-                    const bool labelHovered
-                        = DrawMembers(framed && !position.IsHeld(), framed && view.localLeader, !framed);
+                    const bool labelHovered = DrawMembers(framed);
                     if (framed)
                     {
                         DrawMemberMenu(*closeMenu);
@@ -217,8 +225,19 @@ namespace UI
                 }
             }
 
-            // Whether a member's label is under the cursor, with a_interactive.
-            bool DrawMembers(bool a_interactive, bool a_removable, bool a_shadowed)
+            void FindNearby(float a_delta)
+            {
+                nearbySeconds -= a_delta;
+                if (nearbySeconds <= 0.0F)
+                {
+                    nearbySeconds = kNearbySeconds;
+                    nearby.clear();
+                    ChatRoster::CopyNearbyPlayers(nearby);
+                }
+            }
+
+            // Whether a member's label is under the cursor, framed.
+            bool DrawMembers(bool a_framed)
             {
                 const auto fontSize = ImGui::GetFontSize();
                 ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing,
@@ -245,9 +264,14 @@ namespace UI
                         ImGui::Dummy(ImVec2{ 0.0F, std::floor(kRowGapFonts * fontSize) });
                     }
                     ImGui::PushID(static_cast<int>(index));
+                    const RowControls controls{ .interactive = a_framed && !position.IsHeld(),
+                        .removable = a_framed && view.localLeader,
+                        .teleportable
+                        = a_framed && member.IsOnline() && !std::ranges::contains(nearby, member.player.playerID),
+                        .teleportBlock = view.teleportBlock };
                     const auto row = DrawMember(member,
                         index < roleMarks.size() ? roleMarks[index] : ChatRoster::RoleMark{},
-                        index < trails.size() ? trails[index].shown : member.health, a_interactive, a_removable);
+                        index < trails.size() ? trails[index].shown : member.health, controls);
                     labelHovered |= row.labelHovered;
                     portraitCenters.push_back(row.portraitCenter);
                     portraitRadius = row.portraitRadius;
@@ -257,7 +281,7 @@ namespace UI
                 }
                 ImGui::PopStyleVar();
                 splitter.SetCurrentChannel(drawList, 0);
-                if (a_shadowed)
+                if (!a_framed)
                 {
                     PartyShadow::Draw(portraitCenters, portraitRadius, shadowRight);
                 }
@@ -265,9 +289,18 @@ namespace UI
                 return labelHovered;
             }
 
+            struct RowControls
+            {
+                // The label takes clicks and the portrait explains its state.
+                bool interactive{ false };
+                bool removable{ false };
+                bool teleportable{ false };
+                PartyTeleport::Block teleportBlock{ PartyTeleport::Block::kNone };
+            };
+
             struct DrawnRow
             {
-                // Whether the member's label is under the cursor, with a_interactive.
+                // Whether the member's label is under the cursor, with RowControls::interactive.
                 bool labelHovered{ false };
                 ImVec2 portraitCenter;
                 float portraitRadius{ 0.0F };
@@ -276,7 +309,7 @@ namespace UI
             };
 
             static DrawnRow DrawMember(const PartySync::Member& a_member, const ChatRoster::RoleMark& a_mark,
-                float a_trail, bool a_interactive, bool a_removable)
+                float a_trail, const RowControls& a_controls)
             {
                 const auto fontSize = ImGui::GetFontSize();
                 const bool online = a_member.IsOnline();
@@ -321,15 +354,10 @@ namespace UI
                     lineEnd = DrawLevel(a_member.level, barMin.x + size.x,
                         lineEnd + ImGui::GetStyle().ItemSpacing.x, name.Min.y, nameAscent);
                 }
-                const bool labelHovered = a_interactive && HandleLabelInput(a_member, label, name);
-                if (a_interactive && IsHovered(stateIcon))
-                {
-                    ImGui::SetTooltip(
-                        "%s", Text::GetCString(online ? Text::ID::kPartyMemberDown : Text::ID::kPlayersOffline));
-                }
+                const bool labelHovered = a_controls.interactive && HandleLabelInput(a_member, label, name);
 
                 auto rowEnd = (std::max)(barMin.x + size.x, lineEnd);
-                if (a_removable)
+                if (a_controls.removable)
                 {
                     rowEnd = (std::max)(rowEnd, DrawRemoveButton(a_member, barMin, size, label.GetHeight()));
                 }
@@ -339,6 +367,20 @@ namespace UI
                     FindSeed(a_member.player.session));
                 using enum RacePortrait::State;
                 RacePortrait::Draw(center, radius, a_member.race, !online ? kOffline : down ? kDown : kOnline);
+                bool portalHovered = false;
+                if (a_controls.teleportable)
+                {
+                    if (PortalButton::Draw(center, radius, a_controls.teleportBlock))
+                    {
+                        PartySync::Teleport(a_member.player);
+                    }
+                    portalHovered = ImGui::IsItemHovered();
+                }
+                if (a_controls.interactive && !portalHovered && IsHovered(stateIcon))
+                {
+                    ImGui::SetTooltip(
+                        "%s", Text::GetCString(online ? Text::ID::kPartyMemberDown : Text::ID::kPlayersOffline));
+                }
                 ImGui::SetCursorScreenPos(origin);
                 ImGui::Dummy(ImVec2{ rowEnd - origin.x, 2.0F * radius });
                 return DrawnRow{ .labelHovered = labelHovered,
@@ -525,6 +567,9 @@ namespace UI
             // Parallel to view.members after UpdateTrails; nextTrails is its reused buffer.
             std::vector<Trail> trails;
             std::vector<Trail> nextTrails;
+            // Slots, copied while framed every kNearbySeconds.
+            std::vector<Multiplayer::PeerSlot> nearby;
+            float nearbySeconds{ 0.0F };
             // DrawMembers' reused buffers.
             ImDrawListSplitter splitter;
             std::vector<ImVec2> portraitCenters;

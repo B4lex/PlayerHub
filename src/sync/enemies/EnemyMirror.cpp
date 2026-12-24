@@ -213,6 +213,14 @@ namespace EnemyMirror
             return actor && actor->ready && !actor->dead && !SharedActorCopy::IsConcealed(a_enemy.copy);
         }
 
+        // It is in combat in the leader's world, with the leader or any member.
+        bool IsInFight(const Enemy& a_enemy)
+        {
+            const auto flags = a_enemy.copy.to.flags;
+            return IsInPlay(a_enemy) && (flags & Multiplayer::SharedActorFlags::kInCombat) != 0
+                && (flags & Multiplayer::SharedActorFlags::kDead) == 0;
+        }
+
         // The local player's companions fight it. In the leader's paused game it is frozen.
         bool IsEngaged(const Enemy& a_enemy)
         {
@@ -842,9 +850,7 @@ namespace EnemyMirror
             fighting.clear();
             for (const auto& [id, enemy] : s_enemies)
             {
-                const auto flags = enemy.copy.to.flags;
-                if (IsInPlay(enemy) && (flags & Multiplayer::SharedActorFlags::kInCombat) != 0
-                    && (flags & Multiplayer::SharedActorFlags::kDead) == 0)
+                if (IsInFight(enemy))
                 {
                     fighting.push_back(enemy.copy.actor->handle);
                 }
@@ -1388,6 +1394,11 @@ namespace EnemyMirror
                 .enemy = id,
                 .engaged = IsEngaged(enemy) });
         }
+    }
+
+    bool IsFighting()
+    {
+        return std::ranges::any_of(s_enemies, [](const auto& a_entry) { return IsInFight(a_entry.second); });
     }
 
     void AppendEngaged(std::vector<RE::ActorHandle>& a_handles)

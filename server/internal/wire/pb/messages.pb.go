@@ -2294,6 +2294,52 @@ func (x *PartySettings) GetEnemyHealth() uint32 {
 	return 0
 }
 
+// From a client: asks where the party member with that session stands, to teleport its player there.
+// Answered with a PartyDestination.
+type PartyTeleport struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	SessionId     uint64                 `protobuf:"varint,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PartyTeleport) Reset() {
+	*x = PartyTeleport{}
+	mi := &file_playerhub_v1_messages_proto_msgTypes[24]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PartyTeleport) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PartyTeleport) ProtoMessage() {}
+
+func (x *PartyTeleport) ProtoReflect() protoreflect.Message {
+	mi := &file_playerhub_v1_messages_proto_msgTypes[24]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PartyTeleport.ProtoReflect.Descriptor instead.
+func (*PartyTeleport) Descriptor() ([]byte, []int) {
+	return file_playerhub_v1_messages_proto_rawDescGZIP(), []int{24}
+}
+
+func (x *PartyTeleport) GetSessionId() uint64 {
+	if x != nil {
+		return x.SessionId
+	}
+	return 0
+}
+
 // From the leader while its party shares time or weather, relayed to the other connected members.
 type PartyEnvironment struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -2311,7 +2357,7 @@ type PartyEnvironment struct {
 
 func (x *PartyEnvironment) Reset() {
 	*x = PartyEnvironment{}
-	mi := &file_playerhub_v1_messages_proto_msgTypes[24]
+	mi := &file_playerhub_v1_messages_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2323,7 +2369,7 @@ func (x *PartyEnvironment) String() string {
 func (*PartyEnvironment) ProtoMessage() {}
 
 func (x *PartyEnvironment) ProtoReflect() protoreflect.Message {
-	mi := &file_playerhub_v1_messages_proto_msgTypes[24]
+	mi := &file_playerhub_v1_messages_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2336,7 +2382,7 @@ func (x *PartyEnvironment) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PartyEnvironment.ProtoReflect.Descriptor instead.
 func (*PartyEnvironment) Descriptor() ([]byte, []int) {
-	return file_playerhub_v1_messages_proto_rawDescGZIP(), []int{24}
+	return file_playerhub_v1_messages_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *PartyEnvironment) GetHour() float32 {
@@ -2379,7 +2425,7 @@ type HitEffect struct {
 
 func (x *HitEffect) Reset() {
 	*x = HitEffect{}
-	mi := &file_playerhub_v1_messages_proto_msgTypes[25]
+	mi := &file_playerhub_v1_messages_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2391,7 +2437,7 @@ func (x *HitEffect) String() string {
 func (*HitEffect) ProtoMessage() {}
 
 func (x *HitEffect) ProtoReflect() protoreflect.Message {
-	mi := &file_playerhub_v1_messages_proto_msgTypes[25]
+	mi := &file_playerhub_v1_messages_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2404,7 +2450,7 @@ func (x *HitEffect) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HitEffect.ProtoReflect.Descriptor instead.
 func (*HitEffect) Descriptor() ([]byte, []int) {
-	return file_playerhub_v1_messages_proto_rawDescGZIP(), []int{25}
+	return file_playerhub_v1_messages_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *HitEffect) GetType() HitEffectType {
@@ -2442,7 +2488,7 @@ type ItemEffect struct {
 
 func (x *ItemEffect) Reset() {
 	*x = ItemEffect{}
-	mi := &file_playerhub_v1_messages_proto_msgTypes[26]
+	mi := &file_playerhub_v1_messages_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2454,7 +2500,7 @@ func (x *ItemEffect) String() string {
 func (*ItemEffect) ProtoMessage() {}
 
 func (x *ItemEffect) ProtoReflect() protoreflect.Message {
-	mi := &file_playerhub_v1_messages_proto_msgTypes[26]
+	mi := &file_playerhub_v1_messages_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2467,7 +2513,7 @@ func (x *ItemEffect) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ItemEffect.ProtoReflect.Descriptor instead.
 func (*ItemEffect) Descriptor() ([]byte, []int) {
-	return file_playerhub_v1_messages_proto_rawDescGZIP(), []int{26}
+	return file_playerhub_v1_messages_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *ItemEffect) GetEffect() *FormRef {
@@ -2519,7 +2565,7 @@ type HitItem struct {
 
 func (x *HitItem) Reset() {
 	*x = HitItem{}
-	mi := &file_playerhub_v1_messages_proto_msgTypes[27]
+	mi := &file_playerhub_v1_messages_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2531,7 +2577,7 @@ func (x *HitItem) String() string {
 func (*HitItem) ProtoMessage() {}
 
 func (x *HitItem) ProtoReflect() protoreflect.Message {
-	mi := &file_playerhub_v1_messages_proto_msgTypes[27]
+	mi := &file_playerhub_v1_messages_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2544,7 +2590,7 @@ func (x *HitItem) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HitItem.ProtoReflect.Descriptor instead.
 func (*HitItem) Descriptor() ([]byte, []int) {
-	return file_playerhub_v1_messages_proto_rawDescGZIP(), []int{27}
+	return file_playerhub_v1_messages_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *HitItem) GetPoison() bool {
@@ -2604,7 +2650,7 @@ type Hit struct {
 
 func (x *Hit) Reset() {
 	*x = Hit{}
-	mi := &file_playerhub_v1_messages_proto_msgTypes[28]
+	mi := &file_playerhub_v1_messages_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2616,7 +2662,7 @@ func (x *Hit) String() string {
 func (*Hit) ProtoMessage() {}
 
 func (x *Hit) ProtoReflect() protoreflect.Message {
-	mi := &file_playerhub_v1_messages_proto_msgTypes[28]
+	mi := &file_playerhub_v1_messages_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2629,7 +2675,7 @@ func (x *Hit) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Hit.ProtoReflect.Descriptor instead.
 func (*Hit) Descriptor() ([]byte, []int) {
-	return file_playerhub_v1_messages_proto_rawDescGZIP(), []int{28}
+	return file_playerhub_v1_messages_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *Hit) GetSequence() uint32 {
@@ -2753,7 +2799,7 @@ type ObjectDestruction struct {
 
 func (x *ObjectDestruction) Reset() {
 	*x = ObjectDestruction{}
-	mi := &file_playerhub_v1_messages_proto_msgTypes[29]
+	mi := &file_playerhub_v1_messages_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2765,7 +2811,7 @@ func (x *ObjectDestruction) String() string {
 func (*ObjectDestruction) ProtoMessage() {}
 
 func (x *ObjectDestruction) ProtoReflect() protoreflect.Message {
-	mi := &file_playerhub_v1_messages_proto_msgTypes[29]
+	mi := &file_playerhub_v1_messages_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2778,7 +2824,7 @@ func (x *ObjectDestruction) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ObjectDestruction.ProtoReflect.Descriptor instead.
 func (*ObjectDestruction) Descriptor() ([]byte, []int) {
-	return file_playerhub_v1_messages_proto_rawDescGZIP(), []int{29}
+	return file_playerhub_v1_messages_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *ObjectDestruction) GetSessionId() uint64 {
@@ -2837,7 +2883,7 @@ type SharedActorInfo struct {
 
 func (x *SharedActorInfo) Reset() {
 	*x = SharedActorInfo{}
-	mi := &file_playerhub_v1_messages_proto_msgTypes[30]
+	mi := &file_playerhub_v1_messages_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2849,7 +2895,7 @@ func (x *SharedActorInfo) String() string {
 func (*SharedActorInfo) ProtoMessage() {}
 
 func (x *SharedActorInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_playerhub_v1_messages_proto_msgTypes[30]
+	mi := &file_playerhub_v1_messages_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2862,7 +2908,7 @@ func (x *SharedActorInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SharedActorInfo.ProtoReflect.Descriptor instead.
 func (*SharedActorInfo) Descriptor() ([]byte, []int) {
-	return file_playerhub_v1_messages_proto_rawDescGZIP(), []int{30}
+	return file_playerhub_v1_messages_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *SharedActorInfo) GetEpoch() uint32 {
@@ -2974,7 +3020,7 @@ type SharedActorRemove struct {
 
 func (x *SharedActorRemove) Reset() {
 	*x = SharedActorRemove{}
-	mi := &file_playerhub_v1_messages_proto_msgTypes[31]
+	mi := &file_playerhub_v1_messages_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2986,7 +3032,7 @@ func (x *SharedActorRemove) String() string {
 func (*SharedActorRemove) ProtoMessage() {}
 
 func (x *SharedActorRemove) ProtoReflect() protoreflect.Message {
-	mi := &file_playerhub_v1_messages_proto_msgTypes[31]
+	mi := &file_playerhub_v1_messages_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2999,7 +3045,7 @@ func (x *SharedActorRemove) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SharedActorRemove.ProtoReflect.Descriptor instead.
 func (*SharedActorRemove) Descriptor() ([]byte, []int) {
-	return file_playerhub_v1_messages_proto_rawDescGZIP(), []int{31}
+	return file_playerhub_v1_messages_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *SharedActorRemove) GetEpoch() uint32 {
@@ -3043,7 +3089,7 @@ type SharedActorState struct {
 
 func (x *SharedActorState) Reset() {
 	*x = SharedActorState{}
-	mi := &file_playerhub_v1_messages_proto_msgTypes[32]
+	mi := &file_playerhub_v1_messages_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3055,7 +3101,7 @@ func (x *SharedActorState) String() string {
 func (*SharedActorState) ProtoMessage() {}
 
 func (x *SharedActorState) ProtoReflect() protoreflect.Message {
-	mi := &file_playerhub_v1_messages_proto_msgTypes[32]
+	mi := &file_playerhub_v1_messages_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3068,7 +3114,7 @@ func (x *SharedActorState) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SharedActorState.ProtoReflect.Descriptor instead.
 func (*SharedActorState) Descriptor() ([]byte, []int) {
-	return file_playerhub_v1_messages_proto_rawDescGZIP(), []int{32}
+	return file_playerhub_v1_messages_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *SharedActorState) GetId() uint32 {
@@ -3163,7 +3209,7 @@ type SharedActorStates struct {
 
 func (x *SharedActorStates) Reset() {
 	*x = SharedActorStates{}
-	mi := &file_playerhub_v1_messages_proto_msgTypes[33]
+	mi := &file_playerhub_v1_messages_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3175,7 +3221,7 @@ func (x *SharedActorStates) String() string {
 func (*SharedActorStates) ProtoMessage() {}
 
 func (x *SharedActorStates) ProtoReflect() protoreflect.Message {
-	mi := &file_playerhub_v1_messages_proto_msgTypes[33]
+	mi := &file_playerhub_v1_messages_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3188,7 +3234,7 @@ func (x *SharedActorStates) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SharedActorStates.ProtoReflect.Descriptor instead.
 func (*SharedActorStates) Descriptor() ([]byte, []int) {
-	return file_playerhub_v1_messages_proto_rawDescGZIP(), []int{33}
+	return file_playerhub_v1_messages_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *SharedActorStates) GetEpoch() uint32 {
@@ -3232,7 +3278,7 @@ type SharedActorGraphEvents struct {
 
 func (x *SharedActorGraphEvents) Reset() {
 	*x = SharedActorGraphEvents{}
-	mi := &file_playerhub_v1_messages_proto_msgTypes[34]
+	mi := &file_playerhub_v1_messages_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3244,7 +3290,7 @@ func (x *SharedActorGraphEvents) String() string {
 func (*SharedActorGraphEvents) ProtoMessage() {}
 
 func (x *SharedActorGraphEvents) ProtoReflect() protoreflect.Message {
-	mi := &file_playerhub_v1_messages_proto_msgTypes[34]
+	mi := &file_playerhub_v1_messages_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3257,7 +3303,7 @@ func (x *SharedActorGraphEvents) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SharedActorGraphEvents.ProtoReflect.Descriptor instead.
 func (*SharedActorGraphEvents) Descriptor() ([]byte, []int) {
-	return file_playerhub_v1_messages_proto_rawDescGZIP(), []int{34}
+	return file_playerhub_v1_messages_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *SharedActorGraphEvents) GetId() uint32 {
@@ -3295,7 +3341,7 @@ type SharedActorActions struct {
 
 func (x *SharedActorActions) Reset() {
 	*x = SharedActorActions{}
-	mi := &file_playerhub_v1_messages_proto_msgTypes[35]
+	mi := &file_playerhub_v1_messages_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3307,7 +3353,7 @@ func (x *SharedActorActions) String() string {
 func (*SharedActorActions) ProtoMessage() {}
 
 func (x *SharedActorActions) ProtoReflect() protoreflect.Message {
-	mi := &file_playerhub_v1_messages_proto_msgTypes[35]
+	mi := &file_playerhub_v1_messages_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3320,7 +3366,7 @@ func (x *SharedActorActions) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SharedActorActions.ProtoReflect.Descriptor instead.
 func (*SharedActorActions) Descriptor() ([]byte, []int) {
-	return file_playerhub_v1_messages_proto_rawDescGZIP(), []int{35}
+	return file_playerhub_v1_messages_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *SharedActorActions) GetEpoch() uint32 {
@@ -3357,7 +3403,7 @@ type SharedActorAudience struct {
 
 func (x *SharedActorAudience) Reset() {
 	*x = SharedActorAudience{}
-	mi := &file_playerhub_v1_messages_proto_msgTypes[36]
+	mi := &file_playerhub_v1_messages_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3369,7 +3415,7 @@ func (x *SharedActorAudience) String() string {
 func (*SharedActorAudience) ProtoMessage() {}
 
 func (x *SharedActorAudience) ProtoReflect() protoreflect.Message {
-	mi := &file_playerhub_v1_messages_proto_msgTypes[36]
+	mi := &file_playerhub_v1_messages_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3382,7 +3428,7 @@ func (x *SharedActorAudience) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SharedActorAudience.ProtoReflect.Descriptor instead.
 func (*SharedActorAudience) Descriptor() ([]byte, []int) {
-	return file_playerhub_v1_messages_proto_rawDescGZIP(), []int{36}
+	return file_playerhub_v1_messages_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *SharedActorAudience) GetEpoch() uint32 {
@@ -3412,7 +3458,7 @@ type SharedActorScope struct {
 
 func (x *SharedActorScope) Reset() {
 	*x = SharedActorScope{}
-	mi := &file_playerhub_v1_messages_proto_msgTypes[37]
+	mi := &file_playerhub_v1_messages_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3424,7 +3470,7 @@ func (x *SharedActorScope) String() string {
 func (*SharedActorScope) ProtoMessage() {}
 
 func (x *SharedActorScope) ProtoReflect() protoreflect.Message {
-	mi := &file_playerhub_v1_messages_proto_msgTypes[37]
+	mi := &file_playerhub_v1_messages_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3437,7 +3483,7 @@ func (x *SharedActorScope) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SharedActorScope.ProtoReflect.Descriptor instead.
 func (*SharedActorScope) Descriptor() ([]byte, []int) {
-	return file_playerhub_v1_messages_proto_rawDescGZIP(), []int{37}
+	return file_playerhub_v1_messages_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *SharedActorScope) GetOwner() uint64 {
@@ -3499,6 +3545,7 @@ type ClientMessage struct {
 	//	*ClientMessage_SharedActorStates
 	//	*ClientMessage_SharedActorActions
 	//	*ClientMessage_ObjectDestruction
+	//	*ClientMessage_PartyTeleport
 	Message       isClientMessage_Message `protobuf_oneof:"message"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -3506,7 +3553,7 @@ type ClientMessage struct {
 
 func (x *ClientMessage) Reset() {
 	*x = ClientMessage{}
-	mi := &file_playerhub_v1_messages_proto_msgTypes[38]
+	mi := &file_playerhub_v1_messages_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3518,7 +3565,7 @@ func (x *ClientMessage) String() string {
 func (*ClientMessage) ProtoMessage() {}
 
 func (x *ClientMessage) ProtoReflect() protoreflect.Message {
-	mi := &file_playerhub_v1_messages_proto_msgTypes[38]
+	mi := &file_playerhub_v1_messages_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3531,7 +3578,7 @@ func (x *ClientMessage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ClientMessage.ProtoReflect.Descriptor instead.
 func (*ClientMessage) Descriptor() ([]byte, []int) {
-	return file_playerhub_v1_messages_proto_rawDescGZIP(), []int{38}
+	return file_playerhub_v1_messages_proto_rawDescGZIP(), []int{39}
 }
 
 func (x *ClientMessage) GetMessage() isClientMessage_Message {
@@ -3847,6 +3894,15 @@ func (x *ClientMessage) GetObjectDestruction() *ObjectDestruction {
 	return nil
 }
 
+func (x *ClientMessage) GetPartyTeleport() *PartyTeleport {
+	if x != nil {
+		if x, ok := x.Message.(*ClientMessage_PartyTeleport); ok {
+			return x.PartyTeleport
+		}
+	}
+	return nil
+}
+
 type isClientMessage_Message interface {
 	isClientMessage_Message()
 }
@@ -3987,6 +4043,10 @@ type ClientMessage_ObjectDestruction struct {
 	ObjectDestruction *ObjectDestruction `protobuf:"bytes,35,opt,name=object_destruction,json=objectDestruction,proto3,oneof"`
 }
 
+type ClientMessage_PartyTeleport struct {
+	PartyTeleport *PartyTeleport `protobuf:"bytes,36,opt,name=party_teleport,json=partyTeleport,proto3,oneof"`
+}
+
 func (*ClientMessage_Hello) isClientMessage_Message() {}
 
 func (*ClientMessage_Enter) isClientMessage_Message() {}
@@ -4055,6 +4115,8 @@ func (*ClientMessage_SharedActorActions) isClientMessage_Message() {}
 
 func (*ClientMessage_ObjectDestruction) isClientMessage_Message() {}
 
+func (*ClientMessage_PartyTeleport) isClientMessage_Message() {}
+
 // The voice datagram endpoint and this connection's key; absent when the server carries no voice.
 type VoiceAccess struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -4069,7 +4131,7 @@ type VoiceAccess struct {
 
 func (x *VoiceAccess) Reset() {
 	*x = VoiceAccess{}
-	mi := &file_playerhub_v1_messages_proto_msgTypes[39]
+	mi := &file_playerhub_v1_messages_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4081,7 +4143,7 @@ func (x *VoiceAccess) String() string {
 func (*VoiceAccess) ProtoMessage() {}
 
 func (x *VoiceAccess) ProtoReflect() protoreflect.Message {
-	mi := &file_playerhub_v1_messages_proto_msgTypes[39]
+	mi := &file_playerhub_v1_messages_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4094,7 +4156,7 @@ func (x *VoiceAccess) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use VoiceAccess.ProtoReflect.Descriptor instead.
 func (*VoiceAccess) Descriptor() ([]byte, []int) {
-	return file_playerhub_v1_messages_proto_rawDescGZIP(), []int{39}
+	return file_playerhub_v1_messages_proto_rawDescGZIP(), []int{40}
 }
 
 func (x *VoiceAccess) GetHost() string {
@@ -4145,7 +4207,7 @@ type Welcome struct {
 
 func (x *Welcome) Reset() {
 	*x = Welcome{}
-	mi := &file_playerhub_v1_messages_proto_msgTypes[40]
+	mi := &file_playerhub_v1_messages_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4157,7 +4219,7 @@ func (x *Welcome) String() string {
 func (*Welcome) ProtoMessage() {}
 
 func (x *Welcome) ProtoReflect() protoreflect.Message {
-	mi := &file_playerhub_v1_messages_proto_msgTypes[40]
+	mi := &file_playerhub_v1_messages_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4170,7 +4232,7 @@ func (x *Welcome) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Welcome.ProtoReflect.Descriptor instead.
 func (*Welcome) Descriptor() ([]byte, []int) {
-	return file_playerhub_v1_messages_proto_rawDescGZIP(), []int{40}
+	return file_playerhub_v1_messages_proto_rawDescGZIP(), []int{41}
 }
 
 func (x *Welcome) GetSlot() uint32 {
@@ -4219,7 +4281,7 @@ type ChatResult struct {
 
 func (x *ChatResult) Reset() {
 	*x = ChatResult{}
-	mi := &file_playerhub_v1_messages_proto_msgTypes[41]
+	mi := &file_playerhub_v1_messages_proto_msgTypes[42]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4231,7 +4293,7 @@ func (x *ChatResult) String() string {
 func (*ChatResult) ProtoMessage() {}
 
 func (x *ChatResult) ProtoReflect() protoreflect.Message {
-	mi := &file_playerhub_v1_messages_proto_msgTypes[41]
+	mi := &file_playerhub_v1_messages_proto_msgTypes[42]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4244,7 +4306,7 @@ func (x *ChatResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ChatResult.ProtoReflect.Descriptor instead.
 func (*ChatResult) Descriptor() ([]byte, []int) {
-	return file_playerhub_v1_messages_proto_rawDescGZIP(), []int{41}
+	return file_playerhub_v1_messages_proto_rawDescGZIP(), []int{42}
 }
 
 func (x *ChatResult) GetRequestId() uint32 {
@@ -4270,7 +4332,7 @@ type Pong struct {
 
 func (x *Pong) Reset() {
 	*x = Pong{}
-	mi := &file_playerhub_v1_messages_proto_msgTypes[42]
+	mi := &file_playerhub_v1_messages_proto_msgTypes[43]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4282,7 +4344,7 @@ func (x *Pong) String() string {
 func (*Pong) ProtoMessage() {}
 
 func (x *Pong) ProtoReflect() protoreflect.Message {
-	mi := &file_playerhub_v1_messages_proto_msgTypes[42]
+	mi := &file_playerhub_v1_messages_proto_msgTypes[43]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4295,7 +4357,7 @@ func (x *Pong) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Pong.ProtoReflect.Descriptor instead.
 func (*Pong) Descriptor() ([]byte, []int) {
-	return file_playerhub_v1_messages_proto_rawDescGZIP(), []int{42}
+	return file_playerhub_v1_messages_proto_rawDescGZIP(), []int{43}
 }
 
 func (x *Pong) GetRequestId() uint32 {
@@ -4314,7 +4376,7 @@ type PeerStates struct {
 
 func (x *PeerStates) Reset() {
 	*x = PeerStates{}
-	mi := &file_playerhub_v1_messages_proto_msgTypes[43]
+	mi := &file_playerhub_v1_messages_proto_msgTypes[44]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4326,7 +4388,7 @@ func (x *PeerStates) String() string {
 func (*PeerStates) ProtoMessage() {}
 
 func (x *PeerStates) ProtoReflect() protoreflect.Message {
-	mi := &file_playerhub_v1_messages_proto_msgTypes[43]
+	mi := &file_playerhub_v1_messages_proto_msgTypes[44]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4339,7 +4401,7 @@ func (x *PeerStates) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PeerStates.ProtoReflect.Descriptor instead.
 func (*PeerStates) Descriptor() ([]byte, []int) {
-	return file_playerhub_v1_messages_proto_rawDescGZIP(), []int{43}
+	return file_playerhub_v1_messages_proto_rawDescGZIP(), []int{44}
 }
 
 func (x *PeerStates) GetStates() []*Checkpoint {
@@ -4362,7 +4424,7 @@ type PeerEnter struct {
 
 func (x *PeerEnter) Reset() {
 	*x = PeerEnter{}
-	mi := &file_playerhub_v1_messages_proto_msgTypes[44]
+	mi := &file_playerhub_v1_messages_proto_msgTypes[45]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4374,7 +4436,7 @@ func (x *PeerEnter) String() string {
 func (*PeerEnter) ProtoMessage() {}
 
 func (x *PeerEnter) ProtoReflect() protoreflect.Message {
-	mi := &file_playerhub_v1_messages_proto_msgTypes[44]
+	mi := &file_playerhub_v1_messages_proto_msgTypes[45]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4387,7 +4449,7 @@ func (x *PeerEnter) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PeerEnter.ProtoReflect.Descriptor instead.
 func (*PeerEnter) Descriptor() ([]byte, []int) {
-	return file_playerhub_v1_messages_proto_rawDescGZIP(), []int{44}
+	return file_playerhub_v1_messages_proto_rawDescGZIP(), []int{45}
 }
 
 func (x *PeerEnter) GetSlot() uint32 {
@@ -4435,7 +4497,7 @@ type PeerContext struct {
 
 func (x *PeerContext) Reset() {
 	*x = PeerContext{}
-	mi := &file_playerhub_v1_messages_proto_msgTypes[45]
+	mi := &file_playerhub_v1_messages_proto_msgTypes[46]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4447,7 +4509,7 @@ func (x *PeerContext) String() string {
 func (*PeerContext) ProtoMessage() {}
 
 func (x *PeerContext) ProtoReflect() protoreflect.Message {
-	mi := &file_playerhub_v1_messages_proto_msgTypes[45]
+	mi := &file_playerhub_v1_messages_proto_msgTypes[46]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4460,7 +4522,7 @@ func (x *PeerContext) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PeerContext.ProtoReflect.Descriptor instead.
 func (*PeerContext) Descriptor() ([]byte, []int) {
-	return file_playerhub_v1_messages_proto_rawDescGZIP(), []int{45}
+	return file_playerhub_v1_messages_proto_rawDescGZIP(), []int{46}
 }
 
 func (x *PeerContext) GetSlot() uint32 {
@@ -4487,7 +4549,7 @@ type PeerLeave struct {
 
 func (x *PeerLeave) Reset() {
 	*x = PeerLeave{}
-	mi := &file_playerhub_v1_messages_proto_msgTypes[46]
+	mi := &file_playerhub_v1_messages_proto_msgTypes[47]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4499,7 +4561,7 @@ func (x *PeerLeave) String() string {
 func (*PeerLeave) ProtoMessage() {}
 
 func (x *PeerLeave) ProtoReflect() protoreflect.Message {
-	mi := &file_playerhub_v1_messages_proto_msgTypes[46]
+	mi := &file_playerhub_v1_messages_proto_msgTypes[47]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4512,7 +4574,7 @@ func (x *PeerLeave) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PeerLeave.ProtoReflect.Descriptor instead.
 func (*PeerLeave) Descriptor() ([]byte, []int) {
-	return file_playerhub_v1_messages_proto_rawDescGZIP(), []int{46}
+	return file_playerhub_v1_messages_proto_rawDescGZIP(), []int{47}
 }
 
 func (x *PeerLeave) GetSlot() uint32 {
@@ -4539,7 +4601,7 @@ type PeerAction struct {
 
 func (x *PeerAction) Reset() {
 	*x = PeerAction{}
-	mi := &file_playerhub_v1_messages_proto_msgTypes[47]
+	mi := &file_playerhub_v1_messages_proto_msgTypes[48]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4551,7 +4613,7 @@ func (x *PeerAction) String() string {
 func (*PeerAction) ProtoMessage() {}
 
 func (x *PeerAction) ProtoReflect() protoreflect.Message {
-	mi := &file_playerhub_v1_messages_proto_msgTypes[47]
+	mi := &file_playerhub_v1_messages_proto_msgTypes[48]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4564,7 +4626,7 @@ func (x *PeerAction) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PeerAction.ProtoReflect.Descriptor instead.
 func (*PeerAction) Descriptor() ([]byte, []int) {
-	return file_playerhub_v1_messages_proto_rawDescGZIP(), []int{47}
+	return file_playerhub_v1_messages_proto_rawDescGZIP(), []int{48}
 }
 
 func (x *PeerAction) GetSlot() uint32 {
@@ -4591,7 +4653,7 @@ type PeerAppearance struct {
 
 func (x *PeerAppearance) Reset() {
 	*x = PeerAppearance{}
-	mi := &file_playerhub_v1_messages_proto_msgTypes[48]
+	mi := &file_playerhub_v1_messages_proto_msgTypes[49]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4603,7 +4665,7 @@ func (x *PeerAppearance) String() string {
 func (*PeerAppearance) ProtoMessage() {}
 
 func (x *PeerAppearance) ProtoReflect() protoreflect.Message {
-	mi := &file_playerhub_v1_messages_proto_msgTypes[48]
+	mi := &file_playerhub_v1_messages_proto_msgTypes[49]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4616,7 +4678,7 @@ func (x *PeerAppearance) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PeerAppearance.ProtoReflect.Descriptor instead.
 func (*PeerAppearance) Descriptor() ([]byte, []int) {
-	return file_playerhub_v1_messages_proto_rawDescGZIP(), []int{48}
+	return file_playerhub_v1_messages_proto_rawDescGZIP(), []int{49}
 }
 
 func (x *PeerAppearance) GetSlot() uint32 {
@@ -4643,7 +4705,7 @@ type PeerEquipment struct {
 
 func (x *PeerEquipment) Reset() {
 	*x = PeerEquipment{}
-	mi := &file_playerhub_v1_messages_proto_msgTypes[49]
+	mi := &file_playerhub_v1_messages_proto_msgTypes[50]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4655,7 +4717,7 @@ func (x *PeerEquipment) String() string {
 func (*PeerEquipment) ProtoMessage() {}
 
 func (x *PeerEquipment) ProtoReflect() protoreflect.Message {
-	mi := &file_playerhub_v1_messages_proto_msgTypes[49]
+	mi := &file_playerhub_v1_messages_proto_msgTypes[50]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4668,7 +4730,7 @@ func (x *PeerEquipment) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PeerEquipment.ProtoReflect.Descriptor instead.
 func (*PeerEquipment) Descriptor() ([]byte, []int) {
-	return file_playerhub_v1_messages_proto_rawDescGZIP(), []int{49}
+	return file_playerhub_v1_messages_proto_rawDescGZIP(), []int{50}
 }
 
 func (x *PeerEquipment) GetSlot() uint32 {
@@ -4695,7 +4757,7 @@ type PeerEffects struct {
 
 func (x *PeerEffects) Reset() {
 	*x = PeerEffects{}
-	mi := &file_playerhub_v1_messages_proto_msgTypes[50]
+	mi := &file_playerhub_v1_messages_proto_msgTypes[51]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4707,7 +4769,7 @@ func (x *PeerEffects) String() string {
 func (*PeerEffects) ProtoMessage() {}
 
 func (x *PeerEffects) ProtoReflect() protoreflect.Message {
-	mi := &file_playerhub_v1_messages_proto_msgTypes[50]
+	mi := &file_playerhub_v1_messages_proto_msgTypes[51]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4720,7 +4782,7 @@ func (x *PeerEffects) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PeerEffects.ProtoReflect.Descriptor instead.
 func (*PeerEffects) Descriptor() ([]byte, []int) {
-	return file_playerhub_v1_messages_proto_rawDescGZIP(), []int{50}
+	return file_playerhub_v1_messages_proto_rawDescGZIP(), []int{51}
 }
 
 func (x *PeerEffects) GetSlot() uint32 {
@@ -4750,7 +4812,7 @@ type PlayerIdentity struct {
 
 func (x *PlayerIdentity) Reset() {
 	*x = PlayerIdentity{}
-	mi := &file_playerhub_v1_messages_proto_msgTypes[51]
+	mi := &file_playerhub_v1_messages_proto_msgTypes[52]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4762,7 +4824,7 @@ func (x *PlayerIdentity) String() string {
 func (*PlayerIdentity) ProtoMessage() {}
 
 func (x *PlayerIdentity) ProtoReflect() protoreflect.Message {
-	mi := &file_playerhub_v1_messages_proto_msgTypes[51]
+	mi := &file_playerhub_v1_messages_proto_msgTypes[52]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4775,7 +4837,7 @@ func (x *PlayerIdentity) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PlayerIdentity.ProtoReflect.Descriptor instead.
 func (*PlayerIdentity) Descriptor() ([]byte, []int) {
-	return file_playerhub_v1_messages_proto_rawDescGZIP(), []int{51}
+	return file_playerhub_v1_messages_proto_rawDescGZIP(), []int{52}
 }
 
 func (x *PlayerIdentity) GetSlot() uint32 {
@@ -4818,7 +4880,7 @@ type Role struct {
 
 func (x *Role) Reset() {
 	*x = Role{}
-	mi := &file_playerhub_v1_messages_proto_msgTypes[52]
+	mi := &file_playerhub_v1_messages_proto_msgTypes[53]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4830,7 +4892,7 @@ func (x *Role) String() string {
 func (*Role) ProtoMessage() {}
 
 func (x *Role) ProtoReflect() protoreflect.Message {
-	mi := &file_playerhub_v1_messages_proto_msgTypes[52]
+	mi := &file_playerhub_v1_messages_proto_msgTypes[53]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4843,7 +4905,7 @@ func (x *Role) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Role.ProtoReflect.Descriptor instead.
 func (*Role) Descriptor() ([]byte, []int) {
-	return file_playerhub_v1_messages_proto_rawDescGZIP(), []int{52}
+	return file_playerhub_v1_messages_proto_rawDescGZIP(), []int{53}
 }
 
 func (x *Role) GetId() uint32 {
@@ -4877,7 +4939,7 @@ type Roles struct {
 
 func (x *Roles) Reset() {
 	*x = Roles{}
-	mi := &file_playerhub_v1_messages_proto_msgTypes[53]
+	mi := &file_playerhub_v1_messages_proto_msgTypes[54]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4889,7 +4951,7 @@ func (x *Roles) String() string {
 func (*Roles) ProtoMessage() {}
 
 func (x *Roles) ProtoReflect() protoreflect.Message {
-	mi := &file_playerhub_v1_messages_proto_msgTypes[53]
+	mi := &file_playerhub_v1_messages_proto_msgTypes[54]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4902,7 +4964,7 @@ func (x *Roles) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Roles.ProtoReflect.Descriptor instead.
 func (*Roles) Descriptor() ([]byte, []int) {
-	return file_playerhub_v1_messages_proto_rawDescGZIP(), []int{53}
+	return file_playerhub_v1_messages_proto_rawDescGZIP(), []int{54}
 }
 
 func (x *Roles) GetRoles() []*Role {
@@ -4924,7 +4986,7 @@ type ChatMessage struct {
 
 func (x *ChatMessage) Reset() {
 	*x = ChatMessage{}
-	mi := &file_playerhub_v1_messages_proto_msgTypes[54]
+	mi := &file_playerhub_v1_messages_proto_msgTypes[55]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4936,7 +4998,7 @@ func (x *ChatMessage) String() string {
 func (*ChatMessage) ProtoMessage() {}
 
 func (x *ChatMessage) ProtoReflect() protoreflect.Message {
-	mi := &file_playerhub_v1_messages_proto_msgTypes[54]
+	mi := &file_playerhub_v1_messages_proto_msgTypes[55]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4949,7 +5011,7 @@ func (x *ChatMessage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ChatMessage.ProtoReflect.Descriptor instead.
 func (*ChatMessage) Descriptor() ([]byte, []int) {
-	return file_playerhub_v1_messages_proto_rawDescGZIP(), []int{54}
+	return file_playerhub_v1_messages_proto_rawDescGZIP(), []int{55}
 }
 
 func (x *ChatMessage) GetChannel() ChatChannel {
@@ -4990,7 +5052,7 @@ type Roster struct {
 
 func (x *Roster) Reset() {
 	*x = Roster{}
-	mi := &file_playerhub_v1_messages_proto_msgTypes[55]
+	mi := &file_playerhub_v1_messages_proto_msgTypes[56]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5002,7 +5064,7 @@ func (x *Roster) String() string {
 func (*Roster) ProtoMessage() {}
 
 func (x *Roster) ProtoReflect() protoreflect.Message {
-	mi := &file_playerhub_v1_messages_proto_msgTypes[55]
+	mi := &file_playerhub_v1_messages_proto_msgTypes[56]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5015,7 +5077,7 @@ func (x *Roster) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Roster.ProtoReflect.Descriptor instead.
 func (*Roster) Descriptor() ([]byte, []int) {
-	return file_playerhub_v1_messages_proto_rawDescGZIP(), []int{55}
+	return file_playerhub_v1_messages_proto_rawDescGZIP(), []int{56}
 }
 
 func (x *Roster) GetJoined() []*PlayerIdentity {
@@ -5043,7 +5105,7 @@ type NearbyPlayers struct {
 
 func (x *NearbyPlayers) Reset() {
 	*x = NearbyPlayers{}
-	mi := &file_playerhub_v1_messages_proto_msgTypes[56]
+	mi := &file_playerhub_v1_messages_proto_msgTypes[57]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5055,7 +5117,7 @@ func (x *NearbyPlayers) String() string {
 func (*NearbyPlayers) ProtoMessage() {}
 
 func (x *NearbyPlayers) ProtoReflect() protoreflect.Message {
-	mi := &file_playerhub_v1_messages_proto_msgTypes[56]
+	mi := &file_playerhub_v1_messages_proto_msgTypes[57]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5068,7 +5130,7 @@ func (x *NearbyPlayers) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NearbyPlayers.ProtoReflect.Descriptor instead.
 func (*NearbyPlayers) Descriptor() ([]byte, []int) {
-	return file_playerhub_v1_messages_proto_rawDescGZIP(), []int{56}
+	return file_playerhub_v1_messages_proto_rawDescGZIP(), []int{57}
 }
 
 func (x *NearbyPlayers) GetJoined() []uint32 {
@@ -5099,7 +5161,7 @@ type Inspection struct {
 
 func (x *Inspection) Reset() {
 	*x = Inspection{}
-	mi := &file_playerhub_v1_messages_proto_msgTypes[57]
+	mi := &file_playerhub_v1_messages_proto_msgTypes[58]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5111,7 +5173,7 @@ func (x *Inspection) String() string {
 func (*Inspection) ProtoMessage() {}
 
 func (x *Inspection) ProtoReflect() protoreflect.Message {
-	mi := &file_playerhub_v1_messages_proto_msgTypes[57]
+	mi := &file_playerhub_v1_messages_proto_msgTypes[58]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5124,7 +5186,7 @@ func (x *Inspection) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Inspection.ProtoReflect.Descriptor instead.
 func (*Inspection) Descriptor() ([]byte, []int) {
-	return file_playerhub_v1_messages_proto_rawDescGZIP(), []int{57}
+	return file_playerhub_v1_messages_proto_rawDescGZIP(), []int{58}
 }
 
 func (x *Inspection) GetSlot() uint32 {
@@ -5173,7 +5235,7 @@ type TradeInvite struct {
 
 func (x *TradeInvite) Reset() {
 	*x = TradeInvite{}
-	mi := &file_playerhub_v1_messages_proto_msgTypes[58]
+	mi := &file_playerhub_v1_messages_proto_msgTypes[59]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5185,7 +5247,7 @@ func (x *TradeInvite) String() string {
 func (*TradeInvite) ProtoMessage() {}
 
 func (x *TradeInvite) ProtoReflect() protoreflect.Message {
-	mi := &file_playerhub_v1_messages_proto_msgTypes[58]
+	mi := &file_playerhub_v1_messages_proto_msgTypes[59]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5198,7 +5260,7 @@ func (x *TradeInvite) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TradeInvite.ProtoReflect.Descriptor instead.
 func (*TradeInvite) Descriptor() ([]byte, []int) {
-	return file_playerhub_v1_messages_proto_rawDescGZIP(), []int{58}
+	return file_playerhub_v1_messages_proto_rawDescGZIP(), []int{59}
 }
 
 func (x *TradeInvite) GetTradeId() uint32 {
@@ -5231,7 +5293,7 @@ type TradeOpen struct {
 
 func (x *TradeOpen) Reset() {
 	*x = TradeOpen{}
-	mi := &file_playerhub_v1_messages_proto_msgTypes[59]
+	mi := &file_playerhub_v1_messages_proto_msgTypes[60]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5243,7 +5305,7 @@ func (x *TradeOpen) String() string {
 func (*TradeOpen) ProtoMessage() {}
 
 func (x *TradeOpen) ProtoReflect() protoreflect.Message {
-	mi := &file_playerhub_v1_messages_proto_msgTypes[59]
+	mi := &file_playerhub_v1_messages_proto_msgTypes[60]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5256,7 +5318,7 @@ func (x *TradeOpen) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TradeOpen.ProtoReflect.Descriptor instead.
 func (*TradeOpen) Descriptor() ([]byte, []int) {
-	return file_playerhub_v1_messages_proto_rawDescGZIP(), []int{59}
+	return file_playerhub_v1_messages_proto_rawDescGZIP(), []int{60}
 }
 
 func (x *TradeOpen) GetTradeId() uint32 {
@@ -5278,7 +5340,7 @@ type TradeCommit struct {
 
 func (x *TradeCommit) Reset() {
 	*x = TradeCommit{}
-	mi := &file_playerhub_v1_messages_proto_msgTypes[60]
+	mi := &file_playerhub_v1_messages_proto_msgTypes[61]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5290,7 +5352,7 @@ func (x *TradeCommit) String() string {
 func (*TradeCommit) ProtoMessage() {}
 
 func (x *TradeCommit) ProtoReflect() protoreflect.Message {
-	mi := &file_playerhub_v1_messages_proto_msgTypes[60]
+	mi := &file_playerhub_v1_messages_proto_msgTypes[61]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5303,7 +5365,7 @@ func (x *TradeCommit) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TradeCommit.ProtoReflect.Descriptor instead.
 func (*TradeCommit) Descriptor() ([]byte, []int) {
-	return file_playerhub_v1_messages_proto_rawDescGZIP(), []int{60}
+	return file_playerhub_v1_messages_proto_rawDescGZIP(), []int{61}
 }
 
 func (x *TradeCommit) GetTradeId() uint32 {
@@ -5338,7 +5400,7 @@ type TradeClose struct {
 
 func (x *TradeClose) Reset() {
 	*x = TradeClose{}
-	mi := &file_playerhub_v1_messages_proto_msgTypes[61]
+	mi := &file_playerhub_v1_messages_proto_msgTypes[62]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5350,7 +5412,7 @@ func (x *TradeClose) String() string {
 func (*TradeClose) ProtoMessage() {}
 
 func (x *TradeClose) ProtoReflect() protoreflect.Message {
-	mi := &file_playerhub_v1_messages_proto_msgTypes[61]
+	mi := &file_playerhub_v1_messages_proto_msgTypes[62]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5363,7 +5425,7 @@ func (x *TradeClose) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TradeClose.ProtoReflect.Descriptor instead.
 func (*TradeClose) Descriptor() ([]byte, []int) {
-	return file_playerhub_v1_messages_proto_rawDescGZIP(), []int{61}
+	return file_playerhub_v1_messages_proto_rawDescGZIP(), []int{62}
 }
 
 func (x *TradeClose) GetTradeId() uint32 {
@@ -5391,7 +5453,7 @@ type PartyInvite struct {
 
 func (x *PartyInvite) Reset() {
 	*x = PartyInvite{}
-	mi := &file_playerhub_v1_messages_proto_msgTypes[62]
+	mi := &file_playerhub_v1_messages_proto_msgTypes[63]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5403,7 +5465,7 @@ func (x *PartyInvite) String() string {
 func (*PartyInvite) ProtoMessage() {}
 
 func (x *PartyInvite) ProtoReflect() protoreflect.Message {
-	mi := &file_playerhub_v1_messages_proto_msgTypes[62]
+	mi := &file_playerhub_v1_messages_proto_msgTypes[63]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5416,7 +5478,7 @@ func (x *PartyInvite) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PartyInvite.ProtoReflect.Descriptor instead.
 func (*PartyInvite) Descriptor() ([]byte, []int) {
-	return file_playerhub_v1_messages_proto_rawDescGZIP(), []int{62}
+	return file_playerhub_v1_messages_proto_rawDescGZIP(), []int{63}
 }
 
 func (x *PartyInvite) GetInviteId() uint32 {
@@ -5451,7 +5513,7 @@ type PartyInviteClose struct {
 
 func (x *PartyInviteClose) Reset() {
 	*x = PartyInviteClose{}
-	mi := &file_playerhub_v1_messages_proto_msgTypes[63]
+	mi := &file_playerhub_v1_messages_proto_msgTypes[64]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5463,7 +5525,7 @@ func (x *PartyInviteClose) String() string {
 func (*PartyInviteClose) ProtoMessage() {}
 
 func (x *PartyInviteClose) ProtoReflect() protoreflect.Message {
-	mi := &file_playerhub_v1_messages_proto_msgTypes[63]
+	mi := &file_playerhub_v1_messages_proto_msgTypes[64]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5476,7 +5538,7 @@ func (x *PartyInviteClose) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PartyInviteClose.ProtoReflect.Descriptor instead.
 func (*PartyInviteClose) Descriptor() ([]byte, []int) {
-	return file_playerhub_v1_messages_proto_rawDescGZIP(), []int{63}
+	return file_playerhub_v1_messages_proto_rawDescGZIP(), []int{64}
 }
 
 func (x *PartyInviteClose) GetInviteId() uint32 {
@@ -5511,7 +5573,7 @@ type PartyMember struct {
 
 func (x *PartyMember) Reset() {
 	*x = PartyMember{}
-	mi := &file_playerhub_v1_messages_proto_msgTypes[64]
+	mi := &file_playerhub_v1_messages_proto_msgTypes[65]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5523,7 +5585,7 @@ func (x *PartyMember) String() string {
 func (*PartyMember) ProtoMessage() {}
 
 func (x *PartyMember) ProtoReflect() protoreflect.Message {
-	mi := &file_playerhub_v1_messages_proto_msgTypes[64]
+	mi := &file_playerhub_v1_messages_proto_msgTypes[65]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5536,7 +5598,7 @@ func (x *PartyMember) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PartyMember.ProtoReflect.Descriptor instead.
 func (*PartyMember) Descriptor() ([]byte, []int) {
-	return file_playerhub_v1_messages_proto_rawDescGZIP(), []int{64}
+	return file_playerhub_v1_messages_proto_rawDescGZIP(), []int{65}
 }
 
 func (x *PartyMember) GetPlayer() *PlayerIdentity {
@@ -5599,7 +5661,7 @@ type PartyState struct {
 
 func (x *PartyState) Reset() {
 	*x = PartyState{}
-	mi := &file_playerhub_v1_messages_proto_msgTypes[65]
+	mi := &file_playerhub_v1_messages_proto_msgTypes[66]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5611,7 +5673,7 @@ func (x *PartyState) String() string {
 func (*PartyState) ProtoMessage() {}
 
 func (x *PartyState) ProtoReflect() protoreflect.Message {
-	mi := &file_playerhub_v1_messages_proto_msgTypes[65]
+	mi := &file_playerhub_v1_messages_proto_msgTypes[66]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5624,7 +5686,7 @@ func (x *PartyState) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PartyState.ProtoReflect.Descriptor instead.
 func (*PartyState) Descriptor() ([]byte, []int) {
-	return file_playerhub_v1_messages_proto_rawDescGZIP(), []int{65}
+	return file_playerhub_v1_messages_proto_rawDescGZIP(), []int{66}
 }
 
 func (x *PartyState) GetPartyId() uint32 {
@@ -5697,6 +5759,102 @@ func (x *PartyState) GetEnemyHealth() uint32 {
 	return 0
 }
 
+// Answers a PartyTeleport. Neither place is set when the member cannot be teleported to: it is nearby
+// or not in the world.
+type PartyDestination struct {
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	SessionId uint64                 `protobuf:"varint,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	// The member's latest Context's; at most one is set.
+	InteriorCell *FormRef `protobuf:"bytes,2,opt,name=interior_cell,json=interiorCell,proto3" json:"interior_cell,omitempty"`
+	Worldspace   *FormRef `protobuf:"bytes,3,opt,name=worldspace,proto3" json:"worldspace,omitempty"`
+	// Its latest Checkpoint's.
+	X             int32  `protobuf:"zigzag32,4,opt,name=x,proto3" json:"x,omitempty"`
+	Y             int32  `protobuf:"zigzag32,5,opt,name=y,proto3" json:"y,omitempty"`
+	Z             int32  `protobuf:"zigzag32,6,opt,name=z,proto3" json:"z,omitempty"`
+	Heading       uint32 `protobuf:"varint,7,opt,name=heading,proto3" json:"heading,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PartyDestination) Reset() {
+	*x = PartyDestination{}
+	mi := &file_playerhub_v1_messages_proto_msgTypes[67]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PartyDestination) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PartyDestination) ProtoMessage() {}
+
+func (x *PartyDestination) ProtoReflect() protoreflect.Message {
+	mi := &file_playerhub_v1_messages_proto_msgTypes[67]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PartyDestination.ProtoReflect.Descriptor instead.
+func (*PartyDestination) Descriptor() ([]byte, []int) {
+	return file_playerhub_v1_messages_proto_rawDescGZIP(), []int{67}
+}
+
+func (x *PartyDestination) GetSessionId() uint64 {
+	if x != nil {
+		return x.SessionId
+	}
+	return 0
+}
+
+func (x *PartyDestination) GetInteriorCell() *FormRef {
+	if x != nil {
+		return x.InteriorCell
+	}
+	return nil
+}
+
+func (x *PartyDestination) GetWorldspace() *FormRef {
+	if x != nil {
+		return x.Worldspace
+	}
+	return nil
+}
+
+func (x *PartyDestination) GetX() int32 {
+	if x != nil {
+		return x.X
+	}
+	return 0
+}
+
+func (x *PartyDestination) GetY() int32 {
+	if x != nil {
+		return x.Y
+	}
+	return 0
+}
+
+func (x *PartyDestination) GetZ() int32 {
+	if x != nil {
+		return x.Z
+	}
+	return 0
+}
+
+func (x *PartyDestination) GetHeading() uint32 {
+	if x != nil {
+		return x.Heading
+	}
+	return 0
+}
+
 type ServerMessage struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Types that are valid to be assigned to Message:
@@ -5739,6 +5897,7 @@ type ServerMessage struct {
 	//	*ServerMessage_SharedActorStates
 	//	*ServerMessage_SharedActorActions
 	//	*ServerMessage_ObjectDestruction
+	//	*ServerMessage_PartyDestination
 	Message       isServerMessage_Message `protobuf_oneof:"message"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -5746,7 +5905,7 @@ type ServerMessage struct {
 
 func (x *ServerMessage) Reset() {
 	*x = ServerMessage{}
-	mi := &file_playerhub_v1_messages_proto_msgTypes[66]
+	mi := &file_playerhub_v1_messages_proto_msgTypes[68]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5758,7 +5917,7 @@ func (x *ServerMessage) String() string {
 func (*ServerMessage) ProtoMessage() {}
 
 func (x *ServerMessage) ProtoReflect() protoreflect.Message {
-	mi := &file_playerhub_v1_messages_proto_msgTypes[66]
+	mi := &file_playerhub_v1_messages_proto_msgTypes[68]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5771,7 +5930,7 @@ func (x *ServerMessage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ServerMessage.ProtoReflect.Descriptor instead.
 func (*ServerMessage) Descriptor() ([]byte, []int) {
-	return file_playerhub_v1_messages_proto_rawDescGZIP(), []int{66}
+	return file_playerhub_v1_messages_proto_rawDescGZIP(), []int{68}
 }
 
 func (x *ServerMessage) GetMessage() isServerMessage_Message {
@@ -6123,6 +6282,15 @@ func (x *ServerMessage) GetObjectDestruction() *ObjectDestruction {
 	return nil
 }
 
+func (x *ServerMessage) GetPartyDestination() *PartyDestination {
+	if x != nil {
+		if x, ok := x.Message.(*ServerMessage_PartyDestination); ok {
+			return x.PartyDestination
+		}
+	}
+	return nil
+}
+
 type isServerMessage_Message interface {
 	isServerMessage_Message()
 }
@@ -6279,6 +6447,10 @@ type ServerMessage_ObjectDestruction struct {
 	ObjectDestruction *ObjectDestruction `protobuf:"bytes,38,opt,name=object_destruction,json=objectDestruction,proto3,oneof"`
 }
 
+type ServerMessage_PartyDestination struct {
+	PartyDestination *PartyDestination `protobuf:"bytes,39,opt,name=party_destination,json=partyDestination,proto3,oneof"`
+}
+
 func (*ServerMessage_Welcome) isServerMessage_Message() {}
 
 func (*ServerMessage_ChatResult) isServerMessage_Message() {}
@@ -6354,6 +6526,8 @@ func (*ServerMessage_SharedActorStates) isServerMessage_Message() {}
 func (*ServerMessage_SharedActorActions) isServerMessage_Message() {}
 
 func (*ServerMessage_ObjectDestruction) isServerMessage_Message() {}
+
+func (*ServerMessage_PartyDestination) isServerMessage_Message() {}
 
 var File_playerhub_v1_messages_proto protoreflect.FileDescriptor
 
@@ -6452,7 +6626,10 @@ const file_playerhub_v1_messages_proto_rawDesc = "" +
 	"sharedTime\x12%\n" +
 	"\x0eshared_weather\x18\x03 \x01(\bR\rsharedWeather\x12%\n" +
 	"\x0eshared_enemies\x18\x04 \x01(\bR\rsharedEnemies\x12!\n" +
-	"\fenemy_health\x18\x05 \x01(\rR\venemyHealth\"\xcf\x01\n" +
+	"\fenemy_health\x18\x05 \x01(\rR\venemyHealth\".\n" +
+	"\rPartyTeleport\x12\x1d\n" +
+	"\n" +
+	"session_id\x18\x01 \x01(\x04R\tsessionId\"\xcf\x01\n" +
 	"\x10PartyEnvironment\x12\x12\n" +
 	"\x04hour\x18\x01 \x01(\x02R\x04hour\x125\n" +
 	"\n" +
@@ -6552,7 +6729,7 @@ const file_playerhub_v1_messages_proto_rawDesc = "" +
 	"\x10SharedActorScope\x12\x14\n" +
 	"\x05owner\x18\x01 \x01(\x04R\x05owner\x12\x14\n" +
 	"\x05epoch\x18\x02 \x01(\rR\x05epoch\x12,\n" +
-	"\x04kind\x18\x03 \x01(\x0e2\x18.playerhub.v1.RosterKindR\x04kind\"\xd7\x10\n" +
+	"\x04kind\x18\x03 \x01(\x0e2\x18.playerhub.v1.RosterKindR\x04kind\"\x9d\x11\n" +
 	"\rClientMessage\x12+\n" +
 	"\x05hello\x18\x01 \x01(\v2\x13.playerhub.v1.HelloH\x00R\x05hello\x12+\n" +
 	"\x05enter\x18\x02 \x01(\v2\x13.playerhub.v1.EnterH\x00R\x05enter\x12(\n" +
@@ -6595,7 +6772,8 @@ const file_playerhub_v1_messages_proto_rawDesc = "" +
 	"\x13shared_actor_remove\x18  \x01(\v2\x1f.playerhub.v1.SharedActorRemoveH\x00R\x11sharedActorRemove\x12Q\n" +
 	"\x13shared_actor_states\x18! \x01(\v2\x1f.playerhub.v1.SharedActorStatesH\x00R\x11sharedActorStates\x12T\n" +
 	"\x14shared_actor_actions\x18\" \x01(\v2 .playerhub.v1.SharedActorActionsH\x00R\x12sharedActorActions\x12P\n" +
-	"\x12object_destruction\x18# \x01(\v2\x1f.playerhub.v1.ObjectDestructionH\x00R\x11objectDestructionB\t\n" +
+	"\x12object_destruction\x18# \x01(\v2\x1f.playerhub.v1.ObjectDestructionH\x00R\x11objectDestruction\x12D\n" +
+	"\x0eparty_teleport\x18$ \x01(\v2\x1b.playerhub.v1.PartyTeleportH\x00R\rpartyTeleportB\t\n" +
 	"\amessageJ\x04\b\x15\x10\x16\"o\n" +
 	"\vVoiceAccess\x12\x12\n" +
 	"\x04host\x18\x01 \x01(\tR\x04host\x12\x12\n" +
@@ -6722,7 +6900,18 @@ const file_playerhub_v1_messages_proto_rawDesc = "" +
 	"\x0eshared_weather\x18\b \x01(\bR\rsharedWeather\x12%\n" +
 	"\x0eshared_enemies\x18\t \x01(\bR\rsharedEnemies\x12!\n" +
 	"\fenemy_health\x18\n" +
-	" \x01(\rR\venemyHealth\"\xeb\x13\n" +
+	" \x01(\rR\venemyHealth\"\xe8\x01\n" +
+	"\x10PartyDestination\x12\x1d\n" +
+	"\n" +
+	"session_id\x18\x01 \x01(\x04R\tsessionId\x12:\n" +
+	"\rinterior_cell\x18\x02 \x01(\v2\x15.playerhub.v1.FormRefR\finteriorCell\x125\n" +
+	"\n" +
+	"worldspace\x18\x03 \x01(\v2\x15.playerhub.v1.FormRefR\n" +
+	"worldspace\x12\f\n" +
+	"\x01x\x18\x04 \x01(\x11R\x01x\x12\f\n" +
+	"\x01y\x18\x05 \x01(\x11R\x01y\x12\f\n" +
+	"\x01z\x18\x06 \x01(\x11R\x01z\x12\x18\n" +
+	"\aheading\x18\a \x01(\rR\aheading\"\xba\x14\n" +
 	"\rServerMessage\x121\n" +
 	"\awelcome\x18\x01 \x01(\v2\x15.playerhub.v1.WelcomeH\x00R\awelcome\x12;\n" +
 	"\vchat_result\x18\x02 \x01(\v2\x18.playerhub.v1.ChatResultH\x00R\n" +
@@ -6773,7 +6962,8 @@ const file_playerhub_v1_messages_proto_rawDesc = "" +
 	"\x13shared_actor_remove\x18# \x01(\v2\x1f.playerhub.v1.SharedActorRemoveH\x00R\x11sharedActorRemove\x12Q\n" +
 	"\x13shared_actor_states\x18$ \x01(\v2\x1f.playerhub.v1.SharedActorStatesH\x00R\x11sharedActorStates\x12T\n" +
 	"\x14shared_actor_actions\x18% \x01(\v2 .playerhub.v1.SharedActorActionsH\x00R\x12sharedActorActions\x12P\n" +
-	"\x12object_destruction\x18& \x01(\v2\x1f.playerhub.v1.ObjectDestructionH\x00R\x11objectDestructionB\t\n" +
+	"\x12object_destruction\x18& \x01(\v2\x1f.playerhub.v1.ObjectDestructionH\x00R\x11objectDestruction\x12M\n" +
+	"\x11party_destination\x18' \x01(\v2\x1e.playerhub.v1.PartyDestinationH\x00R\x10partyDestinationB\t\n" +
 	"\amessage*:\n" +
 	"\bProtocol\x12\x18\n" +
 	"\x14PROTOCOL_UNSPECIFIED\x10\x00\x12\x14\n" +
@@ -6903,7 +7093,7 @@ func file_playerhub_v1_messages_proto_rawDescGZIP() []byte {
 }
 
 var file_playerhub_v1_messages_proto_enumTypes = make([]protoimpl.EnumInfo, 15)
-var file_playerhub_v1_messages_proto_msgTypes = make([]protoimpl.MessageInfo, 67)
+var file_playerhub_v1_messages_proto_msgTypes = make([]protoimpl.MessageInfo, 69)
 var file_playerhub_v1_messages_proto_goTypes = []any{
 	(Protocol)(0),                  // 0: playerhub.v1.Protocol
 	(ChatChannel)(0),               // 1: playerhub.v1.ChatChannel
@@ -6944,101 +7134,103 @@ var file_playerhub_v1_messages_proto_goTypes = []any{
 	(*PartyKick)(nil),              // 36: playerhub.v1.PartyKick
 	(*PartyVitals)(nil),            // 37: playerhub.v1.PartyVitals
 	(*PartySettings)(nil),          // 38: playerhub.v1.PartySettings
-	(*PartyEnvironment)(nil),       // 39: playerhub.v1.PartyEnvironment
-	(*HitEffect)(nil),              // 40: playerhub.v1.HitEffect
-	(*ItemEffect)(nil),             // 41: playerhub.v1.ItemEffect
-	(*HitItem)(nil),                // 42: playerhub.v1.HitItem
-	(*Hit)(nil),                    // 43: playerhub.v1.Hit
-	(*ObjectDestruction)(nil),      // 44: playerhub.v1.ObjectDestruction
-	(*SharedActorInfo)(nil),        // 45: playerhub.v1.SharedActorInfo
-	(*SharedActorRemove)(nil),      // 46: playerhub.v1.SharedActorRemove
-	(*SharedActorState)(nil),       // 47: playerhub.v1.SharedActorState
-	(*SharedActorStates)(nil),      // 48: playerhub.v1.SharedActorStates
-	(*SharedActorGraphEvents)(nil), // 49: playerhub.v1.SharedActorGraphEvents
-	(*SharedActorActions)(nil),     // 50: playerhub.v1.SharedActorActions
-	(*SharedActorAudience)(nil),    // 51: playerhub.v1.SharedActorAudience
-	(*SharedActorScope)(nil),       // 52: playerhub.v1.SharedActorScope
-	(*ClientMessage)(nil),          // 53: playerhub.v1.ClientMessage
-	(*VoiceAccess)(nil),            // 54: playerhub.v1.VoiceAccess
-	(*Welcome)(nil),                // 55: playerhub.v1.Welcome
-	(*ChatResult)(nil),             // 56: playerhub.v1.ChatResult
-	(*Pong)(nil),                   // 57: playerhub.v1.Pong
-	(*PeerStates)(nil),             // 58: playerhub.v1.PeerStates
-	(*PeerEnter)(nil),              // 59: playerhub.v1.PeerEnter
-	(*PeerContext)(nil),            // 60: playerhub.v1.PeerContext
-	(*PeerLeave)(nil),              // 61: playerhub.v1.PeerLeave
-	(*PeerAction)(nil),             // 62: playerhub.v1.PeerAction
-	(*PeerAppearance)(nil),         // 63: playerhub.v1.PeerAppearance
-	(*PeerEquipment)(nil),          // 64: playerhub.v1.PeerEquipment
-	(*PeerEffects)(nil),            // 65: playerhub.v1.PeerEffects
-	(*PlayerIdentity)(nil),         // 66: playerhub.v1.PlayerIdentity
-	(*Role)(nil),                   // 67: playerhub.v1.Role
-	(*Roles)(nil),                  // 68: playerhub.v1.Roles
-	(*ChatMessage)(nil),            // 69: playerhub.v1.ChatMessage
-	(*Roster)(nil),                 // 70: playerhub.v1.Roster
-	(*NearbyPlayers)(nil),          // 71: playerhub.v1.NearbyPlayers
-	(*Inspection)(nil),             // 72: playerhub.v1.Inspection
-	(*TradeInvite)(nil),            // 73: playerhub.v1.TradeInvite
-	(*TradeOpen)(nil),              // 74: playerhub.v1.TradeOpen
-	(*TradeCommit)(nil),            // 75: playerhub.v1.TradeCommit
-	(*TradeClose)(nil),             // 76: playerhub.v1.TradeClose
-	(*PartyInvite)(nil),            // 77: playerhub.v1.PartyInvite
-	(*PartyInviteClose)(nil),       // 78: playerhub.v1.PartyInviteClose
-	(*PartyMember)(nil),            // 79: playerhub.v1.PartyMember
-	(*PartyState)(nil),             // 80: playerhub.v1.PartyState
-	(*ServerMessage)(nil),          // 81: playerhub.v1.ServerMessage
-	(*FormRef)(nil),                // 82: playerhub.v1.FormRef
-	(*Equipment)(nil),              // 83: playerhub.v1.Equipment
-	(*ActiveEffect)(nil),           // 84: playerhub.v1.ActiveEffect
-	(*Shot)(nil),                   // 85: playerhub.v1.Shot
-	(*Checkpoint)(nil),             // 86: playerhub.v1.Checkpoint
-	(*Context)(nil),                // 87: playerhub.v1.Context
-	(*Action)(nil),                 // 88: playerhub.v1.Action
-	(*Appearance)(nil),             // 89: playerhub.v1.Appearance
-	(*Effects)(nil),                // 90: playerhub.v1.Effects
+	(*PartyTeleport)(nil),          // 39: playerhub.v1.PartyTeleport
+	(*PartyEnvironment)(nil),       // 40: playerhub.v1.PartyEnvironment
+	(*HitEffect)(nil),              // 41: playerhub.v1.HitEffect
+	(*ItemEffect)(nil),             // 42: playerhub.v1.ItemEffect
+	(*HitItem)(nil),                // 43: playerhub.v1.HitItem
+	(*Hit)(nil),                    // 44: playerhub.v1.Hit
+	(*ObjectDestruction)(nil),      // 45: playerhub.v1.ObjectDestruction
+	(*SharedActorInfo)(nil),        // 46: playerhub.v1.SharedActorInfo
+	(*SharedActorRemove)(nil),      // 47: playerhub.v1.SharedActorRemove
+	(*SharedActorState)(nil),       // 48: playerhub.v1.SharedActorState
+	(*SharedActorStates)(nil),      // 49: playerhub.v1.SharedActorStates
+	(*SharedActorGraphEvents)(nil), // 50: playerhub.v1.SharedActorGraphEvents
+	(*SharedActorActions)(nil),     // 51: playerhub.v1.SharedActorActions
+	(*SharedActorAudience)(nil),    // 52: playerhub.v1.SharedActorAudience
+	(*SharedActorScope)(nil),       // 53: playerhub.v1.SharedActorScope
+	(*ClientMessage)(nil),          // 54: playerhub.v1.ClientMessage
+	(*VoiceAccess)(nil),            // 55: playerhub.v1.VoiceAccess
+	(*Welcome)(nil),                // 56: playerhub.v1.Welcome
+	(*ChatResult)(nil),             // 57: playerhub.v1.ChatResult
+	(*Pong)(nil),                   // 58: playerhub.v1.Pong
+	(*PeerStates)(nil),             // 59: playerhub.v1.PeerStates
+	(*PeerEnter)(nil),              // 60: playerhub.v1.PeerEnter
+	(*PeerContext)(nil),            // 61: playerhub.v1.PeerContext
+	(*PeerLeave)(nil),              // 62: playerhub.v1.PeerLeave
+	(*PeerAction)(nil),             // 63: playerhub.v1.PeerAction
+	(*PeerAppearance)(nil),         // 64: playerhub.v1.PeerAppearance
+	(*PeerEquipment)(nil),          // 65: playerhub.v1.PeerEquipment
+	(*PeerEffects)(nil),            // 66: playerhub.v1.PeerEffects
+	(*PlayerIdentity)(nil),         // 67: playerhub.v1.PlayerIdentity
+	(*Role)(nil),                   // 68: playerhub.v1.Role
+	(*Roles)(nil),                  // 69: playerhub.v1.Roles
+	(*ChatMessage)(nil),            // 70: playerhub.v1.ChatMessage
+	(*Roster)(nil),                 // 71: playerhub.v1.Roster
+	(*NearbyPlayers)(nil),          // 72: playerhub.v1.NearbyPlayers
+	(*Inspection)(nil),             // 73: playerhub.v1.Inspection
+	(*TradeInvite)(nil),            // 74: playerhub.v1.TradeInvite
+	(*TradeOpen)(nil),              // 75: playerhub.v1.TradeOpen
+	(*TradeCommit)(nil),            // 76: playerhub.v1.TradeCommit
+	(*TradeClose)(nil),             // 77: playerhub.v1.TradeClose
+	(*PartyInvite)(nil),            // 78: playerhub.v1.PartyInvite
+	(*PartyInviteClose)(nil),       // 79: playerhub.v1.PartyInviteClose
+	(*PartyMember)(nil),            // 80: playerhub.v1.PartyMember
+	(*PartyState)(nil),             // 81: playerhub.v1.PartyState
+	(*PartyDestination)(nil),       // 82: playerhub.v1.PartyDestination
+	(*ServerMessage)(nil),          // 83: playerhub.v1.ServerMessage
+	(*FormRef)(nil),                // 84: playerhub.v1.FormRef
+	(*Equipment)(nil),              // 85: playerhub.v1.Equipment
+	(*ActiveEffect)(nil),           // 86: playerhub.v1.ActiveEffect
+	(*Shot)(nil),                   // 87: playerhub.v1.Shot
+	(*Checkpoint)(nil),             // 88: playerhub.v1.Checkpoint
+	(*Context)(nil),                // 89: playerhub.v1.Context
+	(*Action)(nil),                 // 90: playerhub.v1.Action
+	(*Appearance)(nil),             // 91: playerhub.v1.Appearance
+	(*Effects)(nil),                // 92: playerhub.v1.Effects
 }
 var file_playerhub_v1_messages_proto_depIdxs = []int32{
 	1,   // 0: playerhub.v1.ChatSend.channel:type_name -> playerhub.v1.ChatChannel
-	82,  // 1: playerhub.v1.TradeEffect.effect:type_name -> playerhub.v1.FormRef
-	82,  // 2: playerhub.v1.TradeItem.item:type_name -> playerhub.v1.FormRef
-	82,  // 3: playerhub.v1.TradeItem.enchantment:type_name -> playerhub.v1.FormRef
+	84,  // 1: playerhub.v1.TradeEffect.effect:type_name -> playerhub.v1.FormRef
+	84,  // 2: playerhub.v1.TradeItem.item:type_name -> playerhub.v1.FormRef
+	84,  // 3: playerhub.v1.TradeItem.enchantment:type_name -> playerhub.v1.FormRef
 	24,  // 4: playerhub.v1.TradeItem.effects:type_name -> playerhub.v1.TradeEffect
 	25,  // 5: playerhub.v1.TradeOffer.items:type_name -> playerhub.v1.TradeItem
 	2,   // 6: playerhub.v1.TradeSkip.reason:type_name -> playerhub.v1.TradeSkipReason
 	27,  // 7: playerhub.v1.TradeReport.skipped:type_name -> playerhub.v1.TradeSkip
 	3,   // 8: playerhub.v1.TradeCancel.reason:type_name -> playerhub.v1.TradeCloseReason
-	82,  // 9: playerhub.v1.PartyEnvironment.worldspace:type_name -> playerhub.v1.FormRef
-	82,  // 10: playerhub.v1.PartyEnvironment.weather:type_name -> playerhub.v1.FormRef
+	84,  // 9: playerhub.v1.PartyEnvironment.worldspace:type_name -> playerhub.v1.FormRef
+	84,  // 10: playerhub.v1.PartyEnvironment.weather:type_name -> playerhub.v1.FormRef
 	4,   // 11: playerhub.v1.PartyEnvironment.weather_class:type_name -> playerhub.v1.WeatherClass
 	7,   // 12: playerhub.v1.HitEffect.type:type_name -> playerhub.v1.HitEffectType
-	82,  // 13: playerhub.v1.ItemEffect.effect:type_name -> playerhub.v1.FormRef
-	82,  // 14: playerhub.v1.HitItem.item:type_name -> playerhub.v1.FormRef
-	41,  // 15: playerhub.v1.HitItem.effects:type_name -> playerhub.v1.ItemEffect
+	84,  // 13: playerhub.v1.ItemEffect.effect:type_name -> playerhub.v1.FormRef
+	84,  // 14: playerhub.v1.HitItem.item:type_name -> playerhub.v1.FormRef
+	42,  // 15: playerhub.v1.HitItem.effects:type_name -> playerhub.v1.ItemEffect
 	5,   // 16: playerhub.v1.Hit.kind:type_name -> playerhub.v1.HitKind
-	40,  // 17: playerhub.v1.Hit.effects:type_name -> playerhub.v1.HitEffect
-	82,  // 18: playerhub.v1.Hit.weapon:type_name -> playerhub.v1.FormRef
-	42,  // 19: playerhub.v1.Hit.items:type_name -> playerhub.v1.HitItem
-	82,  // 20: playerhub.v1.ObjectDestruction.object:type_name -> playerhub.v1.FormRef
-	82,  // 21: playerhub.v1.SharedActorInfo.reference:type_name -> playerhub.v1.FormRef
-	82,  // 22: playerhub.v1.SharedActorInfo.base:type_name -> playerhub.v1.FormRef
-	82,  // 23: playerhub.v1.SharedActorInfo.race:type_name -> playerhub.v1.FormRef
-	83,  // 24: playerhub.v1.SharedActorInfo.equipment:type_name -> playerhub.v1.Equipment
-	84,  // 25: playerhub.v1.SharedActorInfo.effects:type_name -> playerhub.v1.ActiveEffect
-	82,  // 26: playerhub.v1.SharedActorInfo.furniture:type_name -> playerhub.v1.FormRef
-	82,  // 27: playerhub.v1.SharedActorState.shout:type_name -> playerhub.v1.FormRef
-	47,  // 28: playerhub.v1.SharedActorStates.actors:type_name -> playerhub.v1.SharedActorState
-	85,  // 29: playerhub.v1.SharedActorGraphEvents.shots:type_name -> playerhub.v1.Shot
-	49,  // 30: playerhub.v1.SharedActorActions.actors:type_name -> playerhub.v1.SharedActorGraphEvents
+	41,  // 17: playerhub.v1.Hit.effects:type_name -> playerhub.v1.HitEffect
+	84,  // 18: playerhub.v1.Hit.weapon:type_name -> playerhub.v1.FormRef
+	43,  // 19: playerhub.v1.Hit.items:type_name -> playerhub.v1.HitItem
+	84,  // 20: playerhub.v1.ObjectDestruction.object:type_name -> playerhub.v1.FormRef
+	84,  // 21: playerhub.v1.SharedActorInfo.reference:type_name -> playerhub.v1.FormRef
+	84,  // 22: playerhub.v1.SharedActorInfo.base:type_name -> playerhub.v1.FormRef
+	84,  // 23: playerhub.v1.SharedActorInfo.race:type_name -> playerhub.v1.FormRef
+	85,  // 24: playerhub.v1.SharedActorInfo.equipment:type_name -> playerhub.v1.Equipment
+	86,  // 25: playerhub.v1.SharedActorInfo.effects:type_name -> playerhub.v1.ActiveEffect
+	84,  // 26: playerhub.v1.SharedActorInfo.furniture:type_name -> playerhub.v1.FormRef
+	84,  // 27: playerhub.v1.SharedActorState.shout:type_name -> playerhub.v1.FormRef
+	48,  // 28: playerhub.v1.SharedActorStates.actors:type_name -> playerhub.v1.SharedActorState
+	87,  // 29: playerhub.v1.SharedActorGraphEvents.shots:type_name -> playerhub.v1.Shot
+	50,  // 30: playerhub.v1.SharedActorActions.actors:type_name -> playerhub.v1.SharedActorGraphEvents
 	8,   // 31: playerhub.v1.SharedActorAudience.kind:type_name -> playerhub.v1.RosterKind
 	8,   // 32: playerhub.v1.SharedActorScope.kind:type_name -> playerhub.v1.RosterKind
 	15,  // 33: playerhub.v1.ClientMessage.hello:type_name -> playerhub.v1.Hello
 	16,  // 34: playerhub.v1.ClientMessage.enter:type_name -> playerhub.v1.Enter
 	17,  // 35: playerhub.v1.ClientMessage.exit:type_name -> playerhub.v1.Exit
-	86,  // 36: playerhub.v1.ClientMessage.checkpoint:type_name -> playerhub.v1.Checkpoint
-	87,  // 37: playerhub.v1.ClientMessage.context:type_name -> playerhub.v1.Context
-	88,  // 38: playerhub.v1.ClientMessage.action:type_name -> playerhub.v1.Action
-	89,  // 39: playerhub.v1.ClientMessage.appearance:type_name -> playerhub.v1.Appearance
-	83,  // 40: playerhub.v1.ClientMessage.equipment:type_name -> playerhub.v1.Equipment
+	88,  // 36: playerhub.v1.ClientMessage.checkpoint:type_name -> playerhub.v1.Checkpoint
+	89,  // 37: playerhub.v1.ClientMessage.context:type_name -> playerhub.v1.Context
+	90,  // 38: playerhub.v1.ClientMessage.action:type_name -> playerhub.v1.Action
+	91,  // 39: playerhub.v1.ClientMessage.appearance:type_name -> playerhub.v1.Appearance
+	85,  // 40: playerhub.v1.ClientMessage.equipment:type_name -> playerhub.v1.Equipment
 	18,  // 41: playerhub.v1.ClientMessage.chat:type_name -> playerhub.v1.ChatSend
 	19,  // 42: playerhub.v1.ClientMessage.ping:type_name -> playerhub.v1.Ping
 	20,  // 43: playerhub.v1.ClientMessage.vanish:type_name -> playerhub.v1.Vanish
@@ -7051,95 +7243,99 @@ var file_playerhub_v1_messages_proto_depIdxs = []int32{
 	30,  // 50: playerhub.v1.ClientMessage.trade_cancel:type_name -> playerhub.v1.TradeCancel
 	31,  // 51: playerhub.v1.ClientMessage.trade_plugin_query:type_name -> playerhub.v1.TradePluginQuery
 	32,  // 52: playerhub.v1.ClientMessage.trade_plugin_reply:type_name -> playerhub.v1.TradePluginReply
-	90,  // 53: playerhub.v1.ClientMessage.effects:type_name -> playerhub.v1.Effects
+	92,  // 53: playerhub.v1.ClientMessage.effects:type_name -> playerhub.v1.Effects
 	33,  // 54: playerhub.v1.ClientMessage.party_request:type_name -> playerhub.v1.PartyRequest
 	34,  // 55: playerhub.v1.ClientMessage.party_answer:type_name -> playerhub.v1.PartyAnswer
 	35,  // 56: playerhub.v1.ClientMessage.party_leave:type_name -> playerhub.v1.PartyLeave
 	36,  // 57: playerhub.v1.ClientMessage.party_kick:type_name -> playerhub.v1.PartyKick
 	37,  // 58: playerhub.v1.ClientMessage.party_vitals:type_name -> playerhub.v1.PartyVitals
 	38,  // 59: playerhub.v1.ClientMessage.party_settings:type_name -> playerhub.v1.PartySettings
-	43,  // 60: playerhub.v1.ClientMessage.hit:type_name -> playerhub.v1.Hit
-	39,  // 61: playerhub.v1.ClientMessage.party_environment:type_name -> playerhub.v1.PartyEnvironment
-	45,  // 62: playerhub.v1.ClientMessage.shared_actor_info:type_name -> playerhub.v1.SharedActorInfo
-	46,  // 63: playerhub.v1.ClientMessage.shared_actor_remove:type_name -> playerhub.v1.SharedActorRemove
-	48,  // 64: playerhub.v1.ClientMessage.shared_actor_states:type_name -> playerhub.v1.SharedActorStates
-	50,  // 65: playerhub.v1.ClientMessage.shared_actor_actions:type_name -> playerhub.v1.SharedActorActions
-	44,  // 66: playerhub.v1.ClientMessage.object_destruction:type_name -> playerhub.v1.ObjectDestruction
-	54,  // 67: playerhub.v1.Welcome.voice:type_name -> playerhub.v1.VoiceAccess
-	10,  // 68: playerhub.v1.ChatResult.rejection:type_name -> playerhub.v1.ChatRejection
-	86,  // 69: playerhub.v1.PeerStates.states:type_name -> playerhub.v1.Checkpoint
-	89,  // 70: playerhub.v1.PeerEnter.appearance:type_name -> playerhub.v1.Appearance
-	83,  // 71: playerhub.v1.PeerEnter.equipment:type_name -> playerhub.v1.Equipment
-	87,  // 72: playerhub.v1.PeerEnter.context:type_name -> playerhub.v1.Context
-	86,  // 73: playerhub.v1.PeerEnter.state:type_name -> playerhub.v1.Checkpoint
-	87,  // 74: playerhub.v1.PeerContext.context:type_name -> playerhub.v1.Context
-	11,  // 75: playerhub.v1.PeerLeave.reason:type_name -> playerhub.v1.LeaveReason
-	88,  // 76: playerhub.v1.PeerAction.action:type_name -> playerhub.v1.Action
-	89,  // 77: playerhub.v1.PeerAppearance.appearance:type_name -> playerhub.v1.Appearance
-	83,  // 78: playerhub.v1.PeerEquipment.equipment:type_name -> playerhub.v1.Equipment
-	90,  // 79: playerhub.v1.PeerEffects.effects:type_name -> playerhub.v1.Effects
-	67,  // 80: playerhub.v1.Roles.roles:type_name -> playerhub.v1.Role
-	1,   // 81: playerhub.v1.ChatMessage.channel:type_name -> playerhub.v1.ChatChannel
-	66,  // 82: playerhub.v1.ChatMessage.sender:type_name -> playerhub.v1.PlayerIdentity
-	66,  // 83: playerhub.v1.ChatMessage.recipient:type_name -> playerhub.v1.PlayerIdentity
-	66,  // 84: playerhub.v1.Roster.joined:type_name -> playerhub.v1.PlayerIdentity
-	82,  // 85: playerhub.v1.Inspection.interior_cell:type_name -> playerhub.v1.FormRef
-	82,  // 86: playerhub.v1.Inspection.worldspace:type_name -> playerhub.v1.FormRef
-	82,  // 87: playerhub.v1.Inspection.location:type_name -> playerhub.v1.FormRef
-	66,  // 88: playerhub.v1.TradeInvite.sender:type_name -> playerhub.v1.PlayerIdentity
-	66,  // 89: playerhub.v1.TradeInvite.recipient:type_name -> playerhub.v1.PlayerIdentity
-	3,   // 90: playerhub.v1.TradeClose.reason:type_name -> playerhub.v1.TradeCloseReason
-	66,  // 91: playerhub.v1.PartyInvite.sender:type_name -> playerhub.v1.PlayerIdentity
-	66,  // 92: playerhub.v1.PartyInvite.recipient:type_name -> playerhub.v1.PlayerIdentity
-	12,  // 93: playerhub.v1.PartyInviteClose.reason:type_name -> playerhub.v1.PartyInviteCloseReason
-	66,  // 94: playerhub.v1.PartyMember.player:type_name -> playerhub.v1.PlayerIdentity
-	82,  // 95: playerhub.v1.PartyMember.race:type_name -> playerhub.v1.FormRef
-	79,  // 96: playerhub.v1.PartyState.members:type_name -> playerhub.v1.PartyMember
-	14,  // 97: playerhub.v1.PartyState.change:type_name -> playerhub.v1.PartyChange
-	13,  // 98: playerhub.v1.PartyState.friendly_fire:type_name -> playerhub.v1.FriendlyFire
-	55,  // 99: playerhub.v1.ServerMessage.welcome:type_name -> playerhub.v1.Welcome
-	56,  // 100: playerhub.v1.ServerMessage.chat_result:type_name -> playerhub.v1.ChatResult
-	58,  // 101: playerhub.v1.ServerMessage.peer_states:type_name -> playerhub.v1.PeerStates
-	59,  // 102: playerhub.v1.ServerMessage.peer_enter:type_name -> playerhub.v1.PeerEnter
-	60,  // 103: playerhub.v1.ServerMessage.peer_context:type_name -> playerhub.v1.PeerContext
-	61,  // 104: playerhub.v1.ServerMessage.peer_leave:type_name -> playerhub.v1.PeerLeave
-	62,  // 105: playerhub.v1.ServerMessage.peer_action:type_name -> playerhub.v1.PeerAction
-	63,  // 106: playerhub.v1.ServerMessage.peer_appearance:type_name -> playerhub.v1.PeerAppearance
-	64,  // 107: playerhub.v1.ServerMessage.peer_equipment:type_name -> playerhub.v1.PeerEquipment
-	69,  // 108: playerhub.v1.ServerMessage.chat_message:type_name -> playerhub.v1.ChatMessage
-	70,  // 109: playerhub.v1.ServerMessage.roster:type_name -> playerhub.v1.Roster
-	72,  // 110: playerhub.v1.ServerMessage.inspection:type_name -> playerhub.v1.Inspection
-	73,  // 111: playerhub.v1.ServerMessage.trade_invite:type_name -> playerhub.v1.TradeInvite
-	74,  // 112: playerhub.v1.ServerMessage.trade_open:type_name -> playerhub.v1.TradeOpen
-	26,  // 113: playerhub.v1.ServerMessage.trade_offer:type_name -> playerhub.v1.TradeOffer
-	28,  // 114: playerhub.v1.ServerMessage.trade_report:type_name -> playerhub.v1.TradeReport
-	29,  // 115: playerhub.v1.ServerMessage.trade_accept:type_name -> playerhub.v1.TradeAccept
-	75,  // 116: playerhub.v1.ServerMessage.trade_commit:type_name -> playerhub.v1.TradeCommit
-	76,  // 117: playerhub.v1.ServerMessage.trade_close:type_name -> playerhub.v1.TradeClose
-	71,  // 118: playerhub.v1.ServerMessage.nearby_players:type_name -> playerhub.v1.NearbyPlayers
-	31,  // 119: playerhub.v1.ServerMessage.trade_plugin_query:type_name -> playerhub.v1.TradePluginQuery
-	32,  // 120: playerhub.v1.ServerMessage.trade_plugin_reply:type_name -> playerhub.v1.TradePluginReply
-	57,  // 121: playerhub.v1.ServerMessage.pong:type_name -> playerhub.v1.Pong
-	65,  // 122: playerhub.v1.ServerMessage.peer_effects:type_name -> playerhub.v1.PeerEffects
-	68,  // 123: playerhub.v1.ServerMessage.roles:type_name -> playerhub.v1.Roles
-	77,  // 124: playerhub.v1.ServerMessage.party_invite:type_name -> playerhub.v1.PartyInvite
-	78,  // 125: playerhub.v1.ServerMessage.party_invite_close:type_name -> playerhub.v1.PartyInviteClose
-	80,  // 126: playerhub.v1.ServerMessage.party_state:type_name -> playerhub.v1.PartyState
-	37,  // 127: playerhub.v1.ServerMessage.party_vitals:type_name -> playerhub.v1.PartyVitals
-	43,  // 128: playerhub.v1.ServerMessage.hit:type_name -> playerhub.v1.Hit
-	39,  // 129: playerhub.v1.ServerMessage.party_environment:type_name -> playerhub.v1.PartyEnvironment
-	51,  // 130: playerhub.v1.ServerMessage.shared_actor_audience:type_name -> playerhub.v1.SharedActorAudience
-	52,  // 131: playerhub.v1.ServerMessage.shared_actor_scope:type_name -> playerhub.v1.SharedActorScope
-	45,  // 132: playerhub.v1.ServerMessage.shared_actor_info:type_name -> playerhub.v1.SharedActorInfo
-	46,  // 133: playerhub.v1.ServerMessage.shared_actor_remove:type_name -> playerhub.v1.SharedActorRemove
-	48,  // 134: playerhub.v1.ServerMessage.shared_actor_states:type_name -> playerhub.v1.SharedActorStates
-	50,  // 135: playerhub.v1.ServerMessage.shared_actor_actions:type_name -> playerhub.v1.SharedActorActions
-	44,  // 136: playerhub.v1.ServerMessage.object_destruction:type_name -> playerhub.v1.ObjectDestruction
-	137, // [137:137] is the sub-list for method output_type
-	137, // [137:137] is the sub-list for method input_type
-	137, // [137:137] is the sub-list for extension type_name
-	137, // [137:137] is the sub-list for extension extendee
-	0,   // [0:137] is the sub-list for field type_name
+	44,  // 60: playerhub.v1.ClientMessage.hit:type_name -> playerhub.v1.Hit
+	40,  // 61: playerhub.v1.ClientMessage.party_environment:type_name -> playerhub.v1.PartyEnvironment
+	46,  // 62: playerhub.v1.ClientMessage.shared_actor_info:type_name -> playerhub.v1.SharedActorInfo
+	47,  // 63: playerhub.v1.ClientMessage.shared_actor_remove:type_name -> playerhub.v1.SharedActorRemove
+	49,  // 64: playerhub.v1.ClientMessage.shared_actor_states:type_name -> playerhub.v1.SharedActorStates
+	51,  // 65: playerhub.v1.ClientMessage.shared_actor_actions:type_name -> playerhub.v1.SharedActorActions
+	45,  // 66: playerhub.v1.ClientMessage.object_destruction:type_name -> playerhub.v1.ObjectDestruction
+	39,  // 67: playerhub.v1.ClientMessage.party_teleport:type_name -> playerhub.v1.PartyTeleport
+	55,  // 68: playerhub.v1.Welcome.voice:type_name -> playerhub.v1.VoiceAccess
+	10,  // 69: playerhub.v1.ChatResult.rejection:type_name -> playerhub.v1.ChatRejection
+	88,  // 70: playerhub.v1.PeerStates.states:type_name -> playerhub.v1.Checkpoint
+	91,  // 71: playerhub.v1.PeerEnter.appearance:type_name -> playerhub.v1.Appearance
+	85,  // 72: playerhub.v1.PeerEnter.equipment:type_name -> playerhub.v1.Equipment
+	89,  // 73: playerhub.v1.PeerEnter.context:type_name -> playerhub.v1.Context
+	88,  // 74: playerhub.v1.PeerEnter.state:type_name -> playerhub.v1.Checkpoint
+	89,  // 75: playerhub.v1.PeerContext.context:type_name -> playerhub.v1.Context
+	11,  // 76: playerhub.v1.PeerLeave.reason:type_name -> playerhub.v1.LeaveReason
+	90,  // 77: playerhub.v1.PeerAction.action:type_name -> playerhub.v1.Action
+	91,  // 78: playerhub.v1.PeerAppearance.appearance:type_name -> playerhub.v1.Appearance
+	85,  // 79: playerhub.v1.PeerEquipment.equipment:type_name -> playerhub.v1.Equipment
+	92,  // 80: playerhub.v1.PeerEffects.effects:type_name -> playerhub.v1.Effects
+	68,  // 81: playerhub.v1.Roles.roles:type_name -> playerhub.v1.Role
+	1,   // 82: playerhub.v1.ChatMessage.channel:type_name -> playerhub.v1.ChatChannel
+	67,  // 83: playerhub.v1.ChatMessage.sender:type_name -> playerhub.v1.PlayerIdentity
+	67,  // 84: playerhub.v1.ChatMessage.recipient:type_name -> playerhub.v1.PlayerIdentity
+	67,  // 85: playerhub.v1.Roster.joined:type_name -> playerhub.v1.PlayerIdentity
+	84,  // 86: playerhub.v1.Inspection.interior_cell:type_name -> playerhub.v1.FormRef
+	84,  // 87: playerhub.v1.Inspection.worldspace:type_name -> playerhub.v1.FormRef
+	84,  // 88: playerhub.v1.Inspection.location:type_name -> playerhub.v1.FormRef
+	67,  // 89: playerhub.v1.TradeInvite.sender:type_name -> playerhub.v1.PlayerIdentity
+	67,  // 90: playerhub.v1.TradeInvite.recipient:type_name -> playerhub.v1.PlayerIdentity
+	3,   // 91: playerhub.v1.TradeClose.reason:type_name -> playerhub.v1.TradeCloseReason
+	67,  // 92: playerhub.v1.PartyInvite.sender:type_name -> playerhub.v1.PlayerIdentity
+	67,  // 93: playerhub.v1.PartyInvite.recipient:type_name -> playerhub.v1.PlayerIdentity
+	12,  // 94: playerhub.v1.PartyInviteClose.reason:type_name -> playerhub.v1.PartyInviteCloseReason
+	67,  // 95: playerhub.v1.PartyMember.player:type_name -> playerhub.v1.PlayerIdentity
+	84,  // 96: playerhub.v1.PartyMember.race:type_name -> playerhub.v1.FormRef
+	80,  // 97: playerhub.v1.PartyState.members:type_name -> playerhub.v1.PartyMember
+	14,  // 98: playerhub.v1.PartyState.change:type_name -> playerhub.v1.PartyChange
+	13,  // 99: playerhub.v1.PartyState.friendly_fire:type_name -> playerhub.v1.FriendlyFire
+	84,  // 100: playerhub.v1.PartyDestination.interior_cell:type_name -> playerhub.v1.FormRef
+	84,  // 101: playerhub.v1.PartyDestination.worldspace:type_name -> playerhub.v1.FormRef
+	56,  // 102: playerhub.v1.ServerMessage.welcome:type_name -> playerhub.v1.Welcome
+	57,  // 103: playerhub.v1.ServerMessage.chat_result:type_name -> playerhub.v1.ChatResult
+	59,  // 104: playerhub.v1.ServerMessage.peer_states:type_name -> playerhub.v1.PeerStates
+	60,  // 105: playerhub.v1.ServerMessage.peer_enter:type_name -> playerhub.v1.PeerEnter
+	61,  // 106: playerhub.v1.ServerMessage.peer_context:type_name -> playerhub.v1.PeerContext
+	62,  // 107: playerhub.v1.ServerMessage.peer_leave:type_name -> playerhub.v1.PeerLeave
+	63,  // 108: playerhub.v1.ServerMessage.peer_action:type_name -> playerhub.v1.PeerAction
+	64,  // 109: playerhub.v1.ServerMessage.peer_appearance:type_name -> playerhub.v1.PeerAppearance
+	65,  // 110: playerhub.v1.ServerMessage.peer_equipment:type_name -> playerhub.v1.PeerEquipment
+	70,  // 111: playerhub.v1.ServerMessage.chat_message:type_name -> playerhub.v1.ChatMessage
+	71,  // 112: playerhub.v1.ServerMessage.roster:type_name -> playerhub.v1.Roster
+	73,  // 113: playerhub.v1.ServerMessage.inspection:type_name -> playerhub.v1.Inspection
+	74,  // 114: playerhub.v1.ServerMessage.trade_invite:type_name -> playerhub.v1.TradeInvite
+	75,  // 115: playerhub.v1.ServerMessage.trade_open:type_name -> playerhub.v1.TradeOpen
+	26,  // 116: playerhub.v1.ServerMessage.trade_offer:type_name -> playerhub.v1.TradeOffer
+	28,  // 117: playerhub.v1.ServerMessage.trade_report:type_name -> playerhub.v1.TradeReport
+	29,  // 118: playerhub.v1.ServerMessage.trade_accept:type_name -> playerhub.v1.TradeAccept
+	76,  // 119: playerhub.v1.ServerMessage.trade_commit:type_name -> playerhub.v1.TradeCommit
+	77,  // 120: playerhub.v1.ServerMessage.trade_close:type_name -> playerhub.v1.TradeClose
+	72,  // 121: playerhub.v1.ServerMessage.nearby_players:type_name -> playerhub.v1.NearbyPlayers
+	31,  // 122: playerhub.v1.ServerMessage.trade_plugin_query:type_name -> playerhub.v1.TradePluginQuery
+	32,  // 123: playerhub.v1.ServerMessage.trade_plugin_reply:type_name -> playerhub.v1.TradePluginReply
+	58,  // 124: playerhub.v1.ServerMessage.pong:type_name -> playerhub.v1.Pong
+	66,  // 125: playerhub.v1.ServerMessage.peer_effects:type_name -> playerhub.v1.PeerEffects
+	69,  // 126: playerhub.v1.ServerMessage.roles:type_name -> playerhub.v1.Roles
+	78,  // 127: playerhub.v1.ServerMessage.party_invite:type_name -> playerhub.v1.PartyInvite
+	79,  // 128: playerhub.v1.ServerMessage.party_invite_close:type_name -> playerhub.v1.PartyInviteClose
+	81,  // 129: playerhub.v1.ServerMessage.party_state:type_name -> playerhub.v1.PartyState
+	37,  // 130: playerhub.v1.ServerMessage.party_vitals:type_name -> playerhub.v1.PartyVitals
+	44,  // 131: playerhub.v1.ServerMessage.hit:type_name -> playerhub.v1.Hit
+	40,  // 132: playerhub.v1.ServerMessage.party_environment:type_name -> playerhub.v1.PartyEnvironment
+	52,  // 133: playerhub.v1.ServerMessage.shared_actor_audience:type_name -> playerhub.v1.SharedActorAudience
+	53,  // 134: playerhub.v1.ServerMessage.shared_actor_scope:type_name -> playerhub.v1.SharedActorScope
+	46,  // 135: playerhub.v1.ServerMessage.shared_actor_info:type_name -> playerhub.v1.SharedActorInfo
+	47,  // 136: playerhub.v1.ServerMessage.shared_actor_remove:type_name -> playerhub.v1.SharedActorRemove
+	49,  // 137: playerhub.v1.ServerMessage.shared_actor_states:type_name -> playerhub.v1.SharedActorStates
+	51,  // 138: playerhub.v1.ServerMessage.shared_actor_actions:type_name -> playerhub.v1.SharedActorActions
+	45,  // 139: playerhub.v1.ServerMessage.object_destruction:type_name -> playerhub.v1.ObjectDestruction
+	82,  // 140: playerhub.v1.ServerMessage.party_destination:type_name -> playerhub.v1.PartyDestination
+	141, // [141:141] is the sub-list for method output_type
+	141, // [141:141] is the sub-list for method input_type
+	141, // [141:141] is the sub-list for extension type_name
+	141, // [141:141] is the sub-list for extension extendee
+	0,   // [0:141] is the sub-list for field type_name
 }
 
 func init() { file_playerhub_v1_messages_proto_init() }
@@ -7148,7 +7344,7 @@ func file_playerhub_v1_messages_proto_init() {
 		return
 	}
 	file_playerhub_v1_state_proto_init()
-	file_playerhub_v1_messages_proto_msgTypes[38].OneofWrappers = []any{
+	file_playerhub_v1_messages_proto_msgTypes[39].OneofWrappers = []any{
 		(*ClientMessage_Hello)(nil),
 		(*ClientMessage_Enter)(nil),
 		(*ClientMessage_Exit)(nil),
@@ -7183,8 +7379,9 @@ func file_playerhub_v1_messages_proto_init() {
 		(*ClientMessage_SharedActorStates)(nil),
 		(*ClientMessage_SharedActorActions)(nil),
 		(*ClientMessage_ObjectDestruction)(nil),
+		(*ClientMessage_PartyTeleport)(nil),
 	}
-	file_playerhub_v1_messages_proto_msgTypes[66].OneofWrappers = []any{
+	file_playerhub_v1_messages_proto_msgTypes[68].OneofWrappers = []any{
 		(*ServerMessage_Welcome)(nil),
 		(*ServerMessage_ChatResult)(nil),
 		(*ServerMessage_PeerStates)(nil),
@@ -7223,6 +7420,7 @@ func file_playerhub_v1_messages_proto_init() {
 		(*ServerMessage_SharedActorStates)(nil),
 		(*ServerMessage_SharedActorActions)(nil),
 		(*ServerMessage_ObjectDestruction)(nil),
+		(*ServerMessage_PartyDestination)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
@@ -7230,7 +7428,7 @@ func file_playerhub_v1_messages_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_playerhub_v1_messages_proto_rawDesc), len(file_playerhub_v1_messages_proto_rawDesc)),
 			NumEnums:      15,
-			NumMessages:   67,
+			NumMessages:   69,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

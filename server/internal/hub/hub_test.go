@@ -351,6 +351,19 @@ func describe(m *pb.ServerMessage) string {
 		return s
 	case *pb.ServerMessage_Hit:
 		return describeHit(body.Hit)
+	case *pb.ServerMessage_PartyDestination:
+		d := body.PartyDestination
+		s := fmt.Sprintf("destination %d", d.SessionId)
+		if d.InteriorCell != nil {
+			s += fmt.Sprintf(" cell %x", d.InteriorCell.FormId)
+		}
+		if d.Worldspace != nil {
+			s += fmt.Sprintf(" world %x", d.Worldspace.FormId)
+		}
+		if d.InteriorCell != nil || d.Worldspace != nil {
+			s += fmt.Sprintf(" at %d %d %d heading %d", d.X, d.Y, d.Z, d.Heading)
+		}
+		return s
 	case *pb.ServerMessage_ObjectDestruction:
 		d := body.ObjectDestruction
 		return fmt.Sprintf("destruction %x from %d health %d", d.Object.FormId, d.SessionId, d.Health)

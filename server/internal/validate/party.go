@@ -37,6 +37,8 @@ func party(m *pb.ClientMessage) (bool, error) {
 		return true, checkParty(PartyEnvironment(body.PartyEnvironment))
 	case *pb.ClientMessage_ObjectDestruction:
 		return true, checkParty(ObjectDestruction(body.ObjectDestruction))
+	case *pb.ClientMessage_PartyTeleport:
+		return true, checkParty(body.PartyTeleport.GetSessionId() != 0)
 	}
 	return false, nil
 }

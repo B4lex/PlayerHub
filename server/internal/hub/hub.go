@@ -97,6 +97,7 @@ type member struct {
 	partyVitals      limit.TokenBucket
 	partySettings    limit.TokenBucket
 	partyEnvironment limit.TokenBucket
+	partyTeleports   limit.TokenBucket
 	// The destruction stage changes this player relays to its party.
 	objectDestructions limit.TokenBucket
 
@@ -513,6 +514,8 @@ func (h *Hub) HandleReceived(slot uint32, message *pb.ClientMessage, received ti
 		return h.partyEnvironment(m, body.PartyEnvironment)
 	case *pb.ClientMessage_ObjectDestruction:
 		return h.objectDestruction(m, body.ObjectDestruction)
+	case *pb.ClientMessage_PartyTeleport:
+		return h.partyTeleport(m, body.PartyTeleport)
 	case *pb.ClientMessage_Hit:
 		return h.hit(m, body.Hit, received)
 	case *pb.ClientMessage_SharedActorInfo:

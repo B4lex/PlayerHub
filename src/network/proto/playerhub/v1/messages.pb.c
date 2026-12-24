@@ -78,6 +78,9 @@ PB_BIND(playerhub_v1_PartyVitals, playerhub_v1_PartyVitals, AUTO)
 PB_BIND(playerhub_v1_PartySettings, playerhub_v1_PartySettings, AUTO)
 
 
+PB_BIND(playerhub_v1_PartyTeleport, playerhub_v1_PartyTeleport, AUTO)
+
+
 PB_BIND(playerhub_v1_PartyEnvironment, playerhub_v1_PartyEnvironment, 2)
 
 
@@ -202,6 +205,9 @@ PB_BIND(playerhub_v1_PartyMember, playerhub_v1_PartyMember, 2)
 
 
 PB_BIND(playerhub_v1_PartyState, playerhub_v1_PartyState, 2)
+
+
+PB_BIND(playerhub_v1_PartyDestination, playerhub_v1_PartyDestination, 2)
 
 
 PB_BIND(playerhub_v1_ServerMessage, playerhub_v1_ServerMessage, 4)

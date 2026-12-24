@@ -80,12 +80,12 @@ namespace GroundProbe
             RE::COL_LAYER hitLayer{ RE::COL_LAYER::kUnidentified };
         };
 
-        std::optional<Hit> CastRay(RE::bhkWorld& a_world, float a_x, float a_y, float a_top, float a_bottom)
+        std::optional<Hit> CastRay(RE::bhkWorld& a_world, const RE::NiPoint3& a_from, const RE::NiPoint3& a_to)
         {
             const float scale = RE::bhkWorld::GetWorldScale();
             RE::bhkPickData pick{};
-            pick.rayInput.from = RE::hkVector4(a_x * scale, a_y * scale, a_top * scale, 0.0F);
-            pick.rayInput.to = RE::hkVector4(a_x * scale, a_y * scale, a_bottom * scale, 0.0F);
+            pick.rayInput.from = RE::hkVector4(a_from.x * scale, a_from.y * scale, a_from.z * scale, 0.0F);
+            pick.rayInput.to = RE::hkVector4(a_to.x * scale, a_to.y * scale, a_to.z * scale, 0.0F);
             pick.rayInput.filterInfo.SetCollisionLayer(kRayLayer);
             WalkableHitCollector collector;
             pick.closestRayHitCollector = &collector;
@@ -94,7 +94,13 @@ namespace GroundProbe
             {
                 return std::nullopt;
             }
-            return Hit{ .z = a_top + (a_bottom - a_top) * collector.rayHit.hitFraction, .layer = collector.hitLayer };
+            return Hit{ .z = a_from.z + (a_to.z - a_from.z) * collector.rayHit.hitFraction,
+                .layer = collector.hitLayer };
+        }
+
+        std::optional<Hit> CastRay(RE::bhkWorld& a_world, float a_x, float a_y, float a_top, float a_bottom)
+        {
+            return CastRay(a_world, RE::NiPoint3{ a_x, a_y, a_top }, RE::NiPoint3{ a_x, a_y, a_bottom });
         }
     }
 
@@ -137,5 +143,15 @@ namespace GroundProbe
             }
         }
         return result;
+    }
+
+    bool IsClear(RE::TESObjectCELL& a_cell, const RE::NiPoint3& a_from, const RE::NiPoint3& a_to)
+    {
+        if (!GameThread::Require("GroundProbe::IsClear"))
+        {
+            return false;
+        }
+        auto* world = a_cell.GetbhkWorld();
+        return world && !CastRay(*world, a_from, a_to);
     }
 }

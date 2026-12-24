@@ -240,5 +240,22 @@ namespace Multiplayer
         return IsValidFormReference(a_environment.worldspace, false) && IsValidFormReference(a_environment.weather, true);
     }
 
-    using PartyEvent = std::variant<PartyInvite, PartyInviteClose, PartyState, PartyVitals, PartyEnvironment>;
+    // The answer to a teleport request: where the member stands.
+    struct PartyDestination
+    {
+        SessionID session{ 0 };
+        // At most one of the two; neither when the member cannot be teleported to.
+        FormReference interiorCell;
+        FormReference worldspace;
+        float x{ 0.0F };
+        float y{ 0.0F };
+        float z{ 0.0F };
+        // Radians.
+        float heading{ 0.0F };
+
+        [[nodiscard]] bool HasPlace() const noexcept { return !interiorCell.IsEmpty() || !worldspace.IsEmpty(); }
+    };
+
+    using PartyEvent
+        = std::variant<PartyInvite, PartyInviteClose, PartyState, PartyVitals, PartyEnvironment, PartyDestination>;
 }

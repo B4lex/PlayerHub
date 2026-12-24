@@ -2011,6 +2011,13 @@ namespace Network::Wire
             playerhub_v1_ClientMessage_party_environment_tag, playerhub_v1_PartyEnvironment_fields, &environment);
     }
 
+    std::string EncodePartyTeleport(Multiplayer::SessionID a_session)
+    {
+        playerhub_v1_PartyTeleport teleport{ a_session };
+        return EncodeClientMessage(
+            playerhub_v1_ClientMessage_party_teleport_tag, playerhub_v1_PartyTeleport_fields, &teleport);
+    }
+
     std::string EncodeHit(const Multiplayer::Hit& a_hit)
     {
         playerhub_v1_Hit hit = playerhub_v1_Hit_init_zero;
@@ -2941,6 +2948,24 @@ namespace Network::Wire
                 {
                     return std::unexpected("party environment");
                 }
+                return Multiplayer::PartyEvent{ std::move(result) };
+            }
+            case playerhub_v1_ServerMessage_party_destination_tag:
+            {
+                const auto& destination = message.message.party_destination;
+                Multiplayer::PartyDestination result{ .session = destination.session_id,
+                    .x = DequantizePosition(destination.x),
+                    .y = DequantizePosition(destination.y),
+                    .z = DequantizePosition(destination.z) };
+                if (destination.session_id == 0 || (destination.has_interior_cell && destination.has_worldspace)
+                    || !ReadOptionalFormReference(
+                        destination.has_interior_cell, destination.interior_cell, result.interiorCell)
+                    || !ReadOptionalFormReference(destination.has_worldspace, destination.worldspace, result.worldspace)
+                    || destination.heading >= kHeadingSteps)
+                {
+                    return std::unexpected("party destination");
+                }
+                result.heading = DequantizeHeading(destination.heading);
                 return Multiplayer::PartyEvent{ std::move(result) };
             }
             case playerhub_v1_ServerMessage_hit_tag:

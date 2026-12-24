@@ -61,6 +61,7 @@ src/ui/
   party/PartyPanel            # the party's members, leader, offline and down state, and health on the left edge
   party/HealthBar             # a party member's health bar, drawn by its own pixel shader
   party/RacePortrait          # a party member's race, offline, or down mark
+  party/PortalButton          # the button on a distant member's portrait that teleports to it
   party/PartyShadow           # the smoke shape behind the party panel's rows, drawn by its own pixel shader
   party/PartyManage           # the framed party panel's buttons
   party/PartyManager          # party manager: the leader's window over the open chat
@@ -312,6 +313,7 @@ any size with the other glyphs and they stay sharp at every scale:
 | U+E024 to U+E02E | The race marks of the [party panel](#party-panel), the last for an unknown race |
 | U+E02F | The upward chevron before a member's level on the [party panel](#party-panel) |
 | U+E030 | The submenu chevron of the [player menu](#player-menu) |
+| U+E031 | The vortex of the [party panel](#party-panel)'s portal button |
 
 - `assets/logo/generate.py`, run with `uv run --script`, builds the font with
   skia-pathops and fixed timestamps from `assets/logo/logo.svg`,
@@ -2059,6 +2061,18 @@ the game thread. The [player menu](#party-items) and the
   after the health bar's end, centered on the bar, so the name line keeps its
   width for the level, with a tooltip saying what it does. A click removes the member at
   once (`PartySync::Kick`), offline too. Members see no icon.
+- Framed, the portrait of each connected member that is not
+  [nearby](network.md#nearby-players) carries a portal button
+  (`PortalButton::Draw`), for the leader and members alike: an accent circle
+  with the logo font's vortex over the portrait's lower right, set off by a
+  dark ring and dropped slightly below the portrait to cover less of its mark.
+  A click calls `PartySync::Teleport` ([Party](party.md#teleport)). While
+  `PartySync::View::teleportBlock` keeps the player from teleporting it is
+  gray and takes no click, and its tooltip names the reason
+  (`PartyTeleport::GetBlockText`). It is hidden rather than dimmed for a nearby
+  member, so seeing it means the member is far. The panel copies the nearby
+  players when it gains its frame and every `kNearbySeconds` (0.5 s) after.
+  Under the cursor its tooltip takes the place of the portrait's.
 - Framed, a member's mark and name act as a sender's name does in the
   chat's lines: under the cursor a connected member's name is underlined and
   a click whispers it, and a right click opens its
@@ -3436,6 +3450,9 @@ IDs matched against 1.5.97 where given.
     manager if it was open, and the player list's button does the reverse.
     Escape, its close button, closing the chat, or the party ending closes
     it; Escape with it open leaves the chat open.
+48. With the chat open, only distant connected members' portraits carry the
+    portal button, also while the chat field is being typed in; closing the
+    chat hides it, and pressing it starts no drag of the panel.
 
 ## Known limitations
 

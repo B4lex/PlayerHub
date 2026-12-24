@@ -4,6 +4,7 @@
 #include "protocol/ChatMessage.h"
 #include "protocol/FormReference.h"
 #include "protocol/PartyState.h"
+#include "sync/party/PartyTeleport.h"
 
 #include <RE/Skyrim.h>
 
@@ -56,6 +57,8 @@ namespace PartySync
         bool sharedEnemies{ false };
         // Extra health of the leader's enemies for each other connected member, in percent.
         std::uint8_t enemyHealth{ 0 };
+        // What keeps the local player from teleporting to any member.
+        PartyTeleport::Block teleportBlock{ PartyTeleport::Block::kNone };
 
         [[nodiscard]] bool IsMember(Multiplayer::SessionID a_session) const;
         [[nodiscard]] bool IsInvited(Multiplayer::PeerSlot a_player) const;
@@ -68,6 +71,7 @@ namespace PartySync
     void Withdraw(Multiplayer::PeerSlot a_player);
     void Leave();
     void Kick(const Multiplayer::PlayerIdentity& a_player);
+    void Teleport(const Multiplayer::PlayerIdentity& a_member);
     // Only the leader's reaches the party; the server ignores a member's.
     void SetFriendlyFire(bool a_on);
     void SetSharedTime(bool a_on);

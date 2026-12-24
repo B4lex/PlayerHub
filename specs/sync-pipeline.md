@@ -111,7 +111,7 @@ ApplyNetworkChanges                       # the one drain; trade, party, hit, de
 ServePlayerDetails                        # the open player menu's level and place
 PlayCheckpoints                           # each peer's due checkpoints play
 ActorLifecycle::RefillSpawnAllowance
-PartySync::Sync(player or null)           # party events, overlay commands, timers; health with a player (party.md)
+PartySync::Sync(player or null)           # party events, overlay commands, timers; health and teleport with a player (party.md)
 EnvironmentSync::Sync(player or null)     # the leader's weather and hour out, a member's clock and sky in (party.md#shared-weather-and-time)
 if no player: DamageSync, DestructionSync, EnemyPublisher, CompanionPublisher, EnemyMirror,
               CompanionMirror without a player,

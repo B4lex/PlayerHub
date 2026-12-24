@@ -5,7 +5,8 @@
 Engine assumptions 1 and 2 are unchecked. The release of a weather saved
 while following the leader, after a load
 ([shared weather and time](#shared-weather-and-time), acceptance criterion 18),
-has not run in game.
+has not run in game. [Teleport](#teleport) has not run in game either; engine
+assumptions 3 and 4 are read from the disassembly alone.
 
 ## Scope
 
@@ -36,8 +37,9 @@ turns it on, holds a member's own hostile actors out of play and shows it the
 leader's enemies near the leader, and members' swings and spells, which damage
 objects in each other's worlds, with each destruction stage a member's side
 reaches reached in the others' worlds, so object scripts advance quests there
-([Object damage](remote-actor.md#object-damage)), and no [kill
-moves](#kill-moves), it changes nothing in a player's world.
+([Object damage](remote-actor.md#object-damage)), no [kill
+moves](#kill-moves), and the [teleport](#teleport) a player makes to a distant
+member, it changes nothing in a player's world.
 
 Goal: a player can form a party with up to four other connected players, see
 who is in it, who leads it, and who is away, see each member's health, talk
@@ -70,6 +72,10 @@ Non-goals:
 | `ui/party/RacePortrait` | A member's race, offline, or down mark at the start of its panel row ([UI overlay](ui-overlay.md#party-panel)) |
 | `ui/party/PartyPosition` | The panel's place on screen and the drag that moves it ([UI overlay](ui-overlay.md#party-panel-position)) |
 | `ui/party/PartyManage` | The buttons in the panel framed for the open chat: manage, for the leader, and leave or disband ([UI overlay](ui-overlay.md#party-panel)) |
+| `sync/party/PartyTeleport` | The local player's [teleport](#teleport): what blocks it, the request waiting for the server's answer, the move, and the arrival |
+| `actor/PlayerTeleport` | The engine side: the player's move to any place, whether it arrived, and the step aside |
+| `ui/party/PortalButton` | The button that teleports to a member ([UI overlay](ui-overlay.md#party-panel)) |
+| `server/internal/hub/teleport.go` | A `PartyTeleport` answered with where the member stands |
 | `ui/party/PartyManager` | The leader's party manager window that manage opens ([UI overlay](ui-overlay.md#party-manager)) |
 | `server/internal/hub/combat.go` | The leader's `PartySettings`: friendly fire, shared time, shared weather, shared enemies, and enemy health, which each `PartyState` carries ([Friendly fire](#friendly-fire)) |
 | `server/internal/hub/environment.go` | The leader's `PartyEnvironment` relayed to the other members ([Shared weather and time](#shared-weather-and-time)) |
@@ -370,6 +376,55 @@ membership to `CombatIsolation::SetInParty` whenever it publishes the party
 view, and the `ShouldAttackKill` condition answers 0 while it holds
 ([Remote actor](remote-actor.md#kill-moves)).
 
+## Teleport
+
+Goal: a party that is spread out gets back together without walking. Any
+member moves its own player to any distant member, whatever the leader does.
+Non-goals: calling a member to oneself, asking the member first, or telling it
+(being in the party is consent, and its arrival is seen), and the rules of
+fast travel (a cost in time, discovered places, carried weight, places that
+forbid it), since quest interiors, where a party most needs it, forbid fast
+travel.
+
+- The [portal button](ui-overlay.md#party-panel) on a member's portrait calls
+  `PartySync::Teleport`. It shows only for a connected member that is not
+  [nearby](network.md#nearby-players), so a member within Nearby chat, which
+  is a whole interior, cannot be teleported to.
+- `PartyTeleport::FindBlock` runs every pass in a party and its result is in
+  `View::teleportBlock`: `kDown` ([down](damage.md#down) or dead), `kCombat`,
+  `kMounted`, or `kControls` (movement controls disabled, as in a scene). A
+  member fights the leader's enemies as stand-ins that leave its own combat
+  state alone, so `EnemyMirror::IsFighting`, an enemy shown here being in
+  combat in the leader's world, counts as combat too. The other member's state
+  does not matter, so a player can join a fight under way. Any mount blocks it,
+  not only a dragon, since the engine's move leaves the mount behind
+  ([assumption 3](#engine-assumptions)).
+- The client does not know where a distant member is, so `Request` sends
+  `PartyTeleport` and keeps one request until its `PartyDestination`, at most
+  10 s. The server checks again that the two are not nearby and names no place
+  otherwise, or while either is out of the world; the client then posts that
+  the member cannot be reached. The block is checked again when the answer
+  comes, and a block then is posted as a notice.
+- The place is a form reference and a position. A cell or worldspace this game
+  does not have, as with a modded location, posts its own notice and moves
+  nothing.
+- `PlayerTeleport::Move` calls the function behind `TESObjectREFR::MoveTo` (AE
+  56626, SE 56227) with no reference, the cell or worldspace, and the member's
+  position and heading. The engine moves the player at the start of the next
+  frame, behind a loading screen, so everything that reacts to a door or fast
+  travel works as there: the player exits and enters the server's world, and a
+  member releases its [held actors](shared-enemies.md#hold).
+- That is exactly where the member stood, and its stand-in is
+  [solid](#collision). Once the player is there with the loading screen closed
+  (`HasArrived`), `StepAside` moves it 110 units off to the first free spot,
+  behind the member's heading first, turned to face it. A spot is free when
+  rays at two heights reach past it without a hit (`GroundProbe::IsClear`) and
+  the ground under it lies within a step of the player's. Without one the
+  player stays. A player not there after 5 s of game time is logged and left
+  where it is.
+- A request and an arrival are forgotten when the party or the connection ends,
+  a save loads, or there is no player.
+
 ## Party bot
 
 `cmd/partybot` lets one player test parties against scripted members. Each
@@ -387,7 +442,7 @@ server's `max_players_per_address` need it raised.
 - `--follow` decides when a bot runs after the target: `party` (default)
   while it is in a party, `always`, or `never`. Outside a party in `party`
   mode it only jumps next to the target from another space or past 2500
-  units. The first bot keeps `--distance` (200) units and each next one
+  units; `never` keeps it where it is, to [teleport](#teleport) to it. The first bot keeps `--distance` (200) units and each next one
   `--spacing` (100) more, running at the target's speed or `--speed` (350).
   Its checkpoints are `GROUNDED`, so receivers put it on their own ground.
 - `--auto-answer` (on) accepts an invitation at once. In a party a bot sends
@@ -477,6 +532,15 @@ server's `max_players_per_address` need it raised.
    callbacks before `kPostLoadGame`. A save off the main thread records
    nothing, and its load gets its own weather back only when a script
    releases the override.
+3. `TESObjectREFR::MoveTo` on the player only stores a target
+   (`PLAYER_TARGET_LOC`), which the call `MainLoopHook` wraps (ID 40438) moves
+   it to. Without a map marker that path moves the player alone, not its mount.
+4. The arrival (ID 40744) lifts the player onto the landscape and then steps it
+   down until it stands or swims, up to 100 steps of 0.16 s with the fall
+   height reset at each, so a member in the air, on a dragon, or on ground of
+   another height is safe to teleport to.
+5. The player's followers come along, as after fast travel. Not checked in the
+   disassembly or in game.
 
 ## Acceptance criteria
 
@@ -537,9 +601,22 @@ server's `max_players_per_address` need it raised.
 19. In a party, a lethal melee attack by the local player or by a local
     actor, on any actor, lands as a hit and never starts a kill move; outside
     a party kill moves play as in vanilla.
+20. With the chat open, the portrait of a member in another place, or in the
+    same worldspace beyond `chat.nearby_radius`, carries a portal button, and
+    a nearby or offline member's does not. A click brings the player beside
+    the member, facing it, indoors and outdoors, and the member gets no notice.
+    In combat, down, or riding, the button is dimmed, says why, and does
+    nothing.
+21. Teleporting to a member in a location the player's game does not have, or
+    in a loading screen, posts a notice and moves nothing.
 
 ## Known limitations
 
+- The portal button follows the server's nearby players, which lag up to about
+  a second, so it can stay or show for that long as two members part or meet;
+  the server refuses a request made then.
+- Teleporting skips what the way there would trigger, such as a quest's trigger
+  boxes and scenes.
 - A bleedout kill move (`KillMoveBleedOutRoot`), which needs no
   `ShouldAttackKill`, can still finish an actor in bleedout that is not
   essential, which in vanilla only a protected NPC is

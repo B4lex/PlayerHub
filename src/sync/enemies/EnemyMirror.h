@@ -30,6 +30,8 @@ namespace EnemyMirror
     [[nodiscard]] bool IsPaused();
     // Game thread: a hit on a_id of the local player, or else of its companion, went to the leader.
     void OnHitSent(Multiplayer::SharedActorID a_id, bool a_byPlayer);
+    // Game thread: whether an enemy of the leader shown here fights the leader or a member.
+    [[nodiscard]] bool IsFighting();
     // Game thread: the stand-ins the local player's companions fight.
     void AppendEngaged(std::vector<RE::ActorHandle>& a_handles);
 

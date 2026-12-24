@@ -1802,6 +1802,38 @@ msgctxt "PartyMemberDown"
 msgid "Downed"
 msgstr "À terre"
 
+msgctxt "PartyTeleport"
+msgid "Teleport"
+msgstr "Se téléporter"
+
+msgctxt "PartyTeleportDown"
+msgid "You cannot teleport while downed"
+msgstr "Vous ne pouvez pas vous téléporter à terre"
+
+msgctxt "PartyTeleportCombat"
+msgid "You cannot teleport in combat"
+msgstr "Vous ne pouvez pas vous téléporter en combat"
+
+msgctxt "PartyTeleportMounted"
+msgid "You cannot teleport while riding"
+msgstr "Vous ne pouvez pas vous téléporter sur une monture"
+
+msgctxt "PartyTeleportControls"
+msgid "You cannot teleport right now"
+msgstr "Vous ne pouvez pas vous téléporter pour le moment"
+
+#. {} is the other player's name
+#, c++-format
+msgctxt "PartyTeleportUnavailable"
+msgid "{} cannot be reached right now"
+msgstr "{} est inaccessible pour le moment"
+
+#. {} is the other player's name
+#, c++-format
+msgctxt "PartyTeleportMissingPlace"
+msgid "{} is in a place that is not in your game"
+msgstr "{} se trouve dans un lieu absent de votre jeu"
+
 #. {} is the other player's name
 #, c++-format
 msgctxt "PartyPromptInvited"

@@ -190,6 +190,12 @@ message PartySettings {
   uint32 enemy_health = 5;
 }
 
+// From a client: asks where the party member with that session stands, to teleport its player there.
+// Answered with a PartyDestination.
+message PartyTeleport {
+  uint64 session_id = 1;
+}
+
 // A weather's classification, by its lowest flag.
 enum WeatherClass {
   WEATHER_CLASS_NONE = 0;
@@ -484,6 +490,7 @@ message ClientMessage {
     SharedActorStates shared_actor_states = 33;
     SharedActorActions shared_actor_actions = 34;
     ObjectDestruction object_destruction = 35;
+    PartyTeleport party_teleport = 36;
   }
 }
 
@@ -720,6 +727,20 @@ message PartyState {
   uint32 enemy_health = 10;
 }
 
+// Answers a PartyTeleport. Neither place is set when the member cannot be teleported to: it is nearby
+// or not in the world.
+message PartyDestination {
+  uint64 session_id = 1;
+  // The member's latest Context's; at most one is set.
+  FormRef interior_cell = 2;
+  FormRef worldspace = 3;
+  // Its latest Checkpoint's.
+  sint32 x = 4;
+  sint32 y = 5;
+  sint32 z = 6;
+  uint32 heading = 7;
+}
+
 message ServerMessage {
   oneof message {
     Welcome welcome = 1;
@@ -760,5 +781,6 @@ message ServerMessage {
     SharedActorStates shared_actor_states = 36;
     SharedActorActions shared_actor_actions = 37;
     ObjectDestruction object_destruction = 38;
+    PartyDestination party_destination = 39;
   }
 }

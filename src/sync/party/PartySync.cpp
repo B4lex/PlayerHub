@@ -48,6 +48,7 @@ namespace PartySync
                 kWithdraw,
                 kLeave,
                 kKick,
+                kTeleport,
                 kFriendlyFire,
                 kSharedTime,
                 kSharedWeather,
@@ -111,6 +112,7 @@ namespace PartySync
         float s_sinceVitals = kVitalsIntervalSeconds;
         std::uint32_t s_secondsLeft = 0;
         bool s_viewDirty = false;
+        PartyTeleport::Block s_teleportBlock = PartyTeleport::Block::kNone;
         std::optional<Multiplayer::PartyEnvironment> s_leaderEnvironment;
 
         // The settings last sent and not yet answered by a state, so a second change before the
@@ -160,6 +162,7 @@ namespace PartySync
             view.sharedWeather = s_party.id != 0 && s_party.sharedWeather;
             view.sharedEnemies = s_party.id != 0 && s_party.sharedEnemies;
             view.enemyHealth = s_party.enemyHealth;
+            view.teleportBlock = s_teleportBlock;
             if (s_received && !s_received->answered)
             {
                 view.invitation
@@ -185,6 +188,7 @@ namespace PartySync
             s_sentHealth.reset();
             s_leaderEnvironment.reset();
             s_requestedSettings.reset();
+            PartyTeleport::Forget();
             s_viewDirty = true;
         }
 
@@ -504,11 +508,15 @@ namespace PartySync
                             s_leaderEnvironment = std::move(a_value);
                         }
                     }
+                    else if constexpr (std::is_same_v<T, Multiplayer::PartyDestination>)
+                    {
+                        PartyTeleport::OnDestination(std::move(a_value));
+                    }
                 },
                 std::move(a_event));
         }
 
-        void HandleCommand(const Command& a_command)
+        void HandleCommand(const RE::PlayerCharacter* a_player, const Command& a_command)
         {
             switch (a_command.kind)
             {
@@ -548,6 +556,12 @@ namespace PartySync
                     if (s_party.id != 0 && a_command.player.session != 0)
                     {
                         Network::PublishPartyKick(a_command.player.session);
+                    }
+                    break;
+                case Command::Kind::kTeleport:
+                    if (a_player && s_connected && s_party.FindMember(a_command.player.session))
+                    {
+                        PartyTeleport::Request(*a_player, a_command.player);
                     }
                     break;
                 case Command::Kind::kFriendlyFire:
@@ -672,6 +686,19 @@ namespace PartySync
                 s_sinceVitals = 0.0F;
             }
         }
+
+        void SyncTeleport(RE::PlayerCharacter& a_player, float a_seconds)
+        {
+            if (s_party.id == 0)
+            {
+                return;
+            }
+            PartyTeleport::Sync(a_player, a_seconds);
+            if (const auto block = PartyTeleport::FindBlock(a_player); block != std::exchange(s_teleportBlock, block))
+            {
+                s_viewDirty = true;
+            }
+        }
     }
 
     bool View::IsMember(Multiplayer::SessionID a_session) const
@@ -714,6 +741,11 @@ namespace PartySync
     void Kick(const PlayerIdentity& a_player)
     {
         PushCommand(Command{ .kind = Command::Kind::kKick, .player = a_player });
+    }
+
+    void Teleport(const PlayerIdentity& a_member)
+    {
+        PushCommand(Command{ .kind = Command::Kind::kTeleport, .player = a_member });
     }
 
     void SetFriendlyFire(bool a_on)
@@ -800,6 +832,7 @@ namespace PartySync
         {
             return;
         }
+        PartyTeleport::Forget();
         if (auto* player = RE::PlayerCharacter::GetSingleton())
         {
             PlayerDown::Update(*player, s_party.id != 0, 0.0F);
@@ -827,7 +860,7 @@ namespace PartySync
         }
         for (const auto& command : commands)
         {
-            HandleCommand(command);
+            HandleCommand(a_player, command);
         }
 
         const auto seconds = FrameTime::Clamp(a_delta);
@@ -836,6 +869,11 @@ namespace PartySync
         {
             PlayerDown::Update(*a_player, s_party.id != 0, seconds);
             SyncVitals(*a_player, seconds);
+            SyncTeleport(*a_player, seconds);
+        }
+        else
+        {
+            PartyTeleport::Forget();
         }
         if (std::exchange(s_viewDirty, false))
         {

@@ -22,4 +22,7 @@ namespace GroundProbe
 
     [[nodiscard]] Result FindSupport(
         RE::TESObjectCELL& a_cell, const RE::NiPoint3& a_position, float a_above, float a_below);
+
+    // Whether nothing a character stands on or bumps into lies between the points; false without a physics world.
+    [[nodiscard]] bool IsClear(RE::TESObjectCELL& a_cell, const RE::NiPoint3& a_from, const RE::NiPoint3& a_to);
 }

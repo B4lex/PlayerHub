@@ -1378,6 +1378,14 @@ namespace Network
         }
     }
 
+    void PublishPartyTeleport(Multiplayer::SessionID a_session)
+    {
+        if (IsConnected())
+        {
+            Send(Wire::EncodePartyTeleport(a_session));
+        }
+    }
+
     void PublishHit(const Multiplayer::Hit& a_hit)
     {
         if (IsConnected())
