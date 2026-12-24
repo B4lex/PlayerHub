@@ -958,9 +958,11 @@ namespace Network::Wire
             {
                 const auto& state = a_states.actors[i];
                 const bool shouting = (state.flags & Multiplayer::SharedActorFlags::kShouting) != 0;
+                const Multiplayer::PartyActor lookTarget{ .session = state.look_target,
+                    .companion = state.look_companion_id };
                 if (state.heading >= kHeadingSteps || state.health > Multiplayer::kMaximumSharedActorHealth
                     || !Multiplayer::SharedActorFlags::IsValid(state.flags) || state.has_shout != shouting
-                    || !Detail::IsValidQuantizedPitch(state.pitch))
+                    || !Detail::IsValidQuantizedPitch(state.pitch) || !Multiplayer::IsValidPartyActor(lookTarget))
                 {
                     return std::unexpected("shared actor state");
                 }
@@ -971,7 +973,8 @@ namespace Network::Wire
                     .heading = DequantizeHeading(state.heading),
                     .health = static_cast<std::uint16_t>(state.health),
                     .flags = state.flags,
-                    .pitch = static_cast<float>(state.pitch) / kPitchScale });
+                    .pitch = static_cast<float>(state.pitch) / kPitchScale,
+                    .lookTarget = lookTarget });
                 if (!ReadOptionalFormReference(state.has_shout, state.shout, actor.shout))
                 {
                     return std::unexpected("shared actor state shout");
@@ -2119,7 +2122,9 @@ namespace Network::Wire
                 .heading = QuantizeHeading(state.heading),
                 .health = (std::min)(state.health, Multiplayer::kMaximumSharedActorHealth),
                 .flags = state.flags & Multiplayer::SharedActorFlags::kKnown,
-                .pitch = Detail::QuantizePitch(state.pitch) };
+                .pitch = Detail::QuantizePitch(state.pitch),
+                .look_target = state.lookTarget.session,
+                .look_companion_id = state.lookTarget.companion };
             if (!WriteOptionalFormReference(state.shout, states->actors[i].has_shout, states->actors[i].shout))
             {
                 return {};

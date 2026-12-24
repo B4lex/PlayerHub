@@ -397,6 +397,10 @@ message SharedActorState {
   // A flying race's data.angle.x, as Checkpoint.look_pitch: its body's pitch in flight, its aim on
   // the ground. 0 for any other race.
   sint32 pitch = 9;
+  // The session of the party member a flying race's head follows, or with look_companion_id that
+  // member's companion; 0 for none and for anyone else.
+  uint64 look_target = 10;
+  uint32 look_companion_id = 11;
 }
 
 // From a roster's owner: the states of the actors due since the previous batch. Relayed latest-wins.

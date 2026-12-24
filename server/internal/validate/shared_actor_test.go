@@ -27,7 +27,8 @@ func validSharedActorStates() *pb.SharedActorStates {
 			pb.SharedActorFlag_SHARED_ACTOR_FLAG_SHOUT_THREE_WORDS | pb.SharedActorFlag_SHARED_ACTOR_FLAG_SHOUT_FAILED),
 			Shout: &pb.FormRef{Plugin: "Skyrim.esm", FormId: 0x013E07}},
 		{Id: 0x400, Pitch: -MaximumPitch, Flags: uint32(pb.FlyState_FLY_STATE_ACTION)<<SharedActorFlyStateShift |
-			uint32(pb.WingState_WING_STATE_FEATHERING)<<SharedActorWingStateShift}}}
+			uint32(pb.WingState_WING_STATE_FEATHERING)<<SharedActorWingStateShift, LookTarget: math.MaxUint64},
+		{Id: 0x500, LookTarget: 7, LookCompanionId: 0xFF000801}}}
 }
 
 func validSharedActorActions() *pb.SharedActorActions {
@@ -171,7 +172,8 @@ func TestSharedActorStates(t *testing.T) {
 		"shout without shouting": func(s *pb.SharedActorStates) {
 			s.Actors[0].Shout = &pb.FormRef{Plugin: "Skyrim.esm", FormId: 0x013E07}
 		},
-		"shout reference": func(s *pb.SharedActorStates) { s.Actors[2].Shout.Plugin = "" },
+		"shout reference":                        func(s *pb.SharedActorStates) { s.Actors[2].Shout.Plugin = "" },
+		"companion to look at without a session": func(s *pb.SharedActorStates) { s.Actors[4].LookTarget = 0 },
 		"too many": func(s *pb.SharedActorStates) {
 			for id := range uint32(MaximumSharedActors) {
 				s.Actors = append(s.Actors, &pb.SharedActorState{Id: 0x1000 + id})

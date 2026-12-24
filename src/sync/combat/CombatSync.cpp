@@ -11,7 +11,7 @@
 #include "network/ServerClient.h"
 #include "runtime/FrameTime.h"
 #include "runtime/Profiling.h"
-#include "sync/chat/ChatRoster.h"
+#include "sync/party/PartyActors.h"
 #include "sync/party/PartySync.h"
 
 #include <algorithm>
@@ -289,16 +289,8 @@ namespace CombatSync
         // The local player, or another member's stand-in, which a heal reaches for show.
         RE::ObjectRefHandle ResolveCastTarget(Multiplayer::SessionID a_session)
         {
-            if (a_session == 0)
-            {
-                return {};
-            }
-            if (a_session == ChatRoster::GetLocalSession())
-            {
-                auto* player = RE::PlayerCharacter::GetSingleton();
-                return player ? player->GetHandle() : RE::ObjectRefHandle{};
-            }
-            return HitCapture::FindStandIn(a_session);
+            const auto target = PartyActors::Resolve({ .session = a_session });
+            return target ? target->GetHandle() : RE::ObjectRefHandle{};
         }
 
         void UpdateAttackCatchUp(

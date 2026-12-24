@@ -54,8 +54,8 @@ func SharedActorInfo(i *pb.SharedActorInfo) bool {
 		len(e.GetBeastArmor()) == 0 && e.Shout == nil && activeEffects(i.GetEffects()) && optionalFormRef(i.Furniture)
 }
 
-// SharedActorStates checks a batch: each actor at most once, with a checkpoint's position units, and a
-// shout exactly while it shouts.
+// SharedActorStates checks a batch: each actor at most once, with a checkpoint's position units, a shout
+// exactly while it shouts, and a companion to look at only with its owner's session.
 func SharedActorStates(s *pb.SharedActorStates) bool {
 	if s.GetEpoch() == 0 || s.GetTime() > MaximumTime || len(s.GetActors()) > MaximumSharedActors {
 		return false
@@ -65,6 +65,7 @@ func SharedActorStates(s *pb.SharedActorStates) bool {
 		if _, repeated := seen[e.GetId()]; repeated || e.GetId() == 0 || e.GetHeading() > MaximumHeading ||
 			e.GetHealth() > MaximumSharedActorHealth || !sharedActorFlags(e.GetFlags()) || !sharedActorFlight(e.GetFlags()) ||
 			e.GetPitch() > MaximumPitch || e.GetPitch() < -MaximumPitch ||
+			e.GetLookCompanionId() != 0 && e.GetLookTarget() == 0 ||
 			(e.GetFlags()&uint32(pb.SharedActorFlag_SHARED_ACTOR_FLAG_SHOUTING) != 0) != (e.Shout != nil) || !optionalFormRef(e.Shout) {
 			return false
 		}

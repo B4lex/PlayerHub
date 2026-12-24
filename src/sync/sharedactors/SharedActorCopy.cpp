@@ -16,6 +16,7 @@
 #include "actor/DragonEffects.h"
 #include "actor/GraphProbe.h"
 #include "actor/HandPresentation.h"
+#include "actor/HeadTracking.h"
 #include "actor/RemoteCollision.h"
 #include "actor/SummonPortals.h"
 #include "actor/SurvivalPolicy.h"
@@ -26,6 +27,7 @@
 #include "runtime/Profiling.h"
 #include "sync/ActorLifecycle.h"
 #include "sync/enemies/EnemyLook.h"
+#include "sync/party/PartyActors.h"
 #include "sync/sharedactors/SharedActorBase.h"
 #include "text/ASCIICase.h"
 
@@ -323,7 +325,8 @@ namespace SharedActorCopy
                 .heading = a_source.heading,
                 .pitch = a_source.pitch,
                 .health = a_source.health,
-                .flags = a_source.flags };
+                .flags = a_source.flags,
+                .lookTarget = a_source.lookTarget };
         }
 
         bool IsSolid(const State& a_state)
@@ -368,7 +371,8 @@ namespace SharedActorCopy
                 .heading = BlendHeading(from.heading, to.heading, fraction),
                 .pitch = std::lerp(from.pitch, to.pitch, fraction),
                 .health = to.health,
-                .flags = to.flags };
+                .flags = to.flags,
+                .lookTarget = to.lookTarget };
         }
 
         // A dead source's position is its ragdoll's, about hip height above its feet, and its stance is
@@ -642,6 +646,27 @@ namespace SharedActorCopy
             a_state.events.clear();
             a_state.headRefusedSeconds = 0.0F;
             a_state.shots.clear();
+            a_state.lookTarget = 0;
+        }
+
+        // The head follows where the target stands in this world, so a breath, which leaves along it and
+        // harms here, reaches whom it reached in the owner's.
+        void SyncLookTarget(
+            State& a_state, RE::Actor& a_actor, const Sample& a_shown, const Multiplayer::SharedActorInfo& a_info)
+        {
+            auto target = PartyActors::Resolve(a_shown.lookTarget);
+            if (target && !target->Is3DLoaded())
+            {
+                target = nullptr;
+            }
+            HeadTracking::SetTarget(a_actor, target.get());
+            const auto formID = target ? target->GetFormID() : 0;
+            if (std::exchange(a_state.lookTarget, formID) != formID)
+            {
+                logs::debug("Shared actor stand-in look target changed: id={:08X} target={:08X} session={} "
+                            "companion={:08X}",
+                    a_info.id, formID, a_shown.lookTarget.session, a_shown.lookTarget.companion);
+            }
         }
 
         void Lose(State& a_state, const Multiplayer::SharedActorInfo& a_info)
@@ -1215,6 +1240,10 @@ namespace SharedActorCopy
         if (remote.ready && a_state.flies)
         {
             DragonEffects::Play(remote, a_info.dragonScript && !IsConcealed(a_state));
+            if (const auto actor = remote.handle.get())
+            {
+                SyncLookTarget(a_state, *actor, shown, a_info);
+            }
         }
         if (remote.ready && !a_state.scaled)
         {

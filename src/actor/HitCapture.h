@@ -79,6 +79,8 @@ namespace HitCapture
     [[nodiscard]] bool IsTarget(const RE::Actor& a_target);
     // Any thread: the member session of a party member's own stand-in, or 0.
     [[nodiscard]] Multiplayer::SessionID FindSession(const RE::Actor& a_standIn);
+    // Any thread: the member or companion a stand-in shows, or an empty one.
+    [[nodiscard]] Multiplayer::PartyActor FindPartyActor(const RE::Actor& a_standIn);
     // Any thread: the stand-in of a member session, or an empty handle.
     [[nodiscard]] RE::ObjectRefHandle FindStandIn(Multiplayer::SessionID a_session);
     // Game thread, every pass: advances the clock that times concentration and cloak contact.

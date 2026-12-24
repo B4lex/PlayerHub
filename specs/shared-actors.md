@@ -129,8 +129,10 @@ kind:
   the high process's `currentShout` in `shout`, none for a shout without a
   form reference, `IN_FURNITURE` while a living actor is in furniture, its
   exit included, and `GHOST` while `Actor::IsGhost` holds. A flying race's
-  states also carry its fly state, wing state, and pitch, whose change makes
-  them due ([Dragons](shared-enemies.md#dragons)).
+  states also carry its fly state, wing state, pitch, and the party member or
+  companion its head follows, whose change makes them due
+  ([Dragons](shared-enemies.md#dragons)). One that looks at anyone else, as a
+  companion dragon at the enemy it fights, sends none.
 - **Actions:** `SharedActorGraphCapture` queues, from the `AnimationFirewall`
   Character hook (the base graph notify, ID 32901, behind the vfunc 1 thunk ID
   38048 that `Character` and `PlayerCharacter` share), each graph input event a

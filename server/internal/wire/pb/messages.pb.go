@@ -3032,9 +3032,13 @@ type SharedActorState struct {
 	Shout *FormRef `protobuf:"bytes,8,opt,name=shout,proto3" json:"shout,omitempty"`
 	// A flying race's data.angle.x, as Checkpoint.look_pitch: its body's pitch in flight, its aim on
 	// the ground. 0 for any other race.
-	Pitch         int32 `protobuf:"zigzag32,9,opt,name=pitch,proto3" json:"pitch,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Pitch int32 `protobuf:"zigzag32,9,opt,name=pitch,proto3" json:"pitch,omitempty"`
+	// The session of the party member a flying race's head follows, or with look_companion_id that
+	// member's companion; 0 for none and for anyone else.
+	LookTarget      uint64 `protobuf:"varint,10,opt,name=look_target,json=lookTarget,proto3" json:"look_target,omitempty"`
+	LookCompanionId uint32 `protobuf:"varint,11,opt,name=look_companion_id,json=lookCompanionId,proto3" json:"look_companion_id,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *SharedActorState) Reset() {
@@ -3126,6 +3130,20 @@ func (x *SharedActorState) GetShout() *FormRef {
 func (x *SharedActorState) GetPitch() int32 {
 	if x != nil {
 		return x.Pitch
+	}
+	return 0
+}
+
+func (x *SharedActorState) GetLookTarget() uint64 {
+	if x != nil {
+		return x.LookTarget
+	}
+	return 0
+}
+
+func (x *SharedActorState) GetLookCompanionId() uint32 {
+	if x != nil {
+		return x.LookCompanionId
 	}
 	return 0
 }
@@ -6500,7 +6518,7 @@ const file_playerhub_v1_messages_proto_rawDesc = "" +
 	"\bsummoned\x18\x0e \x01(\bR\bsummoned\"9\n" +
 	"\x11SharedActorRemove\x12\x14\n" +
 	"\x05epoch\x18\x01 \x01(\rR\x05epoch\x12\x0e\n" +
-	"\x02id\x18\x02 \x01(\rR\x02id\"\xd7\x01\n" +
+	"\x02id\x18\x02 \x01(\rR\x02id\"\xa4\x02\n" +
 	"\x10SharedActorState\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\rR\x02id\x12\f\n" +
 	"\x01x\x18\x02 \x01(\x11R\x01x\x12\f\n" +
@@ -6510,7 +6528,11 @@ const file_playerhub_v1_messages_proto_rawDesc = "" +
 	"\x06health\x18\x06 \x01(\rR\x06health\x12\x14\n" +
 	"\x05flags\x18\a \x01(\rR\x05flags\x12+\n" +
 	"\x05shout\x18\b \x01(\v2\x15.playerhub.v1.FormRefR\x05shout\x12\x14\n" +
-	"\x05pitch\x18\t \x01(\x11R\x05pitch\"\x8d\x01\n" +
+	"\x05pitch\x18\t \x01(\x11R\x05pitch\x12\x1f\n" +
+	"\vlook_target\x18\n" +
+	" \x01(\x04R\n" +
+	"lookTarget\x12*\n" +
+	"\x11look_companion_id\x18\v \x01(\rR\x0flookCompanionId\"\x8d\x01\n" +
 	"\x11SharedActorStates\x12\x14\n" +
 	"\x05epoch\x18\x01 \x01(\rR\x05epoch\x12\x12\n" +
 	"\x04time\x18\x02 \x01(\rR\x04time\x12\x16\n" +

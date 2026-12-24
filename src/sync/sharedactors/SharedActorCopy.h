@@ -31,6 +31,8 @@ namespace SharedActorCopy
         float pitch{ 0.0F };
         std::uint16_t health{ Multiplayer::kMaximumSharedActorHealth };
         std::uint32_t flags{ 0 };
+        // A flying race's.
+        Multiplayer::PartyActor lookTarget;
     };
 
     struct TrailPoint
@@ -75,6 +77,8 @@ namespace SharedActorCopy
         // Of the resolved base: a flying race, a dragon.
         bool flies{ false };
         ActorFlight::Flight flight;
+        // Whom its head was last turned to, for logs.
+        RE::FormID lookTarget{ 0 };
         // Spawned on its source's perch or in its mound: its graph goes there once it is ready.
         bool perchPending{ false };
         DragonCorpse::Burn burn;

@@ -182,6 +182,21 @@ namespace Multiplayer
         SharedActorID id{ 0 };
     };
 
+    // A party member, or with companion set that companion of the member's; empty for neither.
+    struct PartyActor
+    {
+        SessionID session{ 0 };
+        SharedActorID companion{ 0 };
+
+        [[nodiscard]] constexpr bool IsEmpty() const noexcept { return session == 0; }
+        [[nodiscard]] constexpr bool operator==(const PartyActor&) const noexcept = default;
+    };
+
+    [[nodiscard]] constexpr bool IsValidPartyActor(const PartyActor& a_actor) noexcept
+    {
+        return a_actor.session != 0 || a_actor.companion == 0;
+    }
+
     struct SharedActorState
     {
         SharedActorID id{ 0 };
@@ -197,6 +212,8 @@ namespace Multiplayer
         FormReference shout;
         // A flying race's data.angle.x: its body's pitch in flight, its aim on the ground.
         float pitch{ 0.0F };
+        // Whom a flying race's head follows; empty for none and for anyone outside the party.
+        PartyActor lookTarget;
     };
 
     // The states of the actors due since the previous batch.

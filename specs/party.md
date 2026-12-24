@@ -63,6 +63,7 @@ Non-goals:
 | `server/internal/validate/party.go` | The client messages' fields, `MaximumPartyMembers`, `MaximumPartyHealth` |
 | `src/protocol/PartyState.h` | Plain party values: invitations, closes, the state, vitals, the member limit |
 | `sync/party/PartySync` | The local mirror of the party, invitations sent and received, requests waiting for an answer, notices, publishing the local player's health, the `View` the overlay draws, membership by peer slot (`IsMember`) |
+| `sync/party/PartyActors` | A party member or its companion by session and companion ID (`Multiplayer::PartyActor`): whom an actor of this world is, and the actor here for an ID |
 | `actor/ActorHealth` | The local player's maximum health and its health per mille of it; a stand-in's health and maximum held ([Damage](damage.md#member-health)) |
 | `ui/party/PartyPrompt` | The invitation prompt ([UI overlay](ui-overlay.md#party-prompt)) |
 | `ui/party/PartyPanel` | The members and their health on screen ([UI overlay](ui-overlay.md#party-panel)) |
@@ -444,7 +445,7 @@ server's `max_players_per_address` need it raised.
   (`target` another bot to fight it), and attack it. The dragon instead circles
   2500 units out and 1200 up, lands beside the target, or beside the bot without
   one, bites it for 12 s, and takes off again, with the fly states and flight
-  events of a vanilla dragon. Each attack sends graph events the vanilla graph
+  events of a vanilla dragon, and the target it fights as its `look_target`. Each attack sends graph events the vanilla graph
   accepts and a `Hit` of a tenth of the reference health with
   `attacker_enemy_id`. The bot sends the roster at each audience epoch,
   `SharedActorStates` every tick (every 0.5 s while paused), and

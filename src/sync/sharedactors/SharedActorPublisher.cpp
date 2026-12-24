@@ -4,6 +4,7 @@
 #include "actor/ActorHealth.h"
 #include "actor/DragonCorpse.h"
 #include "actor/EnemyRules.h"
+#include "actor/HeadTracking.h"
 #include "forms/FormLookup.h"
 #include "protocol/Quantization.h"
 #include "runtime/FrameTime.h"
@@ -12,6 +13,7 @@
 #include "sync/combat/CombatSync.h"
 #include "sync/effects/EffectSync.h"
 #include "sync/equipment/EquipmentSync.h"
+#include "sync/party/PartyActors.h"
 #include "sync/voice/VoiceSync.h"
 #include "text/ASCIICase.h"
 
@@ -215,6 +217,13 @@ namespace SharedActorPublisher
                 | SharedActorFlags::MakeShoutWords(voice.words);
         }
 
+        Multiplayer::PartyActor SampleLookTarget(const RE::Actor& a_actor)
+        {
+            const auto target = HeadTracking::ReadTarget(a_actor);
+            const auto* actor = target ? target->As<RE::Actor>() : nullptr;
+            return actor ? PartyActors::Identify(*actor) : Multiplayer::PartyActor{};
+        }
+
         Multiplayer::SharedActorState SampleState(const Tracked& a_tracked, RE::Actor& a_actor)
         {
             const auto position = a_actor.GetPosition();
@@ -247,12 +256,14 @@ namespace SharedActorPublisher
             Multiplayer::FormReference shout;
             flags |= SampleShout(a_actor, shout);
             float pitch = 0.0F;
+            Multiplayer::PartyActor lookTarget;
             if (a_tracked.info.flies)
             {
                 if (!a_actor.IsDead())
                 {
                     const auto flyState = ActorFlight::ReadFlyState(a_actor);
                     flags |= SharedActorFlags::MakeFlight(flyState, ActorFlight::ReadWingState(a_actor, flyState));
+                    lookTarget = SampleLookTarget(a_actor);
                 }
                 pitch = a_actor.GetAngleX();
             }
@@ -264,16 +275,18 @@ namespace SharedActorPublisher
                 .health = ActorHealth::ReadPerMille(a_actor),
                 .flags = flags,
                 .shout = std::move(shout),
-                .pitch = pitch };
+                .pitch = pitch,
+                .lookTarget = lookTarget };
         }
 
         // Fighting and moving actors go in every batch; the rest at the idle interval, unless their
-        // health, flags, or shout changed.
+        // health, flags, shout, or look target changed.
         bool IsDue(const Tracked& a_tracked, const Multiplayer::SharedActorState& a_state)
         {
             const auto& sent = a_tracked.sent;
             if (!sent || a_tracked.sinceSent >= kIdleIntervalSeconds || sent->health != a_state.health
-                || sent->flags != a_state.flags || sent->shout != a_state.shout)
+                || sent->flags != a_state.flags || sent->shout != a_state.shout
+                || sent->lookTarget != a_state.lookTarget)
             {
                 return true;
             }
@@ -330,6 +343,16 @@ namespace SharedActorPublisher
                 logs::debug("Shared actor flight changed: id={:08X} flyState={} previous={} z={:.0f} furniture={}",
                     a_tracked.info.id, Multiplayer::GetFlyStateName(current), Multiplayer::GetFlyStateName(previous),
                     a_state.z, !a_tracked.info.furniture.IsEmpty());
+            }
+        }
+
+        void LogLookChange(const Tracked& a_tracked, const Multiplayer::SharedActorState& a_state)
+        {
+            const auto previous = a_tracked.sent ? a_tracked.sent->lookTarget : Multiplayer::PartyActor{};
+            if (a_state.lookTarget != previous)
+            {
+                logs::debug("Shared actor look target changed: id={:08X} session={} companion={:08X}",
+                    a_tracked.info.id, a_state.lookTarget.session, a_state.lookTarget.companion);
             }
         }
 
@@ -696,6 +719,7 @@ namespace SharedActorPublisher
             LogShoutChange(tracked, state);
             LogGhostChange(tracked, state);
             LogFlightChange(tracked, state);
+            LogLookChange(tracked, state);
             tracked.sent = state;
             tracked.sinceSent = 0.0F;
             _states.actors.push_back(state);

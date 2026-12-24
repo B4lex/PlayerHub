@@ -20,7 +20,8 @@ enemy's ([Look](#stand-ins)), an enemy that enters furniture while it is shared
 ([Furniture](#furniture)), and furniture kept cleared through an exit that
 leaves WantToStand early ([Leader](#leader)) have not run in game. Dragons
 ([Dragons](#dragons)): a corpse that burns without giving its soul and the tail
-and wing effects of `DragonEffects` have not run in game. No run has shown a
+and wing effects of `DragonEffects` have not run in game, nor has a stand-in's
+head following its enemy's target. No run has shown a
 swing passing a held copy by ([Hold](#hold)). A copy taking its enemy's health
 ([Copy health](#copy-health)) has not been confirmed in game. The summons of
 the leader's enemies and the dead they raise have not been shared in game.
@@ -92,6 +93,7 @@ Non-goals:
 | `actor/ActorDeath` | `KillLocal`: a member's own actor killed where it stands by the local player, with its death animation or as an instant ragdoll; `IsGraphActive`: whether the actor's graph takes events; `IsKeptAlive` and `BringDownLocal`: whether an actor is essential or protected as of now, and such an actor put into the engine's essential bleedout |
 | `actor/RagdollTransfer` | Pairs two actors' ragdoll bodies by bone, tells whether a ragdoll is simulated, and writes one actor's body positions, rotations, and velocities into the other's |
 | `actor/ActorFlight` | A flying race's fly and wing state read on the leader, and a stand-in's flight graph driven on a member ([Dragon flight](native-interactions.md#dragon-flight)) |
+| `actor/HeadTracking` | Whom a dragon's head follows: read on the leader, set on a member's stand-in ([Dragons](#dragons)) |
 | `actor/DragonCorpse` | Member: a dragon stand-in's corpse burnt, with or without its soul |
 | `actor/DragonEffects` | Member: the sounds and dust of a dragon stand-in's takeoffs, landings, tail and wing strikes, and flybys |
 | `actor/EnemyHUD` | Member: the fighting stand-ins on the enemy meter and the compass |
@@ -645,7 +647,8 @@ race uses `DragonProject.hkx` and so takes the leader's events.
   `ActorState::GetFlyState`), the wing stroke while cruising or in a flight
   action (`ActorFlight::ReadWingState`), none of either once dead, and
   `data.angle.x` as `pitch`: the body's pitch in flight and the aim on the
-  ground.
+  ground. A living dragon's states also carry `look_target`, whom its head
+  follows (**Head** below).
 - **Transitions:** takeoffs, landings, hovers, and perch landings are replayed
   graph events ([Replay](#replay)), so the stand-in plays the variant the
   leader's dragon chose, such as a crash or a tower landing.
@@ -683,9 +686,20 @@ race uses `DragonProject.hkx` and so takes the leader's events.
   wall, tower, rock, tower attack, nest, mound, trap, and Dawnguard's lake
   dive), once it is ready. Other furniture leaves it standing at the enemy's
   position.
+- **Head:** a dragon turns its neck to its target, up to 120 degrees while it
+  shouts on a perch, where its body cannot turn, and only its combat gives it
+  one ([assumption 37](#engine-assumptions)), which a stand-in never has. So the
+  leader sends the party member or companion the dragon's head tracks
+  (`HeadTracking::ReadTarget`, `PartyActors::Identify`), and each pass
+  `SharedActorCopy` sets the same actor of this world (`PartyActors::Resolve`)
+  as the stand-in's combat head target (`HeadTracking::SetTarget`), none while
+  that actor is not loaded here. The target travels rather than an angle,
+  because the head is far from the dragon's origin and the breath harms in the
+  member's own world, where the target may stand a little elsewhere.
 - **Breath:** a shout like any other enemy's ([Stand-ins](#stand-ins)), whose
   flames leave the stand-in's mouth where its head points
-  ([assumption 26](#engine-assumptions)). In the air, on a perch, and in a nest,
+  ([assumption 26](#engine-assumptions)), so whom it strikes depends on the head
+  above. In the air, on a perch, and in a nest,
   mound, or trap (`IsDragonOffItsFeet`) it does not wait for the weapon state
   (`ShoutRequest::ignoresWeapon`): `dragonbehavior.hkx` finishes a draw only on
   the ground, refusing `equip` on a perch and taking it in flight without a draw.
@@ -744,9 +758,11 @@ race uses `DragonProject.hkx` and so takes the leader's events.
   A questing member's own copy dies as any other ([Local kills](#local-kills)),
   still has its scripts, and gives its soul itself; until then its stand-in
   only burns, so one dragon never gives two souls.
-- Logs: `Shared actor flight changed` and `Shared dragon has its script` on the
-  leader; `Remote flight state changed`, `Shared actor stand-in graph took a flight
-  event`, `Shared actor stand-in spawned on a perch`, `Dragon stand-in effect`, and
+- Logs: `Shared actor flight changed`, `Shared actor look target changed`, and
+  `Shared dragon has its script` on the leader; `Remote flight state changed`,
+  `Shared actor stand-in graph took a flight event`,
+  `Shared actor stand-in look target changed`,
+  `Shared actor stand-in spawned on a perch`, `Dragon stand-in effect`, and
   `Dragon stand-in corpse burns` on a member. A roar logs `Shared actor roars` as
   the leader sends it, `Shared actor stand-in graph took a roar` or the refused line
   ([Replay](#replay)) as the member replays it, and `Dragon stand-in roar sounds`
@@ -1311,6 +1327,15 @@ land as hits; replay drops paired events ([Replay](#replay)).
 
 36. An enemy loses health to hits, magic effects, and falls only through ID
     37335. Its callers were read on 1.7.104 and match on 1.5.97.
+37. `dragonbehavior.hkx` turns the neck with a `BSLookAtModifier` to the graph's
+    `TargetLocation` while `bHeadTracking` and the state's `bCanLookAtTarget`
+    hold: within 80 degrees while cruising, 90 while hovering, and 120 in a
+    perch's shout. `Actor::ProcessTracking` (vfunc 0x122, ID 38009) writes both
+    with every animation update from the highest of the high process's head
+    targets, for a race with `kUsesHeadTrackAnims`, as `DragonRace` has, within
+    12000 units of the player for an extra large one. The combat target is set
+    and cleared only by a combat controller (IDs 38565 and 38566), so one set on
+    a stand-in stays (checked by disassembly on 1.7.104).
 
 ## Acceptance criteria
 
@@ -1408,7 +1433,9 @@ land as hits; replay drops paired events ([Replay](#replay)).
     raise the dust and sound a dragon of the member's own world would, and it
     roars in flight when the leader's does.
     The member's hits on it, its head, wings, and tail included, and its bites
-    and breath on the member land as other enemies' do.
+    and breath on the member land as other enemies' do. Its head follows the
+    player or companion the leader's dragon fights, so a breath from a perch at
+    a member standing to its side burns that member.
 19. A member near the leader sees an atronach or familiar the leader's enemy
     conjures, and a corpse it raises, fight, die, and vanish as the leader's
     world has them, also while they fight only a member, and can hit and kill
@@ -1448,9 +1475,9 @@ land as hits; replay drops paired events ([Replay](#replay)).
 - Only the leader's Dragonrend grounds a shared dragon. A member's native magic
   never reaches a shared enemy ([Hits](#hits)), so its Dragonrend, like any
   other control effect, does nothing to the leader's dragon.
-- A dragon's breath and head point along its heading: its neck does not turn
-  to the actor the leader's dragon looks at, so a member the leader's dragon
-  breathes at may be missed, unharmed, and one it does not may be struck.
+- A dragon that looks at an actor outside the party, such as a guard, holds its
+  stand-in's head straight, so its breath there may strike or miss a member
+  where the leader's does not.
 - A necromancer's raised corpse may show beside the member's own dead copy in
   questing mode, since a copy killed for its enemy stays dead.
 - A dragon's stand-in shakes no camera or controller, applies no screen effect,

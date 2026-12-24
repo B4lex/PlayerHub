@@ -510,6 +510,7 @@ func (b *bot) sendEnemies(now time.Time) {
 		}
 		if enemy.kind.flies && enemy.phase != enemyDead {
 			state.Flags |= enemy.flightFlags(now)
+			state.LookTarget = enemy.target
 		}
 		states.Actors = append(states.Actors, state)
 		if len(enemy.events) != 0 {

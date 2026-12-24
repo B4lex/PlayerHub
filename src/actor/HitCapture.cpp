@@ -917,10 +917,18 @@ namespace HitCapture
 
     Multiplayer::SessionID FindSession(const RE::Actor& a_standIn)
     {
+        const auto found = FindPartyActor(a_standIn);
+        return found.companion == 0 ? found.session : 0;
+    }
+
+    Multiplayer::PartyActor FindPartyActor(const RE::Actor& a_standIn)
+    {
         const auto handle = const_cast<RE::Actor&>(a_standIn).GetHandle().native_handle();
         const std::scoped_lock lock{ s_lock };
         const auto found = std::ranges::find(s_targets, handle, &Target::actorHandle);
-        return found != s_targets.end() && found->companion == 0 ? found->session : 0;
+        return found != s_targets.end()
+            ? Multiplayer::PartyActor{ .session = found->session, .companion = found->companion }
+            : Multiplayer::PartyActor{};
     }
 
     RE::ObjectRefHandle FindStandIn(Multiplayer::SessionID a_session)

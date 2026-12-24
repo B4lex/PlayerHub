@@ -565,7 +565,7 @@ spell satisfies, so the left cast plays `RitualSpellStart` or
   `HitCapture::FindSession`, or none; the last one sampled since the previous
   checkpoint is kept. Each pass `CombatSync::SyncHandPresentation` resolves
   it to the local player or that member's stand-in
-  (`HitCapture::FindStandIn`) and keeps it with `ActorRegistry::SetCastTarget`.
+  (`PartyActors::Resolve`) and keeps it with `ActorRegistry::SetCastTarget`.
   The spell fire hook sets the caster's `desiredTarget` (+0x20) to it before a
   native Target Actor spell fires, empty without one: `FindTargets` aims at
   `desiredTarget`, and without one asks the actor's combat controller (ID
