@@ -183,6 +183,28 @@ namespace VoicePresentation
             a_high.voiceTimeElapsed = 0.0F;
         }
 
+        // A word said while the actor still speaks the one before is queued (ID 39337). The player's
+        // update always takes it off the queue (ID 40447), another actor's process update only while the
+        // actor or the player is in combat, among cases a remote actor is never in (ID 39632, SE 38601).
+        // So a release within the start word's sound would stay unheard. Calls what those updates call
+        // (ID 39338), which says the first queued word once the actor is not speaking (ID 37266).
+        void SayQueuedWord(const RemoteActor& a_remote, RE::Actor& a_actor, const RE::HighProcessData& a_high)
+        {
+            using IsSpeaking = bool(const RE::Actor*);
+            using SayQueued = void(RE::AIProcess*, RE::Actor*);
+            static REL::Relocation<IsSpeaking> isSpeaking{ RELOCATION_ID(36277, 37266) };
+            static REL::Relocation<SayQueued> sayQueued{ RELOCATION_ID(38355, 39338) };
+            auto* process = a_actor.GetActorRuntimeData().currentProcess;
+            if (!process || a_high.queueofGreetings.empty() || isSpeaking(std::addressof(a_actor)))
+            {
+                return;
+            }
+            sayQueued(process, std::addressof(a_actor));
+            const auto& voice = a_remote.animation.voice;
+            logs::debug("Voice sync said a queued shout word: actor={:08X} shout={:08X} heldSeconds={:.3f}",
+                a_remote.handle.native_handle(), voice.shout ? voice.shout->GetFormID() : 0, voice.heldElapsed);
+        }
+
         bool CanStart(const RemoteActor& a_remote, const RE::Actor& a_actor, bool a_ignoresWeapon)
         {
             const auto& state = a_remote.animation;
@@ -306,6 +328,7 @@ namespace VoicePresentation
                 EndShout(a_remote, "timed-out", voiceState);
                 return;
             }
+            SayQueuedWord(a_remote, actor, *high);
             const bool current = a_request.shouting && a_request.shoutID == voice.shoutID;
             // The release comes with its failure, before the actor's own fire.
             if (current && a_request.failed)

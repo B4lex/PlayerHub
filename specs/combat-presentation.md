@@ -801,9 +801,12 @@ read from 1.7.104):
   `kVoicePowerStartShort`, `kVoicePowerStartLong`, `kVoicePowerEndShort`,
   `kVoicePowerEndLong`; `Skyrim.esm` `Shout01a`, `Shout01b`, `Shout02`,
   `Shout03` of the `VoicePowers` quest) through the process's say (ID 39337),
-  which queues it while the actor is still speaking. A player's responses
-  are conditioned on `GetEquippedShout` (the actor's `selectedPower`, ID
-  38771, SE 37822) and on a voice type in `VoicesPlayer` (`0x068ACA`, the
+  which queues it in `queueofGreetings` while the actor is still speaking. The
+  player's update always says a queued word once the actor is silent (ID 40447
+  → 39338); another actor's process update does so only while it or the player
+  is in combat, among cases a remote actor is never in (ID 39632). A player's
+  responses are conditioned on `GetEquippedShout` (the actor's `selectedPower`,
+  ID 38771, SE 37822) and on a voice type in `VoicesPlayer` (`0x068ACA`, the
   playable races' default voice types). It then performs the voice action, and starts the caster's cast, entering
   `kPrecast`. The release clip's `Voice_SpellFire_Event`
   (`VoiceSpellFireHandler`, ID 42818) fires through spell fire (ID 34407),
@@ -896,9 +899,9 @@ ends the ownership.
   released. A released shout also ends, as the voice update's timeout ends
   it, once it outlasts the source's shout by `kOutlastSeconds` (1 s), or,
   outside `kPrecast`, as soon as the source starts its next shout: both are
-  seen through the same playout delay. Otherwise a queued word can hold the
-  receiver's `kPostcast` after its clip, caster, and sound ended, and the
-  lingering voice would hold back the next shout. A release in `kPrecast` waits up to `kOutlastSeconds` for its fire. Either
+  seen through the same playout delay. Otherwise a voice that lingers in
+  `kPostcast` after its clip, caster, and sound ended would hold back the next
+  shout. A release in `kPrecast` waits up to `kOutlastSeconds` for its fire. Either
   end waits until the graph's `IsShouting` is false: a shout started while
   the graph still plays the last one got no release clip and never fired.
 - **Failed fire.** A `shoutFailed` checkpoint of the held shout sets the
@@ -910,7 +913,11 @@ ends the ownership.
   ([Appearance and equipment](appearance-and-equipment.md#actor-base)), its
   `selectedPower` holds the shout from its start, and the dialogue hook
   passes the shout topics
-  ([Remote actor](remote-actor.md#reaction-suppression)).
+  ([Remote actor](remote-actor.md#reaction-suppression)). While a shout is
+  held, `SayQueuedWord` says a queued word through ID 39338 (SE 38355) once the
+  actor is silent (ID 37266, SE 36277). Without it, a release within the start
+  word's sound was never heard: a dragon's start word lasts 1.12 s and its
+  combat releases 0.9 s after the start.
 - **Hidden effects.** While the player's shouts are hidden
   (`[Gameplay] ShowShoutEffects` off, outside the party), the shout
   starts, charges, speaks its words, and plays its release clip as above,
@@ -926,7 +933,8 @@ ends the ownership.
   dropped. `VoicePresentation::CastPower` casts it through ID 34409 on the
   voice caster, one per pass. A peer without the power sees nothing, as a
   power plays no animation.
-- Logs: `Voice sync started shout`, `Voice sync ended shout` (with
+- Logs: `Voice sync started shout`, `Voice sync said a queued shout word`,
+  `Voice sync ended shout` (with
   `finished`, `interrupted`, `timed-out`, `superseded`, `outlasted`, or
   `released`), `Voice sync ending lingering shout` (the `kPostcast` end
   conditions), `Voice sync suppresses the fire of a shout that failed on its
