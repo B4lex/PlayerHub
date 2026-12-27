@@ -1,5 +1,6 @@
 #include "sync/combat/CombatSync.h"
 #include "actor/ActorRegistry.h"
+#include "actor/AimCapture.h"
 #include "actor/AnimationEvents.h"
 #include "actor/ArrowPresentation.h"
 #include "actor/AttackDispatch.h"
@@ -15,6 +16,7 @@
 #include "sync/party/PartySync.h"
 
 #include <algorithm>
+#include <array>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -474,6 +476,25 @@ namespace CombatSync
     {
         // Capture runs earlier in the same pass, so this always includes the current presentation.
         return std::exchange(s_unpublishedHandPresentation, {});
+    }
+
+    std::optional<Multiplayer::Offset> SampleLocalAim(const LocalFrame& a_local,
+        const Multiplayer::HandPresentation& a_hands, const Multiplayer::VoicePresentation& a_voice,
+        const RE::NiPoint3& a_position)
+    {
+        using CastingSource = RE::MagicSystem::CastingSource;
+        // Two hands rarely cast different aimed spells, and then both go at the right one's point.
+        const std::array<std::pair<bool, CastingSource>, 3> casts{ { { a_voice.shouting, CastingSource::kOther },
+            { a_hands.castingRight, CastingSource::kRightHand }, { a_hands.castingLeft, CastingSource::kLeftHand } } };
+        for (const auto& [casting, source] : casts)
+        {
+            if (const auto point = casting ? AimCapture::FindStrikePoint(a_local.player, source) : std::nullopt)
+            {
+                const auto offset = *point - a_position;
+                return Multiplayer::Offset{ .x = offset.x, .y = offset.y, .z = offset.z };
+            }
+        }
+        return std::nullopt;
     }
 
     void QueueLocalAttacks(std::optional<Network::Attack> a_capturedAttack, bool a_graphEpochChanged)

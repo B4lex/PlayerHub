@@ -223,7 +223,9 @@ actor at its source's exact height floats or sinks. The receiver keeps a
 per-actor height offset (`ActorMovement::GroundOffset`) added to every network
 placement and distance: translation, landing approach and alignment, furniture
 entry alignment and exit check. A mount takes the same offset through its own
-translation and carries its rider.
+translation and carries its rider. `ActorMovement::GetSourcePosition` takes it
+out again for what aims at the source's world, such as its
+[arrows](combat-presentation.md#shots).
 
 - **Probe.** While the played checkpoint says `grounded` and not `swimming`,
   `GroundProbe::FindSupport` casts a ray down at the checkpoint's position

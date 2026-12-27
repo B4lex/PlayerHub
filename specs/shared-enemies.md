@@ -93,7 +93,7 @@ Non-goals:
 | `actor/ActorDeath` | `KillLocal`: a member's own actor killed where it stands by the local player, with its death animation or as an instant ragdoll; `IsGraphActive`: whether the actor's graph takes events; `IsKeptAlive` and `BringDownLocal`: whether an actor is essential or protected as of now, and such an actor put into the engine's essential bleedout |
 | `actor/RagdollTransfer` | Pairs two actors' ragdoll bodies by bone, tells whether a ragdoll is simulated, and writes one actor's body positions, rotations, and velocities into the other's |
 | `actor/ActorFlight` | A flying race's fly and wing state read on the leader, and a stand-in's flight graph driven on a member ([Dragon flight](native-interactions.md#dragon-flight)) |
-| `actor/BreathAim` | Member: aims a dragon stand-in's breath at whom its enemy's dragon looks at ([Dragons](#dragons)) |
+| `actor/ProjectileAim` | Member: aims a dragon stand-in's breath at whom its enemy's dragon looks at ([Dragons](#dragons)) |
 | `actor/HeadTracking` | Whom a dragon's head follows: read on the leader, set on a member's stand-in ([Dragons](#dragons)) |
 | `actor/DragonCorpse` | Member: a dragon stand-in's corpse burnt, with or without its soul |
 | `actor/DragonEffects` | Member: the sounds and dust of a dragon stand-in's takeoffs, landings, tail and wing strikes, and flybys |
@@ -703,10 +703,12 @@ race uses `DragonProject.hkx` and so takes the leader's events.
   ([assumption 26](#engine-assumptions)), whose rays miss whoever stands between
   the middle and the rim of its cone
   ([assumption 29](#engine-assumptions)). A stand-in has no combat, and its head
-  need not point exactly, so `BreathAim` aims its shouts at the target the head
-  has. Each pass `BreathAim::SetTarget` stores the middle of the target's body
-  and its level velocity (`ActorRegistry::BreathTarget`), which the hooks read
-  on the projectiles' threads:
+  need not point exactly, so `ProjectileAim` aims its shouts at the target the
+  head has, with the hooks that aim a remote player's spells ([Strike
+  point](combat-presentation.md#strike-point)). Each pass
+  `ProjectileAim::SetBreathTarget` stores the middle of the target's body and its
+  level velocity (`ActorRegistry::AimTarget`, with `shoutsOnly`), which the hooks
+  read on the projectiles' threads:
   - A flame's rotation, as `FlameProjectile::UpdateImpl` takes it from ID 44212
     (SE 43021, call detour), points from the fire node at the target in every
     update, so its rays, cast in the first, have the target in their middle.

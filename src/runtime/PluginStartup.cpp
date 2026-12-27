@@ -5,7 +5,6 @@
 #include "actor/AimPresentation.h"
 #include "actor/AnimationFirewall.h"
 #include "actor/ArrowPresentation.h"
-#include "actor/BreathAim.h"
 #include "actor/DamageScale.h"
 #include "actor/DestructionStages.h"
 #include "actor/DetectionPresentation.h"
@@ -19,6 +18,7 @@
 #include "actor/PartySpellHealth.h"
 #include "actor/PlayerDown.h"
 #include "actor/PrecisionIsolation.h"
+#include "actor/ProjectileAim.h"
 #include "actor/ReactionSuppression.h"
 #include "actor/RemoteCollision.h"
 #include "actor/ScenePackageSuppression.h"
@@ -75,7 +75,7 @@ namespace PluginStartup
             EnemyHealthScale::InstallHooks();
             PlayerDown::InstallHooks();
             SpellIsolation::InstallHooks();
-            BreathAim::InstallHooks();
+            ProjectileAim::InstallHooks();
             ReactionSuppression::InstallHooks();
             DetectionPresentation::InstallHooks();
             RemoteCollision::InstallHooks();
@@ -125,9 +125,10 @@ namespace PluginStartup
         return 14 + CombatIsolation::kTrampolineSize + EnemyHUD::kTrampolineSize + HitCapture::kTrampolineSize
             + HitApplication::kTrampolineSize + PartySpellHealth::kTrampolineSize + HarmPresentation::kTrampolineSize
             + PlayerDown::kTrampolineSize + SpellIsolation::kTrampolineSize + SurvivalPolicy::kTrampolineSize
-            + BreathAim::kTrampolineSize + ReactionSuppression::kTrampolineSize + DetectionPresentation::kTrampolineSize
-            + RemoteCollision::kTrampolineSize + ScenePackageSuppression::kTrampolineSize
-            + JumpSound::kTrampolineSize + ActorSkeleton::kTrampolineSize + ActorFace::kTrampolineSize
+            + ProjectileAim::kTrampolineSize + ReactionSuppression::kTrampolineSize
+            + DetectionPresentation::kTrampolineSize + RemoteCollision::kTrampolineSize
+            + ScenePackageSuppression::kTrampolineSize + JumpSound::kTrampolineSize
+            + ActorSkeleton::kTrampolineSize + ActorFace::kTrampolineSize
             + EnemyHealthScale::kTrampolineSize + ShotCapture::kTrampolineSize + UI::Overlay::kTrampolineSize;
     }
 

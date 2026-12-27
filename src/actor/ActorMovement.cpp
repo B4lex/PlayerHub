@@ -258,6 +258,17 @@ namespace ActorMovement
         return target;
     }
 
+    RE::NiPoint3 GetSourcePosition(const RE::Actor& a_actor, const RemoteActor& a_remote)
+    {
+        auto position = a_actor.GetPosition();
+        // A rider's is its mount's, and its own still holds the last one from before it mounted.
+        if (!a_actor.IsOnMount())
+        {
+            position.z -= a_remote.movement.ground.offset;
+        }
+        return position;
+    }
+
     bool ShouldDeferLanding(RemoteActor& a_remote, bool a_landingPending, float a_deltaTime)
     {
         auto& movement = a_remote.movement;

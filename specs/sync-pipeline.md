@@ -214,6 +214,7 @@ One checkpoint is one coherent sample: `MountSync::SampleLocalMount`,
 `MovementSync::SampleLocalMovement` (from the mount while riding),
 `AnimationSync::SampleLocalAnimation`, `FurnitureSync::SampleLocalFurniture`,
 `CombatSync::SampleLocalHandPresentation`, `VoiceSync::SampleLocalVoice`,
+`CombatSync::SampleLocalAim` (on foot, from those two),
 `DeathSync::SampleLocalDeath`, `ShapeshiftSync::SampleLocalVampireLord`,
 `IdleSync::SampleLocalIdle`, and `SkeletonSync::SampleLocalPose`
 ([Remote actor](remote-actor.md#skeleton-pose)), with the graph epoch and local
@@ -460,7 +461,9 @@ sampled at ([Combat presentation](combat-presentation.md#receiver-queue)).
   Checkpoints played in the same pass each reach `OnCheckpointPlayed` in order.
   At most 16 wait; beyond that the oldest is dropped.
 - **Pose.** Between the played checkpoint and the next waiting one, position,
-  pitch, and look pitch interpolate linearly and heading along the shorter arc.
+  pitch, look pitch, and, while both have one, the
+  [strike point](combat-presentation.md#strike-point) interpolate linearly and
+  heading along the shorter arc.
   `RemotePose.speed` and `headingRate` are the segment's distance and turn over
   its duration (0 without a segment), `fraction` the progress through it, and
   `RemoteFrame.next` (`CheckpointPlayout::GetNext`) the checkpoint it moves

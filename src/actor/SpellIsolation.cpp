@@ -1,13 +1,14 @@
 #include "actor/SpellIsolation.h"
 #include "actor/ActorConstants.h"
 #include "actor/ActorRegistry.h"
-#include "actor/BreathAim.h"
+#include "actor/ArrowPresentation.h"
 #include "actor/DestructionStages.h"
 #include "actor/EffectPresentation.h"
 #include "actor/GameplayPolicy.h"
 #include "actor/HeldActors.h"
 #include "actor/HitApplication.h"
 #include "actor/HitCapture.h"
+#include "actor/ProjectileAim.h"
 #include "actor/SelfEffects.h"
 #include "runtime/Profiling.h"
 
@@ -558,8 +559,8 @@ namespace SpellIsolation
         // Launches the projectile of the caster's current spell (ID 34452, SE 33672).
         // Its callers (FindTargets and the area and target-location casts) only
         // test the result, which the original always sets. For an aimed spell they pass
-        // the angles of its fire node or its actor's aim, which only a combat controller
-        // turns to a target (ID 34450).
+        // the angles of its fire node or its actor's graph aim, which only a combat
+        // controller turns to a target (ID 34450).
         struct SpellLaunchHook
         {
             static bool Thunk(RE::MagicCaster* a_caster, void* a_arg2, RE::TESObjectREFR* a_shooter, void* a_arg4,
@@ -576,7 +577,7 @@ namespace SpellIsolation
                     LogSuppressed(suppressedCount, "ProximityLaunch", spell, effect->data.projectileBase);
                     return true;
                 }
-                if (const auto aim = a_origin ? BreathAim::AimLaunch(actor, spell, *a_origin) : std::nullopt)
+                if (const auto aim = a_origin ? ProjectileAim::AimLaunch(actor, spell, *a_origin) : std::nullopt)
                 {
                     a_heading = aim->heading;
                     a_pitch = aim->pitch;
@@ -610,15 +611,19 @@ namespace SpellIsolation
         template <std::size_t Site>
         struct ImpactEffectsHook
         {
-            static void Thunk(RE::Projectile* a_projectile, RE::TESObjectREFR* a_target, void* a_impact,
-                void* a_arg4, std::uint32_t a_arg5, bool a_arg6)
+            static void Thunk(RE::Projectile* a_projectile, RE::TESObjectREFR* a_target,
+                const RE::NiPoint3* a_location, void* a_arg4, std::uint32_t a_arg5, bool a_arg6)
             {
                 PROFILE_HOOK(s_projectileProfile);
                 if (SuppressesImpactEffects(a_projectile, a_target))
                 {
                     return;
                 }
-                PROFILE_HOOK_ORIGINAL(_original(a_projectile, a_target, a_impact, a_arg4, a_arg5, a_arg6));
+                if (a_projectile && a_location)
+                {
+                    ArrowPresentation::LogLanding(*a_projectile, *a_location);
+                }
+                PROFILE_HOOK_ORIGINAL(_original(a_projectile, a_target, a_location, a_arg4, a_arg5, a_arg6));
             }
 
             static inline REL::Relocation<decltype(Thunk)> _original;

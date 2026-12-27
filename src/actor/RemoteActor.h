@@ -6,6 +6,7 @@
 #include "actor/ActorMovement.h"
 #include "actor/ActorShapeshift.h"
 #include "actor/ArrowPresentation.h"
+#include "actor/ProjectileAim.h"
 #include "actor/RemoteCollision.h"
 
 #include <RE/Skyrim.h>
@@ -21,6 +22,7 @@ struct RemoteActor
     ActorFurniture::State furniture;
     ActorShapeshift::State shapeshift;
     ArrowPresentation::State arrows;
+    ProjectileAim::State aim;
     // The beast form the actor's base was built with.
     Multiplayer::Shapeshift form{ Multiplayer::Shapeshift::kNone };
     // Main-loop passes, only used to throttle initialization logs.

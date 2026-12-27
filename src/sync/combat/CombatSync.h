@@ -55,6 +55,10 @@ namespace CombatSync
     [[nodiscard]] std::optional<Network::Attack> CaptureLocalAttack(const LocalFrame& a_local);
     [[nodiscard]] bool CaptureLocalHandPresentation(const LocalFrame& a_local);
     [[nodiscard]] Multiplayer::HandPresentation SampleLocalHandPresentation();
+    // Where the aimed spell of a casting hand or the shout would strike, from a_position.
+    [[nodiscard]] std::optional<Multiplayer::Offset> SampleLocalAim(const LocalFrame& a_local,
+        const Multiplayer::HandPresentation& a_hands, const Multiplayer::VoicePresentation& a_voice,
+        const RE::NiPoint3& a_position);
     void QueueLocalAttacks(std::optional<Network::Attack> a_capturedAttack, bool a_graphEpochChanged);
     void QueueLocalShots(bool a_graphEpochChanged, float a_delta);
     void DiscardLocalCombat();

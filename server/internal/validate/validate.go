@@ -18,7 +18,10 @@ const (
 	MaximumHeading         = 4095
 	MaximumPitch           = 1609
 	// Per mille of a full draw's power.
-	MaximumShotPower     = 1000
+	MaximumShotPower = 1000
+	// Units along one axis.
+	MaximumAimOffset     = 8192
+	MaximumShotOrigin    = 1024
 	MaximumSpeed         = 100000
 	MaximumDirection     = 255
 	MaximumTime          = 16383
@@ -180,7 +183,7 @@ func Checkpoint(c *pb.Checkpoint) error {
 		c.GetFlags()&^knownFlags != 0 || c.GetFlags()&movementStateMask > MaximumMovementState ||
 		!castFlags(c.GetFlags()) || !shoutFlags(c.GetFlags()) || !mountFlags(c.GetFlags()) ||
 		!SkeletonPose(c.GetSkeleton()) || !FacePose(c.GetFace()) ||
-		len(c.GetFace()) > 0 && len(c.GetSkeleton()) == 0 || !castTarget(c) {
+		len(c.GetFace()) > 0 && len(c.GetSkeleton()) == 0 || !castTarget(c) || !aim(c) {
 		return ErrCheckpoint
 	}
 	return nil
@@ -201,6 +204,26 @@ func castFlags(flags uint32) bool {
 func castTarget(c *pb.Checkpoint) bool {
 	const casting = uint32(pb.CheckpointFlag_CHECKPOINT_FLAG_CASTING_LEFT | pb.CheckpointFlag_CHECKPOINT_FLAG_CASTING_RIGHT)
 	return c.GetCastTarget() == 0 || c.GetFlags()&casting != 0
+}
+
+// aim reports whether an aim comes with a casting hand or a shout, within MaximumAimOffset.
+func aim(c *pb.Checkpoint) bool {
+	const aiming = uint32(pb.CheckpointFlag_CHECKPOINT_FLAG_CASTING_LEFT | pb.CheckpointFlag_CHECKPOINT_FLAG_CASTING_RIGHT |
+		pb.CheckpointFlag_CHECKPOINT_FLAG_SHOUTING)
+	if c.GetAimX() == 0 && c.GetAimY() == 0 && c.GetAimZ() == 0 {
+		return true
+	}
+	return c.GetFlags()&aiming != 0 && within(MaximumAimOffset, c.GetAimX(), c.GetAimY(), c.GetAimZ())
+}
+
+// within reports whether no value is further from 0 than maximum.
+func within(maximum int32, values ...int32) bool {
+	for _, v := range values {
+		if v > maximum || v < -maximum {
+			return false
+		}
+	}
+	return true
 }
 
 // shoutFlags reports whether the release and word flags come with the shouting flag, at most
@@ -379,7 +402,8 @@ func SameBeastGraph(form, actionForm pb.Shapeshift) bool {
 
 func shot(s *pb.Shot) bool {
 	return s.GetPitch() >= -MaximumPitch && s.GetPitch() <= MaximumPitch && s.GetHeading() <= MaximumHeading &&
-		s.GetPower() >= 1 && s.GetPower() <= MaximumShotPower
+		s.GetPower() >= 1 && s.GetPower() <= MaximumShotPower &&
+		within(MaximumShotOrigin, s.GetOriginX(), s.GetOriginY(), s.GetOriginZ())
 }
 
 func Action(a *pb.Action) error {

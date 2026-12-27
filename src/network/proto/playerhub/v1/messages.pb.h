@@ -2333,7 +2333,7 @@ extern const pb_msgdesc_t playerhub_v1_ServerMessage_msg;
 #define playerhub_v1_Pong_size                   6
 #define playerhub_v1_Role_size                   110
 #define playerhub_v1_SharedActorAudience_size    8
-#define playerhub_v1_SharedActorGraphEvents_size 1654
+#define playerhub_v1_SharedActorGraphEvents_size 1726
 #define playerhub_v1_SharedActorInfo_size        30995
 #define playerhub_v1_SharedActorRemove_size      12
 #define playerhub_v1_SharedActorScope_size       19
@@ -2357,7 +2357,7 @@ extern const pb_msgdesc_t playerhub_v1_ServerMessage_msg;
 #define playerhub_v1_Welcome_size                379
 #if defined(playerhub_v1_Appearance_size)
 #define playerhub_v1_PeerAppearance_size         (12 + playerhub_v1_Appearance_size)
-#define playerhub_v1_PeerEnter_size              (22472 + playerhub_v1_Appearance_size)
+#define playerhub_v1_PeerEnter_size              (22493 + playerhub_v1_Appearance_size)
 #endif
 
 #ifdef __cplusplus

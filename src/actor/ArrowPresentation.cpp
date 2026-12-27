@@ -1,5 +1,6 @@
 #include "actor/ArrowPresentation.h"
 #include "actor/ActorConstants.h"
+#include "actor/ActorMovement.h"
 #include "actor/ActorRegistry.h"
 #include "actor/RemoteActor.h"
 #include "runtime/FrameTime.h"
@@ -25,8 +26,6 @@ namespace ArrowPresentation
         // A stand-in whose graph plays no release, such as one still drawing late, launches after this.
         constexpr float kReleaseWaitSeconds = 1.0F;
         constexpr std::size_t kMaximumPending = 8;
-        // From the actor's origin to its chest, for a skeleton without the fire node.
-        constexpr float kFallbackHeight = 96.0F;
 
         PROFILE_HOOK_COUNTER(s_arrowActivationProfile, "arrow activation");
 
@@ -73,22 +72,6 @@ namespace ArrowPresentation
             return launcher;
         }
 
-        // The node a weapon's fire launches from: the crossbow's (ID 39834) and the bow's (ID 39828).
-        RE::NiPoint3 GetOrigin(RE::Actor& a_actor, const RE::TESObjectWEAP& a_weapon)
-        {
-            const auto* names = RE::FixedStrings::GetSingleton();
-            auto* root = a_actor.Get3D2();
-            if (const auto* node = names && root
-                    ? root->GetObjectByName(a_weapon.IsCrossbow() ? names->npcRMagicNode : names->weapon)
-                    : nullptr)
-            {
-                return node->world.translate;
-            }
-            auto origin = a_actor.GetPosition();
-            origin.z += kFallbackHeight;
-            return origin;
-        }
-
         // Fire plays the weapon's own sound, which only crossbows have among the vanilla launchers; a bow's
         // release sound is in its clip.
         void PlayFireSound(const RE::TESObjectWEAP& a_weapon, const RE::NiPoint3& a_origin)
@@ -114,7 +97,10 @@ namespace ArrowPresentation
                     launcher.ammo ? launcher.ammo->GetFormID() : 0);
                 return;
             }
-            const auto origin = GetOrigin(a_actor, *launcher.weapon);
+            // Not the stand-in's own bow: a player's arrow leaves the first-person one, and flies beside it.
+            // Nor its own height, which follows the local ground, while the shot aims at the source's world.
+            const auto source = ActorMovement::GetSourcePosition(a_actor, a_remote);
+            const auto origin = source + RE::NiPoint3{ shot.origin.x, shot.origin.y, shot.origin.z };
             RE::Projectile::LaunchData data{ std::addressof(a_actor), origin, { .x = shot.pitch, .z = shot.heading },
                 launcher.ammo, launcher.weapon };
             // Without its ammo a landed arrow is not added to the inventory of the actor it struck
@@ -135,9 +121,11 @@ namespace ArrowPresentation
                 PlayFireSound(*launcher.weapon, origin);
             }
             logs::debug("Remote actor launched an arrow: actor={:08X} weapon={:08X} ammo={:08X} launched={} "
-                        "pitch={:.3f} heading={:.3f} power={:.2f} released={} waitedSeconds={:.3f}",
+                        "pitch={:.3f} heading={:.3f} power={:.2f} origin=({:.0f},{:.0f},{:.0f}) "
+                        "groundOffset={:.1f} released={} waitedSeconds={:.3f}",
                 a_remote.handle.native_handle(), launcher.weapon->GetFormID(), launcher.ammo->GetFormID(),
-                projectile != nullptr, shot.pitch, shot.heading, shot.power, a_released, a_pending.elapsed);
+                projectile != nullptr, shot.pitch, shot.heading, shot.power, shot.origin.x, shot.origin.y,
+                shot.origin.z, a_actor.GetPosition().z - source.z, a_released, a_pending.elapsed);
         }
 
         // An arrow Skyrim lets an actor pick up has its ammo. The test holds for one whose shooter is gone,
@@ -196,6 +184,21 @@ namespace ArrowPresentation
         ActivateHook::_original = projectileVTable.write_vfunc(0x37, ActivateHook::Thunk);
         ActivateTextHook::_original = projectileVTable.write_vfunc(0x4C, ActivateTextHook::Thunk);
         logs::debug("Installed remote actor arrow pickup hooks");
+    }
+
+    void LogLanding(const RE::Projectile& a_projectile, const RE::NiPoint3& a_location)
+    {
+        const auto& runtime = a_projectile.GetProjectileRuntimeData();
+        const auto shooter = runtime.shooter.get();
+        const auto* actor = shooter ? shooter->As<RE::Actor>() : nullptr;
+        if (!a_projectile.Is(RE::FormType::ProjectileArrow) || !actor
+            || (!actor->IsPlayerRef() && !ActorRegistry::IsRegistered(actor)))
+        {
+            return;
+        }
+        logs::debug("Arrow landed: shooter={:08X} remote={} position=({:.1f},{:.1f},{:.1f}) distance={:.0f}",
+            runtime.shooter.native_handle(), !actor->IsPlayerRef(), a_location.x, a_location.y, a_location.z,
+            runtime.distanceMoved);
     }
 
     void QueueShot(RemoteActor& a_remote, const Multiplayer::Shot& a_shot)

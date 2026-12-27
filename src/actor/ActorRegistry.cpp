@@ -81,8 +81,8 @@ namespace ActorRegistry
             std::optional<float> lookPitch;
             // The actor its Target Actor spells target; empty for none.
             RE::ObjectRefHandle castTarget;
-            bool breathAimed{ false };
-            BreathTarget breathTarget{};
+            bool aimed{ false };
+            AimTarget aimTarget{};
             bool landingCompletionObservationAllowed{ false };
             bool observeJumpLandEndEvent{ false };
             bool observeWeaponTransitionEndEvent{ false };
@@ -100,7 +100,7 @@ namespace ActorRegistry
         // Registrations whose attackSpeedScale is not 1.
         std::atomic<std::size_t> s_attackSpeedScaledCount{ 0 };
         std::atomic<std::size_t> s_nativeFurnitureExitCount{ 0 };
-        std::atomic<std::size_t> s_breathAimedCount{ 0 };
+        std::atomic<std::size_t> s_aimedCount{ 0 };
 
         template <class Key>
         void IndexRegistration(std::unordered_map<Key, Registration*>& a_index, Key a_key, Registration& a_registration)
@@ -159,9 +159,9 @@ namespace ActorRegistry
             {
                 s_attackSpeedScaledCount.fetch_sub(1, std::memory_order_relaxed);
             }
-            if (registration->second.breathAimed)
+            if (registration->second.aimed)
             {
-                s_breathAimedCount.fetch_sub(1, std::memory_order_relaxed);
+                s_aimedCount.fetch_sub(1, std::memory_order_relaxed);
             }
             s_registrations.erase(registration);
         }
@@ -239,11 +239,10 @@ namespace ActorRegistry
             return Find(std::addressof(a_actor));
         }
 
-        std::optional<BreathTarget> ReadBreathTarget(const Registration* a_registration)
+        std::optional<AimTarget> ReadAimTarget(const Registration* a_registration)
         {
-            return a_registration && a_registration->breathAimed
-                ? std::optional<BreathTarget>{ a_registration->breathTarget }
-                : std::nullopt;
+            return a_registration && a_registration->aimed ? std::optional<AimTarget>{ a_registration->aimTarget }
+                                                           : std::nullopt;
         }
 
         bool IsRegisteredNativeHandle(std::uint32_t a_nativeHandle)
@@ -782,35 +781,35 @@ namespace ActorRegistry
         return registration ? registration->castTarget : RE::ObjectRefHandle{};
     }
 
-    void SetBreathTarget(const RemoteActor& a_remote, const std::optional<BreathTarget>& a_target)
+    void SetAimTarget(const RemoteActor& a_remote, const std::optional<AimTarget>& a_target)
     {
         if (a_target)
         {
-            SetShared(a_remote, &Registration::breathTarget, *a_target);
+            SetShared(a_remote, &Registration::aimTarget, *a_target);
         }
-        SetCounted(a_remote, &Registration::breathAimed, s_breathAimedCount, a_target.has_value());
+        SetCounted(a_remote, &Registration::aimed, s_aimedCount, a_target.has_value());
     }
 
-    std::optional<BreathTarget> GetBreathTarget(const RE::Actor* a_actor)
+    std::optional<AimTarget> GetAimTarget(const RE::Actor* a_actor)
     {
-        if (!a_actor || s_breathAimedCount.load(std::memory_order_relaxed) == 0)
+        if (!a_actor || s_aimedCount.load(std::memory_order_relaxed) == 0)
         {
             return std::nullopt;
         }
 
         const auto lock = LockSharedUnlessMainThread();
-        return ReadBreathTarget(Find(a_actor));
+        return ReadAimTarget(Find(a_actor));
     }
 
-    std::optional<BreathTarget> GetBreathTarget(RE::ObjectRefHandle a_handle)
+    std::optional<AimTarget> GetAimTarget(RE::ObjectRefHandle a_handle)
     {
-        if (s_breathAimedCount.load(std::memory_order_relaxed) == 0)
+        if (s_aimedCount.load(std::memory_order_relaxed) == 0)
         {
             return std::nullopt;
         }
 
         const auto lock = LockSharedUnlessMainThread();
-        return ReadBreathTarget(FindIndexed(s_byHandle, a_handle.native_handle()));
+        return ReadAimTarget(FindIndexed(s_byHandle, a_handle.native_handle()));
     }
 
     std::optional<GraphInput> FindGraphInput(const RE::IAnimationGraphManagerHolder* a_holder)

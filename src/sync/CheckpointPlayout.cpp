@@ -60,6 +60,13 @@ namespace
         return { a_checkpoint.x, a_checkpoint.y, a_checkpoint.z };
     }
 
+    std::optional<RE::NiPoint3> GetAimPoint(const Network::PlayerTransform& a_checkpoint)
+    {
+        return a_checkpoint.aim ? std::optional{ GetPosition(a_checkpoint)
+                                      + RE::NiPoint3{ a_checkpoint.aim->x, a_checkpoint.aim->y, a_checkpoint.aim->z } }
+                                : std::nullopt;
+    }
+
     bool CanInterpolate(const Network::PlayerTransform& a_from, const Network::PlayerTransform& a_to)
     {
         return a_from.mounted == a_to.mounted && a_from.flyingMount == a_to.flyingMount
@@ -235,6 +242,7 @@ void CheckpointPlayout::UpdatePose()
         .heading = played.heading,
         .pitch = played.pitch,
         .lookPitch = played.lookPitch,
+        .aimPoint = GetAimPoint(played),
         .speed = played.speed,
         .sampledSpeed = played.speed,
         .direction = played.direction };
@@ -267,6 +275,10 @@ void CheckpointPlayout::UpdatePose()
     pose.headingRate = fraction < 1.0F ? static_cast<float>(turn / duration) : 0.0F;
     pose.pitch = played.pitch + (next.checkpoint.pitch - played.pitch) * fraction;
     pose.lookPitch = played.lookPitch + (next.checkpoint.lookPitch - played.lookPitch) * fraction;
+    if (const auto nextAim = GetAimPoint(next.checkpoint); nextAim && pose.aimPoint)
+    {
+        *pose.aimPoint += (*nextAim - *pose.aimPoint) * fraction;
+    }
     pose.speed = static_cast<float>(distance / duration);
     pose.sampledSpeed = played.speed + (next.checkpoint.speed - played.speed) * fraction;
     pose.direction = InterpolateDirection(played, next.checkpoint, fraction);

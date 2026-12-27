@@ -186,6 +186,11 @@ typedef struct _playerhub_v1_Checkpoint {
     /* The session whose actor a casting hand's Target Actor spell targets; 0 for none. Only with
  CHECKPOINT_FLAG_CASTING_LEFT or CHECKPOINT_FLAG_CASTING_RIGHT. */
     uint64_t cast_target;
+    /* Where the player's aimed spell or shout would strike, in units from the position; all 0 for
+ none. Only with a casting flag or CHECKPOINT_FLAG_SHOUTING. */
+    int32_t aim_x;
+    int32_t aim_y;
+    int32_t aim_z;
 } playerhub_v1_Checkpoint;
 
 typedef struct _playerhub_v1_Context {
@@ -219,6 +224,10 @@ typedef struct _playerhub_v1_Shot {
     uint32_t heading;
     /* Per mille of a full draw's power, which sets its speed; never 0. */
     uint32_t power;
+    /* Where it left, in units from the shooter's position. */
+    int32_t origin_x;
+    int32_t origin_y;
+    int32_t origin_z;
 } playerhub_v1_Shot;
 
 typedef struct _playerhub_v1_Action {
@@ -481,10 +490,10 @@ extern "C" {
 
 /* Initializer values for message structs */
 #define playerhub_v1_FormRef_init_default        {"", 0}
-#define playerhub_v1_Checkpoint_init_default     {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, {0, {0}}, {0, {0}}, 0}
+#define playerhub_v1_Checkpoint_init_default     {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, {0, {0}}, {0, {0}}, 0, 0, 0, 0}
 #define playerhub_v1_Context_init_default        {false, playerhub_v1_FormRef_init_default, false, playerhub_v1_FormRef_init_default, 0, false, playerhub_v1_FormRef_init_default, _playerhub_v1_Shapeshift_MIN, "", false, playerhub_v1_FormRef_init_default}
 #define playerhub_v1_Attack_init_default         {_playerhub_v1_AttackAction_MIN, _playerhub_v1_PowerDirection_MIN}
-#define playerhub_v1_Shot_init_default           {0, 0, 0}
+#define playerhub_v1_Shot_init_default           {0, 0, 0, 0, 0, 0}
 #define playerhub_v1_Action_init_default         {0, 0, 0, 0, {playerhub_v1_Attack_init_default}}
 #define playerhub_v1_Color_init_default          {0, 0, 0}
 #define playerhub_v1_HeadPart_init_default       {false, playerhub_v1_FormRef_init_default, 0}
@@ -501,10 +510,10 @@ extern "C" {
 #define playerhub_v1_ActiveEffect_init_default   {false, playerhub_v1_FormRef_init_default, 0}
 #define playerhub_v1_Effects_init_default        {0, 0, {playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default, playerhub_v1_ActiveEffect_init_default}}
 #define playerhub_v1_FormRef_init_zero           {"", 0}
-#define playerhub_v1_Checkpoint_init_zero        {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, {0, {0}}, {0, {0}}, 0}
+#define playerhub_v1_Checkpoint_init_zero        {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, {0, {0}}, {0, {0}}, 0, 0, 0, 0}
 #define playerhub_v1_Context_init_zero           {false, playerhub_v1_FormRef_init_zero, false, playerhub_v1_FormRef_init_zero, 0, false, playerhub_v1_FormRef_init_zero, _playerhub_v1_Shapeshift_MIN, "", false, playerhub_v1_FormRef_init_zero}
 #define playerhub_v1_Attack_init_zero            {_playerhub_v1_AttackAction_MIN, _playerhub_v1_PowerDirection_MIN}
-#define playerhub_v1_Shot_init_zero              {0, 0, 0}
+#define playerhub_v1_Shot_init_zero              {0, 0, 0, 0, 0, 0}
 #define playerhub_v1_Action_init_zero            {0, 0, 0, 0, {playerhub_v1_Attack_init_zero}}
 #define playerhub_v1_Color_init_zero             {0, 0, 0}
 #define playerhub_v1_HeadPart_init_zero          {false, playerhub_v1_FormRef_init_zero, 0}
@@ -539,6 +548,9 @@ extern "C" {
 #define playerhub_v1_Checkpoint_skeleton_tag     13
 #define playerhub_v1_Checkpoint_face_tag         14
 #define playerhub_v1_Checkpoint_cast_target_tag  15
+#define playerhub_v1_Checkpoint_aim_x_tag        16
+#define playerhub_v1_Checkpoint_aim_y_tag        17
+#define playerhub_v1_Checkpoint_aim_z_tag        18
 #define playerhub_v1_Context_interior_cell_tag   1
 #define playerhub_v1_Context_worldspace_tag      2
 #define playerhub_v1_Context_graph_epoch_tag     3
@@ -551,6 +563,9 @@ extern "C" {
 #define playerhub_v1_Shot_pitch_tag              1
 #define playerhub_v1_Shot_heading_tag            2
 #define playerhub_v1_Shot_power_tag              3
+#define playerhub_v1_Shot_origin_x_tag           4
+#define playerhub_v1_Shot_origin_y_tag           5
+#define playerhub_v1_Shot_origin_z_tag           6
 #define playerhub_v1_Action_action_sequence_tag  1
 #define playerhub_v1_Action_graph_epoch_tag      2
 #define playerhub_v1_Action_checkpoint_sequence_tag 3
@@ -654,7 +669,10 @@ X(a, STATIC,   SINGULAR, UINT32,   time,             11) \
 X(a, STATIC,   SINGULAR, SINT32,   look_pitch,       12) \
 X(a, STATIC,   SINGULAR, BYTES,    skeleton,         13) \
 X(a, STATIC,   SINGULAR, BYTES,    face,             14) \
-X(a, STATIC,   SINGULAR, UINT64,   cast_target,      15)
+X(a, STATIC,   SINGULAR, UINT64,   cast_target,      15) \
+X(a, STATIC,   SINGULAR, SINT32,   aim_x,            16) \
+X(a, STATIC,   SINGULAR, SINT32,   aim_y,            17) \
+X(a, STATIC,   SINGULAR, SINT32,   aim_z,            18)
 #define playerhub_v1_Checkpoint_CALLBACK NULL
 #define playerhub_v1_Checkpoint_DEFAULT NULL
 
@@ -682,7 +700,10 @@ X(a, STATIC,   SINGULAR, UENUM,    direction,         2)
 #define playerhub_v1_Shot_FIELDLIST(X, a) \
 X(a, STATIC,   SINGULAR, SINT32,   pitch,             1) \
 X(a, STATIC,   SINGULAR, UINT32,   heading,           2) \
-X(a, STATIC,   SINGULAR, UINT32,   power,             3)
+X(a, STATIC,   SINGULAR, UINT32,   power,             3) \
+X(a, STATIC,   SINGULAR, SINT32,   origin_x,          4) \
+X(a, STATIC,   SINGULAR, SINT32,   origin_y,          5) \
+X(a, STATIC,   SINGULAR, SINT32,   origin_z,          6)
 #define playerhub_v1_Shot_CALLBACK NULL
 #define playerhub_v1_Shot_DEFAULT NULL
 
@@ -919,7 +940,7 @@ extern const pb_msgdesc_t playerhub_v1_Effects_msg;
 #define playerhub_v1_Armor_size                  278
 #define playerhub_v1_Attack_size                 4
 #define playerhub_v1_BodyMorph_size              72
-#define playerhub_v1_Checkpoint_size             371
+#define playerhub_v1_Checkpoint_size             392
 #define playerhub_v1_Color_size                  18
 #define playerhub_v1_Context_size                1167
 #define playerhub_v1_DefaultFace_size            7529
@@ -931,7 +952,7 @@ extern const pb_msgdesc_t playerhub_v1_Effects_msg;
 #define playerhub_v1_Hand_size                   1096
 #define playerhub_v1_HeadPart_size               278
 #define playerhub_v1_Overlay_size                315
-#define playerhub_v1_Shot_size                   18
+#define playerhub_v1_Shot_size                   36
 #define playerhub_v1_Tint_size                   300
 
 #ifdef __cplusplus

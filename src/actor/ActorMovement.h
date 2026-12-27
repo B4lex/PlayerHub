@@ -75,6 +75,8 @@ namespace ActorMovement
         float a_headingRate, float a_targetPitch, float a_pathSpeed);
 
     [[nodiscard]] RE::NiPoint3 GetPlacementTarget(const RemoteActor& a_remote);
+    // Where the actor's source stands: its position without the height its local ground adds.
+    [[nodiscard]] RE::NiPoint3 GetSourcePosition(const RE::Actor& a_actor, const RemoteActor& a_remote);
 
     [[nodiscard]] bool ShouldDeferLanding(RemoteActor& a_remote, bool a_landingPending, float a_deltaTime);
 

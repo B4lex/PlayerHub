@@ -1252,6 +1252,23 @@ func TestIdleCheckpointsAreSuppressedButAnchorsAreNot(t *testing.T) {
 	f.send(a, lookCheckpoint(13, 11*wire.PositionScale+2, 2, 300))
 	f.hub.Tick()
 	expect(t, f.received(b))
+	// So is a held cast's aim moving off a wall onto whoever stands before it.
+	f.send(a, aimCheckpoint(14, 11*wire.PositionScale+2, 900))
+	f.hub.Tick()
+	expect(t, f.received(b), "states 1:14+pose")
+	f.send(a, aimCheckpoint(15, 11*wire.PositionScale+2, 400))
+	f.hub.Tick()
+	expect(t, f.received(b), "states 1:15+pose")
+	f.send(a, aimCheckpoint(16, 11*wire.PositionScale+2, 400))
+	f.hub.Tick()
+	expect(t, f.received(b))
+}
+
+func aimCheckpoint(sequence uint64, x, aimY int32) *pb.ClientMessage {
+	message := lookCheckpoint(sequence, x, 2, 300)
+	message.GetCheckpoint().Flags |= uint32(pb.CheckpointFlag_CHECKPOINT_FLAG_CASTING_RIGHT)
+	message.GetCheckpoint().AimY = aimY
+	return message
 }
 
 func lookCheckpoint(sequence uint64, x int32, rotation byte, lookPitch int32) *pb.ClientMessage {

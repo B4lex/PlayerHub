@@ -11,13 +11,13 @@
 #include "actor/AnimationEvents.h"
 #include "actor/AnimationFirewall.h"
 #include "actor/ArrowPresentation.h"
-#include "actor/BreathAim.h"
 #include "actor/CombatIsolation.h"
 #include "actor/DragonCorpse.h"
 #include "actor/DragonEffects.h"
 #include "actor/GraphProbe.h"
 #include "actor/HandPresentation.h"
 #include "actor/HeadTracking.h"
+#include "actor/ProjectileAim.h"
 #include "actor/RemoteCollision.h"
 #include "actor/SummonPortals.h"
 #include "actor/SurvivalPolicy.h"
@@ -661,7 +661,7 @@ namespace SharedActorCopy
                 target = nullptr;
             }
             HeadTracking::SetTarget(a_actor, target.get());
-            BreathAim::SetTarget(*a_state.actor, a_actor, target.get());
+            ProjectileAim::SetBreathTarget(*a_state.actor, a_actor, target.get());
             const auto formID = target ? target->GetFormID() : 0;
             if (std::exchange(a_state.lookTarget, formID) != formID)
             {

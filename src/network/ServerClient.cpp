@@ -1274,9 +1274,10 @@ namespace Network
             const std::scoped_lock lock{ publishLock };
             actionSequence = ++localActionSequence;
         }
-        logs::debug("Animation sync publishing shot: pitch={:.3f} heading={:.3f} power={:.2f} actionSequence={} "
-                    "graphEpoch={} checkpointSequence={}",
-            a_shot.pitch, a_shot.heading, a_shot.power, static_cast<unsigned long long>(actionSequence),
+        logs::debug("Animation sync publishing shot: pitch={:.3f} heading={:.3f} power={:.2f} "
+                    "origin=({:.0f},{:.0f},{:.0f}) actionSequence={} graphEpoch={} checkpointSequence={}",
+            a_shot.pitch, a_shot.heading, a_shot.power, a_shot.origin.x, a_shot.origin.y, a_shot.origin.z,
+            static_cast<unsigned long long>(actionSequence),
             static_cast<unsigned long long>(a_graphEpoch), static_cast<unsigned long long>(a_checkpointSequence));
         Send(Wire::EncodeShotAction(actionSequence, a_graphEpoch, a_checkpointSequence, a_shot));
     }

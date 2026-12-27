@@ -818,6 +818,11 @@ type Checkpoint struct {
 	// The session whose actor a casting hand's Target Actor spell targets; 0 for none. Only with
 	// CHECKPOINT_FLAG_CASTING_LEFT or CHECKPOINT_FLAG_CASTING_RIGHT.
 	CastTarget uint64 `protobuf:"varint,15,opt,name=cast_target,json=castTarget,proto3" json:"cast_target,omitempty"`
+	// Where the player's aimed spell or shout would strike, in units from the position; all 0 for
+	// none. Only with a casting flag or CHECKPOINT_FLAG_SHOUTING.
+	AimX int32 `protobuf:"zigzag32,16,opt,name=aim_x,json=aimX,proto3" json:"aim_x,omitempty"`
+	AimY int32 `protobuf:"zigzag32,17,opt,name=aim_y,json=aimY,proto3" json:"aim_y,omitempty"`
+	AimZ int32 `protobuf:"zigzag32,18,opt,name=aim_z,json=aimZ,proto3" json:"aim_z,omitempty"`
 	// Last: the server writes each recipient's pose change behind the other fields.
 	Skeleton []byte `protobuf:"bytes,13,opt,name=skeleton,proto3" json:"skeleton,omitempty"`
 	// The face weights of a posed checkpoint, written per recipient like skeleton.
@@ -943,6 +948,27 @@ func (x *Checkpoint) GetLookPitch() int32 {
 func (x *Checkpoint) GetCastTarget() uint64 {
 	if x != nil {
 		return x.CastTarget
+	}
+	return 0
+}
+
+func (x *Checkpoint) GetAimX() int32 {
+	if x != nil {
+		return x.AimX
+	}
+	return 0
+}
+
+func (x *Checkpoint) GetAimY() int32 {
+	if x != nil {
+		return x.AimY
+	}
+	return 0
+}
+
+func (x *Checkpoint) GetAimZ() int32 {
+	if x != nil {
+		return x.AimZ
 	}
 	return 0
 }
@@ -1117,7 +1143,11 @@ type Shot struct {
 	Pitch   int32  `protobuf:"zigzag32,1,opt,name=pitch,proto3" json:"pitch,omitempty"`
 	Heading uint32 `protobuf:"varint,2,opt,name=heading,proto3" json:"heading,omitempty"`
 	// Per mille of a full draw's power, which sets its speed; never 0.
-	Power         uint32 `protobuf:"varint,3,opt,name=power,proto3" json:"power,omitempty"`
+	Power uint32 `protobuf:"varint,3,opt,name=power,proto3" json:"power,omitempty"`
+	// Where it left, in units from the shooter's position.
+	OriginX       int32 `protobuf:"zigzag32,4,opt,name=origin_x,json=originX,proto3" json:"origin_x,omitempty"`
+	OriginY       int32 `protobuf:"zigzag32,5,opt,name=origin_y,json=originY,proto3" json:"origin_y,omitempty"`
+	OriginZ       int32 `protobuf:"zigzag32,6,opt,name=origin_z,json=originZ,proto3" json:"origin_z,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1169,6 +1199,27 @@ func (x *Shot) GetHeading() uint32 {
 func (x *Shot) GetPower() uint32 {
 	if x != nil {
 		return x.Power
+	}
+	return 0
+}
+
+func (x *Shot) GetOriginX() int32 {
+	if x != nil {
+		return x.OriginX
+	}
+	return 0
+}
+
+func (x *Shot) GetOriginY() int32 {
+	if x != nil {
+		return x.OriginY
+	}
+	return 0
+}
+
+func (x *Shot) GetOriginZ() int32 {
+	if x != nil {
+		return x.OriginZ
 	}
 	return 0
 }
@@ -2431,7 +2482,7 @@ const file_playerhub_v1_state_proto_rawDesc = "" +
 	"\x18playerhub/v1/state.proto\x12\fplayerhub.v1\":\n" +
 	"\aFormRef\x12\x16\n" +
 	"\x06plugin\x18\x01 \x01(\tR\x06plugin\x12\x17\n" +
-	"\aform_id\x18\x02 \x01(\rR\x06formId\"\xe8\x02\n" +
+	"\aform_id\x18\x02 \x01(\rR\x06formId\"\xa7\x03\n" +
 	"\n" +
 	"Checkpoint\x12\x16\n" +
 	"\x06player\x18\x01 \x01(\rR\x06player\x12\x1a\n" +
@@ -2449,7 +2500,10 @@ const file_playerhub_v1_state_proto_rawDesc = "" +
 	"\n" +
 	"look_pitch\x18\f \x01(\x11R\tlookPitch\x12\x1f\n" +
 	"\vcast_target\x18\x0f \x01(\x04R\n" +
-	"castTarget\x12\x1a\n" +
+	"castTarget\x12\x13\n" +
+	"\x05aim_x\x18\x10 \x01(\x11R\x04aimX\x12\x13\n" +
+	"\x05aim_y\x18\x11 \x01(\x11R\x04aimY\x12\x13\n" +
+	"\x05aim_z\x18\x12 \x01(\x11R\x04aimZ\x12\x1a\n" +
 	"\bskeleton\x18\r \x01(\fR\bskeleton\x12\x12\n" +
 	"\x04face\x18\x0e \x01(\fR\x04face\"\xd3\x02\n" +
 	"\aContext\x12:\n" +
@@ -2467,11 +2521,14 @@ const file_playerhub_v1_state_proto_rawDesc = "" +
 	"\blocation\x18\a \x01(\v2\x15.playerhub.v1.FormRefR\blocation\"x\n" +
 	"\x06Attack\x122\n" +
 	"\x06action\x18\x01 \x01(\x0e2\x1a.playerhub.v1.AttackActionR\x06action\x12:\n" +
-	"\tdirection\x18\x02 \x01(\x0e2\x1c.playerhub.v1.PowerDirectionR\tdirection\"L\n" +
+	"\tdirection\x18\x02 \x01(\x0e2\x1c.playerhub.v1.PowerDirectionR\tdirection\"\x9d\x01\n" +
 	"\x04Shot\x12\x14\n" +
 	"\x05pitch\x18\x01 \x01(\x11R\x05pitch\x12\x18\n" +
 	"\aheading\x18\x02 \x01(\rR\aheading\x12\x14\n" +
-	"\x05power\x18\x03 \x01(\rR\x05power\"\xdd\x02\n" +
+	"\x05power\x18\x03 \x01(\rR\x05power\x12\x19\n" +
+	"\borigin_x\x18\x04 \x01(\x11R\aoriginX\x12\x19\n" +
+	"\borigin_y\x18\x05 \x01(\x11R\aoriginY\x12\x19\n" +
+	"\borigin_z\x18\x06 \x01(\x11R\aoriginZ\"\xdd\x02\n" +
 	"\x06Action\x12'\n" +
 	"\x0faction_sequence\x18\x01 \x01(\x04R\x0eactionSequence\x12\x1f\n" +
 	"\vgraph_epoch\x18\x02 \x01(\x04R\n" +

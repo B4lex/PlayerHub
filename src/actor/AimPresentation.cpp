@@ -27,6 +27,9 @@ namespace AimPresentation
         constexpr std::int32_t kFirstAimMode = 2;
         constexpr std::int32_t kLastAimMode = 3;
         constexpr float kAimDistance = 4000.0F;
+        // The modifier takes the target's angle from a chest bone, 91.2 units up in the vanilla skeleton, so
+        // the player's formula, whose own graph never runs the modifier, would aim 1.3 degrees low.
+        constexpr float kAimBoneHeight = 91.2F;
 
         const RE::Actor* GetGraphActor(const RE::hkbContext& a_context)
         {
@@ -57,8 +60,8 @@ namespace AimPresentation
                         const float heading = actor->GetAngleZ();
                         const float horizontal = std::cos(*pitch) * kAimDistance;
                         *a_target = RE::hkVector4{ position.x + std::sin(heading) * horizontal,
-                            position.y + std::cos(heading) * horizontal, position.z - std::sin(*pitch) * kAimDistance,
-                            0.0F };
+                            position.y + std::cos(heading) * horizontal,
+                            position.z + kAimBoneHeight - std::sin(*pitch) * kAimDistance, 0.0F };
                         *a_found = true;
                         return;
                     }

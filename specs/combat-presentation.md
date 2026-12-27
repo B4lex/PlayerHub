@@ -7,8 +7,9 @@ Not run in game: dual casts ([Spells](#spells)),
 ([Shouts and powers](#shouts-and-powers)), the `[Gameplay]` settings'
 non-default values, a party member's spells and shouts acting on the
 local world ([Reach](#reach)), a Target Actor spell aimed at its cast
-target ([Spells](#spells)), and the arrows and bolts stand-ins launch
-([Shots](#shots)).
+target ([Spells](#spells)), arrows leaving from their source's height along
+its launch velocity ([Shots](#shots)), and shouts aimed at the source's
+[strike point](#strike-point).
 
 ## Scope
 
@@ -51,6 +52,8 @@ attack data records.
 | `actor/ShotCapture` | The launch hook in a weapon's fire: the player's [shots](#shots), and the shared actors', passed to `SharedActorGraphCapture` |
 | `actor/ArrowPresentation` | The harmless arrow or bolt a stand-in launches for each of its source's shots, and refusing its pickup |
 | `actor/AimPresentation` | The aim target hook that points a remote actor's bow draw and aimed casts along the source's look pitch |
+| `actor/AimCapture` | Where the local player's aimed spell or shout would strike ([Strike point](#strike-point)) |
+| `actor/ProjectileAim` | Aims the projectiles of a stand-in's spells and shouts at the source's strike point, and a dragon stand-in's breath ([Dragons](shared-enemies.md#dragons)) |
 | `actor/WeaponTransition` | The native draw and sheathe request and its completion ([Locomotion](locomotion.md#components)) |
 | `actor/ActorAnimation` | `GetCombatReadyState`, the graph and stance test every attack and hand presentation start shares |
 | `sync/equipment/SpellStandIn` | Spell hand and staff look capture, resolution, and the stand-in spells |
@@ -444,18 +447,25 @@ outside the party, since only a party acts in each other's worlds; damage of
 any kind by the arrow shown, objects included, which follow the source's
 [destruction stages](remote-actor.md#destruction-stages).
 
-A shot is `Multiplayer::Shot`: the projectile's direction (`pitch`, `heading`)
-and `power`, the share of a full draw that scales its speed. It is sent rather
-than derived from the end of `bowDrawn`, which a cancelled draw ends too.
+A shot is `Multiplayer::Shot`: the projectile's direction (`pitch`, `heading`),
+`power`, the share of a full draw that scales its speed, and `origin`, where it
+left from the shooter's position. It is sent rather than derived from the end of
+`bowDrawn`, which a cancelled draw ends too.
 
 - **Capture:** a weapon's fire (ID 18102, SE 17693) launches its projectile
   through one call to `Projectile::Launch` (ID 44108, SE 42928), which
   `ShotCapture` detours; spells, traps' own launches, and stand-ins' arrows do
   not pass it. An NPC's launch data holds its final aim, spread included. The
   player's does not: the projectile's initialization (ID 44222), after its 3D
-  has loaded, aims it from the camera (ID 44200). So the player's shots wait up
-  to 0.25 s for `kInited`, whose `data.angle` is sent, and fall back to the
-  launch data when the projectile is gone or later still.
+  has loaded, aims it from the camera (ID 44200) and adds the player's own level
+  velocity to its arrow's alone (ID 44184). The same call then updates the
+  projectile for the first time (ID 44122), so its `data.angle` already has the
+  drop of at least one frame. The player's shots therefore wait up to 0.25 s for
+  a `livingTime` above 0 and send the direction of the projectile's
+  `linearVelocity` with the gravity of that time (`GetGravity` × 686.379) added
+  back, and fall back to the launch data when the projectile is gone or later
+  still. The origin is the launch data's for both, which the initialization
+  keeps for an arrow.
 - **Players:** `CombatSync::QueueLocalShots` takes the player's shots each pass
   and drops them outside a party. They are published as
   [actions](network.md#actions) after the checkpoint they are anchored to, or
@@ -469,9 +479,14 @@ than derived from the end of `bowDrawn`, which a cancelled draw ends too.
 - **Launch:** `ArrowPresentation::Update` launches the oldest shot with the
   stand-in's own `arrowRelease` annotation
   (`ActorRegistry::ConsumeShotReleases`), which may come up to 0.5 s before the
-  shot; without one, 1 s after the shot arrived. The origin is the stand-in's
-  fire node (`WEAPON` for a bow, the right magic node for a crossbow), or 96
-  units above it. Weapon and ammo are the ones it holds and wears, else any
+  shot; without one, 1 s after the shot arrived. It leaves from the shot's
+  `origin`, so it flies the source's path: from the stand-in's own bow it would
+  fly beside it at every range, since a player's arrow leaves the first-person
+  bow in first person. An offset rather than a place keeps a late one at a
+  moving stand-in. It counts from the source's height
+  (`ActorMovement::GetSourcePosition`), not from the stand-in's, which its
+  [ground offset](locomotion.md#ground-offset) moves: that would land the arrow
+  as much too low or high at every range. Weapon and ammo are the ones it holds and wears, else any
   launcher and ammo in its inventory, since a creature's suppressed AI may leave
   them unequipped; without either it launches nothing. The weapon's
   `attackSound` plays, which the weapon's fire would play: the vanilla crossbows
@@ -482,6 +497,9 @@ than derived from the end of `bowDrawn`, which a cancelled draw ends too.
   art, decal, and sound stay ([Spell world isolation](#spell-world-isolation)).
   Without an ammo source, an arrow that strikes an actor is not added to its
   inventory (ID 44031).
+- **Landing log:** `ArrowPresentation::LogLanding` logs where the player's
+  arrows and the stand-ins' strike (`Arrow landed`, from the impact effects hook),
+  so the logs of two peers show how far apart one shot landed.
 - **Pickup:** activating a landed arrow reads its ammo source without a check,
   so `BGSProjectile::Activate` (vfunc 0x37, ID 17143, SE 16760) and
   `GetActivateText` (vfunc 0x4C, ID 17144, SE 16761) refuse an `ArrowProjectile`
@@ -735,17 +753,19 @@ retries run out.
 ### Aim
 
 Goal: a peer sees the source's drawn bow and aimed spells point up or down
-where the source looks. Non-goals: the aim's yaw apart from the body's
+where the source looks, and its spells and shouts strike where the source's do
+([Strike point](#strike-point)). Non-goals: the pose's yaw apart from the body's
 heading, and where the head looks.
 
 The vanilla bow draw and aimed cast behaviors bend the upper body with a
 `BSDirectAtModifier`, whose target comes from `BSDirectAtModifierInterface`
 vfunc 1 (ID 43657, SE 42496). Its mode argument asks for a head-tracking
 target (1) or an aim target (2, 3). For the player, the aim target is the
-player's position plus 4000 units along Euler (`data.angle.x`, 0, heading), so
-the player's aim follows its view pitch. For any other actor it is the aim
-target its movement controller holds from combat (ID 37838), which a remote
-actor never has, so its aim stays level.
+player's position plus 4000 units along Euler (`data.angle.x`, 0, heading). For
+any other actor it is the aim target its movement controller holds from combat
+(ID 37838), which a remote actor never has, so its aim would stay level. On foot
+only an NPC's graph runs the bow's and the spells' modifier (`enable` is bound to
+`IsNPC`).
 
 - **Capture.** `MovementSync` samples the player's `data.angle.x`
   (`GetAngleX`, positive looking down), not the mount's, and
@@ -755,16 +775,63 @@ actor never has, so its aim stays level.
   [idle suppression](interest-and-delivery.md#rate-classes-and-idle-suppression).
 - **Receiver.** The pose interpolates the look pitch between checkpoints
   ([Sync pipeline](sync-pipeline.md#checkpoint-playout)), and each pass
-  `MovementSync::SyncLookPitch` hands it to
+  `MovementSync::SyncAim` hands it to
   `AimPresentation::SetLookPitch` for the player's own actor, never a mount.
   It is kept in the actor's `ActorRegistry` registration
   (`SetLookPitch`, `GetLookPitch`), since the modifier asks from animation
   workers.
 - **Hook.** `AimPresentation`'s hook answers an aim mode for an actor whose
   registration has a look pitch with the player's formula, from the remote
-  actor's position and heading and the look pitch. Head tracking, other
-  actors, and a mount, which never has a look pitch, go to Skyrim. The
-  modifier's own gain smooths the target's steps.
+  actor's heading and look pitch, but starting 91.2 units above its position:
+  the modifier takes the angle from a chest bone at that height (`NPC Spine2`),
+  so from the feet it would aim 1.3 degrees low. Head tracking, other actors,
+  and a mount, which never has a look pitch, go to Skyrim. The modifier eases
+  toward the target with a time constant of 0.33 s (`AimGainOn` 0.1), which
+  shows only in the pose.
+
+### Strike point
+
+An NPC's projectile leaves along its graph's aim (`Actor::GetAimAngle`, ID
+37930, `AimPitchCurrent`), and Skyrim aims the player's otherwise, so a stand-in
+that only looks where its source looks misses what the source hits, mostly low.
+The initialization of the player's projectile (ID 44200, SE 43009) raises it by
+`f3PArrowTiltUpAngle` (2.5 degrees; `f1PArrowTiltUpAngle`, 2, in first person)
+and turns it by up to `fAutoAimMaxDegrees3rdPerson` (1.5 degrees;
+`fAutoAimMaxDegrees`, 1.2) toward the middle of the hostile actor nearest the
+crosshair, or toward what the crosshair is on (ID 41248, SE 40245). Without
+either, which in first person is any cast not near a hostile actor, it goes along
+the view. So the source sends the point its cast would strike, and the stand-in
+aims there from its own hand or mouth, wherever that is:
+
+- **Capture.** While a hand casts or the player shouts, on foot,
+  `CombatSync::SampleLocalAim` asks `AimCapture::FindStrikePoint` for each
+  checkpoint: from the caster's node, along the angles Skyrim would launch at
+  now, the first hit of a ray of 4096 units, or its end. A sustained cast and a
+  flame go along the view, as their updates do. The ray has the layer
+  (`kLineOfSight`) and the collision group of Skyrim's own crosshair pick, which
+  has no result to reuse in first person. A spell that is not aimed
+  (`Delivery::kAimed`) has no point. The shout's is taken first, then the right
+  hand's: two hands that cast different spells share one point. It travels as
+  the checkpoint's `aim_x`, `aim_y`, and `aim_z`, an offset, because it is
+  needed before the stand-in fires, which no message about the source's own
+  projectile could reach.
+- **Receiver.** The pose interpolates the point in the world, and
+  `ProjectileAim::SetPoint` keeps it in the actor's registration
+  (`ActorRegistry::AimTarget`), read on the projectiles' threads. It holds the
+  last one for 2 s without one, since a stand-in may fire after its source's
+  cast has ended.
+- **Launch.** `SpellLaunchHook` ([Spell world
+  isolation](#spell-world-isolation)) gives an aimed spell's projectile the
+  angles from its origin to the point (`ProjectileAim::AimLaunch`).
+- **Beams and flames** read their caster's aim again in every update
+  (`BeamProjectile`, ID 43749, SE 42586; `FlameProjectile`, ID 43894, SE 42727).
+  A call detour in each replaces the rotation both take from ID 44212 (SE
+  43021), and `ShouldUseDesiredTarget` (vfunc 0xC1) answers true for a steered
+  one, without which only a race with `kSpellsAlignWithMagicNode` uses that
+  rotation. A flame's answer turns false after its life of 1 s, past which true
+  would keep it alive.
+
+A point nearer than 32 units to the origin is left alone.
 
 ## Shouts and powers
 
@@ -1487,9 +1554,9 @@ Native hands ([Spells](#spells)):
 14. `EquipSpell` equips a remote actor's own `SpellItem` in the requested hand
     slot as it does a stand-in, a ritual spell (both-hands equip slot) in both,
     and the caster then attaches its hand art and light.
-15. A remote actor's native spell fire, with no combat target, aims an aimed or
-    concentration spell along the actor's facing and launches its projectile
-    or beam, applies a self spell to the actor, and finishes a fire-and-forget
+15. A remote actor's native spell fire, with no combat target, launches an
+    aimed or concentration spell's projectile or beam, which
+    [strike points](#strike-point) aim, applies a self spell to the actor, and finishes a fire-and-forget
     cast through `FindTargets`, so the cast state machine ends as with a
     stand-in. A concentration cast keeps firing at zero magicka, because
     `CheckCast` reports `kOK`.
@@ -1589,10 +1656,8 @@ Native hands ([Spells](#spells)):
 [Aim](#aim):
 
 35. The vanilla bow draw and aimed cast behaviors take their aim from a
-    `BSDirectAtModifier` in modes 2 and 3, the player's `data.angle.x`
-    follows the camera's pitch in third person while the weapon is drawn, and
-    a remote actor's native spell projectiles leave along its aim
-    (`Actor::GetAimAngle` reads `AimPitchCurrent` while `bAimActive` is set).
+    `BSDirectAtModifier` in modes 2 and 3, and the player's `data.angle.x`
+    follows the camera's pitch in third person while the weapon is drawn.
 
 [Staves](#staves):
 
@@ -1614,8 +1679,18 @@ Native hands ([Spells](#spells)):
     projectile manager first updates it after the pass that launched it, so the
     `weaponDamage` and `power` written right after the launch are what its
     flight and impact read.
-39. The angles read once `kInited` is set are the player's final aim, before
-    gravity has turned the arrow noticeably.
+39. The player's arrow keeps its launch velocity but for gravity until its shot
+    is read, which its `livingTime` measures (IDs 44122 and 44197, checked by
+    disassembly on 1.7.104 and 1.5.97).
+
+[Strike point](#strike-point):
+
+40. The player's magic node, `PlayerCharacter::autoAimActor`, and
+    `bulletAutoAim` (the crosshair's hit, zero in first person) hold, in the
+    sync pass, what the spell launch and the projectile's initialization of the
+    same frame would read. The rules were read by disassembly on 1.7.104.
+41. A ray with the crosshair pick's filter passes the player and stops at
+    actors, stand-ins included.
 
 ## Acceptance criteria
 
@@ -1690,7 +1765,10 @@ Native hands ([Spells](#spells)):
 13. A bow drawn or a spell aimed while the source looks up or down points
     the same way on peers, follows as the source looks around, and returns
     level when the source looks level. Looking around with the weapon
-    sheathed while standing still sends no checkpoints.
+    sheathed while standing still sends no checkpoints. An aimed spell, staff, or
+    shout strikes within a few units of where the source's does, at any range up
+    to 4096 units, in first and third person, also while the source turns or
+    looks up and down.
 14. A peer that sees the source's actor sees the source's invisibility,
     ethereal look, light, and the shaders and art of its flesh spells,
     cloaks, potions, abilities, and worn enchantments, once each and for as
@@ -1707,8 +1785,7 @@ Native hands ([Spells](#spells)):
 
 ## Known limitations
 
-- A shout aims along the remote actor's facing, as a native hand's spell
-  does. Shouts whose effects are scripts, summons, or world changes show only
+- Shouts whose effects are scripts, summons, or world changes show only
   the shout itself: Storm Call's storm and lightning, Clear Skies, Slow Time,
   Whirlwind Sprint's dash (the actor follows the source's checkpoints
   instead), Aura Whisper, Kyne's Peace, Animal Allegiance, Call Dragon, Call
@@ -1739,12 +1816,17 @@ Native hands ([Spells](#spells)):
 - A riding source's casts, aim, shouts, and powers are not shown: hand
   presentation, the look pitch, and the voice stage apply only to an actor on
   foot.
-- A native hand's spell aims along the remote actor's facing and the
-  source's [look pitch](#aim) from the remote actor's own position, not at
-  what the source's crosshair is on, so its projectiles and beams may strike
-  elsewhere than on the source. Unless it is a party member's while friendly
-  fire is on, where it strikes shows nothing, and its hit art and shaders on
-  local targets do not show, since its effects never attach there.
+- A native hand's spell, a shout, and an arrow go to where the source's target
+  stood, so one that moves may be missed by as far as it went since: the
+  playout delay of what the source aimed at, and that of the source.
+- What a native hand's spell strikes shows nothing, unless it is a party member's
+  while friendly fire is on, and its hit art and shaders on local targets do not
+  show, since its effects never attach there.
+- An arrow or a bolt whose projectile's speed or gravity a mod changes for one of
+  the two players drops differently on the way. One shot on the move keeps its
+  direction, but not the few percent of speed the player's own adds or takes.
+- A mounted source's arrow leaves from the rider's local height, its mount's
+  ground offset included.
 - A remote actor's self effects with an archetype outside the allowlist
   ([Spell world isolation](#spell-world-isolation)) do not show at all, and
   scripts attached to an allowed self effect still run on the remote actor.

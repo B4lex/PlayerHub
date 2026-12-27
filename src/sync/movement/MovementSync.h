@@ -98,5 +98,5 @@ namespace MovementSync
 
     void SyncMovement(const RemoteFrame& a_remote, std::uint64_t& a_appliedSequence, RemoteActor& a_actor);
 
-    void SyncLookPitch(const RemoteFrame& a_remote, RemoteActor& a_actor);
+    void SyncAim(const RemoteFrame& a_remote, RemoteActor& a_actor, float a_delta);
 }

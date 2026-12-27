@@ -294,6 +294,7 @@ namespace Network::Wire
                 .heading = a_checkpoint.heading,
                 .pitch = a_checkpoint.pitch,
                 .lookPitch = a_checkpoint.look_pitch,
+                .aim = { .x = a_checkpoint.aim_x, .y = a_checkpoint.aim_y, .z = a_checkpoint.aim_z },
                 .castTarget = a_checkpoint.cast_target,
                 .speed = a_checkpoint.speed,
                 .direction = a_checkpoint.direction,
@@ -310,21 +311,27 @@ namespace Network::Wire
 
         std::optional<Multiplayer::Shot> ReadShot(const playerhub_v1_Shot& a_shot)
         {
+            const QuantizedOffset origin{ .x = a_shot.origin_x, .y = a_shot.origin_y, .z = a_shot.origin_z };
             if (!Detail::IsValidQuantizedPitch(a_shot.pitch) || a_shot.heading >= kHeadingSteps || a_shot.power == 0
-                || a_shot.power > kMaximumQuantizedShotPower)
+                || a_shot.power > kMaximumQuantizedShotPower || !origin.IsWithin(kMaximumShotOrigin))
             {
                 return std::nullopt;
             }
             return Multiplayer::Shot{ .pitch = static_cast<float>(a_shot.pitch) / kPitchScale,
                 .heading = DequantizeHeading(a_shot.heading),
-                .power = static_cast<float>(a_shot.power) / static_cast<float>(kMaximumQuantizedShotPower) };
+                .power = static_cast<float>(a_shot.power) / static_cast<float>(kMaximumQuantizedShotPower),
+                .origin = Dequantize(origin) };
         }
 
         playerhub_v1_Shot WriteShot(const Multiplayer::Shot& a_shot)
         {
+            const auto origin = Quantize(a_shot.origin).Clamped(kMaximumShotOrigin);
             return playerhub_v1_Shot{ .pitch = Detail::QuantizePitch(a_shot.pitch),
                 .heading = QuantizeHeading(a_shot.heading),
-                .power = QuantizeShotPower(a_shot.power) };
+                .power = QuantizeShotPower(a_shot.power),
+                .origin_x = origin.x,
+                .origin_y = origin.y,
+                .origin_z = origin.z };
         }
 
         std::expected<AnimationAction, std::string> ReadAction(
@@ -1688,7 +1695,10 @@ namespace Network::Wire
             .flags = a_checkpoint.flags,
             .time = a_checkpoint.time,
             .look_pitch = a_checkpoint.lookPitch,
-            .cast_target = a_checkpoint.castTarget };
+            .cast_target = a_checkpoint.castTarget,
+            .aim_x = a_checkpoint.aim.x,
+            .aim_y = a_checkpoint.aim.y,
+            .aim_z = a_checkpoint.aim.z };
         checkpoint.skeleton.size = a_checkpoint.skeleton.size;
         std::copy_n(a_checkpoint.skeleton.bytes.begin(), a_checkpoint.skeleton.size, checkpoint.skeleton.bytes);
         checkpoint.face.size = a_checkpoint.face.size;

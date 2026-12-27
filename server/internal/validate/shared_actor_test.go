@@ -35,7 +35,7 @@ func validSharedActorActions() *pb.SharedActorActions {
 	return &pb.SharedActorActions{Epoch: 1, Time: MaximumTime, Actors: []*pb.SharedActorGraphEvents{
 		{Id: 0x100, Events: []string{"attackStart", "SoundPlay.NPCHumanCombatShieldBash"}},
 		{Id: 0x200, Events: []string{"AggroWarning State_to_1HM Readied State"}},
-		{Id: 0x300, Events: []string{"attackRelease"}, Shots: []*pb.Shot{{Pitch: MaximumPitch, Power: 1}}},
+		{Id: 0x300, Events: []string{"attackRelease"}, Shots: []*pb.Shot{{Pitch: MaximumPitch, Power: 1, OriginZ: 98}}},
 		{Id: 0x400, Shots: []*pb.Shot{{Pitch: -MaximumPitch, Heading: MaximumHeading, Power: MaximumShotPower}}}}}
 }
 

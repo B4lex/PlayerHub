@@ -4,6 +4,7 @@
 #include "protocol/FormReference.h"
 #include "protocol/IdleEvent.h"
 #include "protocol/MovementState.h"
+#include "protocol/Offset.h"
 #include "protocol/PeerSlot.h"
 #include "protocol/Shapeshift.h"
 #include "protocol/Shot.h"
@@ -30,6 +31,8 @@ namespace Network
         // The player's data.angle.x, positive looking down, which Skyrim aims the
         // player's bow and spells along.
         float lookPitch{ 0.0F };
+        // Where the player's aimed spell or shout would strike, while it casts or shouts one.
+        std::optional<Multiplayer::Offset> aim;
         float speed{ 0.0F };
         float direction{ 0.0F };
         Multiplayer::AnimationState animationState{};

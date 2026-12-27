@@ -1,6 +1,7 @@
 #include "sync/movement/MovementSync.h"
 #include "actor/ActorMovement.h"
 #include "actor/AimPresentation.h"
+#include "actor/ProjectileAim.h"
 #include "actor/RemoteActor.h"
 #include "forms/FormLookup.h"
 
@@ -229,8 +230,9 @@ namespace MovementSync
             a_remote.pose.headingRate, a_remote.pose.pitch, a_remote.pose.speed);
     }
 
-    void SyncLookPitch(const RemoteFrame& a_remote, RemoteActor& a_actor)
+    void SyncAim(const RemoteFrame& a_remote, RemoteActor& a_actor, float a_delta)
     {
         AimPresentation::SetLookPitch(a_actor, a_remote.pose.lookPitch);
+        ProjectileAim::SetPoint(a_actor, a_remote.pose.aimPoint, a_delta);
     }
 }

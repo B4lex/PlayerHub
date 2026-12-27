@@ -26,6 +26,11 @@ message Checkpoint {
   // The session whose actor a casting hand's Target Actor spell targets; 0 for none. Only with
   // CHECKPOINT_FLAG_CASTING_LEFT or CHECKPOINT_FLAG_CASTING_RIGHT.
   uint64 cast_target = 15;
+  // Where the player's aimed spell or shout would strike, in units from the position; all 0 for
+  // none. Only with a casting flag or CHECKPOINT_FLAG_SHOUTING.
+  sint32 aim_x = 16;
+  sint32 aim_y = 17;
+  sint32 aim_z = 18;
   // Last: the server writes each recipient's pose change behind the other fields.
   bytes skeleton = 13;
   // The face weights of a posed checkpoint, written per recipient like skeleton.
@@ -191,6 +196,10 @@ message Shot {
   uint32 heading = 2;
   // Per mille of a full draw's power, which sets its speed; never 0.
   uint32 power = 3;
+  // Where it left, in units from the shooter's position.
+  sint32 origin_x = 4;
+  sint32 origin_y = 5;
+  sint32 origin_z = 6;
 }
 
 message Action {
