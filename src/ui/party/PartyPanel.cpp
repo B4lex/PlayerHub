@@ -154,11 +154,17 @@ namespace UI
                 position.Follow(size);
                 ImGui::SetNextWindowPos(position.Get(size), ImGuiCond_Always);
                 ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, padding);
-                const bool visible = ImGui::Begin(
-                    "##PartyPanel", nullptr, framed ? kWindowFlags : kWindowFlags | ImGuiWindowFlags_NoInputs);
+                // Two windows, so that one fades out as the other fades in.
+                const bool visible = framed
+                    ? ImGui::Begin("##PartyPanelFramed", nullptr, kWindowFlags)
+                    : ImGui::Begin("##PartyPanel", nullptr, kWindowFlags | ImGuiWindowFlags_NoInputs);
                 ImGui::PopStyleVar();
                 auto* const window = ImGui::GetCurrentWindow();
-                size = window->Size;
+                // An appearing window still has the size of when it was last shown.
+                if (!ImGui::IsWindowAppearing())
+                {
+                    size = window->Size;
+                }
                 if (framed)
                 {
                     // An auto-resized window fits new contents only the next frame, so the frame
@@ -169,7 +175,7 @@ namespace UI
                     }
                     BringToFront(window);
                 }
-                else if (wasFramed || ImGui::IsWindowAppearing())
+                else if (ImGui::IsWindowAppearing())
                 {
                     ImGui::BringWindowToDisplayBack(window);
                 }

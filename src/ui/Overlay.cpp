@@ -19,6 +19,7 @@
 #include "ui/preview/ItemPreview.h"
 #include "ui/render/Backdrop.h"
 #include "ui/render/GPU.h"
+#include "ui/render/WindowFade.h"
 #include "ui/settings/SettingsWindow.h"
 #include "ui/party/PartyPanel.h"
 #include "ui/party/PartyPrompt.h"
@@ -200,6 +201,7 @@ namespace UI::Overlay
                 WindowManager::DrawAll(wheelSteps);
                 Cursor::Draw();
                 ImGui::Render();
+                WindowFade::Apply(*ImGui::GetDrawData());
             }
             auto& drawData = *ImGui::GetDrawData();
             if (!HasWork(drawData))

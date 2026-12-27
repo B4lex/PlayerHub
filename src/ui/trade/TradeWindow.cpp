@@ -2,6 +2,7 @@
 #include "sync/trade/TradeSync.h"
 #include "text/ASCIICase.h"
 #include "text/Text.h"
+#include "ui/Fade.h"
 #include "ui/Fonts.h"
 #include "ui/MenuFrame.h"
 #include "ui/Theme.h"
@@ -215,6 +216,7 @@ namespace UI
                         WindowManager::ReleaseFocus(*this);
                     }
                     Reset();
+                    DrawBackdrop(false);
                     return;
                 }
                 // Also when the chat gave focus back earlier in this frame, whose Escape
@@ -223,6 +225,7 @@ namespace UI
                 if (lent && !WindowManager::HoldsFocus(*this))
                 {
                     TakeFocus();
+                    DrawBackdrop(false);
                     return;
                 }
                 hadFocus = true;
@@ -329,11 +332,19 @@ namespace UI
                 }
             }
 
+            void DrawBackdrop(bool a_shown)
+            {
+                if (const auto alpha = backdropFade.Advance(a_shown); alpha > 0.0F)
+                {
+                    Backdrop::Draw(alpha);
+                }
+            }
+
             void DrawWindow()
             {
                 const Fonts::SizeScope fontSize{ GetLayoutFontSize() };
                 const Theme::Scope theme;
-                Backdrop::Draw();
+                DrawBackdrop(true);
                 const auto arrangement = Arrange();
                 TradeDock::Set(TradeDock::Column{
                     .min = arrangement.chat, .size = arrangement.chatSize, .fontSize = ImGui::GetFontSize() });
@@ -918,6 +929,7 @@ namespace UI
             std::atomic_bool keysFree{ false };
             bool closing{ false };
             bool focusWindow{ true };
+            Fade backdropFade;
         };
     }
 

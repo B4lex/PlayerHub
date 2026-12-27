@@ -16,6 +16,7 @@
 #include "ui/chat/ChatStyle.h"
 #include "ui/party/PartyManager.h"
 #include "ui/party/PartyPanel.h"
+#include "ui/render/WindowFade.h"
 #include "ui/trade/TradeDock.h"
 #include "ui/widgets/TextShadow.h"
 
@@ -224,6 +225,10 @@ namespace UI
                     {
                         Whisper(*peer);
                     }
+                }
+                if (dock.has_value() != wasDocked)
+                {
+                    WindowFade::Detach("##Chat");
                 }
                 wasDocked = dock.has_value();
                 if (open && !wasOpen)

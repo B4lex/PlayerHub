@@ -43,6 +43,8 @@ Vertex FullScreen(uint id : SV_VertexID)
             ComPtr<REX::W32::ID3D11RasterizerState> rasterizer;
             ComPtr<REX::W32::ID3D11DepthStencilState> depthState;
             ComPtr<REX::W32::ID3D11BlendState> opaque;
+            // An opaque image in a fading window: the blend factor is its share.
+            ComPtr<REX::W32::ID3D11BlendState> fadedOpaque;
             ComPtr<REX::W32::ID3D11BlendState> premultiplied;
         };
 
@@ -87,14 +89,15 @@ Vertex FullScreen(uint id : SV_VertexID)
             return code;
         }
 
-        REX::W32::D3D11_RENDER_TARGET_BLEND_DESC MakeBlend(bool a_enable, REX::W32::D3D11_BLEND a_source)
+        REX::W32::D3D11_RENDER_TARGET_BLEND_DESC MakeBlend(
+            bool a_enable, REX::W32::D3D11_BLEND a_source, REX::W32::D3D11_BLEND a_destination)
         {
             return REX::W32::D3D11_RENDER_TARGET_BLEND_DESC{ .blendEnable = a_enable,
                 .srcBlend = a_source,
-                .destBlend = a_enable ? REX::W32::D3D11_BLEND_INV_SRC_ALPHA : REX::W32::D3D11_BLEND_ZERO,
+                .destBlend = a_destination,
                 .blendOp = REX::W32::D3D11_BLEND_OP_ADD,
                 .srcBlendAlpha = REX::W32::D3D11_BLEND_ONE,
-                .destBlendAlpha = a_enable ? REX::W32::D3D11_BLEND_INV_SRC_ALPHA : REX::W32::D3D11_BLEND_ZERO,
+                .destBlendAlpha = a_destination,
                 .blendOpAlpha = REX::W32::D3D11_BLEND_OP_ADD,
                 .renderTargetWriteMask = REX::W32::D3D11_COLOR_WRITE_ENABLE_ALL };
         }
@@ -131,13 +134,18 @@ Vertex FullScreen(uint id : SV_VertexID)
             depth.depthFunc = REX::W32::D3D11_COMPARISON_ALWAYS;
             depth.stencilEnable = false;
             REX::W32::D3D11_BLEND_DESC opaque{};
-            opaque.renderTarget[0] = MakeBlend(false, REX::W32::D3D11_BLEND_ONE);
+            opaque.renderTarget[0] = MakeBlend(false, REX::W32::D3D11_BLEND_ONE, REX::W32::D3D11_BLEND_ZERO);
+            REX::W32::D3D11_BLEND_DESC fadedOpaque{};
+            fadedOpaque.renderTarget[0]
+                = MakeBlend(true, REX::W32::D3D11_BLEND_BLEND_FACTOR, REX::W32::D3D11_BLEND_INV_BLEND_FACTOR);
             REX::W32::D3D11_BLEND_DESC premultiplied{};
-            premultiplied.renderTarget[0] = MakeBlend(true, REX::W32::D3D11_BLEND_ONE);
+            premultiplied.renderTarget[0]
+                = MakeBlend(true, REX::W32::D3D11_BLEND_BLEND_FACTOR, REX::W32::D3D11_BLEND_INV_SRC_ALPHA);
             if (a_device.CreateSamplerState(&sampler, shared.sampler.GetAddressOf()) < 0
                 || a_device.CreateRasterizerState(&rasterizer, shared.rasterizer.GetAddressOf()) < 0
                 || a_device.CreateDepthStencilState(&depth, shared.depthState.GetAddressOf()) < 0
                 || a_device.CreateBlendState(&opaque, shared.opaque.GetAddressOf()) < 0
+                || a_device.CreateBlendState(&fadedOpaque, shared.fadedOpaque.GetAddressOf()) < 0
                 || a_device.CreateBlendState(&premultiplied, shared.premultiplied.GetAddressOf()) < 0)
             {
                 logs::warn("UI overlay: pipeline states could not be created; images and passes are unavailable");
@@ -180,24 +188,40 @@ Vertex FullScreen(uint id : SV_VertexID)
 
         // Run inside ImGui_ImplDX11_RenderDrawData, on the device context the overlay shares
         // with the renderer.
-        void SetBlend(REX::W32::ID3D11BlendState* a_state)
+        void SetBlend(REX::W32::ID3D11BlendState* a_state, float a_factor)
         {
             auto* renderer = RE::BSGraphics::Renderer::GetSingleton();
             auto* context = renderer ? renderer->GetRuntimeData().context : nullptr;
             if (context && a_state)
             {
-                context->OMSetBlendState(a_state, nullptr, 0xFFFFFFFF);
+                const float factors[4]{ a_factor, a_factor, a_factor, a_factor };
+                context->OMSetBlendState(a_state, factors, 0xFFFFFFFF);
             }
         }
 
-        void SetOpaqueBlend(const ImDrawList*, const ImDrawCmd*)
+        // The image is the command after its callback. A window's fade changes only its vertices.
+        float GetImageAlpha(const ImDrawList& a_drawList, const ImDrawCmd& a_callback)
         {
-            SetBlend(shared.opaque.Get());
+            const auto* image = &a_callback + 1;
+            if (image >= a_drawList.CmdBuffer.end() || image->UserCallback || image->ElemCount == 0)
+            {
+                return 1.0F;
+            }
+            const auto vertex = image->VtxOffset + a_drawList.IdxBuffer[static_cast<int>(image->IdxOffset)];
+            const auto color = a_drawList.VtxBuffer[static_cast<int>(vertex)].col;
+            return static_cast<float>((color >> IM_COL32_A_SHIFT) & 0xFF) / 255.0F;
         }
 
-        void SetPremultipliedBlend(const ImDrawList*, const ImDrawCmd*)
+        void SetOpaqueBlend(const ImDrawList* a_drawList, const ImDrawCmd* a_command)
         {
-            SetBlend(shared.premultiplied.Get());
+            const auto alpha = GetImageAlpha(*a_drawList, *a_command);
+            SetBlend(alpha < 1.0F ? shared.fadedOpaque.Get() : shared.opaque.Get(), alpha);
+        }
+
+        // The shader already scales the image's alpha by the vertices', but not its color.
+        void SetPremultipliedBlend(const ImDrawList* a_drawList, const ImDrawCmd* a_command)
+        {
+            SetBlend(shared.premultiplied.Get(), GetImageAlpha(*a_drawList, *a_command));
         }
 
         bool CreateShadedConstants(REX::W32::ID3D11Device& a_device)

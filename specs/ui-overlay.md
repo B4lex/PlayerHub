@@ -39,6 +39,7 @@ src/ui/
   InputCapture.h/.cpp         # input dispatch hook: focus keys, routing to ImGui
   InputLanguage.h/.cpp        # typed characters follow the game window thread's keyboard layout
   Layout.h                    # placement helpers (screen corners)
+  Fade.h                      # an opacity that follows whether something shows, over frame time
   hud/NameplateLayer          # other players' names projected above their heads
   hud/StatusPanel             # connection, ping, traffic, plugin time
   hud/TimeBreakdownPanel      # with the time_breakdown option: the time breakdown
@@ -81,6 +82,7 @@ src/ui/
   preview/ItemPreview         # 3D item model, spinning and turned by dragging, and cached thumbnails
   render/GPU                  # frame target, runtime-compiled full-screen passes, image blend modes, shaded draws
   render/Backdrop             # the game's frame blurred and darkened behind a full-screen window
+  render/WindowFade           # every window fading in when it opens and out after it closed
 src/sync/chat/ChatSync        # send to a target and why it failed, the server's rejections, lines to display
 src/sync/chat/ChatRoster      # connected players by name, completion, mentions in a line, whisper partners, the list's copy, the server's roles and their marks
 src/sync/chat/ChatComposer    # send target, the mention at the caret, name list, notes, sent lines
@@ -159,12 +161,61 @@ after the setting applies.
 - A resizable window keeps its size across font size changes through
   `MenuFrame::BeginWindow` ([Menu frame](#menu-frame)).
 
+### Window fade
+
+Goal: every overlay window, popup and tooltip included, fades in when it opens
+and out when it closes, without the window doing anything for it. Non-goals: a
+setting for it, moving or scaling windows, and fading what is not a window: the
+[cursor](#cursor), and [nameplates](#nameplates), which fade each on their own.
+
+`WindowFade::Apply` runs on the draw data right after `ImGui::Render`, before
+`Overlay::HasWork` and the [popup blur](#background-blur), and keeps a `Fade`
+per displayed window. A `Fade` moves linearly between 0 and 1 over
+`Fade::kSeconds` of clamped frame time.
+
+- An opening window's vertices, and its child windows', are scaled in place by
+  its opacity. This also covers colors drawn past the style, images, and
+  [shaded draws](#backdrop), which `ImGuiStyleVar_Alpha` would not, and leaves
+  the [menu frame](#menu-frame)'s kept triangles valid, since its colors do not
+  change.
+- A closed window is not drawn by its owner any more. Until its next `Begin`,
+  Dear ImGui keeps the draw lists it last drew, so `Apply` takes their buffers
+  over by swapping them and adds them to the draw data each frame until they
+  have faded out. A window therefore closes at once for its own state, input,
+  and focus, and only its picture lingers, over the blurred frame of when it
+  closed unless another surface keeps blurring. One closed while it fades in goes on from the opacity it had. One
+  that opens again fades in while its old picture fades out.
+- A closed window stays just above the windows that were below it when it was
+  last displayed, and above the windows a popup was opened from. Dear ImGui's
+  own order does not tell, since closing a window focuses the one under it and
+  brings that to the front; for a popup that happens in the frame that still
+  draws it, so `Apply` also puts a displayed popup back over its parent.
+- The closed window's owner may free the textures it drew, such as the
+  [backdrop](#backdrop)'s blur and the [item images](#3d-preview), so `Apply`
+  holds a reference to every texture in the last frame's draw data. A font
+  atlas texture that was replaced ends the fade early, since Dear ImGui
+  destroys it a frame later.
+- A window that is about to jump calls `WindowFade::Detach` with its name
+  before its `Begin`: its picture fades out where it was, and it fades in where
+  it goes. The chat does when a trade [docks](#chat-in-a-trade) or releases it.
+- What is drawn on Dear ImGui's shared background and foreground lists is in no
+  window, so its owner keeps its own opacity: the trade window for the
+  [backdrop](#backdrop), the [microphone](#voice-chat), and
+  [notices](#notices).
+- `GPU::AddImage`'s blend modes ignore or do not scale the image by its
+  vertices' alpha, so its callbacks read that alpha from the image's first
+  vertex and mix the image in by it through the blend factor.
+- With nothing fading, it costs one pass over Dear ImGui's windows and the draw
+  commands (0.2 µs for 12 windows), and allocates nothing. A fade costs one
+  pass over the fading vertices, about 30 µs a frame for 43 000 of them.
+
 ### Backdrop
 
 `Backdrop::GetBlur` gives the finished game frame, blurred, as a texture
 with the UV of each display pixel (`Blur::ToUV`). `Backdrop::Draw` covers the
 display behind every overlay window (ImGui's background draw list) with it,
-darkened by `kTint`; the [trade window](#trade-window) draws it each frame.
+darkened by `kTint`, at a given opacity; the [trade window](#trade-window)
+draws it each frame, and after a trade until it has faded out.
 `Backdrop::DrawBlur` puts it in a rounded rectangle and `BlurPopups` under
 popups, for [translucent surfaces](#background-blur). The game keeps
 running, so the blur is made again each frame from the frame's scene as the
@@ -419,17 +470,19 @@ overlay windows behind a surface.
   `Backdrop::BlurPopups` finds each active popup or tooltip that is not a
   child and has a background, and inserts one of its own draw lists, holding
   the blurred frame in the window's rounded rectangle, into the draw data
-  just before the window's list, adding its counts to the totals. The lists
+  just before the window's list at the window's [opacity](#window-fade),
+  adding its counts to the totals. The lists
   are kept in a pool registered with the context's shared draw data, which
-  the overlay never destroys.
+  the overlay never destroys. A closed popup's picture takes such a list with
+  it (`Backdrop::BlurPopup`).
 - The blur is the game's frame as it is before the overlay draws, so a popup
   or tooltip over an overlay window shows the game blurred where the window
   is, not the window. Child windows that take the popup color, such as the
   chat's name list and notes, are not blurred, since the window they are in
   is.
 - While the full-screen backdrop is drawn in the same frame, the blur is
-  tinted as it is (`Blur::tint`), so a surface over the trade window matches
-  what is around it.
+  tinted as it is (`Blur::tint`), as far as the backdrop has faded in, so a
+  surface over the trade window matches what is around it.
 - Blurring costs a full-resolution copy of the back buffer and three
   quarter-resolution passes once per frame while any translucent surface is
   shown, notices included.
@@ -958,7 +1011,8 @@ action on a notice. What answers the chat's own input is a
   card's warning and part of a notice.
 - A notice shows for `kReadingDelaySeconds` plus its length at
   `kReadingCharactersPerSecond`, between `kMinimumShowSeconds` and
-  `kMaximumShowSeconds`, and fades over its last `kFadeSeconds`, timed by
+  `kMaximumShowSeconds`. It fades in over `Fade::kSeconds`
+  ([Window fade](#window-fade)) and out over its last `kFadeSeconds`, timed by
   `ImGui::GetTime`. Notices keep their time while none is drawn, outside a
   game (`GameSession::IsInGame`); in a game they show in menus too.
 - They stack on the right edge from `kTopFraction` of the screen height, the
@@ -1889,6 +1943,9 @@ cover the panel (names in the lines and Tab still pick a whisper target, and
 - A game menu taking input releases both, and the trade cancels with `MENU`
   as without the chat. A trade that ends while the chat holds focus leaves
   the chat open at its own position and size.
+- The chat is one window docked or not, so `ChatWindow` calls
+  `WindowFade::Detach` when the dock appears or goes, and the chat
+  [cross-fades](#window-fade) between its two places rather than jumping.
 
 ### Preview column
 
@@ -2042,9 +2099,11 @@ the game thread. The [player menu](#party-items) and the
   as laid out in the same pass. The rows keep their place on screen: the frame grows around
   them and down to the buttons. `ChatWindow`, registered before the panel,
   calls `FramePartyPanel` in each pass it draws open, and the panel draws framed
-  only in a pass that asked. On the pass it gains the frame it lays out but is
-  not rendered, as a [prompt](#menu-frame) that reappears is, since its
-  auto-fitted size holds the buttons only from the next pass.
+  only in a pass that asked. Framed and unframed are two Dear ImGui windows
+  (`##PartyPanelFramed`, `##PartyPanel`), so the panel
+  [cross-fades](#window-fade) between them. On the pass it gains the frame it
+  lays out but is not rendered, as a [prompt](#menu-frame) that reappears is,
+  since its auto-fitted size holds the buttons only from the next pass.
 - Framed, the panel stays in front of the chat's windows and every other
   window: each pass it is brought to the display front, and then the open
   popups in their stack order, since a popup comes to the front only when it
@@ -2184,7 +2243,8 @@ carried, and played is in [Voice chat](voice-chat.md).
   the trade's [backdrop](#backdrop) and stays visible while trading wherever
   the trade's windows leave the screen free. It shows nothing outside a game,
   while `UI::IsGameViewShown` is false, or with `[Voice] Indicator` off
-  ([Configuration](configuration.md#voice)).
+  ([Configuration](configuration.md#voice)). It fades in and out as
+  [windows](#window-fade) do, out at the place it last showed at.
 - `[Voice] IndicatorPositionHorizontal` and `IndicatorPositionVertical` place
   the microphone's lower left corner as the chat's [position](#position)
   settings place the chat's. The microphone is then moved back until it is
@@ -3124,7 +3184,7 @@ IDs matched against 1.5.97 where given.
 
 1. No status panel shows in the main menu or, by default, in a game. With
    `StatusPanel` on, in a game the panel shows the connection, ping,
-   traffic, and plugin time; turning it off hides it at once.
+   traffic, and plugin time; turning it off fades it out.
 2. `OpenChat` opens the chat only with no menu open; the character stands
    still while typing, and a key held from before keeps acting until
    released. Enter sends, the line appears for both players, and the chat
@@ -3453,6 +3513,14 @@ IDs matched against 1.5.97 where given.
 48. With the chat open, only distant connected members' portraits carry the
     portal button, also while the chat field is being typed in; closing the
     chat hides it, and pressing it starts no drag of the panel.
+49. Every window, list, menu, and tooltip fades in when it opens and out when
+    it closes, taking the same time at any frame rate, and none flashes, drops
+    behind the window under it, or leaves anything on screen. The game has its
+    input back as soon as a window starts to close. The trade's blurred
+    backdrop, item model, and thumbnails fade with its windows. Opening the
+    chat cross-fades the recent lines and the party panel into their framed
+    forms, and a trade that starts or ends with the chat open cross-fades the
+    chat between its two places.
 
 ## Known limitations
 
@@ -3471,6 +3539,9 @@ IDs matched against 1.5.97 where given.
   [translucent surfaces](#background-blur) blur the scene without the HUD or
   menus, which draw on the UI layer. Under its HDR output without frame
   generation they are not blurred.
+- Dear ImGui reuses one window for every combo's list, and one for every
+  tooltip. When one closes and another opens in the same frame, the first
+  [vanishes](#window-fade) without fading out.
 - A [blurred](#background-blur) popup or tooltip over an overlay window shows
   the game behind that window, blurred, rather than the window. The blur's
   strength and darkening are fixed.
@@ -3494,8 +3565,6 @@ IDs matched against 1.5.97 where given.
   makes selection and hover marks hard to see. The accent follows a picker
   drag only on release, since each apply saves the file.
 - `[Connection]` has no Defaults button ([Settings window](#settings-window)).
-- A window over the right edge, such as the trade window, hides the notices
-  under it; they keep their time meanwhile.
 - Nameplates are tested from the camera to the actor, so a name stays shown
   while only part of the character is in sight, and keeps its result for up
   to 0.2 s after the view changes. Plates of players standing close

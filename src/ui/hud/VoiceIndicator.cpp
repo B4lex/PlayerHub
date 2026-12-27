@@ -2,6 +2,7 @@
 #include "config/PluginConfig.h"
 #include "runtime/GameSession.h"
 #include "sync/voicechat/VoiceChatSync.h"
+#include "ui/Fade.h"
 #include "ui/Fonts.h"
 #include "ui/Theme.h"
 #include "ui/hud/GameView.h"
@@ -61,24 +62,33 @@ namespace UI
                 {
                     place = GetHeardPlace();
                 }
+                if (place)
+                {
+                    drawnPlace = *place;
+                }
+                const auto alpha = fade.Advance(place.has_value());
                 auto* const font = Fonts::GetLogo();
-                if (!place || !font)
+                if (alpha <= 0.0F || !font)
                 {
                     return;
                 }
                 const auto& display = ImGui::GetIO().DisplaySize;
                 const auto fontSize = ImGui::GetFontSize();
                 const auto size = std::round(kSizeFonts * fontSize);
-                const ImVec2 min{ std::clamp(std::round(place->horizontal * 0.01F * display.x), 0.0F,
+                const ImVec2 min{ std::clamp(std::round(drawnPlace.horizontal * 0.01F * display.x), 0.0F,
                                       (std::max)(display.x - size, 0.0F)),
-                    std::clamp(std::round(display.y - place->vertical * 0.01F * display.y) - size, 0.0F,
+                    std::clamp(std::round(display.y - drawnPlace.vertical * 0.01F * display.y) - size, 0.0F,
                         (std::max)(display.y - size, 0.0F)) };
                 auto* drawList = ImGui::GetBackgroundDrawList();
                 const auto outline = (std::max)(1.0F, std::floor(fontSize / 16.0F));
-                const auto shadow = ImGui::GetColorU32(ImVec4{ 0.0F, 0.0F, 0.0F, kOutlineAlpha });
+                const auto shadow = ImGui::GetColorU32(ImVec4{ 0.0F, 0.0F, 0.0F, kOutlineAlpha * alpha });
                 drawList->AddText(font, size, ImVec2{ min.x + outline, min.y + outline }, shadow, kMicrophoneGlyph);
-                drawList->AddText(font, size, min, ImGui::GetColorU32(Theme::GetAccent()), kMicrophoneGlyph);
+                drawList->AddText(font, size, min, ImGui::GetColorU32(Theme::Accent(alpha)), kMicrophoneGlyph);
             }
+
+        private:
+            Place drawnPlace;
+            Fade fade;
         };
     }
 
