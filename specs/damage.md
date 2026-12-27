@@ -457,9 +457,9 @@ the local player is cut, since the member's `SPELL` hit carries it:
   ([Weapon items](#weapon-items)); otherwise they keep the vanilla effects.
 
 A [shared enemy's](shared-enemies.md#hits) stand-in's shouts act on the local
-player natively too, whatever friendly fire says, and on no other actor. Their
-health damage is not cut, their `HitData`'s included, since no hit carries it
-([Shared enemies](#shared-enemies)).
+player and its companions natively too, whatever friendly fire says, and on no
+other actor. Their health damage is not cut, their `HitData`'s included, since
+no hit carries it ([Shared enemies](#shared-enemies)).
 
 A member's spells and shouts fire natively whatever `[Gameplay]
 ShowSpellEffects` and `ShowShoutEffects` say

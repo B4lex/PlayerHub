@@ -81,6 +81,8 @@ namespace ActorRegistry
             std::optional<float> lookPitch;
             // The actor its Target Actor spells target; empty for none.
             RE::ObjectRefHandle castTarget;
+            bool breathAimed{ false };
+            BreathTarget breathTarget{};
             bool landingCompletionObservationAllowed{ false };
             bool observeJumpLandEndEvent{ false };
             bool observeWeaponTransitionEndEvent{ false };
@@ -98,6 +100,8 @@ namespace ActorRegistry
         // Registrations whose attackSpeedScale is not 1.
         std::atomic<std::size_t> s_attackSpeedScaledCount{ 0 };
         std::atomic<std::size_t> s_nativeFurnitureExitCount{ 0 };
+        std::atomic<std::size_t> s_breathAimedCount{ 0 };
+
         template <class Key>
         void IndexRegistration(std::unordered_map<Key, Registration*>& a_index, Key a_key, Registration& a_registration)
         {
@@ -154,6 +158,10 @@ namespace ActorRegistry
             if (registration->second.attackSpeedScale != 1.0F)
             {
                 s_attackSpeedScaledCount.fetch_sub(1, std::memory_order_relaxed);
+            }
+            if (registration->second.breathAimed)
+            {
+                s_breathAimedCount.fetch_sub(1, std::memory_order_relaxed);
             }
             s_registrations.erase(registration);
         }
@@ -229,6 +237,13 @@ namespace ActorRegistry
         Registration* Find(const RE::Actor& a_actor)
         {
             return Find(std::addressof(a_actor));
+        }
+
+        std::optional<BreathTarget> ReadBreathTarget(const Registration* a_registration)
+        {
+            return a_registration && a_registration->breathAimed
+                ? std::optional<BreathTarget>{ a_registration->breathTarget }
+                : std::nullopt;
         }
 
         bool IsRegisteredNativeHandle(std::uint32_t a_nativeHandle)
@@ -765,6 +780,37 @@ namespace ActorRegistry
         const auto lock = LockSharedUnlessMainThread();
         const auto* registration = Find(a_actor);
         return registration ? registration->castTarget : RE::ObjectRefHandle{};
+    }
+
+    void SetBreathTarget(const RemoteActor& a_remote, const std::optional<BreathTarget>& a_target)
+    {
+        if (a_target)
+        {
+            SetShared(a_remote, &Registration::breathTarget, *a_target);
+        }
+        SetCounted(a_remote, &Registration::breathAimed, s_breathAimedCount, a_target.has_value());
+    }
+
+    std::optional<BreathTarget> GetBreathTarget(const RE::Actor* a_actor)
+    {
+        if (!a_actor || s_breathAimedCount.load(std::memory_order_relaxed) == 0)
+        {
+            return std::nullopt;
+        }
+
+        const auto lock = LockSharedUnlessMainThread();
+        return ReadBreathTarget(Find(a_actor));
+    }
+
+    std::optional<BreathTarget> GetBreathTarget(RE::ObjectRefHandle a_handle)
+    {
+        if (s_breathAimedCount.load(std::memory_order_relaxed) == 0)
+        {
+            return std::nullopt;
+        }
+
+        const auto lock = LockSharedUnlessMainThread();
+        return ReadBreathTarget(FindIndexed(s_byHandle, a_handle.native_handle()));
     }
 
     std::optional<GraphInput> FindGraphInput(const RE::IAnimationGraphManagerHolder* a_holder)

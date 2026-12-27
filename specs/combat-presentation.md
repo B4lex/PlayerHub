@@ -1213,9 +1213,9 @@ so a hazard cast around the caster acts for it.
 | `ConeProjectile::HandleHits` (vfunc 0xBE, ID 43802, SE 42634; reached only through its vtable) | Everything a cone touches, such as Unrelenting Force or a breath shout: the push on each non-actor rigid body, which the cone applies itself (`SetLinearImpulse`/`SetAngularImpulse`, IDs 78091/78092) rather than through ID 44215, and its hits on references. Returns true, as the original does on its only exit |
 | Explosion targets (ID 43849, SE 42677), call detour in its only caller, the explosion update (ID 43851, SE 42679) | Every reference the explosion found: actor cause, HitData, the enchantment, and the impulse (ID 39895). Sets `kTargetsProcessed`, as the original does first, so the update does not call it again |
 | Explosion forces (ID 43850, SE 42678), call detour in the explosion update | The impulses on bodies in the radius (`SetLinearImpulse`/`SetAngularImpulse`, IDs 78091/78092). Sets `kForcesApplied`, as the original does |
-| Spell projectile launch (ID 34452, SE 33672), call detours in its callers: `FindTargets` (ID 34410; SE's reaches it only through 33670) and the area and target-location casts (IDs 34450 and 34451, SE 33670 and 33671) | Returns true without launching when the current spell's projectile (`GetAVEffect`) has `kExplosionAltTrigger` and an `explosionProximity`: a rune. The callers only test the result, which the original always sets; `Projectile::Launch` (ID 44108) is not failed instead, because this caller uses the new projectile without a null check |
+| Spell projectile launch (ID 34452, SE 33672), call detours in its callers: `FindTargets` (ID 34410; SE's reaches it only through 33670) and the area and target-location casts (IDs 34450 and 34451, SE 33670 and 33671) | Returns true without launching when the current spell's projectile (`GetAVEffect`) has `kExplosionAltTrigger` and an `explosionProximity`: a rune. The callers only test the result, which the original always sets; `Projectile::Launch` (ID 44108) is not failed instead, because this caller uses the new projectile without a null check. The same hook turns a dragon stand-in's shout to its target ([Dragons](shared-enemies.md#dragons)) |
 | Impact effects (ID 44213, SE 43022) `(projectile, target, impact, …)`, call detours in each caller: `ProcessImpacts` (ID 44123 + 0x407, SE 42943 + 0x410), and the beam and flame hits (ID 44205 + 0x18A, SE 43014 + 0x1EA) | The impact data set's art, particles, decal, sound, and light, the hit reference's actor cause, and the hazard an impact places (a wall's flames). The cone's own impact pass (ID 43806) also calls it, but is not detoured: a remote cone records no impacts there, because its `HandleHits` is skipped. An `ArrowProjectile`'s pass ([Shots](#shots)) |
-| Explosion factory (ID 43829, SE 42657) call in the projectile update (ID 44216 + 0x3C8, SE 43025 + 0x39F, call detour) | Returns no explosion for a remote projectile, read from the creation record at +0x20, where the update stores it. A null explosion is an ordinary result there, and the projectile is killed as after one |
+| Explosion factory (ID 43829, SE 42657) call in the projectile update (ID 44216 + 0x3C8, SE 43025 + 0x39F, call detour) | Returns no explosion for a remote projectile, read from the creation record at +0x20, where the update stores it. A null explosion is an ordinary result there, and the projectile is killed as after one. One it lets through is remembered with its projectile's source (`GameplayPolicy::RememberSource`), which the explosion does not keep |
 
 The explosion target and force hooks cover explosions a remote source creates
 outside the projectile update, such as those of a hazard cast around the
@@ -1343,8 +1343,9 @@ so the hooks read them on any thread and a change applies from the next pass.
   or exploding ammunition's explosion's); a spell otherwise, including a
   staff's enchantment, a scroll, and an ability. An arrow or bolt projectile
   is an attack; any other projectile goes by its `spell`. An explosion is an
-  attack with a `weaponSource`, else goes by its `magicCaster`'s current
-  spell. A remote actor as a reference is an attack (a melee hit's
+  attack with a `weaponSource`, else what its projectile was (the last 64
+  explosions of remote projectiles, by handle), else goes by its `magicCaster`'s
+  current spell. A remote actor as a reference is an attack (a melee hit's
   destruction); a hazard and anything else is a spell. A HitData goes by its
   `sourceRef`, the projectile or explosion, and without one is an attack when
   it has a `weapon` or the melee or bash flag, else a spell.
@@ -1558,8 +1559,10 @@ Native hands ([Spells](#spells)):
     `kPrecast` and enters `kPostcast` (ID 39526) when it returns true, resets
     the voice (ID 39524) when it returns false.
 29. A ranged hit's HitData `sourceRef` is its projectile or explosion, an
-    explosion from exploding ammunition keeps the `weaponSource`, and a spell
-    explosion's `magicCaster` holds the spell once it applies it.
+    explosion from exploding ammunition keeps the `weaponSource`. An explosion
+    of a projectile keeps neither the projectile nor its spell: its constructor
+    (ID 43827, SE 42655) gives it a `magicCaster` of its own, which holds at most
+    the explosion's enchantment (checked by disassembly).
 30. `Actor::IsHostileToActor` against the local player is true for every
     actor that would attack the player, including one the player's crime or
     attack turned on it and one whose combat group (ID 38571) targets the

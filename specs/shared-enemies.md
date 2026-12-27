@@ -20,9 +20,9 @@ enemy's ([Look](#stand-ins)), an enemy that enters furniture while it is shared
 ([Furniture](#furniture)), and furniture kept cleared through an exit that
 leaves WantToStand early ([Leader](#leader)) have not run in game. Dragons
 ([Dragons](#dragons)): a corpse that burns without giving its soul and the tail
-and wing effects of `DragonEffects` have not run in game, nor has a stand-in's
-head following its enemy's target. No run has shown a
-swing passing a held copy by ([Hold](#hold)). A copy taking its enemy's health
+and wing effects of `DragonEffects` have not run in game, nor have the aim of a
+stand-in's balls and the reach of their explosions, unlike its flames. No run has
+shown a swing passing a held copy by ([Hold](#hold)). A copy taking its enemy's health
 ([Copy health](#copy-health)) has not been confirmed in game. The summons of
 the leader's enemies and the dead they raise have not been shared in game.
 [Health scaling](#health-scaling) has only been seen in game with two members
@@ -93,6 +93,7 @@ Non-goals:
 | `actor/ActorDeath` | `KillLocal`: a member's own actor killed where it stands by the local player, with its death animation or as an instant ragdoll; `IsGraphActive`: whether the actor's graph takes events; `IsKeptAlive` and `BringDownLocal`: whether an actor is essential or protected as of now, and such an actor put into the engine's essential bleedout |
 | `actor/RagdollTransfer` | Pairs two actors' ragdoll bodies by bone, tells whether a ragdoll is simulated, and writes one actor's body positions, rotations, and velocities into the other's |
 | `actor/ActorFlight` | A flying race's fly and wing state read on the leader, and a stand-in's flight graph driven on a member ([Dragon flight](native-interactions.md#dragon-flight)) |
+| `actor/BreathAim` | Member: aims a dragon stand-in's breath at whom its enemy's dragon looks at ([Dragons](#dragons)) |
 | `actor/HeadTracking` | Whom a dragon's head follows: read on the leader, set on a member's stand-in ([Dragons](#dragons)) |
 | `actor/DragonCorpse` | Member: a dragon stand-in's corpse burnt, with or without its soul |
 | `actor/DragonEffects` | Member: the sounds and dust of a dragon stand-in's takeoffs, landings, tail and wing strikes, and flybys |
@@ -696,10 +697,34 @@ race uses `DragonProject.hkx` and so takes the leader's events.
   that actor is not loaded here. The target travels rather than an angle,
   because the head is far from the dragon's origin and the breath harms in the
   member's own world, where the target may stand a little elsewhere.
-- **Breath:** a shout like any other enemy's ([Stand-ins](#stand-ins)), whose
-  flames leave the stand-in's mouth where its head points
-  ([assumption 26](#engine-assumptions)), so whom it strikes depends on the head
-  above. In the air, on a perch, and in a nest,
+- **Breath:** a shout like any other enemy's ([Stand-ins](#stand-ins)), which
+  harms in the member's own world ([Hits](#hits)). Skyrim aims a ball only for a
+  dragon in combat, and a flame by the head alone
+  ([assumption 26](#engine-assumptions)), whose rays miss whoever stands between
+  the middle and the rim of its cone
+  ([assumption 29](#engine-assumptions)). A stand-in has no combat, and its head
+  need not point exactly, so `BreathAim` aims its shouts at the target the head
+  has. Each pass `BreathAim::SetTarget` stores the middle of the target's body
+  and its level velocity (`ActorRegistry::BreathTarget`), which the hooks read
+  on the projectiles' threads:
+  - A flame's rotation, as `FlameProjectile::UpdateImpl` takes it from ID 44212
+    (SE 43021, call detour), points from the fire node at the target in every
+    update, so its rays, cast in the first, have the target in their middle.
+    `FlameProjectile::ShouldUseDesiredTarget` (vfunc 0xC1) answers true for it
+    during its life of 1 s, which makes a race without
+    `kSpellsAlignWithMagicNode` use that rotation too; past it, true would keep
+    the flame alive. Skyrim's own branch for a target is not used, because it
+    leads a moving target by the flame's speed, while the rays strike at once.
+  - Any other projectile, such as a ball, gets its launch angles in
+    `SpellLaunchHook` ([Spell world
+    isolation](combat-presentation.md#spell-world-isolation)), led by the
+    target's velocity over its flight, as Skyrim's combat leads it.
+
+  A target farther from the body's direction than the graph's
+  `LookAtHeadingMaxAngle` (80 degrees without the variable) is left alone, as the
+  head turns away from it there ([assumption 37](#engine-assumptions)) and the
+  breath would leave through the neck; so is one that is not loaded. The breath
+  then follows the mouth. In the air, on a perch, and in a nest,
   mound, or trap (`IsDragonOffItsFeet`) it does not wait for the weapon state
   (`ShoutRequest::ignoresWeapon`): `dragonbehavior.hkx` finishes a draw only on
   the ground, refusing `equip` on a perch and taking it in flight without a draw.
@@ -1279,10 +1304,12 @@ land as hits; replay drops paired events ([Replay](#replay)).
     the enemy's position without the furniture's marker.
 25. A stand-in killed in flight falls as a ragdoll and comes to rest.
 26. A spell cast by any actor but the player launches along the caster's heading
-    and `data.angle.x` (IDs 34410 and 37609). A flame projectile of a race with
-    `kSpellsAlignWithMagicNode`, as `DragonRace` has, then turns to its fire
-    node before its one pick (`FlameProjectile::UpdateImpl`, ID 43894), so a
-    breath follows the dragon's head (checked by disassembly on 1.7.104).
+    and `data.angle.x`, or along its fire node for a race with
+    `kSpellsAlignWithMagicNode`, as `DragonRace` has; only for an actor in combat
+    does its combat controller's aim replace that (IDs 34410 and 34450). A flame
+    projectile of such a race then turns to its fire node before its one pick
+    (`FlameProjectile::UpdateImpl`, ID 43894), whatever the launch angles were, so
+    a breath follows the dragon's head (checked by disassembly on 1.7.104).
 27. The script engine reads a call's arguments before the call returns and never
     frees them (IDs 104802 and 104804, checked by disassembly on 1.7.104), and
     binds an actor again when one is passed to it after its scripts were
@@ -1295,8 +1322,11 @@ land as hits; replay drops paired events ([Replay](#replay)).
     43663), checked by disassembly on 1.7.104. A stand-in's graph sends it.
 29. A flame projectile, which every fire of a breath launches, picks once
     (`FlameProjectile::RunTargetPick`, ID 43895): one ray along its axis and
-    three around the cone of its particle emitter, each ending at the first
-    body it may strike (ID 44166; checked by disassembly on 1.7.104).
+    three evenly spaced on the rim of a cone 0.9 times as wide as its particle
+    emitter's (ID 44156), each ending at the first body it may strike (ID 44166).
+    Nothing between the axis and the rim is struck, however the flame looks: the
+    pick gives the look only its length (`fFlameProjectileLength`). A ghost is
+    never struck (ID 44202; checked by disassembly on 1.7.104).
 30. The kill handler (ID 37896) brings down an actor whose AI is off and whose 3D
     is culled as it does one in play, the bleedout event reaches the actor's and
     its aliases' scripts, and the bleedout action its frozen graph refuses leaves
@@ -1476,8 +1506,11 @@ land as hits; replay drops paired events ([Replay](#replay)).
   never reaches a shared enemy ([Hits](#hits)), so its Dragonrend, like any
   other control effect, does nothing to the leader's dragon.
 - A dragon that looks at an actor outside the party, such as a guard, holds its
-  stand-in's head straight, so its breath there may strike or miss a member
-  where the leader's does not.
+  stand-in's head straight and its breath unaimed, so its breath there may strike
+  or miss a member where the leader's does not.
+- A breath is aimed at one player or companion. Another one in its flames is
+  struck only by a ray on the cone's rim, as in Skyrim
+  ([assumption 29](#engine-assumptions)), so it may stand in them unharmed.
 - A necromancer's raised corpse may show beside the member's own dead copy in
   questing mode, since a copy killed for its enemy stays dead.
 - A dragon's stand-in shakes no camera or controller, applies no screen effect,

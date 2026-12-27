@@ -46,6 +46,9 @@ namespace GameplayPolicy
     [[nodiscard]] Source Classify(const RE::MagicItem* a_item);
     [[nodiscard]] Source Classify(const RE::Projectile& a_projectile);
     [[nodiscard]] Source Classify(RE::Explosion& a_explosion);
+    // Any thread: what the projectile that left an explosion was, which the explosion itself does not
+    // keep. Classify then returns it for the explosion.
+    void RememberSource(RE::Explosion& a_explosion, Source a_source);
     // A reference acting for a remote actor: the actor itself, or its projectile,
     // explosion, or hazard.
     [[nodiscard]] Source Classify(RE::TESObjectREFR& a_source);

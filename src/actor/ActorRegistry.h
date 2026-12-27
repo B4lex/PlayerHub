@@ -100,6 +100,17 @@ namespace ActorRegistry
     // The actor the source's Target Actor spell targets: the local player or another remote actor.
     void SetCastTarget(const RemoteActor& a_remote, RE::ObjectRefHandle a_target);
     [[nodiscard]] RE::ObjectRefHandle GetCastTarget(const RE::Actor* a_actor);
+    // Where a dragon stand-in's breath is aimed at in this pass; empty leaves it to its mouth.
+    struct BreathTarget
+    {
+        RE::NiPoint3 position;
+        RE::NiPoint3 velocity;
+
+        bool operator==(const BreathTarget&) const = default;
+    };
+    void SetBreathTarget(const RemoteActor& a_remote, const std::optional<BreathTarget>& a_target);
+    [[nodiscard]] std::optional<BreathTarget> GetBreathTarget(const RE::Actor* a_actor);
+    [[nodiscard]] std::optional<BreathTarget> GetBreathTarget(RE::ObjectRefHandle a_handle);
 
     struct GraphInput
     {

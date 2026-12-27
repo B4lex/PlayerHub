@@ -11,6 +11,7 @@
 #include "actor/AnimationEvents.h"
 #include "actor/AnimationFirewall.h"
 #include "actor/ArrowPresentation.h"
+#include "actor/BreathAim.h"
 #include "actor/CombatIsolation.h"
 #include "actor/DragonCorpse.h"
 #include "actor/DragonEffects.h"
@@ -649,8 +650,8 @@ namespace SharedActorCopy
             a_state.lookTarget = 0;
         }
 
-        // The head follows where the target stands in this world, so a breath, which leaves along it and
-        // harms here, reaches whom it reached in the owner's.
+        // The head and the breath follow where the target stands in this world, where the breath harms, so
+        // it goes at whom it goes at in the owner's.
         void SyncLookTarget(
             State& a_state, RE::Actor& a_actor, const Sample& a_shown, const Multiplayer::SharedActorInfo& a_info)
         {
@@ -660,6 +661,7 @@ namespace SharedActorCopy
                 target = nullptr;
             }
             HeadTracking::SetTarget(a_actor, target.get());
+            BreathAim::SetTarget(*a_state.actor, a_actor, target.get());
             const auto formID = target ? target->GetFormID() : 0;
             if (std::exchange(a_state.lookTarget, formID) != formID)
             {

@@ -5,6 +5,7 @@
 #include "actor/AimPresentation.h"
 #include "actor/AnimationFirewall.h"
 #include "actor/ArrowPresentation.h"
+#include "actor/BreathAim.h"
 #include "actor/DamageScale.h"
 #include "actor/DestructionStages.h"
 #include "actor/DetectionPresentation.h"
@@ -74,6 +75,7 @@ namespace PluginStartup
             EnemyHealthScale::InstallHooks();
             PlayerDown::InstallHooks();
             SpellIsolation::InstallHooks();
+            BreathAim::InstallHooks();
             ReactionSuppression::InstallHooks();
             DetectionPresentation::InstallHooks();
             RemoteCollision::InstallHooks();
@@ -123,7 +125,7 @@ namespace PluginStartup
         return 14 + CombatIsolation::kTrampolineSize + EnemyHUD::kTrampolineSize + HitCapture::kTrampolineSize
             + HitApplication::kTrampolineSize + PartySpellHealth::kTrampolineSize + HarmPresentation::kTrampolineSize
             + PlayerDown::kTrampolineSize + SpellIsolation::kTrampolineSize + SurvivalPolicy::kTrampolineSize
-            + ReactionSuppression::kTrampolineSize + DetectionPresentation::kTrampolineSize
+            + BreathAim::kTrampolineSize + ReactionSuppression::kTrampolineSize + DetectionPresentation::kTrampolineSize
             + RemoteCollision::kTrampolineSize + ScenePackageSuppression::kTrampolineSize
             + JumpSound::kTrampolineSize + ActorSkeleton::kTrampolineSize + ActorFace::kTrampolineSize
             + EnemyHealthScale::kTrampolineSize + ShotCapture::kTrampolineSize + UI::Overlay::kTrampolineSize;

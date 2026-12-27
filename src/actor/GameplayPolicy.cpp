@@ -3,7 +3,10 @@
 #include "actor/HitCapture.h"
 #include "config/PluginConfig.h"
 
+#include <array>
 #include <atomic>
+#include <cstddef>
+#include <cstdint>
 #include <optional>
 
 namespace GameplayPolicy
@@ -20,6 +23,31 @@ namespace GameplayPolicy
 
         std::optional<std::uint64_t> s_configRevision;
         std::optional<Config::GameplaySettings> s_applied;
+
+        // The latest explosions of remote projectiles: the reference handle above kSourceBits, the
+        // Source below; 0 for none. An overwritten one was processed long before, as explosions take
+        // their targets within a moment.
+        constexpr std::uint32_t kSourceBits = 8;
+        std::array<std::atomic_uint64_t, 64> s_explosionSources{};
+        std::atomic<std::size_t> s_nextExplosionSource{ 0 };
+
+        std::optional<Source> FindRememberedSource(RE::Explosion& a_explosion)
+        {
+            const std::uint64_t handle = a_explosion.GetHandle().native_handle();
+            if (handle == 0)
+            {
+                return std::nullopt;
+            }
+            for (const auto& entry : s_explosionSources)
+            {
+                const auto value = entry.load(std::memory_order_relaxed);
+                if (value >> kSourceBits == handle)
+                {
+                    return static_cast<Source>(value & ((1U << kSourceBits) - 1U));
+                }
+            }
+            return std::nullopt;
+        }
 
         bool Load(const std::atomic_bool& a_flag)
         {
@@ -173,7 +201,21 @@ namespace GameplayPolicy
         {
             return Source::kAttack;
         }
+        // A projectile's explosion gets a magic caster of its own (constructor, ID 43827, SE 42655), which
+        // holds no spell but the explosion's enchantment.
+        if (const auto source = FindRememberedSource(a_explosion))
+        {
+            return *source;
+        }
         return Classify(data.magicCaster ? data.magicCaster->currentSpell : nullptr);
+    }
+
+    void RememberSource(RE::Explosion& a_explosion, Source a_source)
+    {
+        const std::uint64_t handle = a_explosion.GetHandle().native_handle();
+        const auto index = s_nextExplosionSource.fetch_add(1, std::memory_order_relaxed);
+        s_explosionSources[index % s_explosionSources.size()].store(
+            handle << kSourceBits | static_cast<std::uint64_t>(a_source), std::memory_order_relaxed);
     }
 
     Source Classify(RE::TESObjectREFR& a_source)

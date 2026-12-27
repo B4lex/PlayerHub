@@ -1,6 +1,7 @@
 #include "actor/SpellIsolation.h"
 #include "actor/ActorConstants.h"
 #include "actor/ActorRegistry.h"
+#include "actor/BreathAim.h"
 #include "actor/DestructionStages.h"
 #include "actor/EffectPresentation.h"
 #include "actor/GameplayPolicy.h"
@@ -386,7 +387,7 @@ namespace SpellIsolation
                         || !GameplayPolicy::MayReach(source, aggressor.get(), a_target))
                     {
                         static std::atomic_uint32_t suppressedCount{ 0 };
-                        LogSuppressed(suppressedCount, "HitData", nullptr, a_target);
+                        LogSuppressed(suppressedCount, "HitData", aggressor.get(), a_target);
                         return;
                     }
                     // A shared enemy's shout deals its damage here, not by a synced hit.
@@ -556,11 +557,13 @@ namespace SpellIsolation
 
         // Launches the projectile of the caster's current spell (ID 34452, SE 33672).
         // Its callers (FindTargets and the area and target-location casts) only
-        // test the result, which the original always sets.
+        // test the result, which the original always sets. For an aimed spell they pass
+        // the angles of its fire node or its actor's aim, which only a combat controller
+        // turns to a target (ID 34450).
         struct SpellLaunchHook
         {
             static bool Thunk(RE::MagicCaster* a_caster, void* a_arg2, RE::TESObjectREFR* a_shooter, void* a_arg4,
-                const RE::NiPoint3* a_origin, float a_arg6, float a_arg7, std::uint32_t a_arg8, void* a_arg9)
+                const RE::NiPoint3* a_origin, float a_heading, float a_pitch, std::uint32_t a_arg8, void* a_arg9)
             {
                 PROFILE_HOOK(s_spellCastProfile);
                 const auto* spell = a_caster ? a_caster->currentSpell : nullptr;
@@ -573,8 +576,13 @@ namespace SpellIsolation
                     LogSuppressed(suppressedCount, "ProximityLaunch", spell, effect->data.projectileBase);
                     return true;
                 }
+                if (const auto aim = a_origin ? BreathAim::AimLaunch(actor, spell, *a_origin) : std::nullopt)
+                {
+                    a_heading = aim->heading;
+                    a_pitch = aim->pitch;
+                }
                 return PROFILE_HOOK_ORIGINAL(
-                    _original(a_caster, a_arg2, a_shooter, a_arg4, a_origin, a_arg6, a_arg7, a_arg8, a_arg9));
+                    _original(a_caster, a_arg2, a_shooter, a_arg4, a_origin, a_heading, a_pitch, a_arg8, a_arg9));
             }
 
             static inline REL::Relocation<decltype(Thunk)> _original;
@@ -628,9 +636,15 @@ namespace SpellIsolation
             {
                 PROFILE_HOOK(s_projectileProfile);
                 auto* projectile = *reinterpret_cast<RE::Projectile**>(a_record + kRecordProjectileOffset);
-                if (!IsRemoteProjectile(projectile) || MayAffectWorld(*projectile))
+                const bool remote = IsRemoteProjectile(projectile);
+                if (!remote || MayAffectWorld(*projectile))
                 {
-                    return PROFILE_HOOK_ORIGINAL(_original(a_record));
+                    auto* explosion = PROFILE_HOOK_ORIGINAL(_original(a_record));
+                    if (remote && explosion)
+                    {
+                        GameplayPolicy::RememberSource(*explosion, GameplayPolicy::Classify(*projectile));
+                    }
+                    return explosion;
                 }
                 static std::atomic_uint32_t suppressedCount{ 0 };
                 LogSuppressed(suppressedCount, "ProjectileExplosion", projectile, nullptr);
