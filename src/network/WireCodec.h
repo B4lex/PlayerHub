@@ -62,7 +62,8 @@ namespace Network::Wire
     [[nodiscard]] std::string EncodeTradePluginReply(const Multiplayer::TradePluginReply& a_reply);
     [[nodiscard]] std::string EncodeTradeAccept(const Multiplayer::TradeAcceptance& a_acceptance);
     [[nodiscard]] std::string EncodeTradeCancel(Multiplayer::TradeID a_trade, Multiplayer::TradeCloseReason a_reason);
-    [[nodiscard]] std::string EncodePartyRequest(Multiplayer::PeerSlot a_slot);
+    [[nodiscard]] std::string EncodePartyRequest(
+        Multiplayer::PeerSlot a_slot, const Multiplayer::PartySettings& a_settings);
     [[nodiscard]] std::string EncodePartyAnswer(Multiplayer::PartyInviteID a_invite, bool a_accept);
     [[nodiscard]] std::string EncodePartyLeave();
     [[nodiscard]] std::string EncodePartyKick(Multiplayer::SessionID a_session);

@@ -11,7 +11,7 @@
 
 namespace UI
 {
-    class PartyManager
+    class PartyPreferences
     {
     public:
         void Open();

@@ -8,8 +8,20 @@ import (
 	"playerhub/server/internal/wire/pb"
 )
 
+const defaultEnemyHealth = 50
+
+// defaultPartySettings are the plugin's default party preferences.
+func defaultPartySettings() *pb.PartySettings {
+	return &pb.PartySettings{FriendlyFire: true, SharedTime: true, SharedEnemies: true, EnemyHealth: defaultEnemyHealth}
+}
+
 func partyRequest(slot uint32) *pb.ClientMessage {
-	return &pb.ClientMessage{Message: &pb.ClientMessage_PartyRequest{PartyRequest: &pb.PartyRequest{Slot: slot}}}
+	return partyRequestWith(slot, defaultPartySettings())
+}
+
+func partyRequestWith(slot uint32, settings *pb.PartySettings) *pb.ClientMessage {
+	return &pb.ClientMessage{Message: &pb.ClientMessage_PartyRequest{
+		PartyRequest: &pb.PartyRequest{Slot: slot, Settings: settings}}}
 }
 
 func partyAnswer(id uint32, accept bool) *pb.ClientMessage {
@@ -68,6 +80,30 @@ func TestPartyFormsWhenTheFirstInvitationIsAccepted(t *testing.T) {
 	f.send(p[1], partyAnswer(1, true))
 	expect(t, f.received(p[0]), "party close 1 ACCEPTED", "party 1 leader 1 1:1 2:2 joined 2")
 	expect(t, f.received(p[1]), "party close 1 ACCEPTED", "party 1 leader 1 1:1 2:2 joined 2")
+}
+
+func TestANewPartyTakesTheSettingsOfItsInvitation(t *testing.T) {
+	f, p := players(t, 4)
+	f.send(p[0], partyRequestWith(p[1], &pb.PartySettings{SharedWeather: true, EnemyHealth: 20}))
+	f.send(p[1], partyAnswer(1, true))
+	f.drain(p[0])
+	messages := f.messages(p[1])
+	state := messages[len(messages)-1].GetPartyState()
+	if state.GetFriendlyFire() != pb.FriendlyFire_FRIENDLY_FIRE_OFF || state.GetSharedTime() ||
+		!state.GetSharedWeather() || state.GetSharedEnemies() {
+		t.Fatalf("a new party has settings %v", state)
+	}
+	// Neither another invitation of the leader nor a member's changes them.
+	for i, sender := range []uint32{p[0], p[1]} {
+		f.send(sender, partyRequest(p[i+2]))
+		f.send(p[i+2], partyAnswer(uint32(i+2), true))
+		messages = f.messages(p[i+2])
+		joined := messages[len(messages)-1].GetPartyState()
+		if joined.GetFriendlyFire() != state.GetFriendlyFire() || joined.GetSharedTime() ||
+			!joined.GetSharedWeather() || joined.GetSharedEnemies() {
+			t.Fatalf("an invitation into the party changed its settings to %v", joined)
+		}
+	}
 }
 
 func TestAnyMemberInvitesIntoTheSameParty(t *testing.T) {

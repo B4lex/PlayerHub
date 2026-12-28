@@ -169,6 +169,21 @@ namespace Config
         bool operator==(const GameplaySettings&) const = default;
     };
 
+    // What a party the local player forms starts with.
+    struct PartyPreferences
+    {
+        static constexpr std::uint32_t kEnemyHealthStep = 5;
+
+        bool friendlyFire{ true };
+        bool sharedTime{ true };
+        bool sharedWeather{ false };
+        bool sharedEnemies{ true };
+        // In percent for each other connected member.
+        std::uint32_t enemyHealth{ 50 };
+
+        bool operator==(const PartyPreferences&) const = default;
+    };
+
     struct VoiceSettings
     {
         static constexpr std::uint32_t kPushToTalk = 0;
@@ -204,6 +219,7 @@ namespace Config
         UISettings ui;
         ControlsSettings controls;
         GameplaySettings gameplay;
+        PartyPreferences partyPreferences;
         VoiceSettings voice;
         AdvancedSettings advanced;
 

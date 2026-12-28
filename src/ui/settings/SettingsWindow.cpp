@@ -338,6 +338,9 @@ namespace UI
                 }
             }
 
+            // Closes the section before it, so none of its settings gets a row.
+            void FileSection(std::string_view, std::string_view) override { EndSection(); }
+
             void ShowNextIf(bool a_shown) override { hideNext = !a_shown; }
 
             void Comment(Text::ID a_comment) override

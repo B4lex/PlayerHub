@@ -123,7 +123,8 @@ namespace Network
     void PublishTradeAccept(const Multiplayer::TradeAcceptance& a_acceptance);
     void PublishTradeCancel(Multiplayer::TradeID a_trade, Multiplayer::TradeCloseReason a_reason);
 
-    [[nodiscard]] bool PublishPartyRequest(Multiplayer::PeerSlot a_playerID);
+    [[nodiscard]] bool PublishPartyRequest(
+        Multiplayer::PeerSlot a_playerID, const Multiplayer::PartySettings& a_settings);
     void PublishPartyAnswer(Multiplayer::PartyInviteID a_invite, bool a_accept);
     void PublishPartyLeave();
     void PublishPartyKick(Multiplayer::SessionID a_session);

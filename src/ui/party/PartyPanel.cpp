@@ -10,7 +10,7 @@
 #include "ui/chat/ChatPlayerMenu.h"
 #include "ui/hud/GameView.h"
 #include "ui/party/HealthBar.h"
-#include "ui/party/PartyManage.h"
+#include "ui/party/PartyButtons.h"
 #include "ui/party/PartyPosition.h"
 #include "ui/party/PartyShadow.h"
 #include "ui/party/PortalButton.h"
@@ -92,7 +92,7 @@ namespace UI
         ImRect s_memberMenuRect;
         // Taken by the chat, which draws before the panel, in the next pass.
         std::optional<Multiplayer::PlayerIdentity> s_whisper;
-        bool s_manageRequested{ false };
+        bool s_preferencesRequested{ false };
 
         // Popups are root windows that come to the front once, when they open, so they go back
         // in front of the panel in their stack order.
@@ -134,7 +134,7 @@ namespace UI
                 const auto closeMenu = std::exchange(s_frameRequest, std::nullopt);
                 s_framedRect.reset();
                 s_whisper.reset();
-                s_manageRequested = false;
+                s_preferencesRequested = false;
                 const bool shown = !view.members.empty() && GameSession::IsInGame() && IsGameViewShown();
                 const bool framed = shown && closeMenu.has_value();
                 if (!framed)
@@ -210,7 +210,7 @@ namespace UI
                         ImGui::SetCursorPosY(
                             ImGui::GetCursorPosY() + (std::max)(0.0F, padding.y - style.ItemSpacing.y));
                         // This pass's rows, not the window's auto-fitted size, which lags a pass behind.
-                        s_manageRequested = PartyManage::Draw(
+                        s_preferencesRequested = PartyButtons::Draw(
                             view.localLeader, window->DC.CursorMaxPos.x - window->DC.CursorStartPos.x);
                         // After every item, so Dear ImGui knows whether one is under the cursor.
                         // A name takes its click without being an item.
@@ -655,9 +655,9 @@ namespace UI
         return std::exchange(s_whisper, std::nullopt);
     }
 
-    bool TakePartyManageRequest()
+    bool TakePartyPreferencesRequest()
     {
-        return std::exchange(s_manageRequested, false);
+        return std::exchange(s_preferencesRequested, false);
     }
 
     bool IsPartyMenuOpen()

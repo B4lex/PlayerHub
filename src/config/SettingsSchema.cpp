@@ -1,4 +1,5 @@
 #include "config/SettingsSchema.h"
+#include "protocol/PartyState.h"
 #include "protocol/Session.h"
 #include "runtime/KeyState.h"
 #include "text/ASCIICase.h"
@@ -445,6 +446,20 @@ namespace Config
             a_visitor.UnsyncedLocations(ID::kGameplayUnsyncedLocationsManage, ID::kGameplayUnsyncedLocationsComment);
         }
 
+        void DescribePartyPreferences(PartyPreferences& a_settings, SettingsVisitor& a_visitor)
+        {
+            a_visitor.FileSection("PartyPreferences",
+                "What a party you form starts with. The Party preferences window saves its changes here.");
+            a_visitor.Bool(
+                "FriendlyFire", ID::kPartyFriendlyFire, a_settings.friendlyFire, ID::kPartyFriendlyFireHint);
+            a_visitor.Bool(
+                "SyncTimeOfDay", ID::kPartySyncTimeOfDay, a_settings.sharedTime, ID::kPartySyncTimeOfDayHint);
+            a_visitor.Bool("SyncWeather", ID::kPartySyncWeather, a_settings.sharedWeather, ID::kPartySyncWeatherHint);
+            a_visitor.Bool("SyncEnemies", ID::kPartySyncEnemies, a_settings.sharedEnemies, ID::kPartySyncEnemiesHint);
+            a_visitor.Percent("EnemyHealthPerMember", ID::kPartyEnemyHealth, a_settings.enemyHealth,
+                ID::kPartyEnemyHealthHint, 0, Multiplayer::kMaximumEnemyHealth, PartyPreferences::kEnemyHealthStep);
+        }
+
         void DescribeAdvanced(AdvancedSettings& a_settings, SettingsVisitor& a_visitor)
         {
             a_visitor.Section("Advanced", ID::kSectionAdvanced, ID::kNone);
@@ -517,6 +532,7 @@ namespace Config
         DescribeUI(a_config.ui, a_visitor);
         DescribeControls(a_config.controls, a_visitor);
         DescribeGameplay(a_config.gameplay, a_visitor);
+        DescribePartyPreferences(a_config.partyPreferences, a_visitor);
         DescribeVoice(a_config.voice, a_visitor);
         DescribeAdvanced(a_config.advanced, a_visitor);
     }

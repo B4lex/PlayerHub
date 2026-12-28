@@ -38,7 +38,7 @@ also carries hits on and by a party leader's shared enemies
 fire setting belongs to [Party](party.md#friendly-fire); the messages and
 validation are in [Network](network.md#hits); the exception to the stand-in's
 hit isolation is in [Remote actor](remote-actor.md#combat-isolation); the
-leader's switch is in [UI overlay](ui-overlay.md#party-manager); rejection
+leader's switch is in [UI overlay](ui-overlay.md#party-preferences); rejection
 counts are in [Metrics](metrics.md#recording).
 
 Goal: with friendly fire on, a party member's melee hit or arrow on another

@@ -153,6 +153,8 @@ message TradePluginReply {
 // Invites the player in the slot to the sender's party, or to form one with the sender as leader.
 message PartyRequest {
   uint32 slot = 1;
+  // Those of the party the invitation forms; unused when the sender is in one.
+  PartySettings settings = 2;
 }
 
 // From the invited player: accepts or declines. From the sender, accept false: withdraws.

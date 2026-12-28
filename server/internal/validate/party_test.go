@@ -9,7 +9,8 @@ import (
 
 func TestPartyMessages(t *testing.T) {
 	valid := []*pb.ClientMessage{
-		{Message: &pb.ClientMessage_PartyRequest{PartyRequest: &pb.PartyRequest{Slot: 2}}},
+		{Message: &pb.ClientMessage_PartyRequest{PartyRequest: &pb.PartyRequest{Slot: 2,
+			Settings: &pb.PartySettings{EnemyHealth: MaximumEnemyHealth}}}},
 		{Message: &pb.ClientMessage_PartyAnswer{PartyAnswer: &pb.PartyAnswer{InviteId: 1}}},
 		{Message: &pb.ClientMessage_PartyLeave{PartyLeave: &pb.PartyLeave{}}},
 		{Message: &pb.ClientMessage_PartyKick{PartyKick: &pb.PartyKick{SessionId: 3}}},
@@ -31,7 +32,10 @@ func TestPartyMessages(t *testing.T) {
 		}
 	}
 	invalid := []*pb.ClientMessage{
-		{Message: &pb.ClientMessage_PartyRequest{PartyRequest: &pb.PartyRequest{}}},
+		{Message: &pb.ClientMessage_PartyRequest{PartyRequest: &pb.PartyRequest{Settings: &pb.PartySettings{}}}},
+		{Message: &pb.ClientMessage_PartyRequest{PartyRequest: &pb.PartyRequest{Slot: 2}}},
+		{Message: &pb.ClientMessage_PartyRequest{PartyRequest: &pb.PartyRequest{Slot: 2,
+			Settings: &pb.PartySettings{EnemyHealth: MaximumEnemyHealth + 1}}}},
 		{Message: &pb.ClientMessage_PartyAnswer{PartyAnswer: &pb.PartyAnswer{Accept: true}}},
 		{Message: &pb.ClientMessage_PartyKick{PartyKick: &pb.PartyKick{}}},
 		{Message: &pb.ClientMessage_PartyTeleport{PartyTeleport: &pb.PartyTeleport{}}},

@@ -64,8 +64,8 @@ src/ui/
   party/RacePortrait          # a party member's race, offline, or down mark
   party/PortalButton          # the button before a distant member's location that teleports to it
   party/PartyShadow           # the smoke shape behind the party panel's rows, drawn by its own pixel shader
-  party/PartyManage           # the framed party panel's buttons
-  party/PartyManager          # party manager: the leader's window over the open chat
+  party/PartyButtons          # the framed party panel's buttons
+  party/PartyPreferences      # party preferences: the leader's window over the open chat
   party/PartyPosition         # the party panel's corner, the drag that moves it, saving it
   trade/TradeWindow           # the open trade: the layout of chat, panel, and preview column, the panel's offers as grids, own items, Accept and Cancel
   trade/TradeDock             # the trade layout's chat column, set by the trade window for the chat in the same frame
@@ -1431,11 +1431,12 @@ sent and only how it is drawn differs.
   Typing goes only to the chat, and keys already held keep acting until
   released.
 - Escape closes an open menu, else the [player manager](#player-manager) or
-  the [party manager](#party-manager), else hides the name list, else discards the text typed since opening or
-  since the last line sent ([Sending](#sending)) and closes the chat. Every
-  key, console and menu keys included, goes to the chat while it is open, but
-  a menu that opens by itself, such as dialogue an NPC starts or a loading
-  screen, closes it and keeps the text.
+  the [party preferences](#party-preferences), else hides the name list, else
+  discards the text typed since opening or since the last line sent
+  ([Sending](#sending)) and closes the chat. Every key, console and menu keys
+  included, goes to the chat while it is open, but a menu that opens by itself,
+  such as dialogue an NPC starts or a loading screen, closes it and keeps the
+  text.
 - The chat uses the mouse, with the cursor hidden until the mouse moves
   ([Input focus](#input-focus)), so a player who only types sees none. After
   any click the keyboard returns to the field, except one in the player
@@ -1998,10 +1999,11 @@ tooltip left in the window is Accept's blocker.
 ## Party
 
 The overlay half of [Party](party.md): the invitation prompt, the panel
-with its buttons, and the leader's party manager. They read `PartySync::View`, copied when its revision
-changes, and send commands (`AnswerInvitation`, `Leave`) that the next pass applies on
-the game thread. The [player menu](#party-items) and the
-[player list](#player-list) carry the rest.
+with its buttons, and the leader's party preferences window. They read
+`PartySync::View`, copied when its revision changes, and send commands
+(`AnswerInvitation`, `Leave`) that the next pass applies on the game thread.
+The [player menu](#party-items) and the [player list](#player-list) carry the
+rest.
 
 ### Party prompt
 
@@ -2142,9 +2144,9 @@ the game thread. The [player menu](#party-items) and the
   popups in their stack order, since a popup comes to the front only when it
   opens and the panel would cover the chat's menus. Tooltips are on Dear
   ImGui's upper layer and stay above it.
-- `PartyManage::Draw` lays out the buttons. The leader
-  (`PartySync::View::localLeader`) gets a manage button, which opens the
-  [party manager](#party-manager), and beside it a disband button; a
+- `PartyButtons::Draw` lays out the buttons. The leader
+  (`PartySync::View::localLeader`) gets a preferences button, which opens the
+  [party preferences](#party-preferences), and beside it a disband button; a
   member gets only a leave button. Both send `PartySync::Leave` at once,
   without confirmation: the leader leaving is what ends the party
   ([Party](party.md#membership)).
@@ -2203,9 +2205,9 @@ the game thread. The [player menu](#party-items) and the
   exact percentages, applies them with `Config::Apply` only if they changed,
   and logs them (`PartyPosition::Release`).
 
-### Party manager
+### Party preferences
 
-The leader's window for managing the party, over the open chat. It holds a
+The leader's window for the party's settings, over the open chat. It holds a
 title with a close button, the [friendly fire](party.md#friendly-fire) switch
 while the server allows party damage, and below it the shared time and shared
 weather switches ([Shared weather and time](party.md#shared-weather-and-time))
@@ -2217,6 +2219,10 @@ and the [shared enemies](shared-enemies.md#sharing) switch, with the
   shows a hint saying what the setting does. A click shows the requested value
   until the next copied view, so it does not flick back while the server
   answers.
+- Each change also saves that setting as the player's preference for the parties
+  it forms later (`SavePreference`,
+  [`[PartyPreferences]`](configuration.md#partypreferences)). The window shows
+  the party's current settings, not the saved ones.
 - Friendly fire (`DrawFriendlyFire`, `##PartyFriendlyFire`) is hidden while
   `View::friendlyFire` is `UNAVAILABLE`; a click calls
   `PartySync::SetFriendlyFire` (`requestedFriendlyFire`).
@@ -2236,22 +2242,22 @@ and the [shared enemies](shared-enemies.md#sharing) switch, with the
   release with `PartySync::SetEnemyHealth` (`requestedEnemyHealth`), since the
   server takes one change of the settings a second.
 
-- `PartyManager` draws it and `ChatWindow` places and begins it as it does
-  the [player manager](#player-manager) (`BeginManager`, `##PartyManager`):
+- `PartyPreferences` draws it and `ChatWindow` places and begins it as it does
+  the [player manager](#player-manager) (`BeginCentered`, `##PartyPreferences`):
   in the menu frame, at the player manager's size, opening in the middle of
   the screen, and draggable by any empty part.
-- The panel's manage button asks for it in the panel's pass, which follows
+- The panel's preferences button asks for it in the panel's pass, which follows
   the chat's, so the request waits until the chat's next open pass takes it
-  (`TakePartyManageRequest`); the panel drops one the chat did not take
-  before its next draw. The two managers open in the same place, so opening
-  either closes the other.
+  (`TakePartyPreferencesRequest`); the panel drops one the chat did not take
+  before its next draw. It opens in the same place as the player manager, so
+  opening either closes the other.
 - Escape closes it before the chat, from any field, after an open menu. Its
   close button closes it alone. Closing the chat, by Escape, Enter, or a menu
   that opens by itself, docking it in a trade, and showing the player
   manager alone close it too. It also closes in the pass the copied
   `PartySync::View` no longer has the local player leading
-  (`PartyManager::Refresh`): the party ended, or the player left it. The
-  wheel over it leaves the chat's lines alone (`PartyManager::IsHovered`).
+  (`PartyPreferences::Refresh`): the party ended, or the player left it. The
+  wheel over it leaves the chat's lines alone (`PartyPreferences::IsHovered`).
 
 ## Voice chat
 
@@ -2358,7 +2364,9 @@ peers keep seeing the player.
 - A sidebar under the [logo](#logo) lists one item per file section in schema
   order: `[Connection]`, then `[DefaultLook]`, `[UI]`, `[Controls]`,
   `[Gameplay]`, `[Voice]`, and `[Advanced]`. Each section's title is the one
-  its schema `Section` call gives ([Schema](configuration.md#schema)). The
+  its schema `Section` call gives ([Schema](configuration.md#schema)).
+  `[PartyPreferences]`, a `FileSection`, has no item: the
+  [party preferences window](#party-preferences) edits it. The
   open section's item is marked with the accent strip of
   `Controls::StripedBox`. The connection status stays at the sidebar's bottom
   in every section (`ConnectionControls::DrawSummary`).
@@ -3536,11 +3544,12 @@ IDs matched against 1.5.97 where given.
     also once the chat closes, and the place survives a restart. The settings
     window shows no party position slider, and its Defaults leave the place.
     Without the chat open the panel cannot be dragged.
-47. With the chat open, the leader's manage button in the party panel opens
-    the party manager in the middle of the screen, closing the player
+47. With the chat open, the leader's preferences button in the party panel
+    opens the party preferences in the middle of the screen, closing the player
     manager if it was open, and the player list's button does the reverse.
     Escape, its close button, closing the chat, or the party ending closes
-    it; Escape with it open leaves the chat open.
+    it; Escape with it open leaves the chat open. A setting changed in it
+    survives a restart, and the settings window has no page for it.
 48. With the chat open, only distant connected members have the portal
     button, in place of the pin before their location, also while the chat field is being typed in. The pin's
     tip and the button's mark stand on the location's baseline; closing the

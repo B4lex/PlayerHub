@@ -19,17 +19,12 @@ var (
 	ErrNotInParty         = errors.New("not in a party")
 )
 
-// Half again an enemy's health for each other connected member, so a fight stays a little easier
-// for more players, who miss and go down too.
-const defaultEnemyHealth = 50
-
 type party struct {
 	id     uint32
 	leader uint64
 	// In joining order, the leader first.
 	seats []*partySeat
-	// Set by the leader; a new party starts with friendly fire, shared time, and shared enemies
-	// on, shared weather off, and defaultEnemyHealth.
+	// Set by the leader; a new party starts with those of the invitation that formed it.
 	friendlyFire  bool
 	sharedTime    bool
 	sharedWeather bool
@@ -62,6 +57,8 @@ type partyInvite struct {
 	// The sender's party when it invited, nil when it had none: an invitation joins the party
 	// its sender is in at the answer, and is cancelled when the sender leaves that party.
 	party *party
+	// The sender's, for the party the invitation forms.
+	settings *pb.PartySettings
 	// The target vanished the sender: it is never told, and the invitation expires.
 	hidden  bool
 	expires time.Time
@@ -145,8 +142,9 @@ func (h *Hub) requestParty(m *member, request *pb.PartyRequest) error {
 		h.nextPartyInvite++
 	}
 	invite := &partyInvite{id: h.nextPartyInvite, sender: m.Slot, target: target.Slot, party: m.party,
-		hidden:  target.view.Vanished[m.Session],
-		expires: h.opts.Clock.Now().Add(time.Duration(h.opts.PartyInviteSeconds * float64(time.Second)))}
+		settings: request.GetSettings(),
+		hidden:   target.view.Vanished[m.Session],
+		expires:  h.opts.Clock.Now().Add(time.Duration(h.opts.PartyInviteSeconds * float64(time.Second)))}
 	h.partyInvites[invite.id] = invite
 	m.partyInvites = append(m.partyInvites, invite)
 	message := &pb.ServerMessage{Message: &pb.ServerMessage_PartyInvite{PartyInvite: &pb.PartyInvite{
@@ -199,15 +197,19 @@ func (h *Hub) answerParty(m *member, answer *pb.PartyAnswer) error {
 		if h.nextParty == 0 {
 			h.nextParty++
 		}
-		p = &party{id: h.nextParty, leader: sender.Session, friendlyFire: true, sharedTime: true, sharedEnemies: true,
-			enemyHealth: defaultEnemyHealth}
+		settings := invite.settings
+		p = &party{id: h.nextParty, leader: sender.Session, friendlyFire: settings.GetFriendlyFire(),
+			sharedTime: settings.GetSharedTime(), sharedWeather: settings.GetSharedWeather(),
+			sharedEnemies: settings.GetSharedEnemies(), enemyHealth: settings.GetEnemyHealth()}
 		h.parties[p.id] = p
 		h.addSeat(p, sender)
 		// The sender's other invitations now join the party they formed.
 		for _, other := range sender.partyInvites {
 			other.party = p
 		}
-		h.opts.Logger.Info("party formed", "party", p.id, "leader", sender.Slot)
+		h.opts.Logger.Info("party formed", "party", p.id, "leader", sender.Slot, "friendly_fire", p.friendlyFire,
+			"shared_time", p.sharedTime, "shared_weather", p.sharedWeather, "shared_enemies", p.sharedEnemies,
+			"enemy_health", p.enemyHealth)
 	}
 	// Invitations sent before joining were for a party of the new member's own.
 	h.closePartyInvitesFrom(m, nil, pb.PartyInviteCloseReason_PARTY_INVITE_CLOSE_REASON_CANCELLED)

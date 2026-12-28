@@ -20,6 +20,8 @@ namespace Config
         virtual ~SettingsVisitor() = default;
 
         virtual void Section(std::string_view a_name, Text::ID a_title, Text::ID a_comment) = 0;
+        // Not shown in the settings window, so the comment is only English.
+        virtual void FileSection(std::string_view a_name, std::string_view a_comment) = 0;
         virtual void Comment(Text::ID a_comment) = 0;
         // Applies to the next setting. Only the settings window hides one.
         virtual void ShowNextIf(bool) {}

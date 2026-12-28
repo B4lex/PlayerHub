@@ -1185,6 +1185,12 @@ namespace Network::Wire
             return std::nullopt;
         }
 
+        playerhub_v1_PartySettings WritePartySettings(const Multiplayer::PartySettings& a_settings)
+        {
+            return playerhub_v1_PartySettings{ a_settings.friendlyFire, a_settings.sharedTime,
+                a_settings.sharedWeather, a_settings.sharedEnemies, a_settings.enemyHealth };
+        }
+
         playerhub_v1_ChatChannel WriteChatChannel(Multiplayer::ChatChannel a_channel)
         {
             switch (a_channel)
@@ -1966,9 +1972,9 @@ namespace Network::Wire
         return EncodeClientMessage(playerhub_v1_ClientMessage_inspect_tag, playerhub_v1_Inspect_fields, &inspect);
     }
 
-    std::string EncodePartyRequest(Multiplayer::PeerSlot a_slot)
+    std::string EncodePartyRequest(Multiplayer::PeerSlot a_slot, const Multiplayer::PartySettings& a_settings)
     {
-        playerhub_v1_PartyRequest request{ a_slot };
+        const playerhub_v1_PartyRequest request{ a_slot, true, WritePartySettings(a_settings) };
         return EncodeClientMessage(playerhub_v1_ClientMessage_party_request_tag, playerhub_v1_PartyRequest_fields, &request);
     }
 
@@ -2000,10 +2006,7 @@ namespace Network::Wire
 
     std::string EncodePartySettings(const Multiplayer::PartySettings& a_settings)
     {
-        playerhub_v1_PartySettings settings{
-            a_settings.friendlyFire, a_settings.sharedTime, a_settings.sharedWeather, a_settings.sharedEnemies,
-            a_settings.enemyHealth
-        };
+        const auto settings = WritePartySettings(a_settings);
         return EncodeClientMessage(
             playerhub_v1_ClientMessage_party_settings_tag, playerhub_v1_PartySettings_fields, &settings);
     }

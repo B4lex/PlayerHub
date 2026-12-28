@@ -7,7 +7,8 @@ while following the leader, after a load
 ([shared weather and time](#shared-weather-and-time), acceptance criterion 18),
 has not run in game. [Teleport](#teleport) has not run in game either; engine
 assumptions 3 and 4 are read from the disassembly alone. Neither have the
-distant members' [locations](#location) in the panel.
+distant members' [locations](#location) in the panel, or a new party starting
+with its leader's saved [settings](#party-settings).
 
 ## Scope
 
@@ -73,13 +74,13 @@ Non-goals:
 | `ui/party/PartyPanel` | The members and their health or location on screen ([UI overlay](ui-overlay.md#party-panel)) |
 | `ui/party/RacePortrait` | A member's race, offline, or down mark at the start of its panel row ([UI overlay](ui-overlay.md#party-panel)) |
 | `ui/party/PartyPosition` | The panel's place on screen and the drag that moves it ([UI overlay](ui-overlay.md#party-panel-position)) |
-| `ui/party/PartyManage` | The buttons in the panel framed for the open chat: manage, for the leader, and leave or disband ([UI overlay](ui-overlay.md#party-panel)) |
+| `ui/party/PartyButtons` | The buttons in the panel framed for the open chat: preferences, for the leader, and leave or disband ([UI overlay](ui-overlay.md#party-panel)) |
 | `sync/party/PartyTeleport` | The local player's [teleport](#teleport): what blocks it, the request waiting for the server's answer, the move, and the arrival |
 | `actor/PlayerTeleport` | The engine side: the player's move to any place, whether it arrived, and the step aside |
 | `ui/party/PortalButton` | The button that teleports to a member ([UI overlay](ui-overlay.md#party-panel)) |
 | `server/internal/hub/teleport.go` | A `PartyTeleport` answered with where the member stands |
-| `ui/party/PartyManager` | The leader's party manager window that manage opens ([UI overlay](ui-overlay.md#party-manager)) |
-| `server/internal/hub/combat.go` | The leader's `PartySettings`: friendly fire, shared time, shared weather, shared enemies, and enemy health, which each `PartyState` carries ([Friendly fire](#friendly-fire)) |
+| `ui/party/PartyPreferences` | The leader's party preferences window that the preferences button opens ([UI overlay](ui-overlay.md#party-preferences)) |
+| `server/internal/hub/combat.go` | The leader's `PartySettings`: friendly fire, shared time, shared weather, shared enemies, and enemy health, which each `PartyState` carries ([Party settings](#party-settings)) |
 | `server/internal/hub/environment.go` | The leader's `PartyEnvironment` relayed to the other members ([Shared weather and time](#shared-weather-and-time)) |
 | `sync/environment/EnvironmentSync` | The leader's weather and hour sent, a member's clock and weather following them ([Shared weather and time](#shared-weather-and-time)) |
 | `server/internal/hub/destruction.go` | A member's `ObjectDestruction` relayed to the other members in its space ([Destruction stages](remote-actor.md#destruction-stages)) |
@@ -89,7 +90,8 @@ Non-goals:
 
 ## Invitation
 
-- A client with a session sends `PartyRequest{slot}`. Any member may invite,
+- A client with a session sends `PartyRequest{slot, settings}`, the settings
+  being its preferences ([Party settings](#party-settings)). Any member may invite,
   and a player in no party may too. The server refuses with
   `PartyInviteClose{0, reason}` to the sender only: `UNAVAILABLE` for an
   unknown or unlisted slot, oneself, a player the sender vanished, or over
@@ -99,7 +101,8 @@ Non-goals:
   would pass five. Otherwise both players get `PartyInvite`. There is no
   range.
 - An invitation joins the party its sender is in when it is accepted; a
-  sender in no party forms one and leads it. A sender's other invitations
+  sender in no party forms one with the invitation's settings and leads it. A
+  sender's other invitations
   join that party too. When the sender leaves its party, the party ends, or
   a sender in no party joins another, its invitations close with
   `CANCELLED`.
@@ -252,14 +255,49 @@ when the party ended while the player was disconnected.
 The first member to join forms the party and posts the same notice as any
 later one. Answering an invitation and withdrawing one post nothing.
 
+## Party settings
+
+Goal: a leader's choices hold for every party it leads, also after a restart of
+the game. Non-goals: a preference taking effect in another player's party, and
+the server keeping one.
+
+A party has five settings, which only its leader changes, in the
+[party preferences window](ui-overlay.md#party-preferences):
+[friendly fire](#friendly-fire),
+[shared time and shared weather](#shared-weather-and-time),
+[shared enemies](shared-enemies.md#sharing), and
+[enemy health](shared-enemies.md#health-scaling).
+
+- **Preferences:** the leader's client keeps them in
+  [`[PartyPreferences]`](configuration.md#partypreferences), which also holds
+  their defaults. Each change in the party preferences window saves that one
+  setting, so a setting the server overrides, such as friendly fire where it is
+  forbidden, keeps its preference.
+- **A new party:** every `PartyRequest` carries the sender's preferences
+  (`PartySync`, `GetPreferredSettings`), and the party an invitation forms
+  starts with that invitation's. The server drops them when the sender is in a
+  party already. They travel with the invitation rather than as `PartySettings`
+  once the party exists, since members would act on other settings until those
+  arrived: hold their hostile actors, or move their clocks, which do not move
+  back.
+- **A change:** `PartySync::SetFriendlyFire`, `SetSharedTime`,
+  `SetSharedWeather`, `SetSharedEnemies`, and `SetEnemyHealth` send
+  `PartySettings` (`Multiplayer::PartySettings`) with all settings, the
+  requested one changed and the others as the last state had them (or as last
+  requested before that state's answer). The server takes it from the leader
+  only, and every member gets the settings in `PartyState`
+  ([Network](network.md#party)).
+- A leader back in its party within `party.reconnect_seconds`, also after a
+  restart of the game, finds the party's settings as they were.
+
 ## Friendly fire
 
 Where the server allows party damage (`combat.party_damage`, default true), the
 leader turns friendly fire on or off for the party from the
-[party manager](ui-overlay.md#party-manager); `PartySync::SetFriendlyFire`
-sends `PartySettings`, which the server takes from the leader only. A new party
-starts with it on. Every member gets the setting in `PartyState.friendly_fire`
-(`UNAVAILABLE`, `OFF`, `ON`), so an attacker sends nothing while it is off, but
+[party preferences window](ui-overlay.md#party-preferences)
+([Party settings](#party-settings)); by default it is on. Every member gets the
+setting in `PartyState.friendly_fire` (`UNAVAILABLE`, `OFF`, `ON`), so an
+attacker sends nothing while it is off, but
 no notice is posted; a change is logged (`Party <id> friendly fire`). It
 governs harm alone: members heal each other whatever it says
 ([Damage](damage.md#heals)).
@@ -286,24 +324,13 @@ Non-goals:
 ### Settings
 
 The leader turns shared time and shared weather on or off with two switches
-in the [party manager](ui-overlay.md#party-manager); a new party starts with
-shared time on and shared weather off, since a held weather overrides the
-member's own region and quest weather, which is the more intrusive of the two.
-`PartySync::SetSharedTime` and `SetSharedWeather` send `PartySettings`
-(`Multiplayer::PartySettings`) with all settings, the requested one changed
-and the others as the last state had them (or as last requested before that
-state's answer), and the server takes it from the leader only. Every member
-gets them in `PartyState.shared_time` and `shared_weather`
-([Network](network.md#party)); a change is logged at debug
-(`Party <id> shared time`). Unlike friendly fire, no server option turns them
-off.
-
-The same message and state carry `shared_enemies`, the leader's
-[shared enemies](shared-enemies.md#sharing) switch below these two
-(`PartySync::SetSharedEnemies`), on for a new party, and `enemy_health`, how much
-tougher those enemies get for each other connected member
-([Health scaling](shared-enemies.md#health-scaling),
-`PartySync::SetEnemyHealth`), 50 percent for a new party.
+in the [party preferences window](ui-overlay.md#party-preferences)
+([Party settings](#party-settings)); by default shared time is on and shared
+weather off, since a held weather overrides the member's own region and quest
+weather, which is the more intrusive of the two. Every member gets them in
+`PartyState.shared_time` and `shared_weather` ([Network](network.md#party)); a
+change is logged at debug (`Party <id> shared time`). Unlike friendly fire, no
+server option turns them off.
 
 ### The leader
 
@@ -472,7 +499,7 @@ server's `max_players_per_address` need it raised.
   maximum of 250 (`maximumHealth`).
 - The console (`help`) drives the rest, for every bot or, with a bot's name or
   number first, one: `invite` (the target or a named player, another bot
-  too), `withdraw`, `accept`, `decline`, `auto`, `leave`, `kick`, `say` on the
+  too; a party it forms starts with the plugin's default preferences), `withdraw`, `accept`, `decline`, `auto`, `leave`, `kick`, `say` on the
   Party channel, `health` in percent, `drain` (falls to 10 % and refills at
   15 % per second), `drop` (disconnects and connects again after the given
   seconds, to test a kept seat or its time-out), `follow`, `target`, and
@@ -594,26 +621,26 @@ server's `max_players_per_address` need it raised.
 12. With the chat open, the leader's panel shows a close icon on each
     member's row, an offline member's too, and a click on it removes that
     member; a member who does not lead sees no icon.
-13. With the chat open, the leader's panel shows a manage button and a
-    disband button side by side; manage opens the party manager
-    ([UI overlay](ui-overlay.md#party-manager)), and disbanding ends the
+13. With the chat open, the leader's panel shows a preferences button and a
+    disband button side by side; the first opens the party preferences window
+    ([UI overlay](ui-overlay.md#party-preferences)), and disbanding ends the
     party for everyone;
     a member's panel shows only a leave button, which takes that member out.
-14. On a server that allows party damage, the leader's party manager has a
-    friendly fire switch, on for a new party; turning it off stops members'
+14. On a server that allows party damage, the leader's party preferences window
+    has a friendly fire switch, on by default; turning it off stops members'
     hits from landing but not their heals
     ([Damage](damage.md#acceptance-criteria)). A member sees
     no switch and no notice. On a server that forbids it, no switch shows.
 15. A member's actor and mount block the local player, stop the player's
     arrows, and are blocked by a walking NPC; a player outside the party,
     and a member after leaving or being removed, is walked through.
-16. The leader's party manager has a shared time switch, on for a new party.
-    With it on, a member joining at another hour has the leader's hour within
+16. The leader's party preferences window has a shared time switch, on by
+    default. With it on, a member joining at another hour has the leader's hour within
     a few seconds; the leader sleeping 8 hours moves every member's clock 8
     hours on; a member 30 minutes ahead is set back. With it off, no member's
     clock moves.
-17. The leader's party manager has a shared weather switch, off for a new
-    party. With it on and both outdoors in the same worldspace, a member sees
+17. The leader's party preferences window has a shared weather switch, off by
+    default. With it on and both outdoors in the same worldspace, a member sees
     the leader's weather and its changes; with the leader indoors, in another
     worldspace, or the switch off, the member's own weather returns. A member
     without the leader's weather mod gets a vanilla weather of the same kind.
@@ -637,6 +664,12 @@ server's `max_players_per_address` need it raised.
     a door. In a loading screen it shows as out of the world, and in a location
     the player's game does not have as unknown. Back nearby, the bar returns.
     A disconnected member shows the empty bar.
+23. A setting the leader changes in the party preferences window holds for the
+    next party it forms, also after a restart of the game, from the moment the
+    party forms: with shared time saved off, a joining member's clock does not
+    move.
+    A player who joins that leader's party and later forms one of its own
+    starts with its own saved settings.
 
 ## Known limitations
 

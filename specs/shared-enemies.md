@@ -52,8 +52,8 @@ attackers, in [Damage](damage.md#shared-enemies); the stand-in's actor layer in
 [Remote actor](remote-actor.md#shared-actor-stand-ins).
 
 Sharing is one way, leader to members: a member's own enemies are never shown
-to the leader or to other members. It is experimental; a new party
-shares enemies until its leader turns it off ([Sharing](#sharing)).
+to the leader or to other members. It is experimental; a party
+shares enemies unless its leader turns it off ([Sharing](#sharing)).
 
 Goal: party members near their leader see and fight the same enemies as the
 leader, each hit counting once in the leader's world, while each member's own
@@ -103,9 +103,9 @@ Non-goals:
 ## Sharing
 
 The leader turns sharing on or off with the shared enemies switch in the
-[party manager](ui-overlay.md#party-manager), on for a new party:
+[party preferences window](ui-overlay.md#party-preferences), on by default:
 `PartySync::SetSharedEnemies` sends it in `PartySettings` with the other party
-settings ([Party](party.md#settings)), and every member gets it in
+settings ([Party](party.md#party-settings)), and every member gets it in
 `PartyState.shared_enemies` ([Network](network.md#party)).
 
 While the setting and the server's `enemies.enabled` are on, the members near
@@ -1156,7 +1156,8 @@ companions.
 - **Factor:** an enemy counts for 1 + (connected members − 1) ×
   `PartyState.enemy_health` / 100 times its own health
   (`Multiplayer::GetEnemyHealthFactor`), so at the default of 50 for 1.5 times
-  with two members and 3 times with five. Every connected member counts,
+  with two members and 3 times with five, which keeps a fight a little easier
+  for more players, who miss and go down too. Every connected member counts,
   wherever it is, so the leader's enemies are as tough with nobody near it; a
   member keeping its seat while disconnected does not. The factor is 1 while the
   party does not share enemies, when each member fights its own, and the server
@@ -1422,8 +1423,8 @@ land as hits; replay drops paired events ([Replay](#replay)).
     save made in a party and loaded outside it has no held or spawned actor in a changed state.
 12. 64 shared enemies add no measurable frame time on the leader or a member
     beyond the stand-ins' own rendering.
-13. The leader's party manager has a shared enemies switch, on for a new
-    party. With it off, a member sees none of the leader's enemies and plays
+13. The leader's party preferences window has a shared enemies switch, on by
+    default. With it off, a member sees none of the leader's enemies and plays
     with its own actors as outside a party; turning it off during a fight
     removes the stand-ins and returns the member's own actors at once, and
     turning it on again shares the leader's enemies anew.

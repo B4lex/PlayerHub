@@ -33,8 +33,9 @@ read once when SKSE loads the plugin, before any other plugin work.
 - Section and key names are case-insensitive. Comments start with `;` or `#` on
   their own line: SimpleIni keeps a trailing comment in the value, so such a
   value fails validation instead of being silently misread.
-- External edits apply on restart; the settings window applies its changes at
-  once.
+- External edits apply on restart; the settings window, and the
+  [party preferences window](ui-overlay.md#party-preferences) for
+  `[PartyPreferences]`, apply their changes at once.
 
 ### Schema
 
@@ -42,8 +43,8 @@ Each setting is described once in `SettingsSchema.cpp` (`Config::Describe`),
 through a visitor that reads the file, writes it, and draws the settings
 window; a new option is a field in `Config::PluginConfig` plus one line there.
 Sections are described in the order Connection, DefaultLook, UI, Controls,
-Gameplay, Voice, Advanced, which orders a new file and the settings window's
-sidebar ([UI overlay](ui-overlay.md#settings-window)).
+Gameplay, PartyPreferences, Voice, Advanced, which orders a new file and the
+settings window's sidebar ([UI overlay](ui-overlay.md#settings-window)).
 
 - Every shown setting takes the `Text::ID` of its label after its key, ignored
   by reading and saving, so a label changes without renaming the key; one
@@ -75,6 +76,9 @@ sidebar ([UI overlay](ui-overlay.md#settings-window)).
   unsigned value within both limits, not shown in the window, with a plain
   English comment for the file. `LayoutPercent` is the same for a window's
   place: a `FinePercent` value without a slider.
+- `FileSection` starts a section the settings window does not show, with a plain
+  English comment for the file. Its settings still take the `Text::ID`s of the
+  control that edits them elsewhere, whose hints become their comments.
 - `ShowNextIf` makes the next setting's row or group heading depend on a value
   described before it, or on the build; reading and saving ignore it.
 - `Comment` names a group of the settings after it: a comment line in a new
@@ -331,6 +335,24 @@ The page ends with a button that opens the
 kept in `PlayerHub.locations`, not in this file, so neither reading, saving,
 nor the page's Defaults touch them.
 
+### `[PartyPreferences]`
+
+Goal: a player who leads parties sets them up once. These are the settings a
+party the player forms starts with ([Party](party.md#party-settings)), and what
+its leader changes in the
+[party preferences window](ui-overlay.md#party-preferences) is saved here, one key
+per change. They belong to the player, not to a party: joining another player's
+party neither uses nor changes them. The settings window has no page for them
+(`FileSection`), since the party preferences window edits them.
+
+| Key | Meaning | Default |
+| --- | --- | --- |
+| `FriendlyFire` | Members damage each other ([Party](party.md#friendly-fire)); kept, unused, on a server that forbids it | `true` |
+| `SyncTimeOfDay` | Members follow the leader's time of day ([Party](party.md#shared-weather-and-time)) | `true` |
+| `SyncWeather` | Members follow the leader's weather ([Party](party.md#shared-weather-and-time)) | `false` |
+| `SyncEnemies` | Members near the leader see and fight its enemies ([Shared enemies](shared-enemies.md#sharing)) | `true` |
+| `EnemyHealthPerMember` | Extra health of the leader's enemies for each other connected member in percent, `0..100` in steps of `5` (`PartyPreferences::kEnemyHealthStep`) ([Shared enemies](shared-enemies.md#health-scaling)) | `50` |
+
 ### `[Voice]`
 
 [Voice chat](voice-chat.md) with the players nearby, in three
@@ -391,6 +413,7 @@ revision before the snapshot never misses a change.
 | `SettingsWindow` | overlay, input | reading `OpenSettings` on each focus key press |
 | `ChatWindow` | input | reading `OpenChat` and `ManagePlayers` on each focus key press |
 | `TradePrompt` | overlay, input | reading `AcceptTrade` and `DeclineTrade` on each focus key press and each frame it draws |
+| `PartySync` | main loop | reading `[PartyPreferences]` for each party invitation it sends |
 | `VoiceChatSync` | main loop | reading `[Voice]` and `[Controls] Microphone` every frame in `Maintain`, and configuring the audio engine when they differ |
 | `StatusPanel`, item pickers, trade window | overlay | reading `[Advanced] StatusPanel` and `[UI] ItemPreview` each frame |
 | `ChatInput` | overlay | reading `CloseChatOnSend` on each Enter that sends or finds the field empty |
@@ -404,9 +427,11 @@ revision before the snapshot never misses a change.
 
 ## Saving
 
-`Config::Apply` is called by the settings window, and by the chat when a drag
+`Config::Apply` is called by the settings window, by the chat when a drag
 on its edges ([UI overlay](ui-overlay.md#size)) or one that moves it
-([UI overlay](ui-overlay.md#position)) ends.
+([UI overlay](ui-overlay.md#position)) ends, by the party panel when a drag
+that moves it ends, and by the party preferences window on each change
+([UI overlay](ui-overlay.md#party-preferences)).
 
 - The current file is loaded with its comments and each setting written into it.
   SimpleIni keeps an existing key's comment and position, adds a new key with its

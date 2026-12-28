@@ -22,7 +22,8 @@ var ErrParty = errors.New("invalid party message")
 func party(m *pb.ClientMessage) (bool, error) {
 	switch body := m.Message.(type) {
 	case *pb.ClientMessage_PartyRequest:
-		return true, checkParty(body.PartyRequest.GetSlot() != 0)
+		settings := body.PartyRequest.GetSettings()
+		return true, checkParty(body.PartyRequest.GetSlot() != 0 && settings != nil && PartySettings(settings))
 	case *pb.ClientMessage_PartyAnswer:
 		return true, checkParty(body.PartyAnswer.GetInviteId() != 0)
 	case *pb.ClientMessage_PartyLeave:
@@ -41,6 +42,10 @@ func party(m *pb.ClientMessage) (bool, error) {
 		return true, checkParty(body.PartyTeleport.GetSessionId() != 0)
 	}
 	return false, nil
+}
+
+func PartySettings(s *pb.PartySettings) bool {
+	return s.GetEnemyHealth() <= MaximumEnemyHealth
 }
 
 // PartyEnvironment checks the leader's hour, and its weather, which only an outdoor leader has.

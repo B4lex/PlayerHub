@@ -64,6 +64,8 @@ namespace Config
 
             void Section(std::string_view a_name, Text::ID, Text::ID) override { section = a_name; }
 
+            void FileSection(std::string_view a_name, std::string_view) override { section = a_name; }
+
             void Comment(Text::ID) override {}
 
             void Bool(std::string_view a_key, Text::ID, bool& a_value, Text::ID) override
@@ -297,6 +299,11 @@ namespace Config
         class ValueVisitor : public SettingsVisitor
         {
         public:
+            void Section(std::string_view a_name, Text::ID, Text::ID a_comment) override
+            {
+                FileSection(a_name, Text::GetEnglish(a_comment));
+            }
+
             void Bool(std::string_view a_key, Text::ID, bool& a_value, Text::ID a_comment) override
             {
                 Write(a_key, a_value ? "true" : "false", Text::GetEnglish(a_comment));
@@ -374,10 +381,10 @@ namespace Config
         public:
             DefaultFileWriter() { file.SetUnicode(true); }
 
-            void Section(std::string_view a_name, Text::ID, Text::ID a_comment) override
+            void FileSection(std::string_view a_name, std::string_view a_comment) override
             {
                 section = a_name;
-                const auto comment = TakeComment(Text::GetEnglish(a_comment));
+                const auto comment = TakeComment(a_comment);
                 file.SetValue(section.c_str(), nullptr, nullptr, comment.empty() ? nullptr : comment.c_str());
             }
 
@@ -417,7 +424,7 @@ namespace Config
         class ValueCollector final : public ValueVisitor
         {
         public:
-            void Section(std::string_view, Text::ID, Text::ID) override {}
+            void FileSection(std::string_view, std::string_view) override {}
             void Comment(Text::ID) override {}
 
             std::vector<std::string> values;
@@ -438,10 +445,10 @@ namespace Config
             {
             }
 
-            void Section(std::string_view a_name, Text::ID, Text::ID a_comment) override
+            void FileSection(std::string_view a_name, std::string_view a_comment) override
             {
                 section = a_name;
-                sectionComment = Text::GetEnglish(a_comment);
+                sectionComment = a_comment;
             }
 
             void Comment(Text::ID) override {}

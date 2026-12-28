@@ -16,8 +16,8 @@ namespace UI
 
     // A member picked for a whisper in the panel's last draw.
     [[nodiscard]] std::optional<Multiplayer::PlayerIdentity> TakePartyPanelWhisper();
-    // Whether the leader pressed Manage in the panel's last draw.
-    [[nodiscard]] bool TakePartyManageRequest();
+    // Whether the leader pressed Preferences in the panel's last draw.
+    [[nodiscard]] bool TakePartyPreferencesRequest();
 
     // As of the panel's last draw.
     [[nodiscard]] bool IsPartyMenuOpen();

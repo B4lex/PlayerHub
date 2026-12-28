@@ -1321,13 +1321,13 @@ namespace Network
         return true;
     }
 
-    bool PublishPartyRequest(PeerSlot a_playerID)
+    bool PublishPartyRequest(PeerSlot a_playerID, const Multiplayer::PartySettings& a_settings)
     {
         if (!IsConnected())
         {
             return false;
         }
-        Send(Wire::EncodePartyRequest(a_playerID));
+        Send(Wire::EncodePartyRequest(a_playerID, a_settings));
         return true;
     }
 

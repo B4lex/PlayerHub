@@ -33,6 +33,11 @@ type partyMirror struct {
 	enemyHealth uint32
 }
 
+// newPartySettings is what a party the bot forms starts with, the plugin's default preferences.
+func newPartySettings() *pb.PartySettings {
+	return &pb.PartySettings{FriendlyFire: true, SharedTime: true, SharedEnemies: true, EnemyHealth: 50}
+}
+
 // settings is the party's settings as the leader would send them unchanged.
 func (p *partyMirror) settings() *pb.PartySettings {
 	return &pb.PartySettings{FriendlyFire: p.friendlyFire == pb.FriendlyFire_FRIENDLY_FIRE_ON,
@@ -162,7 +167,8 @@ func (b *bot) invite(name string) {
 		b.say("%s is not connected", name)
 		return
 	}
-	b.post(&pb.ClientMessage{Message: &pb.ClientMessage_PartyRequest{PartyRequest: &pb.PartyRequest{Slot: p.GetSlot()}}})
+	b.post(&pb.ClientMessage{Message: &pb.ClientMessage_PartyRequest{PartyRequest: &pb.PartyRequest{
+		Slot: p.GetSlot(), Settings: newPartySettings()}}})
 }
 
 func (b *bot) withdraw(name string) {

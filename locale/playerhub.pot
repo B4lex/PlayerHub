@@ -1781,12 +1781,12 @@ msgctxt "PartyPromptInvited"
 msgid "{} invites you to a party"
 msgstr ""
 
-msgctxt "PartyManage"
-msgid "Manage"
+msgctxt "PartyPreferences"
+msgid "Preferences"
 msgstr ""
 
-msgctxt "PartyManageTitle"
-msgid "Manage party"
+msgctxt "PartyPreferencesTitle"
+msgid "Party preferences"
 msgstr ""
 
 msgctxt "PartyFriendlyFire"

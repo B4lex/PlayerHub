@@ -3,6 +3,7 @@
 #include "actor/CombatIsolation.h"
 #include "actor/EnemyHealthScale.h"
 #include "actor/PlayerDown.h"
+#include "config/PluginConfig.h"
 #include "forms/LocationName.h"
 #include "runtime/FrameTime.h"
 #include "runtime/GameThread.h"
@@ -527,12 +528,23 @@ namespace PartySync
                 std::move(a_event));
         }
 
+        Multiplayer::PartySettings GetPreferredSettings()
+        {
+            const auto config = Config::Get();
+            const auto& preferences = config->partyPreferences;
+            return Multiplayer::PartySettings{ .friendlyFire = preferences.friendlyFire,
+                .sharedTime = preferences.sharedTime,
+                .sharedWeather = preferences.sharedWeather,
+                .sharedEnemies = preferences.sharedEnemies,
+                .enemyHealth = static_cast<std::uint8_t>(preferences.enemyHealth) };
+        }
+
         void HandleCommand(const RE::PlayerCharacter* a_player, const Command& a_command)
         {
             switch (a_command.kind)
             {
                 case Command::Kind::kInvite:
-                    if (!Network::PublishPartyRequest(a_command.player.playerID))
+                    if (!Network::PublishPartyRequest(a_command.player.playerID, GetPreferredSettings()))
                     {
                         Post(ID::kNotConnected);
                         return;
