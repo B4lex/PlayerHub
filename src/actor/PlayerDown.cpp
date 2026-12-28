@@ -39,6 +39,7 @@ namespace PlayerDown
         float s_knockWaitSeconds = 0.0F;
         float s_standingSeconds = 0.0F;
         float s_getUpHealth = 0.0F;
+        std::uint32_t s_getUpKillsDropped = 0;
 
         RE::ACTOR_LIFE_STATE GetLifeState(const RE::PlayerCharacter& a_player)
         {
@@ -163,6 +164,28 @@ namespace PlayerDown
             }
         }
 
+        // The engine's get-up (ID 40150, SE 39085) starts by dealing fall damage (ID 37336, SE
+        // 36346) for the height lost since the ragdoll began, with only a quarter of the usual free
+        // height, and then quits while a kill is pending. It resets the height only after that
+        // check, so a fall that costs more than the get-up health would queue a kill on every
+        // frame, each one dropped, and the player would never stand. 0 means no fall; the
+        // in-air character state (ID 80098) only raises it back to the current height.
+        void ClearFallHeight(RE::PlayerCharacter& a_player)
+        {
+            if (auto* controller = a_player.GetCharController())
+            {
+                controller->fallStartHeight = 0.0F;
+            }
+        }
+
+        float ReadFallHeight(const RE::PlayerCharacter& a_player)
+        {
+            const auto* controller = a_player.GetCharController();
+            return controller && controller->fallStartHeight != 0.0F
+                ? controller->fallStartHeight - a_player.GetPositionZ()
+                : 0.0F;
+        }
+
         RE::EffectSetting* GetGetUpLook()
         {
             auto* effect = FormLookup::ResolveForm<RE::EffectSetting>(kGetUpLook);
@@ -218,9 +241,12 @@ namespace PlayerDown
             s_gettingUp = true;
             s_standingSeconds = 0.0F;
             s_getUpHealth = getUpHealth;
+            s_getUpKillsDropped = 0;
+            const auto fallHeight = ReadFallHeight(a_player);
+            ClearFallHeight(a_player);
             ShowGetUpLook(a_player);
-            logs::debug("Party down ended: seconds={:.1f} health={:.1f} paralysis={:.1f}", s_downSeconds,
-                GetValue(a_player, RE::ActorValue::kHealth), paralysis);
+            logs::debug("Party down ended: seconds={:.1f} health={:.1f} paralysis={:.1f} fallHeight={:.0f}",
+                s_downSeconds, GetValue(a_player, RE::ActorValue::kHealth), paralysis, fallHeight);
         }
 
         void Hold(RE::PlayerCharacter& a_player, float a_seconds)
@@ -257,10 +283,10 @@ namespace PlayerDown
 
         // Health stays at least at the get-up health until the knock state has been kNormal for
         // kGetUpGraceSeconds, so enemies that kept attacking cannot down the player again during
-        // the get-up; a knock meanwhile starts the count again.
+        // the get-up; a knock meanwhile starts the count again, and its fall is cleared too.
         void HoldGettingUp(RE::PlayerCharacter& a_player, float a_seconds, bool a_killCaught)
         {
-            if (a_killCaught)
+            if (a_killCaught && ++s_getUpKillsDropped == 1)
             {
                 logs::debug("Party down kill dropped while getting up: standingSeconds={:.1f}", s_standingSeconds);
             }
@@ -268,6 +294,7 @@ namespace PlayerDown
             const auto* state = a_player.AsActorState();
             if (state && state->GetKnockState() != Knock::kNormal)
             {
+                ClearFallHeight(a_player);
                 s_standingSeconds = 0.0F;
                 return;
             }
@@ -276,8 +303,8 @@ namespace PlayerDown
             {
                 s_gettingUp = false;
                 HideGetUpLook(a_player);
-                logs::debug("Party down get-up protection ended: health={:.1f}",
-                    GetValue(a_player, RE::ActorValue::kHealth));
+                logs::debug("Party down get-up protection ended: health={:.1f} killsDropped={}",
+                    GetValue(a_player, RE::ActorValue::kHealth), s_getUpKillsDropped);
             }
         }
 

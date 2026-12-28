@@ -596,6 +596,17 @@ delay. Its spell lasts a day, so the first pass after a load removes one a
 save kept. Enemies are not told: they keep attacking the ragdoll without
 effect on its health and are still in combat when the player stands.
 
+The engine's get-up (ID 40150, SE 39085) begins with fall damage (ID 37336, SE
+36346) for the height lost since the ragdoll began
+(`bhkCharacterController::fallStartHeight` minus the current height), with a
+quarter of `fJumpFallHeightMin` as the free height, and then quits while a kill
+is pending. It resets the height only after that check. A fall that costs more
+than the get-up health, about 210 units at 20 health on the default difficulty,
+would therefore queue a kill on every frame, each one dropped, and the player
+would never stand. `PlayerDown` clears `fallStartHeight` when the down ends and
+on each pass of the protected get-up while the knock state is not `kNormal`, so
+the get-up deals no fall damage, also after another knock.
+
 `PartySync::Sync` updates the protection and the down each pass, before
 `DamageSync` applies hits. The protection lasts while the player is in a party,
 down, getting up, or essential-down: a party that ends while the player is
@@ -605,9 +616,10 @@ whose flag is off. Party hits and heals are dropped while the player is down,
 getting up, or alive at 0 health. Log lines: `Party death protection on` and
 `off`, `Party down started` (with the cause: `kill`, `health`, or `load`),
 `Party down fell back to the paralysis knock-out`, `Party down left the
-auto-vanity camera`, `Party down knocked again`, `Party down ended`, `Party
-down kill dropped while getting up`, `Party down get-up look could not be
-shown`, and `Party down get-up protection ended`.
+auto-vanity camera`, `Party down knocked again`, `Party down ended` (with the
+height fallen), `Party down kill dropped while getting up` (the first of each
+get-up), `Party down get-up look could not be shown`, and `Party down get-up
+protection ended` (with the count of dropped kills).
 
 A save stores the essential bit, but the player's first update after a load
 rebuilds it, so the protection never outlives the session in a save. On
