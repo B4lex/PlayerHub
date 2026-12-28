@@ -406,7 +406,8 @@ namespace UI
             }
 
             // One line centered on the bar's place, no longer than the bar: the pin, or the portal
-            // button for a member to teleport to, and the name, in full under the cursor when cut.
+            // button for a member to teleport to, on the baseline of the name, which shows in full
+            // under the cursor when cut.
             static void DrawLocation(const PartySync::Member& a_member, const ImVec2& a_barMin,
                 const ImVec2& a_barSize, const RowControls& a_controls)
             {
@@ -414,17 +415,15 @@ namespace UI
                 const auto fontSize = ImGui::GetFontSize();
                 const auto radius = std::round(kPortalRadiusFonts * fontSize);
                 const auto nameOffset = 2.0F * radius + std::round(kPortalGapFonts * fontSize);
-                const ImVec2 center{ a_barMin.x + radius, std::round(a_barMin.y + a_barSize.y * 0.5F) };
-                if (a_controls.teleportable && PortalButton::Draw(center, radius, a_controls.teleportBlock))
-                {
-                    PartySync::Teleport(a_member.player);
-                }
+                const auto iconCenter = a_barMin.x + radius;
+                const auto barMiddle = std::round(a_barMin.y + a_barSize.y * 0.5F);
                 ImGui::PushFont(nullptr, Fonts::GetBaseSize() * kLocationTextFonts);
-                const auto lineTop = std::round(center.y - LocationLabel::GetMiddle());
+                const auto lineTop = std::round(barMiddle - LocationLabel::GetMiddle());
+                const auto baseline = lineTop + LocationLabel::GetBaseline();
                 if (!a_controls.teleportable)
                 {
                     LocationLabel::DrawPin(
-                        ImVec2{ std::round(center.x - LocationLabel::GetPinWidth() * 0.5F), lineTop });
+                        ImVec2{ std::round(iconCenter - LocationLabel::GetPinWidth() * 0.5F), lineTop });
                 }
                 ImGui::SetCursorScreenPos(ImVec2{ a_barMin.x + nameOffset, lineTop });
                 const bool cut = LocationLabel::DrawName(text, kLocationColor, a_barSize.x - nameOffset);
@@ -433,6 +432,12 @@ namespace UI
                 if (cut && a_controls.interactive && IsHovered(name))
                 {
                     ImGui::SetTooltip("%s", text);
+                }
+                // After PopFont, so its tooltip keeps the panel's text size.
+                if (a_controls.teleportable
+                    && PortalButton::Draw(iconCenter, baseline, radius, a_controls.teleportBlock))
+                {
+                    PartySync::Teleport(a_member.player);
                 }
             }
 

@@ -34,6 +34,12 @@ namespace UI::LocationLabel
             : 0.0F;
     }
 
+    float GetBaseline()
+    {
+        // As ImGui rounds it when it places a glyph.
+        return std::round(ImGui::GetFontBaked()->Ascent);
+    }
+
     float GetMiddle()
     {
         // By the outlines: a baked glyph's box rounds out to whole pixels, which moves its middle up.
@@ -45,9 +51,9 @@ namespace UI::LocationLabel
             return digit.top + digit.height * 0.5F;
         }
         // Names are mostly small letters, so the capitals' middle alone looks too high.
-        const auto* const baked = ImGui::GetFontBaked();
-        return std::round(baked->Ascent)
-             + (capital->top + capital->bottom + lowercase->top + lowercase->bottom) * 0.25F * baked->Size;
+        return GetBaseline()
+             + (capital->top + capital->bottom + lowercase->top + lowercase->bottom) * 0.25F
+                   * ImGui::GetFontBaked()->Size;
     }
 
     void DrawPin(const ImVec2& a_lineMin)
@@ -55,8 +61,9 @@ namespace UI::LocationLabel
         if (auto* const iconFont = Fonts::GetLogo())
         {
             const auto height = ChatStyle::FindDigitRows().height;
+            // The tip is at the bottom of the logo font's em, which spans the height.
             ImGui::GetWindowDrawList()->AddText(iconFont, height,
-                ImVec2{ a_lineMin.x, std::round(a_lineMin.y + GetMiddle() - height * 0.5F) },
+                ImVec2{ a_lineMin.x, std::round(a_lineMin.y + GetBaseline() - height) },
                 ImGui::GetColorU32(Theme::GetAccent()), kPinGlyph);
         }
     }

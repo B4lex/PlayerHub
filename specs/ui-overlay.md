@@ -1674,10 +1674,9 @@ while the menu is open.
   player's location after the [logo](#logo) font's location pin
   (`LocationLabel`), or that the
   location is unknown when it does not resolve locally, or that the player is
-  out of the world (`kPlayerMenuOutOfWorld`). The pin is centered on
-  `LocationLabel::GetMiddle`, halfway between the middles of the text face's
-  capitals and small letters by their outlines, since on the capitals alone
-  it looks too high beside a mixed-case name. The items follow: whisper,
+  out of the world (`kPlayerMenuOutOfWorld`). The pin is as tall as the
+  digits, with its tip on the text's baseline (`LocationLabel::GetBaseline`).
+  The items follow: whisper,
   trade, party, friend, a rule, and the manage submenu (`ImGui::BeginMenu`,
   `ChatPlayerMenu::DrawManageItems`), which opens beside the menu on hover.
   Its item marks the submenu with the [logo](#logo) font's rounded chevron
@@ -2110,7 +2109,9 @@ the game thread. The [player menu](#party-items) and the
   [location](party.md#location) (`PartySync::Member::location`) where the others have
   the bar, framed or not (`DrawLocation`): one `LocationLabel` line at
   `kLocationTextFonts`, centered on the bar's place so the row keeps its height
-  (by `LocationLabel::GetMiddle`, as the pin and the portal button are),
+  (by `LocationLabel::GetMiddle`, halfway between the middles of the text
+  face's capitals and small letters by their outlines, since a mixed-case name
+  centered by its capitals alone looks too low),
   the location pin in the [accent](#theme) and the name, or that it is unknown
   or that the member is out of the world, as in the [player menu](#player-menu).
   A name longer than the bar is cut with an ellipsis, so the panel keeps its
@@ -2154,7 +2155,9 @@ the game thread. The [player menu](#party-items) and the
   once (`PartySync::Kick`), offline too. Members see no icon.
 - Framed, a portal button (`PortalButton::Draw`) takes the place of the pin
   before each location shown, for the leader and members alike: an accent circle
-  with the logo font's enter mark, `kPortalRadiusFonts` in radius.
+  with the logo font's enter mark, `kPortalRadiusFonts` in radius. The mark
+  stands on the location's baseline as the pin's tip does; the circle reaches
+  below it, since a circle standing there would touch the name line.
   A click calls `PartySync::Teleport` ([Party](party.md#teleport)). While
   `PartySync::View::teleportBlock` keeps the player from teleporting it is
   gray and takes no click, and its tooltip names the reason
@@ -3539,7 +3542,8 @@ IDs matched against 1.5.97 where given.
     Escape, its close button, closing the chat, or the party ending closes
     it; Escape with it open leaves the chat open.
 48. With the chat open, only distant connected members have the portal
-    button, in place of the pin before their location, also while the chat field is being typed in; closing the
+    button, in place of the pin before their location, also while the chat field is being typed in. The pin's
+    tip and the button's mark stand on the location's baseline; closing the
     chat hides it, and pressing it starts no drag of the panel.
 49. Every window, list, menu, and tooltip fades in when it opens and out when
     it closes, taking the same time at any frame rate, and none flashes, drops

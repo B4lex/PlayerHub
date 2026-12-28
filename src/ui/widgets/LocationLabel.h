@@ -16,10 +16,13 @@ namespace UI::LocationLabel
     // Of the pin as tall as the current font's digits; 0 without the logo font.
     [[nodiscard]] float GetPinWidth();
 
+    // From the top of a line in the current font to its baseline.
+    [[nodiscard]] float GetBaseline();
+
     // From the top of a line in the current font to the height its names look centered at.
     [[nodiscard]] float GetMiddle();
 
-    // Centered on the middle of the text line that starts at a_lineMin.
+    // Its tip is on the baseline of the text line that starts at a_lineMin.
     void DrawPin(const ImVec2& a_lineMin);
 
     // As an item, cut with an ellipsis to a_maximumWidth. Whether it was cut.
