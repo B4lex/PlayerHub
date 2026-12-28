@@ -60,7 +60,7 @@ src/ui/
   trade/TradePrompt           # a trade invitation waiting for an answer, answered by its keys
   party/PartyPrompt           # a party invitation waiting for an answer, answered by the same keys
   party/PartyPanel            # the party's members, leader, offline and down state, and health or location on the left edge
-  party/HealthBar             # a party member's health bar, drawn by its own pixel shader
+  party/HealthBar             # a party member's framed health bar, its inside drawn by its own pixel shader
   party/RacePortrait          # a party member's race, offline, or down mark
   party/PortalButton          # the button before a distant member's location that teleports to it
   party/PartyShadow           # the smoke shape behind the party panel's rows, drawn by its own pixel shader
@@ -2076,24 +2076,36 @@ the game thread. The [player menu](#party-items) and the
   It ignores the panel window's clip, which ends near the rows.
 - The health bar follows
   `PartyVitals` ([Party](party.md#health)), without health for a
-  disconnected member, and shows no numbers. `HealthBar::Draw` draws it as
-  one rectangle whose pixel shader (`GPU::AddShaded`) lays every layer for
-  each pixel: a soft shadow dropped below the track; in the track the dark
-  back, the lost part, the fill, grain over both, a line
-  on the fill's leading edge, shading along the top and bottom edges and
-  toward both ends, and highlight lines along the fill that fade out over
-  the ends. Each layer's ends cover a pixel by their exact share, so a
-  fill that ends between pixels is antialiased without a mesh. The grain is
-  hashed from the bar's own pixels, shifted per member by its session
-  (`FindSeed`), so nothing is generated or uploaded ahead and bars side by
-  side differ. Sizes follow the font size; the track's position and size
-  are whole pixels. While the shader is unavailable, plain rectangles draw
-  the back, the lost part, and the fill. When health drops,
+  disconnected member, and shows no numbers. `HealthBar::Draw` draws it with
+  square corners. Plain rectangles draw the dark gray frame and around it,
+  outside the bar's size, a translucent gray outline, which keeps the bar visible
+  on dark ground. The track inside is one rectangle whose pixel shader
+  (`GPU::AddShaded`) lays every layer for each pixel: the empty track, darker
+  than the frame, the lost part, the fill, grain over both, highlight
+  lines along the fill's whole length, and a line on the fill's leading
+  edge, behind which the fill lights up over `kEdgeLightFonts`. The
+  highlights are lighter shades of the fill's own red (`Lighten`), since
+  near-white ones turned the dark end pink.
+  The fill's gradient from dark red to red spans the whole track, not the
+  fill, so a health always ends in the same color, darker the lower it is; the
+  leading edge's line and light keep a low one visible. Both fade out over
+  the last `kEdgeFadeFonts` before full health, where there is no edge to
+  mark. The fill and the lost part cover
+  the pixel they end in by their exact share, so they move smoothly; any
+  health above zero fills at least one pixel, so only a member that is down
+  or disconnected has a bar without a fill. The grain is hashed from the
+  track's own pixels, shifted per member by its session (`FindSeed`), so
+  nothing is generated or uploaded ahead and bars side by side differ. Sizes
+  follow the font size; the bar's position, size, and frame are whole pixels.
+  While the shader is unavailable, plain rectangles draw the empty track, the
+  lost part, and the fill in one red. When health drops,
   the lost part stays on the bar for `kTrailHoldSeconds`, restarted by each
   further drop, and then drains toward the health, faster the more is left
-  (`kTrailDrainRate`, at least `kTrailDrainMinimum` per second); a rise
-  shows at once. The panel keeps this per session (`UpdateTrails`), only in
-  passes it draws, over clamped frame time.
+  (`kTrailDrainRate`, at least `kTrailDrainMinimum` per second). A rise fills
+  the bar the same way but much faster (`kRiseRate`, `kRiseMinimum`), since
+  health arrives in steps up to four times a second. The panel keeps this per
+  session (`UpdateShownHealth`), only in passes it draws, over clamped frame
+  time; a member that joins or reconnects starts at its health.
 - A connected member that is not [nearby](network.md#nearby-players) has its
   [location](party.md#location) (`PartySync::Member::location`) where the others have
   the bar, framed or not (`DrawLocation`): one `LocationLabel` line at

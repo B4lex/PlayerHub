@@ -10,35 +10,34 @@ namespace UI::HealthBar
 {
     namespace
     {
-        // The track's corner radius, at most half its height.
-        constexpr float kCornerShare = 0.5F;
-        // A soft shadow dropped below the track.
-        constexpr float kDropOffsetFonts = 0.14F;
-        constexpr float kDropSigmaFonts = 0.25F;
+        constexpr float kFrameFonts = 0.05F;
+        constexpr float kOutlineFonts = 0.06F;
         // The light line on the fill's leading edge.
         constexpr float kEdgeFonts = 0.07F;
+        // How far behind the leading edge the fill lights up.
+        constexpr float kEdgeLightFonts = 1.5F;
+        // The edge's line and light fade out over the fill's last stretch before full health, where
+        // there is no edge to mark.
+        constexpr float kEdgeFadeFonts = 0.5F;
         // Per track height: the specular line's top and thickness, which the rim light along the
-        // bottom shares, and how far from each end the ends darken and the lines taper, at least
-        // kEndShadeFonts.
+        // bottom shares.
         constexpr float kBandTopShare = 0.15F;
         constexpr float kBandShare = 0.14F;
-        constexpr float kEndShadeShare = 1.3F;
-        constexpr float kEndShadeFonts = 0.31F;
         // The grain's rows, whose streaks run about four rows long.
         constexpr float kGrainCellFonts = 0.07F;
-        // As the shader's, for the plain bar drawn while it is unavailable.
-        constexpr ImU32 kFallbackFill = IM_COL32(158, 33, 26, 255);
-        constexpr ImU32 kFallbackTrail = IM_COL32(184, 149, 79, 242);
-        constexpr ImU32 kFallbackBack = IM_COL32(10, 2, 2, 236);
+        // Opaque, since the outline is drawn as a rectangle under all of it.
+        constexpr ImU32 kFrameColor = IM_COL32(33, 33, 33, 255);
+        constexpr ImU32 kOutlineColor = IM_COL32(66, 66, 66, 126);
+        // For the plain track drawn while the shader is unavailable.
+        constexpr ImU32 kFallbackBack = IM_COL32(7, 7, 7, 255);
+        constexpr ImU32 kFallbackTrail = IM_COL32(184, 149, 79, 255);
+        constexpr ImU32 kFallbackFill = IM_COL32(128, 36, 29, 255);
 
-        // uv is the position in pixels from the track's top left corner, so a pixel's centre lies
-        // half a pixel inside its edges and Cover gives its exact share of a span; the rounded track's
-        // coverage comes from its signed distance, which is exact along its straight edges. Layers are
-        // composited premultiplied, back to front: the shadow, the
-        // dark back, the trail, the fill, grain in overlay blend over both, the leading edge line,
-        // the inner shadow at the top and bottom, the shaded ends, then the specular line with its
-        // glow, a faint glass line over the whole track and the rim light, which taper over the
-        // ends and, except the glass line, stop where the fill does.
+        // The track inside the frame. uv is the position in pixels from its top left corner, so a
+        // pixel's centre lies half a pixel inside its edges and Cover gives its exact share of a
+        // span. Layers from back to front: the empty track, the trail, the fill, grain in overlay
+        // blend over both, then on the fill the specular line with its glow, the rim light, and the
+        // leading edge line.
         constexpr std::string_view kSource = R"(
 struct Fragment
 {
@@ -50,37 +49,29 @@ struct Fragment
 cbuffer Bar : register(b0)
 {
     float2 size;
-    float share;
+    float fill;
     float trail;
     float edge;
+    float edgeLight;
+    float edgeStrength;
     float band;
     float bandTop;
-    float endShade;
-    float dropOffset;
-    float dropSigma;
     float grainCell;
     float seed;
-    float radius;
 };
 
-static const float3 kFill = float3(158.0, 33.0, 26.0) / 255.0;
-static const float3 kBack = float3(10.0, 2.0, 2.0) / 255.0;
+static const float3 kDarkFill = float3(44.0, 9.0, 8.0) / 255.0;
+static const float3 kBrightFill = float3(125.0, 40.0, 32.0) / 255.0;
+static const float3 kBack = float3(7.0, 7.0, 7.0) / 255.0;
 static const float3 kTrail = float3(184.0, 149.0, 79.0) / 255.0;
-static const float3 kGlow = float3(255.0, 236.0, 226.0) / 255.0;
-static const float3 kSpecular = float3(255.0, 240.0, 232.0) / 255.0;
-static const float3 kRim = float3(255.0, 170.0, 150.0) / 255.0;
-static const float kDropAlpha = 0.1;
-static const float kBackAlpha = 0.925;
-static const float kTrailAlpha = 0.95;
+static const float3 kWhite = float3(1.0, 1.0, 1.0);
 static const float kGrainAlpha = 0.16;
-static const float kTopShade = 0.45;
-static const float kBottomShade = 0.3825;
-static const float kShadeReach = 0.38;
-static const float kEndAlpha = 0.6;
-static const float kGlowAlpha = 0.1;
-static const float kSpecularAlpha = 0.125;
-static const float kGlassAlpha = 0.05;
-static const float kRimAlpha = 0.245;
+static const float kEdgeLightGain = 0.55;
+static const float kTopAlpha = 0.24;
+static const float kGlowAlpha = 0.16;
+static const float kSpecularAlpha = 0.28;
+static const float kRimAlpha = 0.32;
+static const float kLineAlpha = 0.45;
 
 float Hash(int2 cell)
 {
@@ -94,33 +85,6 @@ float Hash(int2 cell)
 float Cover(float p, float from, float to)
 {
     return saturate(min(p + 0.5, to) - max(p - 0.5, from));
-}
-
-// Within 0.0002 of erf.
-float Erf(float x)
-{
-    float square = x * x;
-    return sign(x) * sqrt(1.0 - exp(-square * (1.2732395 + 0.147 * square) / (1.0 + 0.147 * square)));
-}
-
-// Inside the track (negative) or outside it, in pixels.
-float TrackDistance(float2 p)
-{
-    float2 half = size * 0.5;
-    float2 q = abs(p - half) - half + radius;
-    return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - radius;
-}
-
-// from..to blurred by a Gaussian of dropSigma, at p.
-float Blurred(float p, float from, float to)
-{
-    float scale = 0.70710678 / dropSigma;
-    return 0.5 * (Erf((to - p) * scale) - Erf((from - p) * scale));
-}
-
-void Over(inout float4 color, float3 layer, float alpha)
-{
-    color = float4(layer * alpha, alpha) + color * (1.0 - alpha);
 }
 
 // 0..1 in horizontal streaks: value noise along each row, a level per row, and fine speckle.
@@ -140,81 +104,59 @@ float Grain(float2 position)
     return saturate((streak - 0.5) * 1.2 + 0.35 + 0.3 * level + (speck - 0.5) * 0.25);
 }
 
-float3 Overlay(float3 base, float3 blend)
+float3 Overlay(float3 base, float blend)
 {
     return base < 0.5 ? 2.0 * base * blend : 1.0 - 2.0 * (1.0 - base) * (1.0 - blend);
+}
+
+// A lighter shade of the same red: a highlight blended toward white turns the dark end pink.
+float3 Lighten(float3 tint)
+{
+    return min(tint * 1.8 + 0.035, 1.0);
 }
 
 float4 Bar(Fragment input) : SV_Target
 {
     float2 p = input.uv;
-    float width = size.x;
-    float height = size.y;
-    float4 color = 0.0;
+    float t = p.y / size.y;
+    float onFill = Cover(p.x, 0.0, fill);
 
-    Over(color, (float3)0.0, kDropAlpha * Blurred(p.x, 0.0, width) * Blurred(p.y, dropOffset, dropOffset + height));
-    float inside = saturate(0.5 - TrackDistance(p));
+    // Across the whole track, so a health always ends in the same color; then lit up toward the
+    // leading edge.
+    float3 tint = lerp(kDarkFill, kBrightFill, p.x / size.x);
+    float glow = saturate(1.0 - (fill - p.x) / edgeLight);
+    tint *= 1.0 + kEdgeLightGain * edgeStrength * glow * glow;
+    float3 light = Lighten(tint);
+    float3 lit = t < 0.45 ? lerp(lerp(tint, light, kTopAlpha), tint, t / 0.45)
+                          : lerp(tint, tint * 0.7, (t - 0.45) / 0.55);
+    float3 color = lerp(kBack, kTrail * lerp(1.0, 0.65, t), Cover(p.x, fill, trail));
+    color = lerp(color, lit, onFill);
+    color = lerp(color, Overlay(color, Grain(p)), kGrainAlpha * Cover(p.x, 0.0, trail));
 
-    if (inside > 0.0)
-    {
-        float t = saturate(p.y / height);
-        float fillEnd = share * width;
-        float trailEnd = max(trail, share) * width;
-        float onFill = Cover(p.x, 0.0, fillEnd) * inside;
-
-        Over(color, kBack, kBackAlpha * inside);
-        Over(color, kTrail * lerp(1.0, 0.65, t), kTrailAlpha * Cover(p.x, fillEnd, trailEnd) * inside);
-        float3 fill = t < 0.45 ? lerp(lerp(kFill, (float3)1.0, 0.15), kFill, t / 0.45)
-                               : lerp(kFill, kFill * 0.7, (t - 0.45) / 0.55);
-        Over(color, fill, onFill);
-
-        float lit = Cover(p.x, 0.0, trailEnd) * inside;
-        if (lit > 0.0)
-        {
-            float3 base = color.rgb / color.a;
-            color.rgb = lerp(base, Overlay(base, Grain(p)), kGrainAlpha * lit) * color.a;
-        }
-        if (share > 0.0 && share < 1.0)
-        {
-            Over(color, lerp(kFill, (float3)1.0, 0.6), Cover(p.x, fillEnd - edge, fillEnd) * inside);
-        }
-
-        float shade = t < kShadeReach ? kTopShade * (1.0 - t / kShadeReach)
-            : t > 1.0 - kShadeReach ? kBottomShade * (t - (1.0 - kShadeReach)) / kShadeReach
-                                    : 0.0;
-        Over(color, (float3)0.0, shade * inside);
-        float taper = saturate(min(p.x, width - p.x) / endShade);
-        Over(color, (float3)0.0, kEndAlpha * (1.0 - taper) * inside);
-
-        float lines = taper * onFill;
-        Over(color, kGlow, kGlowAlpha * lines * Cover(p.y, bandTop - band, bandTop + 2.0 * band));
-        Over(color, kSpecular, kSpecularAlpha * lines * Cover(p.y, bandTop, bandTop + band));
-        Over(color, (float3)1.0, kGlassAlpha * taper * inside * Cover(p.y, bandTop, bandTop + band));
-        Over(color, kRim, kRimAlpha * lines * Cover(p.y, height - band, height));
-    }
-
-    float3 straight = color.a > 0.0 ? color.rgb / color.a : (float3)0.0;
-    return float4(straight, color.a * input.color.a);
+    color = lerp(color, light, kGlowAlpha * onFill * Cover(p.y, bandTop - band, bandTop + 2.0 * band));
+    color = lerp(color, light, kSpecularAlpha * onFill * Cover(p.y, bandTop, bandTop + band));
+    color = lerp(color, light, kRimAlpha * onFill * Cover(p.y, size.y - band, size.y));
+    float3 edgeLine = lerp(min(tint * 1.8, 1.0), kWhite, kLineAlpha);
+    color = lerp(color, edgeLine, edgeStrength * Cover(p.x, fill - edge, fill));
+    return float4(color, input.color.a);
 }
 )";
 
-        // As the shader's cbuffer.
+        // As the shader's cbuffer; lengths in pixels.
         struct Constants
         {
             float width{ 0.0F };
             float height{ 0.0F };
-            float share{ 0.0F };
+            float fill{ 0.0F };
             float trail{ 0.0F };
             float edge{ 0.0F };
+            float edgeLight{ 0.0F };
+            float edgeStrength{ 0.0F };
             float band{ 0.0F };
             float bandTop{ 0.0F };
-            float endShade{ 0.0F };
-            float dropOffset{ 0.0F };
-            float dropSigma{ 0.0F };
             float grainCell{ 0.0F };
             float seed{ 0.0F };
-            float radius{ 0.0F };
-            float padding[3]{};
+            float padding{ 0.0F };
         };
         static_assert(sizeof(Constants) % 16 == 0 && sizeof(Constants) <= GPU::kShadedConstantBytes);
 
@@ -239,72 +181,65 @@ float4 Bar(Fragment input) : SV_Target
             return s_shader.Get();
         }
 
-        // A part rounds only the track's corners it reaches.
-        void DrawPlain(ImDrawList& a_drawList, const ImVec2& a_min, const ImVec2& a_max, float a_radius,
-            float a_share, float a_trail)
+        float ToPixels(float a_fonts)
         {
-            const auto width = a_max.x - a_min.x;
-            const auto right = [](float a_end) {
-                return a_end >= 1.0F ? ImDrawFlags_RoundCornersRight : ImDrawFlags_RoundCornersNone;
-            };
-            a_drawList.AddRectFilled(a_min, a_max, kFallbackBack, a_radius);
-            if (a_trail > a_share)
-            {
-                a_drawList.AddRectFilled(ImVec2{ a_min.x + a_share * width, a_min.y },
-                    ImVec2{ a_min.x + a_trail * width, a_max.y }, kFallbackTrail, a_radius,
-                    a_share > 0.0F ? right(a_trail) : right(a_trail) | ImDrawFlags_RoundCornersLeft);
-            }
-            if (a_share > 0.0F)
-            {
-                a_drawList.AddRectFilled(a_min, ImVec2{ a_min.x + a_share * width, a_max.y }, kFallbackFill, a_radius,
-                    right(a_share) | ImDrawFlags_RoundCornersLeft);
-            }
+            return (std::max)(1.0F, std::round(a_fonts * ImGui::GetFontSize()));
+        }
+
+        // At least a pixel for any health, so that only a member without health shows an empty bar.
+        float FindLength(float a_share, float a_width)
+        {
+            return a_share > 0.0F ? (std::max)(1.0F, a_share * a_width) : 0.0F;
+        }
+
+        void DrawPlain(
+            ImDrawList& a_drawList, const ImVec2& a_min, const ImVec2& a_max, float a_fill, float a_trail)
+        {
+            a_drawList.AddRectFilled(a_min, a_max, kFallbackBack);
+            a_drawList.AddRectFilled(a_min, ImVec2{ a_min.x + a_trail, a_max.y }, kFallbackTrail);
+            a_drawList.AddRectFilled(a_min, ImVec2{ a_min.x + a_fill, a_max.y }, kFallbackFill);
         }
     }
 
-    void Draw(const ImVec2& a_min, const ImVec2& a_size, const std::optional<Health>& a_health, float a_seed)
+    void Draw(const ImVec2& a_min, const ImVec2& a_size, const Health& a_health, float a_seed)
     {
-        if (!(a_size.x > 0.0F) || !(a_size.y > 0.0F))
+        const auto fontSize = ImGui::GetFontSize();
+        const auto frame = ToPixels(kFrameFonts);
+        const ImVec2 track{ a_size.x - 2.0F * frame, a_size.y - 2.0F * frame };
+        if (!(track.x > 0.0F) || !(track.y > 0.0F))
         {
             return;
         }
         auto* const drawList = ImGui::GetWindowDrawList();
-        const auto fontSize = ImGui::GetFontSize();
+        const auto outline = ToPixels(kOutlineFonts);
         const ImVec2 min{ std::round(a_min.x), std::round(a_min.y) };
         const ImVec2 max{ min.x + a_size.x, min.y + a_size.y };
-        const auto share = a_health ? std::clamp(a_health->share, 0.0F, 1.0F) : 0.0F;
-        const auto trail = a_health ? std::clamp(a_health->trail, share, 1.0F) : share;
-        const auto radius = (std::min)(kCornerShare * a_size.y, a_size.y * 0.5F);
-        auto* shader = GetShader();
-        if (!shader)
-        {
-            DrawPlain(*drawList, min, max, radius, share, trail);
-            return;
-        }
-        const Constants constants{ .width = a_size.x,
-            .height = a_size.y,
-            .share = share,
+        drawList->AddRectFilled(ImVec2{ min.x - outline, min.y - outline },
+            ImVec2{ max.x + outline, max.y + outline }, kOutlineColor);
+        drawList->AddRectFilled(min, max, kFrameColor);
+
+        const auto share = std::clamp(a_health.share, 0.0F, 1.0F);
+        const auto fill = FindLength(share, track.x);
+        const auto trail = FindLength(std::clamp(a_health.trail, share, 1.0F), track.x);
+        const ImVec2 trackMin{ min.x + frame, min.y + frame };
+        const ImVec2 trackMax{ max.x - frame, max.y - frame };
+        const Constants constants{ .width = track.x,
+            .height = track.y,
+            .fill = fill,
             .trail = trail,
-            .edge = (std::max)(1.0F, std::round(kEdgeFonts * fontSize)),
-            .band = (std::max)(1.0F, std::round(kBandShare * a_size.y)),
-            .bandTop = std::round(kBandTopShare * a_size.y),
-            .endShade = (std::max)(kEndShadeShare * a_size.y, kEndShadeFonts * fontSize),
-            .dropOffset = kDropOffsetFonts * fontSize,
-            .dropSigma = (std::max)(0.5F, kDropSigmaFonts * fontSize),
+            .edge = ToPixels(kEdgeFonts),
+            .edgeLight = kEdgeLightFonts * fontSize,
+            .edgeStrength = std::clamp((track.x - fill) / (kEdgeFadeFonts * fontSize), 0.0F, 1.0F),
+            .band = (std::max)(1.0F, std::round(kBandShare * track.y)),
+            .bandTop = std::round(kBandTopShare * track.y),
             .grainCell = (std::max)(1.0F, kGrainCellFonts * fontSize),
-            .seed = a_seed,
-            .radius = radius };
-        // Whole pixels, so uv lands on the pixels' centres; three sigmas hold all of the shadow
-        // that shows.
-        const auto blur = 3.0F * constants.dropSigma;
-        const auto side = std::ceil(blur);
-        const ImVec2 uvMin{ -side, -std::ceil((std::max)(0.0F, blur - constants.dropOffset)) };
-        const ImVec2 uvMax{ a_size.x + side, a_size.y + std::ceil(constants.dropOffset + blur) };
-        if (!GPU::AddShaded(*drawList, *shader, std::as_bytes(std::span{ &constants, 1 }),
-                ImVec2{ min.x + uvMin.x, min.y + uvMin.y }, ImVec2{ min.x + uvMax.x, min.y + uvMax.y }, uvMin, uvMax,
-                IM_COL32_WHITE))
+            .seed = a_seed };
+        auto* shader = GetShader();
+        if (!shader
+            || !GPU::AddShaded(*drawList, *shader, std::as_bytes(std::span{ &constants, 1 }), trackMin, trackMax,
+                ImVec2{}, track, IM_COL32_WHITE))
         {
-            DrawPlain(*drawList, min, max, radius, share, trail);
+            DrawPlain(*drawList, trackMin, trackMax, fill, trail);
         }
     }
 }

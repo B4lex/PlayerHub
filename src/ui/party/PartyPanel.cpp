@@ -37,7 +37,8 @@ namespace UI
     namespace
     {
         constexpr float kBarWidthFonts = 13.0F;
-        constexpr float kBarHeightFonts = 0.5F;
+        // With the bar's frame.
+        constexpr float kBarHeightFonts = 0.7F;
         constexpr float kLevelTextFonts = 0.85F;
         constexpr float kLocationTextFonts = 0.85F;
         // The portal button's radius; the location's pin is centered where the button stands.
@@ -63,6 +64,10 @@ namespace UI
         // Shares per second per share left to drain, but at least kTrailDrainMinimum.
         constexpr float kTrailDrainRate = 1.05F;
         constexpr float kTrailDrainMinimum = 0.0875F;
+        // A rise fills most of the bar's gap within a fifth of a second: shares per second per share
+        // left to fill, but at least kRiseMinimum.
+        constexpr float kRiseRate = 12.0F;
+        constexpr float kRiseMinimum = 0.15F;
         // How often the panel copies the players nearby: the other members show their location, and no
         // one teleports to these.
         constexpr float kNearbySeconds = 0.5F;
@@ -110,11 +115,12 @@ namespace UI
             return static_cast<float>(a_session % kSteps) / static_cast<float>(kSteps);
         }
 
-        struct Trail
+        struct ShownHealth
         {
             Multiplayer::SessionID session{ 0 };
             float health{ 1.0F };
-            float shown{ 1.0F };
+            // Empty while disconnected.
+            HealthBar::Health bar;
             float holdSeconds{ 0.0F };
             bool online{ false };
         };
@@ -144,7 +150,7 @@ namespace UI
                     return;
                 }
                 const auto delta = FrameTime::Clamp(ImGui::GetIO().DeltaTime);
-                UpdateTrails(delta);
+                UpdateShownHealth(delta);
                 FindNearby(delta);
                 if (const auto roster = ChatRoster::GetRevision(); changed || roster != rosterRevision)
                 {
@@ -285,7 +291,7 @@ namespace UI
                         .teleportBlock = view.teleportBlock };
                     const auto row = DrawMember(member,
                         index < roleMarks.size() ? roleMarks[index] : ChatRoster::RoleMark{},
-                        index < trails.size() ? trails[index].shown : member.health, distant, controls);
+                        shownHealth[index].bar, distant, controls);
                     labelHovered |= row.labelHovered;
                     portraitCenters.push_back(row.portraitCenter);
                     portraitRadius = row.portraitRadius;
@@ -324,7 +330,7 @@ namespace UI
 
             // A distant member's location stands where the health bar of the others does.
             static DrawnRow DrawMember(const PartySync::Member& a_member, const ChatRoster::RoleMark& a_mark,
-                float a_trail, bool a_distant, const RowControls& a_controls)
+                const HealthBar::Health& a_health, bool a_distant, const RowControls& a_controls)
             {
                 const auto fontSize = ImGui::GetFontSize();
                 const bool online = a_member.IsOnline();
@@ -382,10 +388,7 @@ namespace UI
                 }
                 else
                 {
-                    HealthBar::Draw(barMin, size,
-                        online ? std::optional{ HealthBar::Health{ .share = a_member.health, .trail = a_trail } }
-                               : std::nullopt,
-                        FindSeed(a_member.player.session));
+                    HealthBar::Draw(barMin, size, a_health, FindSeed(a_member.player.session));
                 }
                 using enum RacePortrait::State;
                 RacePortrait::Draw(center, radius, a_member.race, !online ? kOffline : down ? kDown : kOnline);
@@ -470,43 +473,52 @@ namespace UI
                 return x + width;
             }
 
-            // Follows each member's health: a drop holds the lost part for kTrailHoldSeconds, then
-            // drains it; a rise shows at once. Kept by session, in view.members' order.
-            void UpdateTrails(float a_delta)
+            // Follows each member's health: a rise fills the bar over a moment; a drop shows at once
+            // and holds the lost part for kTrailHoldSeconds, then drains it.
+            void UpdateShownHealth(float a_delta)
             {
-                nextTrails.clear();
+                nextShownHealth.clear();
                 for (const auto& member : view.members)
                 {
-                    Trail trail{ .session = member.player.session,
+                    ShownHealth shown{ .session = member.player.session,
                         .health = member.health,
-                        .shown = member.health,
                         .online = member.IsOnline() };
-                    const auto last = std::ranges::find(trails, trail.session, &Trail::session);
-                    if (trail.online && last != trails.end() && last->online)
+                    if (shown.online)
                     {
-                        trail.shown = last->shown;
-                        if (trail.health < last->health)
+                        shown.bar = HealthBar::Health{ .share = member.health, .trail = member.health };
+                    }
+                    const auto last = std::ranges::find(shownHealth, shown.session, &ShownHealth::session);
+                    if (shown.online && last != shownHealth.end() && last->online)
+                    {
+                        auto& bar = shown.bar;
+                        if (const auto left = shown.health - last->bar.share; left > 0.0F)
                         {
-                            trail.holdSeconds = kTrailHoldSeconds;
+                            bar.share = (std::min)(shown.health,
+                                last->bar.share + (std::max)(kRiseMinimum, left * kRiseRate) * a_delta);
+                        }
+                        bar.trail = last->bar.trail;
+                        if (shown.health < last->health)
+                        {
+                            shown.holdSeconds = kTrailHoldSeconds;
                         }
                         else if (last->holdSeconds > 0.0F)
                         {
-                            trail.holdSeconds = (std::max)(0.0F, last->holdSeconds - a_delta);
+                            shown.holdSeconds = (std::max)(0.0F, last->holdSeconds - a_delta);
                         }
                         else
                         {
-                            const auto left = trail.shown - trail.health;
-                            trail.shown -= (std::max)(kTrailDrainMinimum, left * kTrailDrainRate) * a_delta;
+                            const auto left = bar.trail - bar.share;
+                            bar.trail -= (std::max)(kTrailDrainMinimum, left * kTrailDrainRate) * a_delta;
                         }
-                        if (!(trail.shown > trail.health))
+                        if (!(bar.trail > bar.share))
                         {
-                            trail.shown = trail.health;
-                            trail.holdSeconds = 0.0F;
+                            bar.trail = bar.share;
+                            shown.holdSeconds = 0.0F;
                         }
                     }
-                    nextTrails.push_back(trail);
+                    nextShownHealth.push_back(shown);
                 }
-                std::swap(trails, nextTrails);
+                std::swap(shownHealth, nextShownHealth);
             }
 
             // As a sender's name in the chat's lines: a click whispers a connected member, and a
@@ -608,9 +620,9 @@ namespace UI
             std::uint64_t rosterRevision{ 0 };
             // Parallel to view.members.
             std::vector<ChatRoster::RoleMark> roleMarks;
-            // Parallel to view.members after UpdateTrails; nextTrails is its reused buffer.
-            std::vector<Trail> trails;
-            std::vector<Trail> nextTrails;
+            // Parallel to view.members after UpdateShownHealth; nextShownHealth is its reused buffer.
+            std::vector<ShownHealth> shownHealth;
+            std::vector<ShownHealth> nextShownHealth;
             // Slots, copied every kNearbySeconds.
             std::vector<Multiplayer::PeerSlot> nearby;
             float nearbySeconds{ 0.0F };
