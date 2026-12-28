@@ -165,7 +165,7 @@ namespace UI
         nearbyMatches = static_cast<std::size_t>(others.begin() - matches.begin());
     }
 
-    ChatPlayers::ListOutcome ChatPlayers::DrawList(float a_ruleGap, bool a_closeMenu)
+    ChatPlayers::ListOutcome ChatPlayers::DrawList(bool a_closeMenu)
     {
         Refresh(ImGui::GetTime());
 
@@ -177,7 +177,7 @@ namespace UI
             Match();
         }
         ImGui::PopStyleVar();
-        ChatStyle::DrawRule(a_ruleGap);
+        Controls::Rule();
 
         ListOutcome outcome;
         DrawRows(outcome.whisper, a_closeMenu);

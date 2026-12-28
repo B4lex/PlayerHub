@@ -106,6 +106,30 @@ func TestANewPartyTakesTheSettingsOfItsInvitation(t *testing.T) {
 	}
 }
 
+// The plugin disables a switch for 3 s after a click but not the enemy health slider, and a refused
+// change is lost.
+func TestALeaderIsNotRefusedSettingsItChangesByHand(t *testing.T) {
+	f, p := players(t, 2)
+	f.join(1, p[0], p[1])
+	settings := defaultPartySettings()
+	change := func() {
+		f.send(p[0], &pb.ClientMessage{Message: &pb.ClientMessage_PartySettings{PartySettings: settings}})
+	}
+	for range 10 {
+		for _, on := range []*bool{&settings.FriendlyFire, &settings.SharedTime, &settings.SharedWeather,
+			&settings.SharedEnemies} {
+			*on = !*on
+			change()
+		}
+		for range 9 {
+			settings.EnemyHealth = (settings.EnemyHealth + 5) % 100
+			change()
+			f.drain(p...)
+			f.clock.Advance(1.0 / 3)
+		}
+	}
+}
+
 func TestAnyMemberInvitesIntoTheSameParty(t *testing.T) {
 	f, p := players(t, 3)
 	f.join(1, p[0], p[1])

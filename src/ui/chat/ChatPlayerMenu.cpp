@@ -8,6 +8,7 @@
 #include "ui/Fonts.h"
 #include "ui/Theme.h"
 #include "ui/chat/ChatStyle.h"
+#include "ui/widgets/Controls.h"
 #include "ui/widgets/LocationLabel.h"
 #include "ui/widgets/RoleBadge.h"
 
@@ -165,7 +166,7 @@ namespace UI
             ImGui::Dummy(ImVec2{ 0.0F, ImGui::GetTextLineHeight() });
         }
         ImGui::PopFont();
-        ImGui::Separator();
+        Controls::Rule();
     }
 
     void ChatPlayerMenu::DrawTradeItems() const
@@ -250,7 +251,7 @@ namespace UI
         }
         ImGui::SetItemTooltip(
             "%s", Text::GetCString(friended ? ID::kPlayerMenuRemoveFriendHint : ID::kPlayerMenuAddFriendHint));
-        ImGui::Separator();
+        Controls::Rule();
         if (BeginSubmenu(Text::GetCString(ID::kPlayerMenuManage)))
         {
             DrawManageItems();
@@ -276,7 +277,7 @@ namespace UI
             PlayerFilters::SaveVolume();
         }
         ImGui::SetItemTooltip("%s", Text::GetCString(ID::kPlayerMenuVoiceVolumeHint));
-        ImGui::Separator();
+        Controls::Rule();
         const bool muted = PlayerFilters::IsMuted(player.session);
         if (ImGui::MenuItem(Text::GetCString(muted ? ID::kPlayersUnmute : ID::kPlayerMenuMute)))
         {

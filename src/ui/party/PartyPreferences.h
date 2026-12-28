@@ -29,10 +29,30 @@ namespace UI
         void Draw();
 
     private:
+        // A control's last change. Its value shows for the cooldown, since the party's state
+        // answers later and a view for another reason may come first. A switch is disabled meanwhile.
+        template <class T>
+        struct Change
+        {
+            static constexpr double kCooldownSeconds = 3.0;
+
+            T value{};
+            double until{ 0.0 };
+
+            void Start(T a_value)
+            {
+                value = a_value;
+                until = ImGui::GetTime() + kCooldownSeconds;
+            }
+            [[nodiscard]] bool IsCoolingDown() const { return ImGui::GetTime() < until; }
+            [[nodiscard]] T GetShown(T a_current) const { return IsCoolingDown() ? value : a_current; }
+        };
+
         // A label with a hint, and the cursor left for a control of a_width at the right edge.
         static void BeginRow(Text::ID a_label, const char* a_hint, float a_width);
-        // A row with a switch.
-        [[nodiscard]] static bool DrawSwitch(Text::ID a_label, Text::ID a_hint, const char* a_id, bool& a_on);
+        // A row with a switch. Returns whether a click started a_change.
+        [[nodiscard]] static bool DrawSwitch(
+            Text::ID a_label, Text::ID a_hint, const char* a_id, bool a_current, Change<bool>& a_change);
         void DrawFriendlyFire();
         void DrawSharedTime();
         void DrawSharedWeather();
@@ -44,12 +64,11 @@ namespace UI
 
         PartySync::View view;
         std::uint64_t revision{ 0 };
-        // Shown until the party's state answers it.
-        std::optional<bool> requestedFriendlyFire;
-        std::optional<bool> requestedSharedTime;
-        std::optional<bool> requestedSharedWeather;
-        std::optional<bool> requestedSharedEnemies;
-        std::optional<std::uint8_t> requestedEnemyHealth;
+        Change<bool> friendlyFire;
+        Change<bool> sharedTime;
+        Change<bool> sharedWeather;
+        Change<bool> sharedEnemies;
+        Change<std::uint8_t> enemyHealth;
         // Under the mouse, sent once on release; a new view does not take it back.
         std::optional<std::uint8_t> draggedEnemyHealth;
 

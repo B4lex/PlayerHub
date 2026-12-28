@@ -76,17 +76,15 @@ namespace UI
         const auto titleHeight = ImGui::GetTextLineHeight();
         ImGui::PopFont();
         const auto titleBottom = ImGui::GetCursorPosY();
-        // Centered on the title, so the taller button does not push the rule further from the title than from
-        // the search field under it.
+        // Centered on the title, whose height alone places the rule under them.
         ImGui::SetCursorPos(ImVec2{
             right - ImGui::GetFrameHeight(), top + std::floor((titleHeight - ImGui::GetFrameHeight()) * 0.5F) });
         if (Controls::IconButton("##UnsyncedLocationsClose", Controls::Icon::kClose))
         {
             Close();
         }
-        ImGui::SetCursorPosY((std::max)(titleBottom, ImGui::GetCursorPosY()));
-
-        ChatStyle::DrawRule(style.ItemSpacing.y);
+        ImGui::SetCursorPosY(titleBottom);
+        Controls::Rule();
         if (!rows.empty())
         {
             ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ChatStyle::GetChipPadding());

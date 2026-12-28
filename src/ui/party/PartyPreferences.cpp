@@ -4,8 +4,8 @@
 #include "ui/Fonts.h"
 #include "ui/widgets/Controls.h"
 
-#include <algorithm>
 #include <cmath>
+#include <format>
 #include <utility>
 
 namespace UI
@@ -62,14 +62,7 @@ namespace UI
         {
             return;
         }
-        if (PartySync::CopyView(revision, view))
-        {
-            requestedFriendlyFire.reset();
-            requestedSharedTime.reset();
-            requestedSharedWeather.reset();
-            requestedSharedEnemies.reset();
-            requestedEnemyHealth.reset();
-        }
+        static_cast<void>(PartySync::CopyView(revision, view));
         if (!view.localLeader)
         {
             Close();
@@ -78,7 +71,6 @@ namespace UI
 
     void PartyPreferences::BeginRow(Text::ID a_label, const char* a_hint, float a_width)
     {
-        ImGui::Dummy(ImVec2{ 0.0F, ImGui::GetStyle().ItemSpacing.y });
         const auto right = ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x;
         ImGui::AlignTextToFramePadding();
         ImGui::TextUnformatted(Text::GetCString(a_label));
@@ -87,12 +79,20 @@ namespace UI
         ImGui::SetCursorPosX(right - a_width);
     }
 
-    bool PartyPreferences::DrawSwitch(Text::ID a_label, Text::ID a_hint, const char* a_id, bool& a_on)
+    bool PartyPreferences::DrawSwitch(
+        Text::ID a_label, Text::ID a_hint, const char* a_id, bool a_current, Change<bool>& a_change)
     {
         const auto* hint = Text::GetCString(a_hint);
         BeginRow(a_label, hint, Controls::GetToggleWidth());
-        const bool changed = Controls::Toggle(a_id, a_on);
+        bool on = a_change.GetShown(a_current);
+        ImGui::BeginDisabled(a_change.IsCoolingDown());
+        const bool changed = Controls::Toggle(a_id, on);
+        ImGui::EndDisabled();
         ImGui::SetItemTooltip("%s", hint);
+        if (changed)
+        {
+            a_change.Start(on);
+        }
         return changed;
     }
 
@@ -102,51 +102,48 @@ namespace UI
         {
             return;
         }
-        bool on = requestedFriendlyFire.value_or(view.friendlyFire == Multiplayer::FriendlyFire::kOn);
-        if (DrawSwitch(Text::ID::kPartyFriendlyFire, Text::ID::kPartyFriendlyFireHint, "##PartyFriendlyFire", on))
+        Controls::GroupHeading(Text::Get(Text::ID::kPartyGroupOther), true);
+        if (DrawSwitch(Text::ID::kPartyFriendlyFire, Text::ID::kPartyFriendlyFireHint, "##PartyFriendlyFire",
+                view.friendlyFire == Multiplayer::FriendlyFire::kOn, friendlyFire))
         {
-            requestedFriendlyFire = on;
-            PartySync::SetFriendlyFire(on);
-            SavePreference(&Config::PartyPreferences::friendlyFire, on);
+            PartySync::SetFriendlyFire(friendlyFire.value);
+            SavePreference(&Config::PartyPreferences::friendlyFire, friendlyFire.value);
         }
     }
 
     void PartyPreferences::DrawSharedTime()
     {
-        bool on = requestedSharedTime.value_or(view.sharedTime);
-        if (DrawSwitch(Text::ID::kPartySyncTimeOfDay, Text::ID::kPartySyncTimeOfDayHint, "##PartySharedTime", on))
+        if (DrawSwitch(Text::ID::kPartySyncTimeOfDay, Text::ID::kPartySyncTimeOfDayHint, "##PartySharedTime",
+                view.sharedTime, sharedTime))
         {
-            requestedSharedTime = on;
-            PartySync::SetSharedTime(on);
-            SavePreference(&Config::PartyPreferences::sharedTime, on);
+            PartySync::SetSharedTime(sharedTime.value);
+            SavePreference(&Config::PartyPreferences::sharedTime, sharedTime.value);
         }
     }
 
     void PartyPreferences::DrawSharedWeather()
     {
-        bool on = requestedSharedWeather.value_or(view.sharedWeather);
-        if (DrawSwitch(Text::ID::kPartySyncWeather, Text::ID::kPartySyncWeatherHint, "##PartySharedWeather", on))
+        if (DrawSwitch(Text::ID::kPartySyncWeather, Text::ID::kPartySyncWeatherHint, "##PartySharedWeather",
+                view.sharedWeather, sharedWeather))
         {
-            requestedSharedWeather = on;
-            PartySync::SetSharedWeather(on);
-            SavePreference(&Config::PartyPreferences::sharedWeather, on);
+            PartySync::SetSharedWeather(sharedWeather.value);
+            SavePreference(&Config::PartyPreferences::sharedWeather, sharedWeather.value);
         }
     }
 
     void PartyPreferences::DrawSharedEnemies()
     {
-        bool on = requestedSharedEnemies.value_or(view.sharedEnemies);
-        if (DrawSwitch(Text::ID::kPartySyncEnemies, Text::ID::kPartySyncEnemiesHint, "##PartySharedEnemies", on))
+        if (DrawSwitch(Text::ID::kPartySyncEnemies, Text::ID::kPartySyncEnemiesHint, "##PartySharedEnemies",
+                view.sharedEnemies, sharedEnemies))
         {
-            requestedSharedEnemies = on;
-            PartySync::SetSharedEnemies(on);
-            SavePreference(&Config::PartyPreferences::sharedEnemies, on);
+            PartySync::SetSharedEnemies(sharedEnemies.value);
+            SavePreference(&Config::PartyPreferences::sharedEnemies, sharedEnemies.value);
         }
     }
 
     void PartyPreferences::DrawEnemyHealth()
     {
-        if (!requestedSharedEnemies.value_or(view.sharedEnemies))
+        if (!sharedEnemies.GetShown(view.sharedEnemies))
         {
             draggedEnemyHealth.reset();
             return;
@@ -155,21 +152,28 @@ namespace UI
         const auto width = std::round(kSliderFonts * ImGui::GetFontSize());
         BeginRow(Text::ID::kPartyEnemyHealth, hint, width);
         ImGui::SetNextItemWidth(width);
-        int percent = draggedEnemyHealth.value_or(requestedEnemyHealth.value_or(view.enemyHealth));
-        if (ImGui::SliderInt("##PartyEnemyHealth", &percent, 0, Multiplayer::kMaximumEnemyHealth, "+%d%%",
-                ImGuiSliderFlags_AlwaysClamp))
+        const auto current = enemyHealth.GetShown(view.enemyHealth);
+        const int percent = draggedEnemyHealth.value_or(current);
+        // Counts steps, since Dear ImGui draws a slider over percents at the mouse, before any rounding here.
+        // Without typed input, which would take a step's number.
+        int step = (percent + kEnemyHealthStep / 2) / kEnemyHealthStep;
+        const auto label = std::format("+{}%%", percent);
+        if (ImGui::SliderInt("##PartyEnemyHealth", &step, 0, Multiplayer::kMaximumEnemyHealth / kEnemyHealthStep,
+                label.c_str(), ImGuiSliderFlags_AlwaysClamp | ImGuiSliderFlags_NoInput))
         {
-            draggedEnemyHealth = static_cast<std::uint8_t>(
-                (percent + kEnemyHealthStep / 2) / kEnemyHealthStep * kEnemyHealthStep);
-        }
-        // The server takes one change of the settings a second.
-        if (draggedEnemyHealth && !ImGui::IsItemActive())
-        {
-            requestedEnemyHealth = std::exchange(draggedEnemyHealth, std::nullopt);
-            PartySync::SetEnemyHealth(*requestedEnemyHealth);
-            SavePreference<std::uint32_t>(&Config::PartyPreferences::enemyHealth, *requestedEnemyHealth);
+            draggedEnemyHealth = static_cast<std::uint8_t>(step * kEnemyHealthStep);
         }
         ImGui::SetItemTooltip("%s", hint);
+        if (draggedEnemyHealth && !ImGui::IsItemActive())
+        {
+            const auto released = *std::exchange(draggedEnemyHealth, std::nullopt);
+            if (released != current)
+            {
+                enemyHealth.Start(released);
+                PartySync::SetEnemyHealth(released);
+                SavePreference<std::uint32_t>(&Config::PartyPreferences::enemyHealth, released);
+            }
+        }
     }
 
     void PartyPreferences::Draw()
@@ -183,18 +187,24 @@ namespace UI
         const auto right = ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x;
         ImGui::PushFont(Fonts::GetHeading(), style.FontSizeBase * kTitleScale);
         ImGui::TextUnformatted(Text::GetCString(Text::ID::kPartyPreferencesTitle));
+        const auto titleHeight = ImGui::GetTextLineHeight();
         ImGui::PopFont();
         const auto titleBottom = ImGui::GetCursorPosY();
-        ImGui::SetCursorPos(ImVec2{ right - ImGui::GetFrameHeight(), top });
+        // Centered on the title, whose height alone places the rule under them.
+        ImGui::SetCursorPos(ImVec2{
+            right - ImGui::GetFrameHeight(), top + std::floor((titleHeight - ImGui::GetFrameHeight()) * 0.5F) });
         if (Controls::IconButton("##PartyPreferencesClose", Controls::Icon::kClose))
         {
             Close();
         }
-        ImGui::SetCursorPosY((std::max)(titleBottom, ImGui::GetCursorPosY()));
-        DrawFriendlyFire();
-        DrawSharedTime();
-        DrawSharedWeather();
+        ImGui::SetCursorPosY(titleBottom);
+        Controls::Rule();
+        Controls::GroupHeading(Text::Get(Text::ID::kPartyGroupEnemies), false);
         DrawSharedEnemies();
         DrawEnemyHealth();
+        Controls::GroupHeading(Text::Get(Text::ID::kPartyGroupWorld), true);
+        DrawSharedTime();
+        DrawSharedWeather();
+        DrawFriendlyFire();
     }
 }

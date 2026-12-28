@@ -1841,6 +1841,18 @@ msgctxt "PartyPreferencesTitle"
 msgid "Party preferences"
 msgstr "Настройки группы"
 
+msgctxt "PartyGroupEnemies"
+msgid "Enemies"
+msgstr "Враги"
+
+msgctxt "PartyGroupWorld"
+msgid "World"
+msgstr "Мир"
+
+msgctxt "PartyGroupOther"
+msgid "Other"
+msgstr "Прочее"
+
 msgctxt "PartyFriendlyFire"
 msgid "Friendly fire"
 msgstr "Огонь по своим"
@@ -1866,16 +1878,16 @@ msgid "Party members follow the leader's weather while both are outdoors in the 
 msgstr "Участники группы видят погоду лидера, когда находятся с ним снаружи в одном мире."
 
 msgctxt "PartySyncEnemies"
-msgid "Sync enemies (Experimental)"
-msgstr "Синхронизировать врагов (экспериментально)"
+msgid "Sync enemies"
+msgstr "Синхронизировать врагов"
 
 msgctxt "PartySyncEnemiesHint"
 msgid "Party members near the leader see and fight its enemies."
 msgstr "Участники группы рядом с лидером видят его врагов и сражаются с ними."
 
 msgctxt "PartyEnemyHealth"
-msgid "Enemy health per member"
-msgstr "Здоровье врагов за участника"
+msgid "Extra health per member"
+msgstr "Дополнительное здоровье за участника"
 
 msgctxt "PartyEnemyHealthHint"
 msgid "Extra health of the leader's enemies for each other connected member. They take less damage to match."

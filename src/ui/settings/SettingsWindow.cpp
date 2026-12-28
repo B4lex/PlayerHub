@@ -6,7 +6,6 @@
 #include "sync/look/LookPreset.h"
 #include "sync/voicechat/VoiceChatSync.h"
 #include "text/Text.h"
-#include "text/UTF8Case.h"
 #include "ui/Fonts.h"
 #include "ui/MenuFrame.h"
 #include "ui/Theme.h"
@@ -51,7 +50,6 @@ namespace UI
         constexpr float kNavigationIdleAlpha = 0.68F;
         constexpr ImVec2 kPagePaddingFonts{ 1.5F, 1.125F };
         constexpr float kCloseInsetFonts = 0.75F;
-        constexpr float kFooterGapFonts = 0.75F;
         constexpr float kFooterButtonWidthFonts = 5.5F;
         constexpr float kTooltipWidthFonts = 22.0F;
         constexpr float kSwatchGapFonts = 0.25F;
@@ -61,7 +59,6 @@ namespace UI
         constexpr float kCaptureRingFonts = 0.125F;
         constexpr float kTitleScale = 1.375F;
         constexpr float kBrandScale = 1.125F;
-        constexpr float kGroupScale = 0.8125F;
         constexpr float kControlWidth = 0.58F;
 
         constexpr std::string_view kConnectionSection = "Connection";
@@ -350,17 +347,8 @@ namespace UI
                 {
                     return;
                 }
-                const auto& style = ImGui::GetStyle();
-                if (!sectionEmpty)
-                {
-                    ImGui::Dummy(ImVec2{ 0.0F, style.ItemSpacing.y });
-                }
+                Controls::GroupHeading(Text::Get(a_comment), !sectionEmpty);
                 sectionEmpty = false;
-                note.clear();
-                UTF8Case::AppendUpper(note, Text::Get(a_comment));
-                ImGui::PushFont(Fonts::GetHeading(), style.FontSizeBase * kGroupScale);
-                DrawMutedText(note);
-                ImGui::PopFont();
             }
 
             void Bool(std::string_view a_key, Text::ID a_label, bool& a_value, Text::ID a_comment) override
@@ -783,7 +771,7 @@ namespace UI
                 }
                 if (!sectionEmpty)
                 {
-                    DrawGroupDivider();
+                    Controls::Rule();
                 }
                 sectionEmpty = false;
                 ImGui::PushID(
@@ -979,6 +967,7 @@ namespace UI
                 ImGui::PopID();
             }
 
+            // Not a Controls::Rule: the notice's line is the room above it, and the room below matches that.
             void DrawConnectionDivider()
             {
                 const auto spacing = ImGui::GetStyle().ItemSpacing.y;
@@ -990,27 +979,14 @@ namespace UI
                 ImGui::Dummy(ImVec2{ 0.0F, gap - spacing });
             }
 
-            // Two item spacings on each side of the line; an empty Dummy still advances by one. A row's
-            // label and toggle end a frame padding above the row, so that much comes off the gap above.
-            void DrawGroupDivider()
-            {
-                const auto& style = ImGui::GetStyle();
-                ImGui::Dummy(ImVec2{ 0.0F, 0.0F });
-                ImGui::SetCursorPosY(ImGui::GetCursorPosY() - style.FramePadding.y);
-                const auto position = ImGui::GetCursorScreenPos();
-                ImGui::GetWindowDrawList()->AddLine(position,
-                    ImVec2{ position.x + ImGui::GetContentRegionAvail().x, position.y },
-                    ImGui::GetColorU32(ImGuiCol_Separator), style.WindowBorderSize);
-                ImGui::Dummy(ImVec2{ 0.0F, style.ItemSpacing.y });
-            }
-
             void EndSection()
             {
                 if (!sectionOpen)
                 {
                     return;
                 }
-                const auto end = std::floor(ImGui::GetStyle().ItemSpacing.y * 0.5F);
+                // With the spacing before it, the footer line's gap under the last row.
+                const auto end = Controls::GetRuleGap() - ImGui::GetStyle().ItemSpacing.y;
                 if (openSection == kConnectionSection && CommunityLinks::IsEnabled())
                 {
                     // At the bottom right, without scrolling the page: the end's spacer still fits under it.
@@ -1400,7 +1376,7 @@ namespace UI
                 const auto fontSize = ImGui::GetFontSize();
                 const ImVec2 padding{ std::floor(kPagePaddingFonts.x * fontSize),
                     std::floor(kPagePaddingFonts.y * fontSize) };
-                const auto footerGap = std::floor(kFooterGapFonts * fontSize);
+                const auto footerGap = Controls::GetRuleGap();
                 const auto footerHeight = ImGui::GetFrameHeight() + footerGap * 2.0F;
                 const auto* liveError = GetLiveError();
                 const auto knot = frame.corner - frame.inset;

@@ -20,8 +20,8 @@ const (
 	partyRequestBurst       = 3.0
 	partyVitalsPerSecond    = 5.0
 	partyVitalsBurst        = 10.0
-	partySettingsPerSecond  = 1.0
-	partySettingsBurst      = 5.0
+	partySettingsPerSecond  = 5.0 // Above a client's most: each switch every 3 s, and the slider by hand.
+	partySettingsBurst      = 10.0
 	partyTeleportsPerSecond = 1.0
 	partyTeleportBurst      = 3.0
 	// The leader sends its environment every 5 s and on a change, at most once a second.

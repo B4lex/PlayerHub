@@ -1838,6 +1838,18 @@ msgctxt "PartyPreferencesTitle"
 msgid "Party preferences"
 msgstr "Preferencje drużyny"
 
+msgctxt "PartyGroupEnemies"
+msgid "Enemies"
+msgstr "Wrogowie"
+
+msgctxt "PartyGroupWorld"
+msgid "World"
+msgstr "Świat"
+
+msgctxt "PartyGroupOther"
+msgid "Other"
+msgstr "Inne"
+
 msgctxt "PartyFriendlyFire"
 msgid "Friendly fire"
 msgstr "Ogień sojuszniczy"
@@ -1863,16 +1875,16 @@ msgid "Party members follow the leader's weather while both are outdoors in the 
 msgstr "Członkowie drużyny mają pogodę lidera, gdy są z nim na zewnątrz w tym samym świecie."
 
 msgctxt "PartySyncEnemies"
-msgid "Sync enemies (Experimental)"
-msgstr "Synchronizuj wrogów (eksperymentalne)"
+msgid "Sync enemies"
+msgstr "Synchronizuj wrogów"
 
 msgctxt "PartySyncEnemiesHint"
 msgid "Party members near the leader see and fight its enemies."
 msgstr "Członkowie drużyny w pobliżu lidera widzą jego wrogów i walczą z nimi."
 
 msgctxt "PartyEnemyHealth"
-msgid "Enemy health per member"
-msgstr "Zdrowie wrogów na członka"
+msgid "Extra health per member"
+msgstr "Dodatkowe zdrowie na członka"
 
 msgctxt "PartyEnemyHealthHint"
 msgid "Extra health of the leader's enemies for each other connected member. They take less damage to match."

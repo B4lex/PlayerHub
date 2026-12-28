@@ -1817,6 +1817,18 @@ msgctxt "PartyPreferencesTitle"
 msgid "Party preferences"
 msgstr "パーティー設定"
 
+msgctxt "PartyGroupEnemies"
+msgid "Enemies"
+msgstr "敵"
+
+msgctxt "PartyGroupWorld"
+msgid "World"
+msgstr "ワールド"
+
+msgctxt "PartyGroupOther"
+msgid "Other"
+msgstr "その他"
+
 msgctxt "PartyFriendlyFire"
 msgid "Friendly fire"
 msgstr "フレンドリーファイア"
@@ -1842,16 +1854,16 @@ msgid "Party members follow the leader's weather while both are outdoors in the 
 msgstr "同じワールドの屋外にいるとき、パーティーメンバーはリーダーの天候に合わせます。"
 
 msgctxt "PartySyncEnemies"
-msgid "Sync enemies (Experimental)"
-msgstr "敵を同期（実験的）"
+msgid "Sync enemies"
+msgstr "敵を同期"
 
 msgctxt "PartySyncEnemiesHint"
 msgid "Party members near the leader see and fight its enemies."
 msgstr "リーダーの近くにいるパーティーメンバーは、リーダーの敵を見て戦えます。"
 
 msgctxt "PartyEnemyHealth"
-msgid "Enemy health per member"
-msgstr "メンバーごとの敵の体力"
+msgid "Extra health per member"
+msgstr "メンバーごとの追加体力"
 
 msgctxt "PartyEnemyHealthHint"
 msgid "Extra health of the leader's enemies for each other connected member. They take less damage to match."

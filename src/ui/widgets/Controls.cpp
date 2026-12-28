@@ -1,5 +1,6 @@
 #include "ui/widgets/Controls.h"
 #include "text/Text.h"
+#include "text/UTF8Case.h"
 #include "ui/Fonts.h"
 #include "ui/Theme.h"
 
@@ -7,6 +8,7 @@
 #include <array>
 #include <cfloat>
 #include <cmath>
+#include <string>
 
 namespace UI::Controls
 {
@@ -16,6 +18,8 @@ namespace UI::Controls
         constexpr float kToggleHeightFonts = 1.25F;
         constexpr float kToggleKnobInsetFonts = 0.1875F;
         constexpr float kToggleSeconds = 0.12F;
+        constexpr float kRuleGapFonts = 0.85F;
+        constexpr float kGroupScale = 0.8125F;
         // U+E009 and U+E00A of the logo font.
         constexpr const char* kCloseGlyph = "\xEE\x80\x89";
         constexpr const char* kResetGlyph = "\xEE\x80\x8A";
@@ -46,6 +50,20 @@ namespace UI::Controls
             const bool pressed = ImGui::Button(a_label, a_size);
             ImGui::PopStyleColor(4);
             return pressed;
+        }
+
+        // The item spacing on either side is part of the gap. The item has no width of its own, which
+        // would keep a window sized to its content from getting narrower.
+        void DrawRule(float a_gapBelow)
+        {
+            const auto& style = ImGui::GetStyle();
+            const auto thickness = (std::max)(style.WindowBorderSize, 1.0F);
+            const auto above = GetRuleGap() - style.ItemSpacing.y;
+            const auto position = ImGui::GetCursorScreenPos();
+            const ImVec2 min{ position.x, position.y + above };
+            const ImVec2 max{ min.x + ImGui::GetContentRegionAvail().x, min.y + thickness };
+            ImGui::Dummy(ImVec2{ 0.0F, above + thickness + a_gapBelow - style.ItemSpacing.y });
+            ImGui::GetWindowDrawList()->AddRectFilled(min, max, ImGui::GetColorU32(ImGuiCol_Separator));
         }
     }
 
@@ -132,6 +150,38 @@ namespace UI::Controls
         return ImGui::InputTextWithHint(
             a_id, Text::GetCString(Text::ID::kSearchHint), a_buffer.data(), a_buffer.size(),
             ImGuiInputTextFlags_CallbackCompletion, &KeepTab);
+    }
+
+    float GetRuleGap()
+    {
+        return std::floor(kRuleGapFonts * ImGui::GetFontSize());
+    }
+
+    void Rule()
+    {
+        DrawRule(GetRuleGap());
+    }
+
+    void RuleAboveRow()
+    {
+        DrawRule(GetRuleGap() - ImGui::GetStyle().FramePadding.y);
+    }
+
+    void GroupHeading(std::string_view a_name, bool a_gapAbove)
+    {
+        static std::string s_name;
+        const auto& style = ImGui::GetStyle();
+        if (a_gapAbove)
+        {
+            ImGui::Dummy(ImVec2{ 0.0F, style.ItemSpacing.y });
+        }
+        s_name.clear();
+        UTF8Case::AppendUpper(s_name, a_name);
+        ImGui::PushFont(Fonts::GetHeading(), style.FontSizeBase * kGroupScale);
+        ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+        ImGui::TextUnformatted(s_name.data(), s_name.data() + s_name.size());
+        ImGui::PopStyleColor();
+        ImGui::PopFont();
     }
 
     void MutedTextWrapped(const char* a_text)

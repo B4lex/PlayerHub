@@ -80,13 +80,4 @@ namespace UI::ChatStyle
         drawList->AddRect(min, max, ImGui::GetColorU32(WithAlpha(a_color, kChipOutlineAlpha)), style.FrameRounding,
             ImDrawFlags_None, outline);
     }
-
-    inline void DrawRule(float a_gap)
-    {
-        const auto& style = ImGui::GetStyle();
-        ImGui::SetCursorPosY(ImGui::GetCursorPosY() - style.ItemSpacing.y + a_gap);
-        ImGui::Dummy(ImVec2{ ImGui::GetContentRegionAvail().x, style.WindowBorderSize });
-        ImGui::GetWindowDrawList()->AddRectFilled(
-            ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), ImGui::GetColorU32(ImGuiCol_Separator));
-    }
 }

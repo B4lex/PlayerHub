@@ -172,7 +172,7 @@ namespace Config
     // What a party the local player forms starts with.
     struct PartyPreferences
     {
-        static constexpr std::uint32_t kEnemyHealthStep = 5;
+        static constexpr std::uint32_t kEnemyHealthStep = 10;
 
         bool friendlyFire{ true };
         bool sharedTime{ true };

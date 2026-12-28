@@ -52,8 +52,8 @@ attackers, in [Damage](damage.md#shared-enemies); the stand-in's actor layer in
 [Remote actor](remote-actor.md#shared-actor-stand-ins).
 
 Sharing is one way, leader to members: a member's own enemies are never shown
-to the leader or to other members. It is experimental; a party
-shares enemies unless its leader turns it off ([Sharing](#sharing)).
+to the leader or to other members. A party shares enemies unless its leader
+turns it off ([Sharing](#sharing)).
 
 Goal: party members near their leader see and fight the same enemies as the
 leader, each hit counting once in the leader's world, while each member's own

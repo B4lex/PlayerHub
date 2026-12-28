@@ -53,7 +53,7 @@ src/ui/
   chat/ChatSize               # the open chat's size, the drag that sets it, saving it
   chat/ChatPosition           # the open chat's corner, the drag that moves it, saving it
   chat/ChatPlayers            # the players online: the button on the filters' row, the list beside the chat
-  chat/ChatStyle.h            # channel and failure colors, the chips' frame, the rule under the filters
+  chat/ChatStyle.h            # channel and failure colors, the chips' frame
   chat/ChatPlayerMenu         # a player's menu: heading, whisper, trade, party, friend, and a manage submenu with voice volume, mute, and vanish
   chat/ChatPlayerManager      # player manager: friends, muted, and vanished tabs, over the chat or alone
   chat/WorldPlayerMenu        # a player's menu at the crosshair, opened by activating its character
@@ -430,6 +430,29 @@ as a frame: `Toggle`, a switch whose knob slides over frame time;
 `PrimaryButton` and `DangerButton`; and `IconButton`, whose icons are
 [logo](#logo) font glyphs; without the font the button keeps its hover fill
 and shows no icon.
+
+Every horizontal line between two parts of a window, menu, or page, except
+the [connection divider](#connection-controls), has the same gap above and
+below it, `Controls::GetRuleGap` (`kRuleGapFonts`, 0.85 font sizes). That is
+about 80% of the room between the open chat's frame and its filters at the
+default `[UI] BorderThickness`; it does not follow the thickness, since menus
+have no frame.
+
+- `Controls::Rule` draws the line and takes the whole gap, in place of
+  `ImGui::Separator`, whose gap is the item spacing.
+- `Controls::RuleAboveRow` is for a row that centers its text in a frame,
+  such as a label beside a switch: the gap below ends at the text, not at the
+  frame, which does not show.
+- The gap counts from a text's line, or from a chip's, field's, or button's
+  edge. A window title beside a close button places the line by the title
+  alone, since the button is taller and centered on it.
+- The trade's [item card](#preview-column) and the settings footer draw their
+  own lines and take the gap from `GetRuleGap`.
+
+`Controls::GroupHeading` heads a group of rows in the settings and the
+[party preferences](#party-preferences): the group's name in the heading face
+and muted capitals (`UTF8Case::AppendUpper`), an extra item spacing below what
+is above it. Groups have no line between them.
 
 ### Background opacity
 
@@ -2208,39 +2231,52 @@ rest.
 ### Party preferences
 
 The leader's window for the party's settings, over the open chat. It holds a
-title with a close button, the [friendly fire](party.md#friendly-fire) switch
-while the server allows party damage, and below it the shared time and shared
-weather switches ([Shared weather and time](party.md#shared-weather-and-time))
-and the [shared enemies](shared-enemies.md#sharing) switch, with the
-[enemy health](shared-enemies.md#health-scaling) slider under it.
+title with a close button and a [rule](#theme) under them, then three groups
+under [headings](#theme) as in the settings window:
+
+- `kPartyGroupEnemies`: the [shared enemies](shared-enemies.md#sharing) switch and the
+  [enemy health](shared-enemies.md#health-scaling) slider.
+- `kPartyGroupWorld`: the shared time and shared weather switches
+  ([Shared weather and time](party.md#shared-weather-and-time)).
+- `kPartyGroupOther`: the [friendly fire](party.md#friendly-fire) switch. The
+  heading is hidden with it while the server forbids party damage.
+
+The rows behave as follows:
 
 - Each row (`BeginRow`) has the label on the left and its control at the right
   edge, a `Controls::Toggle` in a switch row (`DrawSwitch`); hovering either
-  shows a hint saying what the setting does. A click shows the requested value
-  until the next copied view, so it does not flick back while the server
-  answers.
+  shows a hint saying what the setting does. Rows are the theme's item spacing
+  apart, as in the settings window.
+- A click disables its own switch, dimmed, for 3 s
+  (`Change::kCooldownSeconds`), also when the window is closed and opened again,
+  so a setting cannot be flipped back and forth for the whole party. The other
+  controls stay usable. The enemy health slider has no cooldown, since only the
+  leader's game applies its value.
+- Every control shows its new value for those 3 s, since a view copied for
+  another reason, such as a member's health, may come before the server's
+  answer; then it shows the party's again.
 - Each change also saves that setting as the player's preference for the parties
   it forms later (`SavePreference`,
   [`[PartyPreferences]`](configuration.md#partypreferences)). The window shows
   the party's current settings, not the saved ones.
-- Friendly fire (`DrawFriendlyFire`, `##PartyFriendlyFire`) is hidden while
-  `View::friendlyFire` is `UNAVAILABLE`; a click calls
-  `PartySync::SetFriendlyFire` (`requestedFriendlyFire`).
+- Shared enemies (`DrawSharedEnemies`, `##PartySharedEnemies`) always shows
+  and follows `View::sharedEnemies`; a click calls
+  `PartySync::SetSharedEnemies`.
+- Enemy health (`DrawEnemyHealth`, `##PartyEnemyHealth`) shows while shared
+  enemies is on: a slider over `0..100` percent in steps of 10
+  (`kEnemyHealthStep`) that follows `View::enemyHealth`. It counts steps rather
+  than percents, so a drag moves the grab and the number from step to step, and
+  takes no typed value, which would be a step's number. The value under the
+  mouse (`draggedEnemyHealth`) is kept through new views and sent once on
+  release with `PartySync::SetEnemyHealth`; a release on the value it had sends
+  nothing.
 - Shared time (`DrawSharedTime`, `##PartySharedTime`) and shared weather
   (`DrawSharedWeather`, `##PartySharedWeather`) always show and follow
   `View::sharedTime` and `View::sharedWeather`; a click calls
-  `PartySync::SetSharedTime` or `SetSharedWeather` (`requestedSharedTime`,
-  `requestedSharedWeather`).
-- Shared enemies (`DrawSharedEnemies`, `##PartySharedEnemies`) always shows,
-  its label marking the feature experimental, and follows
-  `View::sharedEnemies`; a click calls `PartySync::SetSharedEnemies`
-  (`requestedSharedEnemies`).
-- Enemy health (`DrawEnemyHealth`, `##PartyEnemyHealth`) shows while shared
-  enemies is on: a slider over `0..100` percent in steps of 5
-  (`kEnemyHealthStep`) that follows `View::enemyHealth`. The value under the
-  mouse (`draggedEnemyHealth`) is kept through new views and sent once on
-  release with `PartySync::SetEnemyHealth` (`requestedEnemyHealth`), since the
-  server takes one change of the settings a second.
+  `PartySync::SetSharedTime` or `SetSharedWeather`.
+- Friendly fire (`DrawFriendlyFire`, `##PartyFriendlyFire`) is hidden while
+  `View::friendlyFire` is `UNAVAILABLE`; a click calls
+  `PartySync::SetFriendlyFire`.
 
 - `PartyPreferences` draws it and `ChatWindow` places and begins it as it does
   the [player manager](#player-manager) (`BeginCentered`, `##PartyPreferences`):
@@ -2383,8 +2419,8 @@ peers keep seeing the player.
   percentage, a text field for a string, an item picker for a form, a combo
   for a choice, a button showing the key for a key
   ([Key bindings](#key-bindings)), and swatches for a color
-  ([Accent color](#accent-color)). Group comments head their rows in muted
-  capitals (`UTF8Case::AppendUpper`)
+  ([Accent color](#accent-color)). Group comments head their rows
+  (`Controls::GroupHeading`, [Theme](#theme))
   ([Configuration](configuration.md#settings)). `[UI] Language` is a combo of
   the loaded languages ([Localization](#localization)).
   `[Connection] DisplayName` is drawn beside the connection button instead of
@@ -2425,7 +2461,9 @@ peers keep seeing the player.
   marked invalid with a line under the field saying so and leaves the setting
   at its last valid value, while other edits still apply. A line below the
   settings appears only while the file could not be saved.
-- The footer's buttons share one width, the widest their labels need.
+- The footer's buttons share one width, the widest their labels need. They
+  are one [rule gap](#theme) below the footer's line and above the window's
+  edge, and the last row scrolls to one above the line.
 - `[UI]`, `[Controls]`, `[Gameplay]`, `[Voice]`, and `[Advanced]` have a
   footer with a Defaults button, enabled while a setting the page shows
   differs from the built-in one (`Config::GetDefaultConfig`); the save
@@ -2488,8 +2526,8 @@ settings window, the open chat, and their lists can match a modpack's look.
 
 ### Unsynced locations
 
-The `[Gameplay]` page ends with a divider line (`DrawGroupDivider`) and one
-button under it, without a label row or group heading, whose tooltip says what
+The `[Gameplay]` page ends with a group heading, a rule, and one
+button under it, without a label row, whose tooltip says what
 an unsynced location does; it opens the list of
 [unsynced locations](sync-pipeline.md#unsynced-locations).
 `Config::SettingsVisitor::UnsyncedLocations` describes the button, which only
@@ -2570,8 +2608,10 @@ same page. `SettingsWindow` draws `[Connection] DisplayName` as a label over
 its text field and the connection button, as multiplayer clients lay out
 joining a server, and `ConnectionControls` draws the button (`DrawButton`)
 and one line under the two (`DrawNotice`), then a divider
-(`DrawConnectionDivider`). The section has no status, server name, or ping of
-its own: the sidebar's summary and the status panel show those.
+(`DrawConnectionDivider`). The divider is not a [rule](#theme): the room above
+it holds the notice's line, a text line and two item spacings, and the room
+below it is the same. The section has no status, server name, or ping of its
+own: the sidebar's summary and the status panel show those.
 
 - The field applies like any text setting, when its editing ends. Applying it
   by a click elsewhere never connects.
@@ -3549,7 +3589,10 @@ IDs matched against 1.5.97 where given.
     manager if it was open, and the player list's button does the reverse.
     Escape, its close button, closing the chat, or the party ending closes
     it; Escape with it open leaves the chat open. A setting changed in it
-    survives a restart, and the settings window has no page for it.
+    survives a restart, and the settings window has no page for it. A clicked
+    switch is dimmed and takes no click for 3 s, also after reopening the
+    window, while the others work; the enemy health slider can be dragged again
+    at once.
 48. With the chat open, only distant connected members have the portal
     button, in place of the pin before their location, also while the chat field is being typed in. The pin's
     tip and the button's mark stand on the location's baseline; closing the
@@ -3562,6 +3605,11 @@ IDs matched against 1.5.97 where given.
     chat cross-fades the recent lines and the party panel into their framed
     forms, and a trade that starts or ends with the chat open cross-fades the
     chat between its two places.
+50. Every horizontal line in the chat, its lists and menus, the party
+    preferences, the trade, and the settings has the same room above and
+    below it at any `[UI] Scale` and `BorderThickness`, except the one under
+    the display name field on `[Connection]`: a one-line message fits between
+    the field and that line without moving it or the rows below.
 
 ## Known limitations
 

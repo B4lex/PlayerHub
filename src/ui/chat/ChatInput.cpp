@@ -5,6 +5,7 @@
 #include "sync/party/PartySync.h"
 #include "text/Text.h"
 #include "ui/chat/ChatStyle.h"
+#include "ui/widgets/Controls.h"
 
 #include <imgui_internal.h>
 
@@ -310,7 +311,7 @@ namespace UI
         ChatRoster::GetRecentPartners(partners, kMaximumMenuPartners);
         if (!partners.empty())
         {
-            ImGui::Separator();
+            Controls::Rule();
         }
         for (std::size_t index = 0; index < partners.size(); ++index)
         {

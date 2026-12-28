@@ -541,7 +541,7 @@ namespace UI
                 const std::array<std::string_view, 1> name{ view.peer.name };
                 Controls::AccentedText(Text::Get(Text::ID::kTradeTitle), name);
                 ImGui::PopFont();
-                ImGui::Separator();
+                Controls::RuleAboveRow();
             }
 
             static void DrawGridHeading(const char* a_label, bool a_accepted, bool a_full = false)

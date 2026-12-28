@@ -18,6 +18,7 @@
 #include "ui/party/PartyPreferences.h"
 #include "ui/render/WindowFade.h"
 #include "ui/trade/TradeDock.h"
+#include "ui/widgets/Controls.h"
 #include "ui/widgets/TextShadow.h"
 
 #include <imgui.h>
@@ -390,10 +391,9 @@ namespace UI
                     partyPreferences.Open();
                 }
                 ShowTargetChannel();
-                const auto ruleGap = padding.y + framePadding - MenuFrame::GetMetrics().inset;
                 history.DrawFilters();
                 players.DrawButton();
-                ChatStyle::DrawRule(ruleGap);
+                Controls::Rule();
 
                 // A field taller than one line takes its room from the lines, not the window.
                 const auto& spacing = ImGui::GetStyle().ItemSpacing;
@@ -443,7 +443,7 @@ namespace UI
 
                 if (players.IsOpen())
                 {
-                    DrawPlayerList(windowPos, windowSize, listSide, ruleGap, closeMenu);
+                    DrawPlayerList(windowPos, windowSize, listSide, closeMenu);
                 }
                 FramePartyPanel(closeMenu);
                 if (closeCentered)
@@ -490,8 +490,6 @@ namespace UI
                     managerOnly.store(false, std::memory_order_release);
                     input.OnOpened();
                 }
-                const auto framePadding = GetFramePadding();
-                const auto& padding = ImGui::GetStyle().WindowPadding;
                 const bool escape = focused && ImGui::IsKeyPressed(ImGuiKey_Escape, false);
                 const bool menuOpen = history.IsMenuOpen() || input.IsMenuOpen();
                 const bool closeMenu = escape && menuOpen;
@@ -500,9 +498,8 @@ namespace UI
                 // Without focus the column only shows, at full opacity.
                 ImGui::PushStyleVar(ImGuiStyleVar_DisabledAlpha, 1.0F);
                 ImGui::BeginDisabled(!focused);
-                const auto ruleGap = padding.y + framePadding - MenuFrame::GetMetrics().inset;
                 history.DrawFilters();
-                ChatStyle::DrawRule(ruleGap);
+                Controls::Rule();
                 const auto& spacing = ImGui::GetStyle().ItemSpacing;
                 const auto picked = history.DrawLines(WindowInput{ .focused = focused },
                     ImVec2{ 0.0F, -(spacing.y + input.GetFieldHeight()) }, closeMenu, !focused, focused);
@@ -604,8 +601,7 @@ namespace UI
                     : ListSide::kLeft;
             }
 
-            void DrawPlayerList(const ImVec2& a_chatPos, const ImVec2& a_chatSize, ListSide a_side, float a_ruleGap,
-                bool a_closeMenu)
+            void DrawPlayerList(const ImVec2& a_chatPos, const ImVec2& a_chatSize, ListSide a_side, bool a_closeMenu)
             {
                 const auto gap = GetPlayerListGap();
                 const auto width = GetPlayerListWidth();
@@ -615,7 +611,7 @@ namespace UI
                 ImGui::SetNextWindowSize(ImVec2{ width, a_chatSize.y });
                 if (BeginFramed("##ChatPlayers"))
                 {
-                    const auto outcome = players.DrawList(a_ruleGap, a_closeMenu);
+                    const auto outcome = players.DrawList(a_closeMenu);
                     if (outcome.whisper)
                     {
                         Whisper(*outcome.whisper);

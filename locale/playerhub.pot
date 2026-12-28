@@ -1789,6 +1789,18 @@ msgctxt "PartyPreferencesTitle"
 msgid "Party preferences"
 msgstr ""
 
+msgctxt "PartyGroupEnemies"
+msgid "Enemies"
+msgstr ""
+
+msgctxt "PartyGroupWorld"
+msgid "World"
+msgstr ""
+
+msgctxt "PartyGroupOther"
+msgid "Other"
+msgstr ""
+
 msgctxt "PartyFriendlyFire"
 msgid "Friendly fire"
 msgstr ""
@@ -1814,7 +1826,7 @@ msgid "Party members follow the leader's weather while both are outdoors in the 
 msgstr ""
 
 msgctxt "PartySyncEnemies"
-msgid "Sync enemies (Experimental)"
+msgid "Sync enemies"
 msgstr ""
 
 msgctxt "PartySyncEnemiesHint"
@@ -1822,7 +1834,7 @@ msgid "Party members near the leader see and fight its enemies."
 msgstr ""
 
 msgctxt "PartyEnemyHealth"
-msgid "Enemy health per member"
+msgid "Extra health per member"
 msgstr ""
 
 msgctxt "PartyEnemyHealthHint"

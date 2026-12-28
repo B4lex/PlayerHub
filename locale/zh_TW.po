@@ -1801,6 +1801,18 @@ msgctxt "PartyPreferencesTitle"
 msgid "Party preferences"
 msgstr "隊伍偏好設定"
 
+msgctxt "PartyGroupEnemies"
+msgid "Enemies"
+msgstr "敵人"
+
+msgctxt "PartyGroupWorld"
+msgid "World"
+msgstr "世界"
+
+msgctxt "PartyGroupOther"
+msgid "Other"
+msgstr "其他"
+
 msgctxt "PartyFriendlyFire"
 msgid "Friendly fire"
 msgstr "友軍傷害"
@@ -1826,16 +1838,16 @@ msgid "Party members follow the leader's weather while both are outdoors in the 
 msgstr "與隊長同在同一世界的戶外時，隊伍成員跟隨隊長的天氣。"
 
 msgctxt "PartySyncEnemies"
-msgid "Sync enemies (Experimental)"
-msgstr "同步敵人（實驗性）"
+msgid "Sync enemies"
+msgstr "同步敵人"
 
 msgctxt "PartySyncEnemiesHint"
 msgid "Party members near the leader see and fight its enemies."
 msgstr "靠近隊長的隊伍成員可以看見並對抗隊長的敵人。"
 
 msgctxt "PartyEnemyHealth"
-msgid "Enemy health per member"
-msgstr "每名成員增加的敵人生命值"
+msgid "Extra health per member"
+msgstr "每名成員增加的生命值"
 
 msgctxt "PartyEnemyHealthHint"
 msgid "Extra health of the leader's enemies for each other connected member. They take less damage to match."
