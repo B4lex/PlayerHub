@@ -686,6 +686,10 @@ message PartyMember {
   uint32 level = 4;
   // The race of the member's latest Appearance; unset until it sends one.
   FormRef race = 5;
+  // The member's latest Context's; all unset while it is out of the world or disconnected.
+  FormRef interior_cell = 6;
+  FormRef worldspace = 7;
+  FormRef location = 8;
 }
 
 enum FriendlyFire {
@@ -727,8 +731,8 @@ message PartyState {
   uint32 enemy_health = 10;
 }
 
-// Answers a PartyTeleport. Neither place is set when the member cannot be teleported to: it is nearby
-// or not in the world.
+// Answers a PartyTeleport. Neither interior_cell nor worldspace is set when the member cannot be
+// teleported to: it is nearby or not in the world.
 message PartyDestination {
   uint64 session_id = 1;
   // The member's latest Context's; at most one is set.

@@ -136,7 +136,7 @@ retries. What a refusal means for the client is in [Connection](#connection).
 | `ChatSend` | `{request_id, text, channel, recipient}`, answered with a `ChatResult` ([Chat](#chat)) |
 | `Ping` | `{request_id}`, answered with `Pong{request_id}` by the connection at once; the latency probe |
 | `Vanish` | `{session_id, vanished}`: stop or resume receiving a session's player ([Vanish](#vanish)) |
-| `Inspect` | `{slot}`: ask for a player's level and place, answered with an `Inspection` ([Inspection](#inspection)) |
+| `Inspect` | `{slot}`: ask for a player's level and location, answered with an `Inspection` ([Inspection](#inspection)) |
 | `TradeRequest`, `TradeAnswer`, `TradeOffer`, `TradeReport`, `TradePluginQuery`, `TradePluginReply`, `TradeAccept`, `TradeCancel` | A trade between two players ([Trade](#trade)) |
 | `PartyRequest`, `PartyAnswer`, `PartyLeave`, `PartyKick`, `PartyVitals`, `PartySettings`, `PartyEnvironment`, `PartyTeleport` | A party's invitations, membership, health, settings, the leader's weather and time, and a teleport to a member ([Party](#party)) |
 | `ObjectDestruction` | A destruction stage the sender's side reached on an object ([Party](#party)) |
@@ -858,7 +858,8 @@ replays and bots.
 ### Nearby players
 
 Every client knows which listed players its Nearby lines reach, so the
-[player list](ui-overlay.md#player-list) shows them in the Nearby color. The
+[player list](ui-overlay.md#player-list) shows them in the Nearby color and the
+[party panel](ui-overlay.md#party-panel) tells near members from distant ones. The
 client cannot work it out: it receives at most `max_visible` peers within its
 view radius, while Nearby reaches a whole interior.
 
@@ -912,7 +913,7 @@ is the client's alone and has no wire message.
 
 ### Inspection
 
-A player's menu shows the player's level and place
+A player's menu shows the player's level and location
 ([UI overlay](ui-overlay.md#player-menu)), and a client holds them only for
 the players it receives. The server holds every connected player's
 appearance and context, so it answers for the others.
@@ -924,7 +925,7 @@ appearance and context, so it answers for the others.
   stored `Context`. A slot that is not a listed client ([Roster](#roster))
   gets `Inspection{slot}` alone, so the client stops waiting; a player
   without an appearance yet leaves `level` zero, and one outside the world
-  (`Exit` clears the context) the place fields unset. Asking
+  (`Exit` clears the context) the location fields unset. Asking
   about oneself is answered too.
 - Each connection may ask twice a second with a burst of 5
   (`inspectsPerSecond`, `inspectBurst`, a `limit.TokenBucket`); one more is
@@ -1021,11 +1022,11 @@ Server messages:
 | --- | --- |
 | `PartyInvite` | `invite_id`, `sender` and `recipient` as `PlayerIdentity`s; to both players |
 | `PartyInviteClose` | `invite_id`, 0 for a refused request; `reason`: `ACCEPTED`, `DECLINED`, `EXPIRED`, `BUSY`, `FULL`, `UNAVAILABLE`, `CANCELLED`, `DISCONNECTED`; to the sender and, while it was told, the invited player |
-| `PartyState` | `party_id`, 0 without a party; `leader`, a session; `members`, at most 5 `PartyMember{player, health, maximum_health, level, race}` in joining order with the leader first, `player.slot` 0 while disconnected, `level` and `race` (`FormRef`) those of the member's latest `Appearance`, 0 and unset before one, and refreshed with `NONE` when either changes; `change`: `NONE`, `JOINED`, `LEFT`, `KICKED`, `DISCONNECTED`, `RECONNECTED`, `TIMED_OUT`, `DISBANDED`; `subject`, the session the change is about; `friendly_fire`: `UNAVAILABLE` (0, also without a party) while `combat.party_damage` is false, otherwise `OFF` or `ON`, which a new party starts with; `shared_time`, which a new party starts with on; `shared_weather`, which a new party starts with off; `shared_enemies`, which a new party starts with on; `enemy_health`, the extra health of the leader's enemies for each other connected member in percent ([Health scaling](shared-enemies.md#health-scaling)), which a new party starts with at 50 (`defaultEnemyHealth`), and 0 while `enemies.enabled` is off, which a client is not told otherwise. To every connected member after each change, and to each new connection after its roster |
+| `PartyState` | `party_id`, 0 without a party; `leader`, a session; `members`, at most 5 `PartyMember{player, health, maximum_health, level, race, interior_cell, worldspace, location}` in joining order with the leader first, `player.slot` 0 while disconnected, `level` and `race` (`FormRef`) those of the member's latest `Appearance`, 0 and unset before one, `interior_cell`, `worldspace`, and `location` those of its latest `Context`, unset while it is out of the world or disconnected ([Location](party.md#location)), and refreshed with `NONE` when any of these changes; `change`: `NONE`, `JOINED`, `LEFT`, `KICKED`, `DISCONNECTED`, `RECONNECTED`, `TIMED_OUT`, `DISBANDED`; `subject`, the session the change is about; `friendly_fire`: `UNAVAILABLE` (0, also without a party) while `combat.party_damage` is false, otherwise `OFF` or `ON`, which a new party starts with; `shared_time`, which a new party starts with on; `shared_weather`, which a new party starts with off; `shared_enemies`, which a new party starts with on; `enemy_health`, the extra health of the leader's enemies for each other connected member in percent ([Health scaling](shared-enemies.md#health-scaling)), which a new party starts with at 50 (`defaultEnemyHealth`), and 0 while `enemies.enabled` is off, which a client is not told otherwise. To every connected member after each change, and to each new connection after its roster |
 | `PartyVitals` | `session_id` of the member, its `health`, and its `maximum_health` |
 | `PartyEnvironment` | The leader's, as it sent it; to the other connected members while the party shares time or weather |
 | `ObjectDestruction` | The member's `object` and `health` with its `session_id`; to the other connected members placed in its space |
-| `PartyDestination` | `session_id` of the member; `interior_cell` or `worldspace` of its latest `Context`, and `x`, `y`, `z`, and `heading` of its latest `Checkpoint`. Neither place when it cannot be teleported to; to the sender of the `PartyTeleport` only |
+| `PartyDestination` | `session_id` of the member; `interior_cell` or `worldspace` of its latest `Context`, and `x`, `y`, `z`, and `heading` of its latest `Checkpoint`. Neither of the two when it cannot be teleported to; to the sender of the `PartyTeleport` only |
 
 - Party and invitation IDs are `uint32` counters per server run, never 0.
   The hub keeps parties by ID and by session (`partySessions`), so a
@@ -1045,8 +1046,9 @@ Server messages:
 - The client rejects a `PartyInvite` without an ID or without both
   identities, a `PartyInviteClose` with an unknown reason, `PartyVitals`
   without a session, with health over 1000, or with a maximum over 1000000, a
-  `PartyMember` likewise, with a level over 65535, or with a `race` that is
-  not a valid form reference, and a `PartyState` with an unknown change,
+  `PartyMember` likewise, with a level over 65535, with both an
+  `interior_cell` and a `worldspace`, or with a `race` or location that is not a
+  valid form reference, and a `PartyState` with an unknown change,
   members or a leader without a party, an unknown `friendly_fire`, an
   `enemy_health` over 100, fewer than 2 or more than 5 members
   (nanopb's `max_count`), a member without a session or a valid name or
@@ -1058,7 +1060,7 @@ Server messages:
   valid `object`, or with `health` over 1000, and encodes none with a session
   or failing the same check (`Multiplayer::IsValidObjectDestruction`);
   received ones wait in a queue of 64 that drops the oldest. It rejects a
-  `PartyDestination` without a session, with both places or an invalid one, or
+  `PartyDestination` without a session, with both a cell and a worldspace or an invalid one, or
   with a heading outside its 4096 steps, and `PartyTeleport` ignores one it did
   not ask for.
 - `[party]` in the server's configuration: `invite_seconds` (30),

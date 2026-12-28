@@ -6,7 +6,7 @@ import (
 )
 
 // partyTeleport tells a member where another one stands, for its client to move its player there.
-// The answer names no place while the two are nearby or either is not placed, as around a load.
+// The answer names no space while the two are nearby or either is not placed, as around a load.
 func (h *Hub) partyTeleport(m *member, request *pb.PartyTeleport) error {
 	p := m.party
 	if p == nil {

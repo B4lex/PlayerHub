@@ -8,6 +8,7 @@
 #include "ui/Fonts.h"
 #include "ui/Theme.h"
 #include "ui/chat/ChatStyle.h"
+#include "ui/widgets/LocationLabel.h"
 #include "ui/widgets/RoleBadge.h"
 
 #include <imgui.h>
@@ -29,8 +30,6 @@ namespace UI
         constexpr float kSecondaryTextScale = 0.85F;
         constexpr int kVolumeStep = 5;
         constexpr float kVolumeSliderFonts = 10.0F;
-        // U+E00D of the logo font.
-        constexpr const char* kPlaceGlyph = "\xEE\x80\x8D";
         // U+E030 of the logo font.
         constexpr const char* kSubmenuGlyph = "\xEE\x80\xB0";
         // Where Dear ImGui centers a submenu's triangle, back from the menu's right edge.
@@ -43,34 +42,13 @@ namespace UI
             return a_details.level != 0 ? Text::Format(ID::kPlayerMenuLevel, a_details.level) : std::string{};
         }
 
-        std::string FormatPlace(const PlayerDetails::Details& a_details)
+        std::string FormatLocation(const PlayerDetails::Details& a_details)
         {
             if (!a_details.answered)
             {
                 return {};
             }
-            if (!a_details.place)
-            {
-                return std::string{ Text::Get(ID::kPlayerMenuOutOfWorld) };
-            }
-            return a_details.place->empty() ? std::string{ Text::Get(ID::kPlayerMenuUnknownPlace) } : *a_details.place;
-        }
-
-        void DrawPlace(const std::string& a_place)
-        {
-            if (auto* const iconFont = Fonts::GetLogo())
-            {
-                const auto digit = ChatStyle::FindDigitRows();
-                const auto width = std::round(iconFont->CalcTextSizeA(digit.height, FLT_MAX, 0.0F, kPlaceGlyph).x);
-                const auto min = ImGui::GetCursorScreenPos();
-                ImGui::Dummy(ImVec2{ width, ImGui::GetTextLineHeight() });
-                ImGui::GetWindowDrawList()->AddText(iconFont, digit.height, ImVec2{ min.x, min.y + digit.top },
-                    ImGui::GetColorU32(Theme::GetAccent()), kPlaceGlyph);
-                ImGui::SameLine(0.0F, std::floor(ChatStyle::kIconGapFonts * ImGui::GetFontSize()));
-            }
-            ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
-            ImGui::TextUnformatted(a_place.c_str());
-            ImGui::PopStyleColor();
+            return LocationLabel::GetText(a_details.location);
         }
 
         // A submenu item with the logo font's chevron in place of Dear ImGui's triangle.
@@ -108,7 +86,7 @@ namespace UI
         role = ChatRoster::FindRole(listed && listed->session == player.session ? listed->role : player.role);
         const auto known = PlayerDetails::FindKnown(player.session);
         level = known ? FormatLevel(*known) : std::string{};
-        place = known ? FormatPlace(*known) : std::string{};
+        location = known ? FormatLocation(*known) : std::string{};
         inTradeRange = false;
         waited = 0.0F;
         pending = player.playerID != 0;
@@ -142,7 +120,7 @@ namespace UI
                 if (found->answered)
                 {
                     level = FormatLevel(*found);
-                    place = FormatPlace(*found);
+                    location = FormatLocation(*found);
                 }
                 inTradeRange = found->inTradeRange;
                 pending = false;
@@ -177,9 +155,9 @@ namespace UI
         {
             RoleBadge::Name(*role);
         }
-        if (!place.empty())
+        if (!location.empty())
         {
-            DrawPlace(place);
+            LocationLabel::Draw(location.c_str(), ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
         }
         else if (pending && level.empty())
         {

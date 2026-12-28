@@ -197,7 +197,9 @@ func TestHitNeedsBothPlayersInOneSpaceWithinReach(t *testing.T) {
 	f.send(p[0], hitMessage(4, 2, pb.HitKind_HIT_KIND_ARROW, 100))
 	f.send(p[1], exit())
 	f.send(p[0], melee(5, 2, 100))
-	expect(t, f.received(p[1]), "hit 1 from 1 melee 100", "hit 3 from 1 arrow 100", "leave 1 VIEWER_UNPLACED")
+	// The party is told of the target's new location, then of none.
+	expect(t, f.received(p[1]), "hit 1 from 1 melee 100", "hit 3 from 1 arrow 100", "party 1 leader 1 1:1 2:2",
+		"leave 1 VIEWER_UNPLACED", "party 1 leader 1 1:1 2:2")
 	expect(t, *rejected, HitOutOfReach, HitOtherSpace, HitNotPlaced)
 }
 

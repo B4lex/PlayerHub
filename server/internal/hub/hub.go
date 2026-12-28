@@ -726,6 +726,7 @@ func (h *Hub) InitialMessages(slot uint32) []*pb.ClientMessage {
 }
 
 func (h *Hub) exit(m *member, message *pb.ClientMessage) {
+	previous := m.Context
 	if !m.Exit() {
 		return
 	}
@@ -734,6 +735,7 @@ func (h *Hub) exit(m *member, message *pb.ClientMessage) {
 	h.unplace(m, pb.LeaveReason_LEAVE_REASON_EXITED)
 	h.checkTradeRange(m)
 	h.partyMemberMoved(m)
+	h.refreshPartyLocation(m, previous)
 	h.opts.OnChange()
 }
 
@@ -747,7 +749,7 @@ func (h *Hub) unplace(m *member, reason pb.LeaveReason) {
 }
 
 func (h *Hub) setContext(m *member, c *pb.Context, message *pb.ClientMessage) error {
-	wasPlaced := m.Placed()
+	wasPlaced, previous := m.Placed(), m.Context
 	change, err := m.SetContext(c)
 	if err != nil || change == world.ContextUnchanged {
 		return err
@@ -756,6 +758,7 @@ func (h *Hub) setContext(m *member, c *pb.Context, message *pb.ClientMessage) er
 	h.opts.OnChange()
 	m.forceNext = true
 	h.checkTradeForm(m)
+	h.refreshPartyLocation(m, previous)
 	if change == world.ContextMoved {
 		// The stored position belonged to the old space; the next checkpoint places the player
 		// in the new one.

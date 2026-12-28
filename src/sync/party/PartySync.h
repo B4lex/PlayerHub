@@ -10,6 +10,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <string>
 #include <vector>
 
 namespace PartySync
@@ -29,6 +30,9 @@ namespace PartySync
         std::uint16_t level{ 0 };
         // Empty until the member sends its appearance.
         Multiplayer::FormReference race;
+        // Where the member is; empty when the location is not in the local load order, unset when
+        // the member is out of the world or disconnected.
+        std::optional<std::string> location;
         bool leader{ false };
         bool local{ false };
 

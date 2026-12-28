@@ -107,6 +107,7 @@ type bot struct {
 	sequence   uint64
 
 	party      partyMirror
+	partyLine  string
 	received   *pb.PartyInvite
 	sent       map[uint32]string
 	autoAnswer bool

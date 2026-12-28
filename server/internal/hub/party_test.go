@@ -1,6 +1,8 @@
 package hub
 
 import (
+	"fmt"
+	"strings"
 	"testing"
 
 	"playerhub/server/internal/wire/pb"
@@ -403,6 +405,62 @@ func TestPartyListsLevelsAndRacesAndRefreshesOnAChange(t *testing.T) {
 	expect(t, f.received(p[0]))
 	f.send(p[1], leveled(3, "Serana", 3, 0x8883c))
 	expect(t, f.received(p[0]), "party 1 leader 1 1:1^12~13746 2:2^3~8883c")
+}
+
+// partyLocations lists where each member is in every party state the slot received: its cell, worldspace,
+// and location in hex, "-" for none.
+func (f *fixture) partyLocations(slot uint32) []string {
+	f.t.Helper()
+	var states []string
+	for _, m := range f.messages(slot) {
+		if m.GetPartyState() == nil {
+			continue
+		}
+		var locations []string
+		for _, member := range m.GetPartyState().GetMembers() {
+			location := ""
+			for _, form := range []*pb.FormRef{member.InteriorCell, member.Worldspace, member.Location} {
+				if form == nil {
+					location += "-"
+				} else {
+					location += fmt.Sprintf("%x", form.FormId)
+				}
+				location += "/"
+			}
+			locations = append(locations, strings.TrimSuffix(location, "/"))
+		}
+		states = append(states, strings.Join(locations, " "))
+	}
+	return states
+}
+
+func located(message *pb.ClientMessage, location uint32) *pb.ClientMessage {
+	message.GetContext().Location = &pb.FormRef{Plugin: "Skyrim.esm", FormId: location}
+	return message
+}
+
+func TestPartyListsLocationsAndRefreshesOnAMove(t *testing.T) {
+	f, p := players(t, 2)
+	f.placeAt(p[0], 1, 0)
+	f.join(1, p[0], p[1])
+	expect(t, f.partyLocations(p[0]), "-/3c/- -/-/-")
+	f.placeAt(p[1], 1, 9000)
+	expect(t, f.partyLocations(p[0]), "-/3c/- -/3c/-")
+	f.send(p[1], located(worldspace(1, 0x3c), 0x18a56))
+	expect(t, f.partyLocations(p[0]), "-/3c/- -/3c/18a56")
+	// A context that changes something else sends no refresh.
+	f.send(p[1], located(worldspace(2, 0x3c), 0x18a56))
+	f.send(p[1], checkpointAt(2, 20000))
+	expect(t, f.partyLocations(p[0]))
+	f.send(p[1], located(interior(3, 0x70), 0x18a56))
+	expect(t, f.partyLocations(p[0]), "-/3c/- 70/-/18a56")
+	f.send(p[1], exit())
+	expect(t, f.partyLocations(p[0]), "-/3c/- -/-/-")
+	f.send(p[1], enter())
+	f.send(p[1], interior(1, 0x70))
+	expect(t, f.partyLocations(p[0]), "-/3c/- 70/-/-")
+	f.hub.Disconnect(p[1])
+	expect(t, f.partyLocations(p[0]), "-/3c/- -/-/-")
 }
 
 func TestPartyShowsANewRole(t *testing.T) {

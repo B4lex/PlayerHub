@@ -16,6 +16,7 @@
 #include "ui/party/PortalButton.h"
 #include "ui/party/RacePortrait.h"
 #include "ui/widgets/Controls.h"
+#include "ui/widgets/LocationLabel.h"
 #include "ui/widgets/RoleBadge.h"
 
 #include <imgui.h>
@@ -37,16 +38,23 @@ namespace UI
     {
         constexpr float kBarWidthFonts = 13.0F;
         constexpr float kBarHeightFonts = 0.5F;
-        constexpr float kLevelTextFonts = 0.8F;
+        constexpr float kLevelTextFonts = 0.85F;
+        constexpr float kLocationTextFonts = 0.85F;
+        // The portal button's radius; the location's pin is centered where the button stands.
+        constexpr float kPortalRadiusFonts = 0.5F;
+        // From the button to the location's name, which does not move when the button takes the pin's place.
+        constexpr float kPortalGapFonts = 0.25F;
         constexpr float kLevelArrowFonts = 0.8F;
         constexpr float kLevelArrowGapFonts = 0.18F;
-        constexpr float kLineGapFonts = 0.2F;
+        // Between the name line and the bar or location under it; the portrait grows with it.
+        constexpr float kLineGapFonts = 0.4F;
+        constexpr float kItemGapFonts = 0.2F;
         constexpr float kRowGapFonts = 0.35F;
         constexpr float kGlyphGapFonts = 0.3F;
         constexpr float kRemoveGlyphFonts = 0.5F;
         // How far the race portrait reaches above the name line and below the bar, which it
         // spans; and its gap to the name line and the bar.
-        constexpr float kPortraitOverhangFonts = 0.35F;
+        constexpr float kPortraitOverhangFonts = 0.4F;
         constexpr float kPortraitGapFonts = 0.0F;
         // The shadow behind the rows fades out at this share of the bar's length.
         constexpr float kShadowBarShare = 1.1F;
@@ -55,9 +63,11 @@ namespace UI
         // Shares per second per share left to drain, but at least kTrailDrainMinimum.
         constexpr float kTrailDrainRate = 1.05F;
         constexpr float kTrailDrainMinimum = 0.0875F;
-        // How often the framed panel copies the players nearby, whom no one teleports to.
+        // How often the panel copies the players nearby: the other members show their location, and no
+        // one teleports to these.
         constexpr float kNearbySeconds = 0.5F;
         constexpr ImVec4 kNameColor{ 1.0F, 1.0F, 1.0F, 1.0F };
+        constexpr ImVec4 kLocationColor{ 1.0F, 1.0F, 1.0F, 0.8F };
         // U+E021 of the logo font.
         constexpr const char* kLeaderGlyph = "\xEE\x80\xA1";
         // U+E02F of the logo font.
@@ -126,19 +136,16 @@ namespace UI
                     s_memberMenuOpen = false;
                     s_memberMenuRequested = false;
                     position.Release();
-                    nearbySeconds = 0.0F;
                 }
                 if (!shown)
                 {
+                    nearbySeconds = 0.0F;
                     wasFramed = false;
                     return;
                 }
                 const auto delta = FrameTime::Clamp(ImGui::GetIO().DeltaTime);
                 UpdateTrails(delta);
-                if (framed)
-                {
-                    FindNearby(delta);
-                }
+                FindNearby(delta);
                 if (const auto roster = ChatRoster::GetRevision(); changed || roster != rosterRevision)
                 {
                     rosterRevision = roster;
@@ -247,7 +254,7 @@ namespace UI
             {
                 const auto fontSize = ImGui::GetFontSize();
                 ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing,
-                    ImVec2{ ImGui::GetStyle().ItemSpacing.x, (std::max)(1.0F, std::floor(kLineGapFonts * fontSize)) });
+                    ImVec2{ ImGui::GetStyle().ItemSpacing.x, (std::max)(1.0F, std::floor(kItemGapFonts * fontSize)) });
                 bool first = true;
                 bool labelHovered = false;
                 // The shadow lies under every row and takes their places, so the rows draw over it
@@ -270,14 +277,15 @@ namespace UI
                         ImGui::Dummy(ImVec2{ 0.0F, std::floor(kRowGapFonts * fontSize) });
                     }
                     ImGui::PushID(static_cast<int>(index));
+                    const bool distant
+                        = member.IsOnline() && !std::ranges::contains(nearby, member.player.playerID);
                     const RowControls controls{ .interactive = a_framed && !position.IsHeld(),
                         .removable = a_framed && view.localLeader,
-                        .teleportable
-                        = a_framed && member.IsOnline() && !std::ranges::contains(nearby, member.player.playerID),
+                        .teleportable = a_framed && distant,
                         .teleportBlock = view.teleportBlock };
                     const auto row = DrawMember(member,
                         index < roleMarks.size() ? roleMarks[index] : ChatRoster::RoleMark{},
-                        index < trails.size() ? trails[index].shown : member.health, controls);
+                        index < trails.size() ? trails[index].shown : member.health, distant, controls);
                     labelHovered |= row.labelHovered;
                     portraitCenters.push_back(row.portraitCenter);
                     portraitRadius = row.portraitRadius;
@@ -314,8 +322,9 @@ namespace UI
                 float shadowRight{ 0.0F };
             };
 
+            // A distant member's location stands where the health bar of the others does.
             static DrawnRow DrawMember(const PartySync::Member& a_member, const ChatRoster::RoleMark& a_mark,
-                float a_trail, const RowControls& a_controls)
+                float a_trail, bool a_distant, const RowControls& a_controls)
             {
                 const auto fontSize = ImGui::GetFontSize();
                 const bool online = a_member.IsOnline();
@@ -326,7 +335,7 @@ namespace UI
                 const auto origin = ImGui::GetCursorScreenPos();
                 const auto overhang = std::round(kPortraitOverhangFonts * fontSize);
                 const auto lineTop = origin.y + overhang;
-                const auto barTop = lineTop + ImGui::GetTextLineHeight() + ImGui::GetStyle().ItemSpacing.y;
+                const auto barTop = lineTop + ImGui::GetTextLineHeight() + std::round(kLineGapFonts * fontSize);
                 const auto radius = (barTop + size.y + overhang - origin.y) * 0.5F;
                 const ImVec2 center{ origin.x + radius, origin.y + radius };
                 const ImVec2 barMin{ std::round(origin.x + 2.0F * radius + kPortraitGapFonts * fontSize), barTop };
@@ -367,22 +376,20 @@ namespace UI
                 {
                     rowEnd = (std::max)(rowEnd, DrawRemoveButton(a_member, barMin, size, label.GetHeight()));
                 }
-                HealthBar::Draw(barMin, size,
-                    online ? std::optional{ HealthBar::Health{ .share = a_member.health, .trail = a_trail } }
-                           : std::nullopt,
-                    FindSeed(a_member.player.session));
+                if (a_distant)
+                {
+                    DrawLocation(a_member, barMin, size, a_controls);
+                }
+                else
+                {
+                    HealthBar::Draw(barMin, size,
+                        online ? std::optional{ HealthBar::Health{ .share = a_member.health, .trail = a_trail } }
+                               : std::nullopt,
+                        FindSeed(a_member.player.session));
+                }
                 using enum RacePortrait::State;
                 RacePortrait::Draw(center, radius, a_member.race, !online ? kOffline : down ? kDown : kOnline);
-                bool portalHovered = false;
-                if (a_controls.teleportable)
-                {
-                    if (PortalButton::Draw(center, radius, a_controls.teleportBlock))
-                    {
-                        PartySync::Teleport(a_member.player);
-                    }
-                    portalHovered = ImGui::IsItemHovered();
-                }
-                if (a_controls.interactive && !portalHovered && IsHovered(stateIcon))
+                if (a_controls.interactive && IsHovered(stateIcon))
                 {
                     ImGui::SetTooltip(
                         "%s", Text::GetCString(online ? Text::ID::kPartyMemberDown : Text::ID::kPlayersOffline));
@@ -393,6 +400,37 @@ namespace UI
                     .portraitCenter = center,
                     .portraitRadius = radius,
                     .shadowRight = barMin.x + size.x * kShadowBarShare };
+            }
+
+            // One line centered on the bar's place, no longer than the bar: the pin, or the portal
+            // button for a member to teleport to, and the name, in full under the cursor when cut.
+            static void DrawLocation(const PartySync::Member& a_member, const ImVec2& a_barMin,
+                const ImVec2& a_barSize, const RowControls& a_controls)
+            {
+                const auto* const text = LocationLabel::GetText(a_member.location);
+                const auto fontSize = ImGui::GetFontSize();
+                const auto radius = std::round(kPortalRadiusFonts * fontSize);
+                const auto nameOffset = 2.0F * radius + std::round(kPortalGapFonts * fontSize);
+                const ImVec2 center{ a_barMin.x + radius, std::round(a_barMin.y + a_barSize.y * 0.5F) };
+                if (a_controls.teleportable && PortalButton::Draw(center, radius, a_controls.teleportBlock))
+                {
+                    PartySync::Teleport(a_member.player);
+                }
+                ImGui::PushFont(nullptr, Fonts::GetBaseSize() * kLocationTextFonts);
+                const auto lineTop = std::round(center.y - LocationLabel::GetMiddle());
+                if (!a_controls.teleportable)
+                {
+                    LocationLabel::DrawPin(
+                        ImVec2{ std::round(center.x - LocationLabel::GetPinWidth() * 0.5F), lineTop });
+                }
+                ImGui::SetCursorScreenPos(ImVec2{ a_barMin.x + nameOffset, lineTop });
+                const bool cut = LocationLabel::DrawName(text, kLocationColor, a_barSize.x - nameOffset);
+                const ImRect name{ ImGui::GetItemRectMin(), ImGui::GetItemRectMax() };
+                ImGui::PopFont();
+                if (cut && a_controls.interactive && IsHovered(name))
+                {
+                    ImGui::SetTooltip("%s", text);
+                }
             }
 
             // The arrow and the number end at a_right unless that would start them before a_left;
@@ -409,7 +447,7 @@ namespace UI
                 const auto arrowWidth =
                     arrowFont ? std::round(arrowFont->CalcTextSizeA(arrowSize, FLT_MAX, 0.0F, kArrowGlyph).x) : 0.0F;
                 const auto arrowGap = arrowFont ? std::round(kLevelArrowGapFonts * fontSize) : 0.0F;
-                ImGui::PushFont(nullptr, fontSize * kLevelTextFonts);
+                ImGui::PushFont(nullptr, Fonts::GetBaseSize() * kLevelTextFonts);
                 const auto textSize = ImGui::CalcTextSize(text.data());
                 const auto width = arrowWidth + arrowGap + std::round(textSize.x);
                 const auto x = std::round((std::max)(a_right - width, a_left));
@@ -573,7 +611,7 @@ namespace UI
             // Parallel to view.members after UpdateTrails; nextTrails is its reused buffer.
             std::vector<Trail> trails;
             std::vector<Trail> nextTrails;
-            // Slots, copied while framed every kNearbySeconds.
+            // Slots, copied every kNearbySeconds.
             std::vector<Multiplayer::PeerSlot> nearby;
             float nearbySeconds{ 0.0F };
             // DrawMembers' reused buffers.

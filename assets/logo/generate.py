@@ -62,7 +62,7 @@ ICONS = {
     0xE02E: "race-unknown.svg",
     0xE02F: "level.svg",
     0xE030: "submenu.svg",
-    0xE031: "portal.svg",
+    0xE031: "enter.svg",
 }
 CURSOR_DIRECTORY = HERE.parent / "cursor"
 # The normal cursor's SVG height is the em; the others share its scale. Each SVG's

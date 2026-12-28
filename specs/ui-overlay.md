@@ -59,10 +59,10 @@ src/ui/
   chat/WorldPlayerMenu        # a player's menu at the crosshair, opened by activating its character
   trade/TradePrompt           # a trade invitation waiting for an answer, answered by its keys
   party/PartyPrompt           # a party invitation waiting for an answer, answered by the same keys
-  party/PartyPanel            # the party's members, leader, offline and down state, and health on the left edge
+  party/PartyPanel            # the party's members, leader, offline and down state, and health or location on the left edge
   party/HealthBar             # a party member's health bar, drawn by its own pixel shader
   party/RacePortrait          # a party member's race, offline, or down mark
-  party/PortalButton          # the button on a distant member's portrait that teleports to it
+  party/PortalButton          # the button before a distant member's location that teleports to it
   party/PartyShadow           # the smoke shape behind the party panel's rows, drawn by its own pixel shader
   party/PartyManage           # the framed party panel's buttons
   party/PartyManager          # party manager: the leader's window over the open chat
@@ -76,6 +76,7 @@ src/ui/
   settings/UnsyncedLocations  # the unsynced locations window opened from the [Gameplay] page
   widgets/Controls            # switch, accent and red buttons, icon buttons, search field, muted text, striped box
   widgets/RoleBadge           # a role's letter mark beside a name, and its whole badge
+  widgets/LocationLabel       # where a player is, after the location pin, cut to a width
   widgets/ItemPicker          # item dropdown
   widgets/TextShadow          # soft shadow under drawn text, from copies of its vertices
   widgets/PromptLine          # a centered line of measured text pieces, for the invitation prompts
@@ -83,6 +84,7 @@ src/ui/
   render/GPU                  # frame target, runtime-compiled full-screen passes, image blend modes, shaded draws
   render/Backdrop             # the game's frame blurred and darkened behind a full-screen window
   render/WindowFade           # every window fading in when it opens and out after it closed
+src/forms/LocationName        # the local name of where a player's context says it is
 src/sync/chat/ChatSync        # send to a target and why it failed, the server's rejections, lines to display
 src/sync/chat/ChatRoster      # connected players by name, completion, mentions in a line, whisper partners, the list's copy, the server's roles and their marks
 src/sync/chat/ChatComposer    # send target, the mention at the caret, name list, notes, sent lines
@@ -328,13 +330,13 @@ bold system face.
   goes on its source as `ImFontConfig::ExtraSizeScale`, which enlarges glyphs
   and advances and leaves the line height: text is as wide as in the system
   font and layouts in font sizes hold.
-- `Fonts::FindHeadingBounds` gives a glyph's outline bounds in the heading
-  face per pixel of font size, at the scale ImGui's loader uses, since the
-  atlas keeps only each baked glyph's whole-pixel box. It reads the mapped
-  file through a private, static copy of `imstb_truetype.h` in
-  `UI::Fonts::Stb` (outside it, the header's stand-in `stbrp_node` clashes
-  with `imgui_internal.h`'s). It is empty while the face is not loaded and
-  for a glyph the face lacks.
+- `Fonts::FindTextBounds` and `Fonts::FindHeadingBounds` give a glyph's
+  outline bounds in the text and the heading face per pixel of font size, at
+  the scale ImGui's loader uses, since the atlas keeps only each baked glyph's
+  whole-pixel box. They read the mapped files through a private, static copy
+  of `imstb_truetype.h` in `UI::Fonts::Stb` (outside it, the header's stand-in
+  `stbrp_node` clashes with `imgui_internal.h`'s). They are empty while the
+  face is not loaded and for a glyph the face lacks.
 - A file that is missing or is not a font logs a warning and leaves its
   accessor null; `ImGui::PushFont` then keeps the current font, so the
   window shows in the system font.
@@ -355,7 +357,7 @@ any size with the other glyphs and they stay sharp at every scale:
 | U+E009, U+E00A | The close and reset icons of `Controls::IconButton` |
 | U+E00B | The person on the player list's button |
 | U+E00C | The [voice chat](#voice-chat) speaker |
-| U+E00D | The location pin of the [player menu](#player-menu) |
+| U+E00D | The location pin of the [player menu](#player-menu) and the [party panel](#party-panel) |
 | U+E00E, U+E00F | The Ko-fi cup and its heart, of the [community links](#community-links) |
 | U+E010 to U+E020 | The move, resize, and text [cursors](#cursor) |
 | U+E021 | The leader's crown of the [party panel](#party-panel) |
@@ -364,7 +366,7 @@ any size with the other glyphs and they stay sharp at every scale:
 | U+E024 to U+E02E | The race marks of the [party panel](#party-panel), the last for an unknown race |
 | U+E02F | The upward chevron before a member's level on the [party panel](#party-panel) |
 | U+E030 | The submenu chevron of the [player menu](#player-menu) |
-| U+E031 | The vortex of the [party panel](#party-panel)'s portal button |
+| U+E031 | The enter mark, an arrow into a bracket, of the [party panel](#party-panel)'s portal button |
 
 - `assets/logo/generate.py`, run with `uv run --script`, builds the font with
   skia-pathops and fixed timestamps from `assets/logo/logo.svg`,
@@ -1551,7 +1553,7 @@ listed, offline ones included, and undone.
 - A name acts as a sender's name does in the chat's lines: a click whispers
   the player while it is online, and a right click opens its
   [player menu](#player-menu) (`##ManagePlayersMenu`), offline too. An offline
-  player has no slot, so its menu has no level or place and whisper is
+  player has no slot, so its menu has no level or location and whisper is
   disabled. Whisper sets the chat's target as the list's does, and the window
   stays open. The chat counts the menu among its open menus
   (`ChatPlayerManager::IsMenuOpen`), so Escape closes it first and the field
@@ -1652,12 +1654,12 @@ Goal: wherever another player's menu opens, a right click on its name in
 the chat's lines, the [player list](#player-list), or the framed
 [party panel](#party-panel), or Activate on its
 character ([below](#player-menu-in-the-world)), it looks the same and says
-who the player is and where: its name, level, and place, then whisper,
+who the player is and where: its name, level, and location, then whisper,
 [trade](#trade-window), [party](#party-items), and [friend](#friends) items,
 and a manage submenu with the player's [voice volume](#player-voice-volume) and
 [mute and vanish](#mute-and-vanish). Non-goals: the player's race
 (its character shows it, and a modded race the local game lacks could only
-be named by its local fallback), the name of a place whose plugin the local
+be named by its local fallback), the name of a location whose plugin the local
 game lacks (names are not on the wire), and following a level-up or a move
 while the menu is open.
 
@@ -1669,9 +1671,13 @@ while the menu is open.
   followed on its line by the level (`kPlayerMenuLevel`) in the smaller
   secondary size (`kSecondaryTextScale`) on the name's baseline, none at
   level zero. Below come the player's [role](#roles) badge when it has one and a line naming the
-  player's place after the [logo](#logo) font's location pin, or that the
-  place is unknown when it does not resolve locally, or that the player is
-  out of the world (`kPlayerMenuOutOfWorld`). The items follow: whisper,
+  player's location after the [logo](#logo) font's location pin
+  (`LocationLabel`), or that the
+  location is unknown when it does not resolve locally, or that the player is
+  out of the world (`kPlayerMenuOutOfWorld`). The pin is centered on
+  `LocationLabel::GetMiddle`, halfway between the middles of the text face's
+  capitals and small letters by their outlines, since on the capitals alone
+  it looks too high beside a mixed-case name. The items follow: whisper,
   trade, party, friend, a rule, and the manage submenu (`ImGui::BeginMenu`,
   `ChatPlayerMenu::DrawManageItems`), which opens beside the menu on hover.
   Its item marks the submenu with the [logo](#logo) font's rounded chevron
@@ -1698,31 +1704,31 @@ while the menu is open.
   (`Details::answered` false).
 - The level is `Appearance.level`, zero before the player sent an
   appearance.
-- The place (`Details::place`) comes from the player's latest context
+- The location (`Details::location`) comes from the player's latest context
   ([Network](network.md#checkpoint-and-context)): the newest received
   checkpoint's for a peer with an actor, the `Inspection`'s otherwise. Its
-  name is the first full name found among the interior cell, the location,
+  name (`Forms::GetLocationName`) is the first full name found among the interior cell, the location,
   and the worldspace, each resolved with `FormLookup::ResolveForm` to its
   form type, so an exterior is named by its location and an unnamed
   interior or location falls back to the next. None resolving, as when the
   player's plugins are not loaded, gives an empty name, shown as unknown.
   An `Inspection` without any reference, which the server sends for a
-  player outside the world, leaves `place` unset, shown as out of the world;
+  player outside the world, leaves `location` unset, shown as out of the world;
   so is the answer for a slot the server no longer holds. A peer with an
-  actor is in the world, so its checkpoint never leaves `place` unset.
+  actor is in the world, so its checkpoint never leaves `location` unset.
 - The local answer also says whether the player's character is near
   enough to trade (`Details::inTradeRange`, [Trade](trade.md#invitation)); a
   server answer never is, since a player without a character is not near.
 - `PlayerDetails` keeps only the latest request, with its slot and session,
   and its answer, under one lock; an answer for another slot is dropped. It
-  also keeps the level and place of each non-empty answer, by the
+  also keeps the level and location of each non-empty answer, by the
   requested player's session (`FindKnown`), for the rest of the run. A
   session survives reconnects, so a reused slot never shows another
   player's details.
 - `Open` shows the known details at once and still asks for fresh ones,
   which replace them when they arrive; an empty answer, such as one without
   a connection, keeps them. While the answer is due the menu reads it once a
-  frame; with nothing known it holds the place line's height, so the menu
+  frame; with nothing known it holds the location line's height, so the menu
   does not grow under the cursor. After `kDetailsWaitSeconds` (2) of clamped
   frame time it stops waiting and shows the known details or the name alone,
   as for a reply the server's rate limit dropped.
@@ -2067,7 +2073,8 @@ the game thread. The [player menu](#party-items) and the
   The rows draw first into the upper of two draw list channels, so the
   shadow, drawn into the lower one from their portraits' positions, lies
   under them. While the shader is unavailable the panel has no shadow.
-  It ignores the panel window's clip, which ends near the rows. The bar follows
+  It ignores the panel window's clip, which ends near the rows.
+- The health bar follows
   `PartyVitals` ([Party](party.md#health)), without health for a
   disconnected member, and shows no numbers. `HealthBar::Draw` draws it as
   one rectangle whose pixel shader (`GPU::AddShaded`) lays every layer for
@@ -2087,6 +2094,19 @@ the game thread. The [player menu](#party-items) and the
   (`kTrailDrainRate`, at least `kTrailDrainMinimum` per second); a rise
   shows at once. The panel keeps this per session (`UpdateTrails`), only in
   passes it draws, over clamped frame time.
+- A connected member that is not [nearby](network.md#nearby-players) has its
+  [location](party.md#location) (`PartySync::Member::location`) where the others have
+  the bar, framed or not (`DrawLocation`): one `LocationLabel` line at
+  `kLocationTextFonts`, centered on the bar's place so the row keeps its height
+  (by `LocationLabel::GetMiddle`, as the pin and the portal button are),
+  the location pin in the [accent](#theme) and the name, or that it is unknown
+  or that the member is out of the world, as in the [player menu](#player-menu).
+  A name longer than the bar is cut with an ellipsis, so the panel keeps its
+  width; framed, its tooltip shows the whole name. The pin is centered where
+  the portal button stands while framed, so the name does not move as the
+  panel gains or loses its frame. The
+  panel copies the nearby players when it appears and every `kNearbySeconds`
+  (0.5 s) after.
 - Nothing is drawn outside a party, and the panel costs a revision compare
   per frame; in a party, the roster's too.
 - Without the open [chat](#chat), the panel has no background, takes no
@@ -2120,18 +2140,14 @@ the game thread. The [player menu](#party-items) and the
   after the health bar's end, centered on the bar, so the name line keeps its
   width for the level, with a tooltip saying what it does. A click removes the member at
   once (`PartySync::Kick`), offline too. Members see no icon.
-- Framed, the portrait of each connected member that is not
-  [nearby](network.md#nearby-players) carries a portal button
-  (`PortalButton::Draw`), for the leader and members alike: an accent circle
-  with the logo font's vortex over the portrait's lower right, set off by a
-  dark ring and dropped slightly below the portrait to cover less of its mark.
+- Framed, a portal button (`PortalButton::Draw`) takes the place of the pin
+  before each location shown, for the leader and members alike: an accent circle
+  with the logo font's enter mark, `kPortalRadiusFonts` in radius.
   A click calls `PartySync::Teleport` ([Party](party.md#teleport)). While
   `PartySync::View::teleportBlock` keeps the player from teleporting it is
   gray and takes no click, and its tooltip names the reason
   (`PartyTeleport::GetBlockText`). It is hidden rather than dimmed for a nearby
-  member, so seeing it means the member is far. The panel copies the nearby
-  players when it gains its frame and every `kNearbySeconds` (0.5 s) after.
-  Under the cursor its tooltip takes the place of the portrait's.
+  member, so seeing it means the member is far.
 - Framed, a member's mark and name act as a sender's name does in the
   chat's lines: under the cursor a connected member's name is underlined and
   a click whispers it, and a right click opens its
@@ -3510,8 +3526,8 @@ IDs matched against 1.5.97 where given.
     manager if it was open, and the player list's button does the reverse.
     Escape, its close button, closing the chat, or the party ending closes
     it; Escape with it open leaves the chat open.
-48. With the chat open, only distant connected members' portraits carry the
-    portal button, also while the chat field is being typed in; closing the
+48. With the chat open, only distant connected members have the portal
+    button, in place of the pin before their location, also while the chat field is being typed in; closing the
     chat hides it, and pressing it starts no drag of the panel.
 49. Every window, list, menu, and tooltip fades in when it opens and out when
     it closes, taking the same time at any frame rate, and none flashes, drops

@@ -6,7 +6,8 @@ Engine assumptions 1 and 2 are unchecked. The release of a weather saved
 while following the leader, after a load
 ([shared weather and time](#shared-weather-and-time), acceptance criterion 18),
 has not run in game. [Teleport](#teleport) has not run in game either; engine
-assumptions 3 and 4 are read from the disassembly alone.
+assumptions 3 and 4 are read from the disassembly alone. Neither have the
+distant members' [locations](#location) in the panel.
 
 ## Scope
 
@@ -14,8 +15,8 @@ Players group into a party of up to five. Any member, or a player in no
 party, invites another connected player from the
 [player menu](ui-overlay.md#player-menu); the other accepts from a prompt.
 The player whose invitation formed the party leads it until it ends. Members
-see each other's names, races, and levels, the leader, who is disconnected, and each member's
-health in the [party panel](ui-overlay.md#party-panel), and talk on the
+see each other's names, races, and levels, the leader, who is disconnected, and each nearby member's
+health or distant one's [location](#location) in the [party panel](ui-overlay.md#party-panel), and talk on the
 Party [chat](ui-overlay.md#chat) channel, whatever the distance between them.
 
 This system owns the party's membership and its rules: invitations, the
@@ -42,7 +43,8 @@ moves](#kill-moves), and the [teleport](#teleport) a player makes to a distant
 member, it changes nothing in a player's world.
 
 Goal: a player can form a party with up to four other connected players, see
-who is in it, who leads it, and who is away, see each member's health, talk
+who is in it, who leads it, and who is away, see each member's health or, when
+it is far, where it is, talk
 to the members, leave it, or as the leader remove a member, and keep its
 place through a short disconnect.
 
@@ -54,8 +56,8 @@ Non-goals:
   `party.reconnect_seconds`.
 - A notice to members when the leader changes friendly fire.
 - Shared quests, experience, or loot; a party marker on the map or
-  the compass; nameplates marked by party; magicka, stamina, or place in the
-  panel.
+  the compass; nameplates marked by party; magicka or stamina in the panel;
+  a distant member's health in the panel, whose [location](#location) stands there.
 
 ## Components
 
@@ -68,7 +70,7 @@ Non-goals:
 | `sync/party/PartyActors` | A party member or its companion by session and companion ID (`Multiplayer::PartyActor`): whom an actor of this world is, and the actor here for an ID |
 | `actor/ActorHealth` | The local player's maximum health and its health per mille of it; a stand-in's health and maximum held ([Damage](damage.md#member-health)) |
 | `ui/party/PartyPrompt` | The invitation prompt ([UI overlay](ui-overlay.md#party-prompt)) |
-| `ui/party/PartyPanel` | The members and their health on screen ([UI overlay](ui-overlay.md#party-panel)) |
+| `ui/party/PartyPanel` | The members and their health or location on screen ([UI overlay](ui-overlay.md#party-panel)) |
 | `ui/party/RacePortrait` | A member's race, offline, or down mark at the start of its panel row ([UI overlay](ui-overlay.md#party-panel)) |
 | `ui/party/PartyPosition` | The panel's place on screen and the drag that moves it ([UI overlay](ui-overlay.md#party-panel-position)) |
 | `ui/party/PartyManage` | The buttons in the panel framed for the open chat: manage, for the leader, and leave or disband ([UI overlay](ui-overlay.md#party-panel)) |
@@ -208,6 +210,25 @@ Non-goals:
   member's name line and the race as a portrait at the row's start, whatever
   the distance, unlike the [player menu](ui-overlay.md#player-menu), which asks for the
   level when it opens.
+
+## Location
+
+- `PartyState` lists where each connected member is: the interior cell,
+  worldspace, and location of its latest `Context`, read when the state is
+  built, so the seat keeps none. A context that changes any of them, and
+  `Exit`, which clears the context, send the party a `NONE` refresh
+  (`refreshPartyLocation`). They change at a door, a load, or a location's
+  border, so no separate message carries them. The client could not work a
+  location out itself, since it receives no context of a member out of range.
+- `PartySync` finds the names once per state (`Forms::GetLocationName`,
+  [Player menu](ui-overlay.md#player-menu)) into `Member::location`: empty for
+  a location this game does not have, unset for a member out of the world, as in
+  a loading screen or at the main menu, or disconnected.
+- The [panel](ui-overlay.md#party-panel) shows it instead of the health bar
+  for a connected member that is not [nearby](network.md#nearby-players), the
+  same members the portal button of [teleport](#teleport) shows for, but with
+  the chat closed too: health matters to those who can help, and a distant
+  member's location says where to go.
 
 ## Party chat
 
@@ -386,7 +407,7 @@ fast travel (a cost in time, discovered places, carried weight, places that
 forbid it), since quest interiors, where a party most needs it, forbid fast
 travel.
 
-- The [portal button](ui-overlay.md#party-panel) on a member's portrait calls
+- The [portal button](ui-overlay.md#party-panel) before a member's location calls
   `PartySync::Teleport`. It shows only for a connected member that is not
   [nearby](network.md#nearby-players), so a member within Nearby chat, which
   is a whole interior, cannot be teleported to.
@@ -401,7 +422,7 @@ travel.
   ([assumption 3](#engine-assumptions)).
 - The client does not know where a distant member is, so `Request` sends
   `PartyTeleport` and keeps one request until its `PartyDestination`, at most
-  10 s. The server checks again that the two are not nearby and names no place
+  10 s. The server checks again that the two are not nearby and names no space
   otherwise, or while either is out of the world; the client then posts that
   the member cannot be reached. The block is checked again when the answer
   comes, and a block then is posted as a notice.
@@ -456,7 +477,8 @@ server's `max_players_per_address` need it raised.
   15 % per second), `drop` (disconnects and connects again after the given
   seconds, to test a kept seat or its time-out), `follow`, `target`, and
   `status`. A party state, with its friendly fire, and a party chat line every
-  bot receives are printed once.
+  bot receives are printed once; a refresh that changes nothing the line shows,
+  as for a member's new location, is not printed.
 - `ff on|off` sets the party's friendly fire as its leader. `hit [name] <share>
   [melee|bash|arrow|spell|heal] [power] [poison]` sends a
   [`Hit`](network.md#hits) to the target or a named member, the share in
@@ -550,7 +572,7 @@ server's `max_players_per_address` need it raised.
 2. A member who is not the leader invites a third player into the same
    party. With five members and invitations counted, another invitation is
    refused because the party is full.
-3. A member who loses health shows a shorter bar on every other member's
+3. A member who loses health shows a shorter bar on every nearby member's
    panel within about half a second.
 4. Each member's level stands at the end of its name line and its race's mark
    before it on the panel at any distance, and a level-up shows on the other members'
@@ -601,20 +623,29 @@ server's `max_players_per_address` need it raised.
 19. In a party, a lethal melee attack by the local player or by a local
     actor, on any actor, lands as a hit and never starts a kill move; outside
     a party kill moves play as in vanilla.
-20. With the chat open, the portrait of a member in another place, or in the
-    same worldspace beyond `chat.nearby_radius`, carries a portal button, and
+20. With the chat open, a member in another location, or in the same worldspace
+    beyond `chat.nearby_radius`, has a portal button before its location, and
     a nearby or offline member's does not. A click brings the player beside
     the member, facing it, indoors and outdoors, and the member gets no notice.
     In combat, down, or riding, the button is dimmed, says why, and does
     nothing.
 21. Teleporting to a member in a location the player's game does not have, or
     in a loading screen, posts a notice and moves nothing.
+22. A member in another location, or in the same worldspace beyond
+    `chat.nearby_radius`, shows its location's name on the panel instead of its
+    health bar, with the chat open or closed, and the name follows it through
+    a door. In a loading screen it shows as out of the world, and in a location
+    the player's game does not have as unknown. Back nearby, the bar returns.
+    A disconnected member shows the empty bar.
 
 ## Known limitations
 
-- The portal button follows the server's nearby players, which lag up to about
-  a second, so it can stay or show for that long as two members part or meet;
-  the server refuses a request made then.
+- The portal button and the location in the panel follow the server's nearby
+  players, which lag up to about 1.2 s ([Network](network.md#nearby-players)),
+  and the panel copies them every 0.5 s, so they can stay or show for up to
+  about 1.7 s as two members part or meet, such as after a teleport or a door
+  both went through; the server refuses a teleport requested then. Accepted
+  to keep one nearby scan for the panel and the player list.
 - Teleporting skips what the way there would trigger, such as a quest's trigger
   boxes and scenes.
 - A bleedout kill move (`KillMoveBleedOutRoot`), which needs no

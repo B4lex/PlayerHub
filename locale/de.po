@@ -1048,12 +1048,12 @@ msgctxt "PlayerMenuLevel"
 msgid "lvl. {}"
 msgstr "St. {}"
 
-#. The player's place, when it is not in the local load order
-msgctxt "PlayerMenuUnknownPlace"
+#. The player's location, when it is not in the local load order
+msgctxt "PlayerMenuUnknownLocation"
 msgid "Unknown"
 msgstr "Unbekannt"
 
-#. The player's place, when the player is not in the game world, as at the main menu or while loading
+#. The player's location, when the player is not in the game world, as at the main menu or while loading
 msgctxt "PlayerMenuOutOfWorld"
 msgid "Out of world"
 msgstr "Außerhalb der Welt"
@@ -1831,8 +1831,8 @@ msgstr "{} ist gerade nicht erreichbar"
 
 #. {} is the other player's name
 #, c++-format
-msgctxt "PartyTeleportMissingPlace"
-msgid "{} is in a place that is not in your game"
+msgctxt "PartyTeleportMissingLocation"
+msgid "{} is in a location that is not in your game"
 msgstr "{} ist an einem Ort, den es in deinem Spiel nicht gibt"
 
 #. {} is the other player's name

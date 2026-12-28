@@ -274,9 +274,14 @@ func (h *Hub) partyState(p *party, change pb.PartyChange, subject uint64) []byte
 		state.EnemyHealth = p.enemyHealth
 	}
 	for _, s := range p.seats {
-		state.Members = append(state.Members, &pb.PartyMember{
+		listed := &pb.PartyMember{
 			Player: &pb.PlayerIdentity{Slot: s.slot, Name: s.name, SessionId: s.session, Role: s.role},
-			Health: s.health, MaximumHealth: s.maximumHealth, Level: s.level, Race: s.race})
+			Health: s.health, MaximumHealth: s.maximumHealth, Level: s.level, Race: s.race}
+		if m := h.members[s.slot]; s.slot != 0 && m != nil {
+			listed.InteriorCell, listed.Worldspace, listed.Location =
+				m.Context.GetInteriorCell(), m.Context.GetWorldspace(), m.Context.GetLocation()
+		}
+		state.Members = append(state.Members, listed)
 	}
 	return wire.Marshal(&pb.ServerMessage{Message: &pb.ServerMessage_PartyState{PartyState: state}})
 }
@@ -438,6 +443,18 @@ func (h *Hub) refreshPartyAppearance(m *member) {
 		seat.level, seat.race = level, race
 		h.broadcastParty(p, pb.PartyChange_PARTY_CHANGE_NONE, m.Session)
 	}
+}
+
+// refreshPartyLocation shows a member's new location to its party; previous is its context before the change.
+func (h *Hub) refreshPartyLocation(m *member, previous *pb.Context) {
+	if m.party != nil && !sameLocation(previous, m.Context) {
+		h.broadcastParty(m.party, pb.PartyChange_PARTY_CHANGE_NONE, m.Session)
+	}
+}
+
+func sameLocation(a, b *pb.Context) bool {
+	return proto.Equal(a.GetInteriorCell(), b.GetInteriorCell()) && proto.Equal(a.GetWorldspace(), b.GetWorldspace()) &&
+		proto.Equal(a.GetLocation(), b.GetLocation())
 }
 
 func (h *Hub) partyChat(m *member, bytes []byte) {

@@ -239,7 +239,12 @@ func (b *bot) receiveState(st *pb.PartyState) {
 	if previous.id != st.GetPartyId() {
 		b.vitalsDue = true
 	}
-	b.s.sayOnce(b.describeParty(change, subject))
+	line := b.describeParty(change, subject)
+	// A refresh for a member's new location, level, or role shows nothing new here.
+	if change != pb.PartyChange_PARTY_CHANGE_NONE || line != b.partyLine {
+		b.s.sayOnce(line)
+	}
+	b.partyLine = line
 }
 
 func (b *bot) sessionName(session uint64, previous *partyMirror) string {

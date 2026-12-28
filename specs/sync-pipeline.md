@@ -108,7 +108,7 @@ NameplateSync::Clear                      # an early return leaves no plates
 restore save eligibility after a save    # and the held actors' freeze, shared actors' stand-ins (shared-enemies.md#hold)
 DefaultLook::Refresh                    # re-resolve a changed [DefaultLook]
 ApplyNetworkChanges                       # the one drain; trade, party, hit, destruction, and shared actor events queued
-ServePlayerDetails                        # the open player menu's level and place
+ServePlayerDetails                        # the open player menu's level and location
 PlayCheckpoints                           # each peer's due checkpoints play
 ActorLifecycle::RefillSpawnAllowance
 PartySync::Sync(player or null)           # party events, overlay commands, timers; health and teleport with a player (party.md)
@@ -497,7 +497,7 @@ interior needs an exact cell match, because its coordinates are local to it.
   per space change; a space without a form reference publishes neither and
   logs a warning. It also builds the `location` reference once per change of
   `PlayerCharacter` `currentLocation` (none for a dynamic location), which only
-  names the place in the [player menu](ui-overlay.md#player-menu).
+  names where the player is in the [player menu](ui-overlay.md#player-menu).
 - **Resolution.** `MovementSync::OnCheckpointPlayed` resolves a peer's
   reference with `FormLookup::ResolveFormID` on its first played checkpoint
   and on each change, into `PeerState::space`, which `RemoteFrame::cellID`

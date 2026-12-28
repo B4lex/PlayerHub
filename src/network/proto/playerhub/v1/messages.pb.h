@@ -765,6 +765,13 @@ typedef struct _playerhub_v1_PartyMember {
     /* The race of the member's latest Appearance; unset until it sends one. */
     bool has_race;
     playerhub_v1_FormRef race;
+    /* The member's latest Context's; all unset while it is out of the world or disconnected. */
+    bool has_interior_cell;
+    playerhub_v1_FormRef interior_cell;
+    bool has_worldspace;
+    playerhub_v1_FormRef worldspace;
+    bool has_location;
+    playerhub_v1_FormRef location;
 } playerhub_v1_PartyMember;
 
 /* The recipient's whole party after a change; party_id 0 when it is in none, with the
@@ -788,8 +795,8 @@ typedef struct _playerhub_v1_PartyState {
     uint32_t enemy_health;
 } playerhub_v1_PartyState;
 
-/* Answers a PartyTeleport. Neither place is set when the member cannot be teleported to: it is nearby
- or not in the world. */
+/* Answers a PartyTeleport. Neither interior_cell nor worldspace is set when the member cannot be
+ teleported to: it is nearby or not in the world. */
 typedef struct _playerhub_v1_PartyDestination {
     uint64_t session_id;
     /* The member's latest Context's; at most one is set. */
@@ -1067,7 +1074,7 @@ extern "C" {
 #define playerhub_v1_TradeClose_init_default     {0, _playerhub_v1_TradeCloseReason_MIN}
 #define playerhub_v1_PartyInvite_init_default    {0, false, playerhub_v1_PlayerIdentity_init_default, false, playerhub_v1_PlayerIdentity_init_default}
 #define playerhub_v1_PartyInviteClose_init_default {0, _playerhub_v1_PartyInviteCloseReason_MIN}
-#define playerhub_v1_PartyMember_init_default    {false, playerhub_v1_PlayerIdentity_init_default, 0, 0, 0, false, playerhub_v1_FormRef_init_default}
+#define playerhub_v1_PartyMember_init_default    {false, playerhub_v1_PlayerIdentity_init_default, 0, 0, 0, false, playerhub_v1_FormRef_init_default, false, playerhub_v1_FormRef_init_default, false, playerhub_v1_FormRef_init_default, false, playerhub_v1_FormRef_init_default}
 #define playerhub_v1_PartyState_init_default     {0, 0, 0, {playerhub_v1_PartyMember_init_default, playerhub_v1_PartyMember_init_default, playerhub_v1_PartyMember_init_default, playerhub_v1_PartyMember_init_default, playerhub_v1_PartyMember_init_default}, _playerhub_v1_PartyChange_MIN, 0, _playerhub_v1_FriendlyFire_MIN, 0, 0, 0, 0}
 #define playerhub_v1_PartyDestination_init_default {0, false, playerhub_v1_FormRef_init_default, false, playerhub_v1_FormRef_init_default, 0, 0, 0, 0}
 #define playerhub_v1_ServerMessage_init_default  {{{NULL}, NULL}, 0, {playerhub_v1_Welcome_init_default}}
@@ -1136,7 +1143,7 @@ extern "C" {
 #define playerhub_v1_TradeClose_init_zero        {0, _playerhub_v1_TradeCloseReason_MIN}
 #define playerhub_v1_PartyInvite_init_zero       {0, false, playerhub_v1_PlayerIdentity_init_zero, false, playerhub_v1_PlayerIdentity_init_zero}
 #define playerhub_v1_PartyInviteClose_init_zero  {0, _playerhub_v1_PartyInviteCloseReason_MIN}
-#define playerhub_v1_PartyMember_init_zero       {false, playerhub_v1_PlayerIdentity_init_zero, 0, 0, 0, false, playerhub_v1_FormRef_init_zero}
+#define playerhub_v1_PartyMember_init_zero       {false, playerhub_v1_PlayerIdentity_init_zero, 0, 0, 0, false, playerhub_v1_FormRef_init_zero, false, playerhub_v1_FormRef_init_zero, false, playerhub_v1_FormRef_init_zero, false, playerhub_v1_FormRef_init_zero}
 #define playerhub_v1_PartyState_init_zero        {0, 0, 0, {playerhub_v1_PartyMember_init_zero, playerhub_v1_PartyMember_init_zero, playerhub_v1_PartyMember_init_zero, playerhub_v1_PartyMember_init_zero, playerhub_v1_PartyMember_init_zero}, _playerhub_v1_PartyChange_MIN, 0, _playerhub_v1_FriendlyFire_MIN, 0, 0, 0, 0}
 #define playerhub_v1_PartyDestination_init_zero  {0, false, playerhub_v1_FormRef_init_zero, false, playerhub_v1_FormRef_init_zero, 0, 0, 0, 0}
 #define playerhub_v1_ServerMessage_init_zero     {{{NULL}, NULL}, 0, {playerhub_v1_Welcome_init_zero}}
@@ -1384,6 +1391,9 @@ extern "C" {
 #define playerhub_v1_PartyMember_maximum_health_tag 3
 #define playerhub_v1_PartyMember_level_tag       4
 #define playerhub_v1_PartyMember_race_tag        5
+#define playerhub_v1_PartyMember_interior_cell_tag 6
+#define playerhub_v1_PartyMember_worldspace_tag  7
+#define playerhub_v1_PartyMember_location_tag    8
 #define playerhub_v1_PartyState_party_id_tag     1
 #define playerhub_v1_PartyState_leader_tag       2
 #define playerhub_v1_PartyState_members_tag      3
@@ -2029,11 +2039,17 @@ X(a, STATIC,   OPTIONAL, MESSAGE,  player,            1) \
 X(a, STATIC,   SINGULAR, UINT32,   health,            2) \
 X(a, STATIC,   SINGULAR, UINT32,   maximum_health,    3) \
 X(a, STATIC,   SINGULAR, UINT32,   level,             4) \
-X(a, STATIC,   OPTIONAL, MESSAGE,  race,              5)
+X(a, STATIC,   OPTIONAL, MESSAGE,  race,              5) \
+X(a, STATIC,   OPTIONAL, MESSAGE,  interior_cell,     6) \
+X(a, STATIC,   OPTIONAL, MESSAGE,  worldspace,        7) \
+X(a, STATIC,   OPTIONAL, MESSAGE,  location,          8)
 #define playerhub_v1_PartyMember_CALLBACK NULL
 #define playerhub_v1_PartyMember_DEFAULT NULL
 #define playerhub_v1_PartyMember_player_MSGTYPE playerhub_v1_PlayerIdentity
 #define playerhub_v1_PartyMember_race_MSGTYPE playerhub_v1_FormRef
+#define playerhub_v1_PartyMember_interior_cell_MSGTYPE playerhub_v1_FormRef
+#define playerhub_v1_PartyMember_worldspace_MSGTYPE playerhub_v1_FormRef
+#define playerhub_v1_PartyMember_location_MSGTYPE playerhub_v1_FormRef
 
 #define playerhub_v1_PartyState_FIELDLIST(X, a) \
 X(a, STATIC,   SINGULAR, UINT32,   party_id,          1) \
@@ -2317,10 +2333,10 @@ extern const pb_msgdesc_t playerhub_v1_ServerMessage_msg;
 #define playerhub_v1_PartyInvite_size            320
 #define playerhub_v1_PartyKick_size              11
 #define playerhub_v1_PartyLeave_size             0
-#define playerhub_v1_PartyMember_size            447
+#define playerhub_v1_PartyMember_size            1263
 #define playerhub_v1_PartyRequest_size           6
 #define playerhub_v1_PartySettings_size          14
-#define playerhub_v1_PartyState_size             2294
+#define playerhub_v1_PartyState_size             6374
 #define playerhub_v1_PartyTeleport_size          11
 #define playerhub_v1_PartyVitals_size            23
 #define playerhub_v1_PeerAction_size             314

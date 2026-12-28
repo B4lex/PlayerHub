@@ -131,6 +131,10 @@ namespace Multiplayer
         std::uint16_t level{ 0 };
         // Empty until the member sends its appearance.
         FormReference race;
+        // Its latest Context's; all empty while it is out of the world or disconnected.
+        FormReference interiorCell;
+        FormReference worldspace;
+        FormReference location;
     };
 
     struct PartyInvite
@@ -253,7 +257,7 @@ namespace Multiplayer
         // Radians.
         float heading{ 0.0F };
 
-        [[nodiscard]] bool HasPlace() const noexcept { return !interiorCell.IsEmpty() || !worldspace.IsEmpty(); }
+        [[nodiscard]] bool HasSpace() const noexcept { return !interiorCell.IsEmpty() || !worldspace.IsEmpty(); }
     };
 
     using PartyEvent

@@ -30,7 +30,7 @@ namespace UI
         std::uint64_t partyRevision{ 0 };
         std::optional<Multiplayer::Role> role;
         std::string level;
-        std::string place;
+        std::string location;
         float waited{ 0.0F };
         bool pending{ false };
         bool inTradeRange{ false };

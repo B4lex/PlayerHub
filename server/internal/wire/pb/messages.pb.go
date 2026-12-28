@@ -5566,7 +5566,11 @@ type PartyMember struct {
 	// The level of the member's latest Appearance; 0 until it sends one.
 	Level uint32 `protobuf:"varint,4,opt,name=level,proto3" json:"level,omitempty"`
 	// The race of the member's latest Appearance; unset until it sends one.
-	Race          *FormRef `protobuf:"bytes,5,opt,name=race,proto3" json:"race,omitempty"`
+	Race *FormRef `protobuf:"bytes,5,opt,name=race,proto3" json:"race,omitempty"`
+	// The member's latest Context's; all unset while it is out of the world or disconnected.
+	InteriorCell  *FormRef `protobuf:"bytes,6,opt,name=interior_cell,json=interiorCell,proto3" json:"interior_cell,omitempty"`
+	Worldspace    *FormRef `protobuf:"bytes,7,opt,name=worldspace,proto3" json:"worldspace,omitempty"`
+	Location      *FormRef `protobuf:"bytes,8,opt,name=location,proto3" json:"location,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -5632,6 +5636,27 @@ func (x *PartyMember) GetLevel() uint32 {
 func (x *PartyMember) GetRace() *FormRef {
 	if x != nil {
 		return x.Race
+	}
+	return nil
+}
+
+func (x *PartyMember) GetInteriorCell() *FormRef {
+	if x != nil {
+		return x.InteriorCell
+	}
+	return nil
+}
+
+func (x *PartyMember) GetWorldspace() *FormRef {
+	if x != nil {
+		return x.Worldspace
+	}
+	return nil
+}
+
+func (x *PartyMember) GetLocation() *FormRef {
+	if x != nil {
+		return x.Location
 	}
 	return nil
 }
@@ -5759,8 +5784,8 @@ func (x *PartyState) GetEnemyHealth() uint32 {
 	return 0
 }
 
-// Answers a PartyTeleport. Neither place is set when the member cannot be teleported to: it is nearby
-// or not in the world.
+// Answers a PartyTeleport. Neither interior_cell nor worldspace is set when the member cannot be
+// teleported to: it is nearby or not in the world.
 type PartyDestination struct {
 	state     protoimpl.MessageState `protogen:"open.v1"`
 	SessionId uint64                 `protobuf:"varint,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
@@ -6880,13 +6905,18 @@ const file_playerhub_v1_messages_proto_rawDesc = "" +
 	"\trecipient\x18\x03 \x01(\v2\x1c.playerhub.v1.PlayerIdentityR\trecipient\"m\n" +
 	"\x10PartyInviteClose\x12\x1b\n" +
 	"\tinvite_id\x18\x01 \x01(\rR\binviteId\x12<\n" +
-	"\x06reason\x18\x02 \x01(\x0e2$.playerhub.v1.PartyInviteCloseReasonR\x06reason\"\xc3\x01\n" +
+	"\x06reason\x18\x02 \x01(\x0e2$.playerhub.v1.PartyInviteCloseReasonR\x06reason\"\xe9\x02\n" +
 	"\vPartyMember\x124\n" +
 	"\x06player\x18\x01 \x01(\v2\x1c.playerhub.v1.PlayerIdentityR\x06player\x12\x16\n" +
 	"\x06health\x18\x02 \x01(\rR\x06health\x12%\n" +
 	"\x0emaximum_health\x18\x03 \x01(\rR\rmaximumHealth\x12\x14\n" +
 	"\x05level\x18\x04 \x01(\rR\x05level\x12)\n" +
-	"\x04race\x18\x05 \x01(\v2\x15.playerhub.v1.FormRefR\x04race\"\x94\x03\n" +
+	"\x04race\x18\x05 \x01(\v2\x15.playerhub.v1.FormRefR\x04race\x12:\n" +
+	"\rinterior_cell\x18\x06 \x01(\v2\x15.playerhub.v1.FormRefR\finteriorCell\x125\n" +
+	"\n" +
+	"worldspace\x18\a \x01(\v2\x15.playerhub.v1.FormRefR\n" +
+	"worldspace\x121\n" +
+	"\blocation\x18\b \x01(\v2\x15.playerhub.v1.FormRefR\blocation\"\x94\x03\n" +
 	"\n" +
 	"PartyState\x12\x19\n" +
 	"\bparty_id\x18\x01 \x01(\rR\apartyId\x12\x16\n" +
@@ -7287,55 +7317,58 @@ var file_playerhub_v1_messages_proto_depIdxs = []int32{
 	12,  // 94: playerhub.v1.PartyInviteClose.reason:type_name -> playerhub.v1.PartyInviteCloseReason
 	67,  // 95: playerhub.v1.PartyMember.player:type_name -> playerhub.v1.PlayerIdentity
 	84,  // 96: playerhub.v1.PartyMember.race:type_name -> playerhub.v1.FormRef
-	80,  // 97: playerhub.v1.PartyState.members:type_name -> playerhub.v1.PartyMember
-	14,  // 98: playerhub.v1.PartyState.change:type_name -> playerhub.v1.PartyChange
-	13,  // 99: playerhub.v1.PartyState.friendly_fire:type_name -> playerhub.v1.FriendlyFire
-	84,  // 100: playerhub.v1.PartyDestination.interior_cell:type_name -> playerhub.v1.FormRef
-	84,  // 101: playerhub.v1.PartyDestination.worldspace:type_name -> playerhub.v1.FormRef
-	56,  // 102: playerhub.v1.ServerMessage.welcome:type_name -> playerhub.v1.Welcome
-	57,  // 103: playerhub.v1.ServerMessage.chat_result:type_name -> playerhub.v1.ChatResult
-	59,  // 104: playerhub.v1.ServerMessage.peer_states:type_name -> playerhub.v1.PeerStates
-	60,  // 105: playerhub.v1.ServerMessage.peer_enter:type_name -> playerhub.v1.PeerEnter
-	61,  // 106: playerhub.v1.ServerMessage.peer_context:type_name -> playerhub.v1.PeerContext
-	62,  // 107: playerhub.v1.ServerMessage.peer_leave:type_name -> playerhub.v1.PeerLeave
-	63,  // 108: playerhub.v1.ServerMessage.peer_action:type_name -> playerhub.v1.PeerAction
-	64,  // 109: playerhub.v1.ServerMessage.peer_appearance:type_name -> playerhub.v1.PeerAppearance
-	65,  // 110: playerhub.v1.ServerMessage.peer_equipment:type_name -> playerhub.v1.PeerEquipment
-	70,  // 111: playerhub.v1.ServerMessage.chat_message:type_name -> playerhub.v1.ChatMessage
-	71,  // 112: playerhub.v1.ServerMessage.roster:type_name -> playerhub.v1.Roster
-	73,  // 113: playerhub.v1.ServerMessage.inspection:type_name -> playerhub.v1.Inspection
-	74,  // 114: playerhub.v1.ServerMessage.trade_invite:type_name -> playerhub.v1.TradeInvite
-	75,  // 115: playerhub.v1.ServerMessage.trade_open:type_name -> playerhub.v1.TradeOpen
-	26,  // 116: playerhub.v1.ServerMessage.trade_offer:type_name -> playerhub.v1.TradeOffer
-	28,  // 117: playerhub.v1.ServerMessage.trade_report:type_name -> playerhub.v1.TradeReport
-	29,  // 118: playerhub.v1.ServerMessage.trade_accept:type_name -> playerhub.v1.TradeAccept
-	76,  // 119: playerhub.v1.ServerMessage.trade_commit:type_name -> playerhub.v1.TradeCommit
-	77,  // 120: playerhub.v1.ServerMessage.trade_close:type_name -> playerhub.v1.TradeClose
-	72,  // 121: playerhub.v1.ServerMessage.nearby_players:type_name -> playerhub.v1.NearbyPlayers
-	31,  // 122: playerhub.v1.ServerMessage.trade_plugin_query:type_name -> playerhub.v1.TradePluginQuery
-	32,  // 123: playerhub.v1.ServerMessage.trade_plugin_reply:type_name -> playerhub.v1.TradePluginReply
-	58,  // 124: playerhub.v1.ServerMessage.pong:type_name -> playerhub.v1.Pong
-	66,  // 125: playerhub.v1.ServerMessage.peer_effects:type_name -> playerhub.v1.PeerEffects
-	69,  // 126: playerhub.v1.ServerMessage.roles:type_name -> playerhub.v1.Roles
-	78,  // 127: playerhub.v1.ServerMessage.party_invite:type_name -> playerhub.v1.PartyInvite
-	79,  // 128: playerhub.v1.ServerMessage.party_invite_close:type_name -> playerhub.v1.PartyInviteClose
-	81,  // 129: playerhub.v1.ServerMessage.party_state:type_name -> playerhub.v1.PartyState
-	37,  // 130: playerhub.v1.ServerMessage.party_vitals:type_name -> playerhub.v1.PartyVitals
-	44,  // 131: playerhub.v1.ServerMessage.hit:type_name -> playerhub.v1.Hit
-	40,  // 132: playerhub.v1.ServerMessage.party_environment:type_name -> playerhub.v1.PartyEnvironment
-	52,  // 133: playerhub.v1.ServerMessage.shared_actor_audience:type_name -> playerhub.v1.SharedActorAudience
-	53,  // 134: playerhub.v1.ServerMessage.shared_actor_scope:type_name -> playerhub.v1.SharedActorScope
-	46,  // 135: playerhub.v1.ServerMessage.shared_actor_info:type_name -> playerhub.v1.SharedActorInfo
-	47,  // 136: playerhub.v1.ServerMessage.shared_actor_remove:type_name -> playerhub.v1.SharedActorRemove
-	49,  // 137: playerhub.v1.ServerMessage.shared_actor_states:type_name -> playerhub.v1.SharedActorStates
-	51,  // 138: playerhub.v1.ServerMessage.shared_actor_actions:type_name -> playerhub.v1.SharedActorActions
-	45,  // 139: playerhub.v1.ServerMessage.object_destruction:type_name -> playerhub.v1.ObjectDestruction
-	82,  // 140: playerhub.v1.ServerMessage.party_destination:type_name -> playerhub.v1.PartyDestination
-	141, // [141:141] is the sub-list for method output_type
-	141, // [141:141] is the sub-list for method input_type
-	141, // [141:141] is the sub-list for extension type_name
-	141, // [141:141] is the sub-list for extension extendee
-	0,   // [0:141] is the sub-list for field type_name
+	84,  // 97: playerhub.v1.PartyMember.interior_cell:type_name -> playerhub.v1.FormRef
+	84,  // 98: playerhub.v1.PartyMember.worldspace:type_name -> playerhub.v1.FormRef
+	84,  // 99: playerhub.v1.PartyMember.location:type_name -> playerhub.v1.FormRef
+	80,  // 100: playerhub.v1.PartyState.members:type_name -> playerhub.v1.PartyMember
+	14,  // 101: playerhub.v1.PartyState.change:type_name -> playerhub.v1.PartyChange
+	13,  // 102: playerhub.v1.PartyState.friendly_fire:type_name -> playerhub.v1.FriendlyFire
+	84,  // 103: playerhub.v1.PartyDestination.interior_cell:type_name -> playerhub.v1.FormRef
+	84,  // 104: playerhub.v1.PartyDestination.worldspace:type_name -> playerhub.v1.FormRef
+	56,  // 105: playerhub.v1.ServerMessage.welcome:type_name -> playerhub.v1.Welcome
+	57,  // 106: playerhub.v1.ServerMessage.chat_result:type_name -> playerhub.v1.ChatResult
+	59,  // 107: playerhub.v1.ServerMessage.peer_states:type_name -> playerhub.v1.PeerStates
+	60,  // 108: playerhub.v1.ServerMessage.peer_enter:type_name -> playerhub.v1.PeerEnter
+	61,  // 109: playerhub.v1.ServerMessage.peer_context:type_name -> playerhub.v1.PeerContext
+	62,  // 110: playerhub.v1.ServerMessage.peer_leave:type_name -> playerhub.v1.PeerLeave
+	63,  // 111: playerhub.v1.ServerMessage.peer_action:type_name -> playerhub.v1.PeerAction
+	64,  // 112: playerhub.v1.ServerMessage.peer_appearance:type_name -> playerhub.v1.PeerAppearance
+	65,  // 113: playerhub.v1.ServerMessage.peer_equipment:type_name -> playerhub.v1.PeerEquipment
+	70,  // 114: playerhub.v1.ServerMessage.chat_message:type_name -> playerhub.v1.ChatMessage
+	71,  // 115: playerhub.v1.ServerMessage.roster:type_name -> playerhub.v1.Roster
+	73,  // 116: playerhub.v1.ServerMessage.inspection:type_name -> playerhub.v1.Inspection
+	74,  // 117: playerhub.v1.ServerMessage.trade_invite:type_name -> playerhub.v1.TradeInvite
+	75,  // 118: playerhub.v1.ServerMessage.trade_open:type_name -> playerhub.v1.TradeOpen
+	26,  // 119: playerhub.v1.ServerMessage.trade_offer:type_name -> playerhub.v1.TradeOffer
+	28,  // 120: playerhub.v1.ServerMessage.trade_report:type_name -> playerhub.v1.TradeReport
+	29,  // 121: playerhub.v1.ServerMessage.trade_accept:type_name -> playerhub.v1.TradeAccept
+	76,  // 122: playerhub.v1.ServerMessage.trade_commit:type_name -> playerhub.v1.TradeCommit
+	77,  // 123: playerhub.v1.ServerMessage.trade_close:type_name -> playerhub.v1.TradeClose
+	72,  // 124: playerhub.v1.ServerMessage.nearby_players:type_name -> playerhub.v1.NearbyPlayers
+	31,  // 125: playerhub.v1.ServerMessage.trade_plugin_query:type_name -> playerhub.v1.TradePluginQuery
+	32,  // 126: playerhub.v1.ServerMessage.trade_plugin_reply:type_name -> playerhub.v1.TradePluginReply
+	58,  // 127: playerhub.v1.ServerMessage.pong:type_name -> playerhub.v1.Pong
+	66,  // 128: playerhub.v1.ServerMessage.peer_effects:type_name -> playerhub.v1.PeerEffects
+	69,  // 129: playerhub.v1.ServerMessage.roles:type_name -> playerhub.v1.Roles
+	78,  // 130: playerhub.v1.ServerMessage.party_invite:type_name -> playerhub.v1.PartyInvite
+	79,  // 131: playerhub.v1.ServerMessage.party_invite_close:type_name -> playerhub.v1.PartyInviteClose
+	81,  // 132: playerhub.v1.ServerMessage.party_state:type_name -> playerhub.v1.PartyState
+	37,  // 133: playerhub.v1.ServerMessage.party_vitals:type_name -> playerhub.v1.PartyVitals
+	44,  // 134: playerhub.v1.ServerMessage.hit:type_name -> playerhub.v1.Hit
+	40,  // 135: playerhub.v1.ServerMessage.party_environment:type_name -> playerhub.v1.PartyEnvironment
+	52,  // 136: playerhub.v1.ServerMessage.shared_actor_audience:type_name -> playerhub.v1.SharedActorAudience
+	53,  // 137: playerhub.v1.ServerMessage.shared_actor_scope:type_name -> playerhub.v1.SharedActorScope
+	46,  // 138: playerhub.v1.ServerMessage.shared_actor_info:type_name -> playerhub.v1.SharedActorInfo
+	47,  // 139: playerhub.v1.ServerMessage.shared_actor_remove:type_name -> playerhub.v1.SharedActorRemove
+	49,  // 140: playerhub.v1.ServerMessage.shared_actor_states:type_name -> playerhub.v1.SharedActorStates
+	51,  // 141: playerhub.v1.ServerMessage.shared_actor_actions:type_name -> playerhub.v1.SharedActorActions
+	45,  // 142: playerhub.v1.ServerMessage.object_destruction:type_name -> playerhub.v1.ObjectDestruction
+	82,  // 143: playerhub.v1.ServerMessage.party_destination:type_name -> playerhub.v1.PartyDestination
+	144, // [144:144] is the sub-list for method output_type
+	144, // [144:144] is the sub-list for method input_type
+	144, // [144:144] is the sub-list for extension type_name
+	144, // [144:144] is the sub-list for extension extendee
+	0,   // [0:144] is the sub-list for field type_name
 }
 
 func init() { file_playerhub_v1_messages_proto_init() }

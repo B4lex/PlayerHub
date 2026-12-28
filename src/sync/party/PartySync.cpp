@@ -3,6 +3,7 @@
 #include "actor/CombatIsolation.h"
 #include "actor/EnemyHealthScale.h"
 #include "actor/PlayerDown.h"
+#include "forms/LocationName.h"
 #include "runtime/FrameTime.h"
 #include "runtime/GameThread.h"
 #include "runtime/PluginTime.h"
@@ -100,6 +101,8 @@ namespace PartySync
         bool s_connected = false;
         std::uint64_t s_connectionGeneration = 0;
         Multiplayer::PartyState s_party;
+        // Parallel to s_party.members, resolved once per state.
+        std::vector<std::optional<std::string>> s_locations;
         std::optional<Received> s_received;
         std::vector<Sent> s_sent;
         // Requests the server has not answered, oldest first, since a refusal names no player.
@@ -146,13 +149,15 @@ namespace PartySync
             View view;
             const auto local = ChatRoster::GetLocalSession();
             view.members.reserve(s_party.members.size());
-            for (const auto& member : s_party.members)
+            for (std::size_t index = 0; index < s_party.members.size(); ++index)
             {
+                const auto& member = s_party.members[index];
                 view.members.push_back(Member{ .player = member.player,
                     .health = static_cast<float>(member.health) / Multiplayer::kMaximumPartyHealth,
                     .maximumHealth = member.maximumHealth,
                     .level = member.level,
                     .race = member.race,
+                    .location = s_locations[index],
                     .leader = member.player.session == s_party.leader,
                     .local = member.player.session == local });
             }
@@ -185,6 +190,7 @@ namespace PartySync
         void ClearParty()
         {
             s_party = {};
+            s_locations.clear();
             s_sentHealth.reset();
             s_leaderEnvironment.reset();
             s_requestedSettings.reset();
@@ -461,6 +467,11 @@ namespace PartySync
             }
             PostChange(previous, a_state, local);
             s_party = std::move(a_state);
+            s_locations.clear();
+            for (const auto& member : s_party.members)
+            {
+                s_locations.push_back(Forms::GetLocationName(member.interiorCell, member.worldspace, member.location));
+            }
             s_viewDirty = true;
         }
 

@@ -68,7 +68,7 @@ namespace PartyTeleport
         void Teleport(RE::PlayerCharacter& a_player, const Multiplayer::PlayerIdentity& a_member,
             const Multiplayer::PartyDestination& a_destination)
         {
-            if (!a_destination.HasPlace())
+            if (!a_destination.HasSpace())
             {
                 logs::debug("Party teleport to {} refused by the server", a_member.name);
                 Notices::Post(Text::Format(Text::ID::kPartyTeleportUnavailable, a_member.name));
@@ -97,7 +97,7 @@ namespace PartyTeleport
                 a_destination.z);
             if (!moved)
             {
-                Notices::Post(Text::Format(Text::ID::kPartyTeleportMissingPlace, a_member.name));
+                Notices::Post(Text::Format(Text::ID::kPartyTeleportMissingLocation, a_member.name));
                 return;
             }
             s_arrival = Arrival{ .place = place };

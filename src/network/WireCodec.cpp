@@ -852,6 +852,11 @@ namespace Network::Wire
                 .level = static_cast<std::uint16_t>(a_member.level) };
             return a_member.has_player && identity.session_id != 0 && !a_result.player.name.empty()
                 && ReadOptionalFormReference(a_member.has_race, a_member.race, a_result.race)
+                && !(a_member.has_interior_cell && a_member.has_worldspace)
+                && ReadOptionalFormReference(
+                    a_member.has_interior_cell, a_member.interior_cell, a_result.interiorCell)
+                && ReadOptionalFormReference(a_member.has_worldspace, a_member.worldspace, a_result.worldspace)
+                && ReadOptionalFormReference(a_member.has_location, a_member.location, a_result.location)
                 && Multiplayer::IsValidAppearanceName(a_result.player.name)
                 && a_member.health <= Multiplayer::kMaximumPartyHealth
                 && a_member.maximum_health <= Multiplayer::kMaximumHealthPoints
@@ -2811,7 +2816,7 @@ namespace Network::Wire
                     || !ReadOptionalFormReference(inspection.has_worldspace, inspection.worldspace, result.worldspace)
                     || !ReadOptionalFormReference(inspection.has_location, inspection.location, result.location))
                 {
-                    return std::unexpected("inspection place");
+                    return std::unexpected("inspection location");
                 }
                 return result;
             }
