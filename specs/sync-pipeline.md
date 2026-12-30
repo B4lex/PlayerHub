@@ -561,6 +561,16 @@ deletion does not retire its change form, which carries the never-serialized
 runtime base and on load would bind to whichever dynamic form got the same ID,
 crashing the load.
 
+Leaving a reference out of a save also erases its record from the session's
+change map (`BGSSaveLoadGame::saveLoadChanges`): the save writer (ID 35599) does
+so for every form whose `CheckSaveGame` answers false. A load destroys only the
+runtime references that still have a record there (ID 35566), so an actor that
+was alive during a save, an autosave included, can outlive a later load in the
+same session. A remote player's actor is still tracked then and is removed when
+its peer leaves with the load. Shared actors' stand-ins are not, so
+`ActorSpawner::Forget` gives each a new record before the load
+([Shared enemies](shared-enemies.md#stand-ins)).
+
 ## Timing
 
 Durations accumulate the frame delta clamped to 0.1 s (`FrameTime::Clamp`);

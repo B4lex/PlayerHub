@@ -133,10 +133,18 @@ namespace ActorSpawner
 
     void Forget(RemoteActor& a_remote)
     {
-        if (GameThread::Require("ForgetControlledNPC"))
+        if (!GameThread::Require("ForgetControlledNPC"))
         {
-            Unbind(a_remote, nullptr);
+            return;
         }
+        // The load destroys only the runtime references that have a change record (ID 35566), and a
+        // save erases the record of each reference it leaves out (ID 35599). Without a new record, an
+        // actor that was alive during a save outlives the load as an ordinary local actor.
+        const auto actor = a_remote.handle.get();
+        const bool recorded = actor && actor->AddChange(RE::TESObjectREFR::ChangeFlags::kMoved);
+        logs::debug("Left remote actor to the save load: actor={:08X} form={:08X} recorded={}",
+            a_remote.handle.native_handle(), actor ? actor->GetFormID() : 0, recorded);
+        Unbind(a_remote, nullptr);
     }
 
     void Remove(RemoteActor& a_remote)

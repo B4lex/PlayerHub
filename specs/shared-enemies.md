@@ -564,10 +564,13 @@ Each roster enemy with a state gets an `SharedActorCopy`:
   world, a save load, or a loading screen removes them all and later states
   spawn them again. At a save load (`kPreLoadGame`) the stand-ins are only
   forgotten (`SharedActorCopy::Forget`, `ActorSpawner::Forget`) and the load
-  destroys them, as it does remote players: `Disable` queues a task that the
+  destroys them: `Disable` queues a task that the
   load runs after it has released the stand-in's form ID, and that disable
   rebuilds the actor's movement controller from form ID 0 and crashes
-  ([assumption 17](#engine-assumptions)). Around a save, the stand-ins are
+  ([assumption 17](#engine-assumptions)). `Forget` first gives the stand-in a
+  change record (`AddChange`), without which the load would leave it in the
+  world as a local actor that nothing removes and the next save keeps
+  ([Saves](sync-pipeline.md#saves)). Around a save, the stand-ins are
   excluded from it as remote players are.
 
 ### Missing base
@@ -1486,6 +1489,8 @@ land as hits; replay drops paired events ([Replay](#replay)).
     actors, and with the setting off every one, return where they were held.
     Each stands on the ground and goes on from there, without sinking into it. A
     save made in a party and loaded outside it has no held or spawned actor in a changed state.
+    Loading a save right after making it, without restarting the game, leaves no
+    stand-in, living or dead, from before the load.
 12. 64 shared enemies add no measurable frame time on the leader or a member
     beyond the stand-ins' own rendering.
 13. The leader's party preferences window has a shared enemies switch, on by
