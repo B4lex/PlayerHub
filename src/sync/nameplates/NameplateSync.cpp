@@ -8,7 +8,7 @@
 #include "sync/PeerState.h"
 #include "sync/PlayerLabel.h"
 #include "sync/chat/ChatRoster.h"
-#include "sync/filters/PlayerFilters.h"
+#include "sync/party/PartySync.h"
 #include "sync/voicechat/VoiceChatSync.h"
 
 #include <algorithm>
@@ -95,7 +95,6 @@ namespace NameplateSync
             }
             a_state.label = PlayerLabel::Format(name);
             a_state.role = player ? ChatRoster::FindRoleMark(player->role) : ChatRoster::RoleMark{};
-            a_state.isFriend = player && PlayerFilters::IsFriend(player->session);
         }
 
         void ObserveSight(RemoteState& a_state, RE::PlayerCharacter& a_player, RE::Actor& a_actor,
@@ -154,9 +153,7 @@ namespace NameplateSync
         const auto delta = FrameTime::Clamp(a_delta);
         const auto range = static_cast<float>(ui.nameplateDistance);
         const auto origin = a_player.GetPosition();
-        const LabelRevision revision{ .roster = ChatRoster::GetRevision(),
-            .filters = PlayerFilters::GetRevision(),
-            .language = Text::GetLanguage() };
+        const LabelRevision revision{ .roster = ChatRoster::GetRevision(), .language = Text::GetLanguage() };
         const auto crosshairTarget = FindCrosshairTarget();
         std::uint32_t raycasts = 0;
         for (auto& [playerID, peer] : a_peers)
@@ -204,7 +201,7 @@ namespace NameplateSync
             s_plates.push_back(Plate{ .head = state.head.get(),
                 .label = state.label,
                 .role = state.role,
-                .isFriend = state.isFriend,
+                .isPartyMember = PartySync::IsMember(playerID),
                 .alpha = state.alpha,
                 .distanceFraction = distance / range,
                 .isSpeaking = VoiceChatSync::IsSpeaking(playerID) });

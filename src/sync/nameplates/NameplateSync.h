@@ -20,7 +20,6 @@ namespace NameplateSync
     struct LabelRevision
     {
         std::uint64_t roster{ 0 };
-        std::uint64_t filters{ 0 };
         // A label without a name is localized.
         Text::Language language{ Text::Language::kEnglish };
 
@@ -34,7 +33,6 @@ namespace NameplateSync
         RE::NiPointer<RE::NiAVObject> head;
         std::string label;
         ChatRoster::RoleMark role;
-        bool isFriend{ false };
         std::optional<LabelRevision> labelRevision;
         bool inSight{ false };
         float sightCheckRemaining{ 0.0F };
@@ -47,7 +45,7 @@ namespace NameplateSync
         const RE::NiAVObject* head{ nullptr };
         std::string_view label;
         ChatRoster::RoleMark role;
-        bool isFriend{ false };
+        bool isPartyMember{ false };
         float alpha{ 0.0F };
         float distanceFraction{ 0.0F };
         bool isSpeaking{ false };

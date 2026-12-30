@@ -137,7 +137,8 @@ namespace UI
                         drawList->AddText(font, size, ImVec2{ origin.x + offset.x * outline, origin.y + offset.y * outline },
                             shadow, text, textEnd);
                     }
-                    const auto color = plate.isFriend ? ImVec4{ accent.x, accent.y, accent.z, alpha } : Theme::Tint(alpha);
+                    const auto color
+                        = plate.isPartyMember ? ImVec4{ accent.x, accent.y, accent.z, alpha } : Theme::Tint(alpha);
                     drawList->AddText(font, size, origin, ImGui::GetColorU32(color), text, textEnd);
                     if (plate.isSpeaking && glyphFont)
                     {

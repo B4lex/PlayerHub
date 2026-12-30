@@ -97,7 +97,7 @@ criteria.
 | Chat (Global, Nearby, Whisper, and Party channels) | [ui-overlay](ui-overlay.md#chat), [network](network.md#chat), [party](party.md#party-chat) |
 | Chat mentions (`@` and a name picked from a list, highlighted for the mentioned player) | [ui-overlay](ui-overlay.md#mentions), [ui-overlay](ui-overlay.md#name-list) |
 | Chat docked in the trade window | [ui-overlay](ui-overlay.md#chat-in-a-trade), [ui-overlay](ui-overlay.md#window) |
-| Nameplates above players' heads | [ui-overlay](ui-overlay.md#nameplates), [sync-pipeline](sync-pipeline.md#frame-sequence), [configuration](configuration.md#ui), [appearance-and-equipment](appearance-and-equipment.md#player-label) |
+| Nameplates above players' heads, party members' in the accent color | [ui-overlay](ui-overlay.md#nameplates), [party](party.md), [sync-pipeline](sync-pipeline.md#frame-sequence), [configuration](configuration.md#ui), [appearance-and-equipment](appearance-and-equipment.md#player-label) |
 | Notices (toasts on the right) and chat notes | [ui-overlay](ui-overlay.md#notices), [ui-overlay](ui-overlay.md#notes), [trade](trade.md#notices) |
 | Players online list | [ui-overlay](ui-overlay.md#player-list), [network](network.md#roster), [network](network.md#nearby-players) |
 | Friends | [ui-overlay](ui-overlay.md#friends), [network](network.md#player-filters) |

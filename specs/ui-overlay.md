@@ -912,12 +912,13 @@ at all, so the hint stays until one is applied.
 
 Goal: show each other player's display name above their character's head
 while the character is within `[UI] NameplateDistance` of the player and in
-sight, so players can tell who is who. Friends' names are in the accent, and
-a [role](#roles)'s mark stands before its holder's name. A plate hides while
-the crosshair is on its player, since the activation prompt then names them.
-Non-goals: a level, health bar, or other detail on the plate, plates for
-players without a character in the local world, plates through walls, and a
-plate for the player's own character.
+sight, so players can tell who is who. In a [party](party.md), the other
+members' names are in the accent, and a [role](#roles)'s mark stands before its
+holder's name. A plate hides while the crosshair is on its player, since the
+activation prompt then names them. Non-goals: a mark for [friends](#friends),
+since the accent then would not tell members apart, a level, health bar, or
+other detail on the plate, plates for players without a character in the local
+world, plates through walls, and a plate for the player's own character.
 
 - `NameplateSync` (`sync/nameplates/`) runs on the game thread at the end of
   each pass, after every peer is synced
@@ -949,16 +950,15 @@ plate for the player's own character.
 - Each plate fades in and out over 0.2 s of clamped frame time as its result
   or its hover changes. Its label is the peer's roster name with
   `PlayerLabel::Format`, or the appearance's name for a player the roster
-  lacks, and it is a
-  friend's by `PlayerFilters::IsFriend` on the roster's session. Its
-  [role](#roles)'s mark is `ChatRoster::FindRoleMark` of the roster entry's
-  role. All three are
-  read again only when the roster's revision (`ChatRoster::GetRevision`),
-  which a change to the roles advances too, or
-  the filters' revision changes.
+  lacks. Its [role](#roles)'s mark is `ChatRoster::FindRoleMark` of the roster
+  entry's role. Both are read again only when the roster's revision
+  (`ChatRoster::GetRevision`), which a change to the roles advances too, or the
+  language changes. Whether it is a party member's is `PartySync::IsMember` on
+  the peer's slot, read each pass for a shown plate, so joining or leaving
+  changes the color at once.
 - `NameplateSync::GetPlates` gives the pass's plates sorted farthest first,
-  each with the head node, label, role mark, friend flag, fade, and distance as a
-  fraction of the range. The node and label are owned by the peer's state
+  each with the head node, label, role mark, party member flag, fade, and
+  distance as a fraction of the range. The node and label are owned by the peer's state
   until the next pass. Off the main-loop thread it returns none: the overlay
   is expected to draw on that thread ([Item picker](#3d-preview) relies on
   the same), and the layer reads node transforms.
@@ -977,15 +977,16 @@ plate for the player's own character.
   camera. The name stands on the anchor in the heading face
   (`Fonts::GetHeading`, or the overlay's font without it), sized from
   `kNearFontScale` near the player to `kFarFontScale` at the range, in the
-  accent for a friend, over an outline. A [role](#roles)'s mark stands before
+  accent for a party member, over an outline. A [role](#roles)'s mark stands before
   the name, which keeps its own color, and the [voice chat](#voice-chat)
   speaker before both; they are centered on the anchor as one. The plate fades
   out over the last `kDistanceFadeFraction` of the range; a plate wholly off
   screen is skipped.
 - Per pass the cost is one distance per peer with a character, the budgeted
-  rays, one crosshair target lookup, and one roster and filter revision
-  read; nothing allocates once the plates vector has grown. Drawing costs five text draws per plate, and two
-  rectangles and a glyph for a mark.
+  rays, one crosshair target lookup, one roster revision read, and a look
+  through the party's members, at most five, per shown plate; nothing allocates
+  once the plates vector has grown. Drawing costs five text draws per plate,
+  and two rectangles and a glyph for a mark.
 
 ## Notices
 
@@ -1609,8 +1610,8 @@ Goal: a player can keep other players to find again: added from a
 the [player manager](#player-manager), kept across games on the same server,
 and announced by a [notice](#notices) when they connect. Friendship is one
 way: the player is not told and need not add back. Non-goals: requests or
-mutual friendship, a mark for friends in the player list or chat lines (only
-the menu, the tab, and the [nameplate](#nameplates) color show it), a notice
+mutual friendship, a mark for friends in the player list, chat lines, or
+[nameplates](#nameplates) (only the menu and the tab show it), a notice
 when a friend leaves, friends across servers (a session ID names a player on
 one server), and a limit, since nothing about friends is sent.
 
@@ -3507,8 +3508,9 @@ IDs matched against 1.5.97 where given.
     log shows the new layout with the first character typed in it.
 34. Another player in view within `NameplateDistance` has their display
     name above their head, following it in every stance, mounted, and in
-    first and third person; a friend's name is in the accent, changing at once
-    when added or removed. Behind a wall or hill the name fades out within
+    first and third person; in a party the other members' names are in the
+    accent, changing at once when a member joins or leaves, and every other
+    name, a friend's too, is white. Behind a wall or hill the name fades out within
     about half a second, and fades in on returning to view; near the range's
     end it fades out. Turning the camera to a player shows the name almost at
     once. No name shows in menus, dialogue, with the HUD hidden, behind the
