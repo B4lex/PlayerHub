@@ -231,9 +231,11 @@ namespace AttackDispatch
         return true;
     }
 
-    void Own(RemoteActor& a_remote, const RE::Actor& a_actor)
+    void Own(RemoteActor& a_remote, const RE::Actor& a_actor, Network::AttackAction a_action)
     {
-        BeginPlayback(a_remote, Network::AttackAction::kNormal, a_actor);
+        // An exit left over from an earlier bash must not end this attack.
+        (void)ActorRegistry::ConsumeBashExits(a_actor);
+        BeginPlayback(a_remote, a_action, a_actor);
     }
 
     bool IsPlaying(const RemoteActor& a_remote)

@@ -214,6 +214,10 @@ namespace Multiplayer
         float pitch{ 0.0F };
         // Whom a flying race's head follows; empty for none and for anyone outside the party.
         PartyActor lookTarget;
+        // Its graph's Speed and Direction, quantized as a checkpoint's: how its legs move, which its
+        // positions do not tell while a clip moves it.
+        float speed{ 0.0F };
+        float direction{ 0.0F };
     };
 
     // The states of the actors due since the previous batch.

@@ -133,6 +133,41 @@ namespace AnimationSync
             GetNextAnimationStep(Multiplayer::AnimationState{}, Multiplayer::AnimationState{ .weaponDrawn = true })
             == Multiplayer::AnimationState{ .weaponDrawn = true });
 
+        // An attack's graph states take no edge, and a jump, sneak, sprint, or weapon change would cut the
+        // attack off or be lost, so only standing, walking, and running follow the source until it ends.
+        constexpr Multiplayer::AnimationState GetAttackTarget(
+            Multiplayer::AnimationState a_current, Multiplayer::AnimationState a_target)
+        {
+            using Multiplayer::MovementState;
+            if (a_current.jumping || a_target.jumping || a_current.movementState == MovementState::kSprinting)
+            {
+                return a_current;
+            }
+            const bool sneaking = IsSneaking(a_current.movementState);
+            if (!IsMoving(a_target.movementState))
+            {
+                a_current.movementState = sneaking ? MovementState::kSneakingIdle : MovementState::kIdle;
+            }
+            else if (GetNormalMovingState(a_target.movementState) == MovementState::kWalking)
+            {
+                a_current.movementState = sneaking ? MovementState::kSneakingWalking : MovementState::kWalking;
+            }
+            else
+            {
+                a_current.movementState = sneaking ? MovementState::kSneakingRunning : MovementState::kRunning;
+            }
+            return a_current;
+        }
+
+        static_assert(GetAttackTarget(Multiplayer::AnimationState{ .weaponDrawn = true },
+                          Multiplayer::AnimationState{ .movementState = Multiplayer::MovementState::kSprinting })
+            == Multiplayer::AnimationState{
+                .movementState = Multiplayer::MovementState::kRunning, .weaponDrawn = true });
+        static_assert(GetAttackTarget(
+                          Multiplayer::AnimationState{ .movementState = Multiplayer::MovementState::kSneakingRunning },
+                          Multiplayer::AnimationState{})
+            == Multiplayer::AnimationState{ .movementState = Multiplayer::MovementState::kSneakingIdle });
+
         // ActorState::IsWeaponDrawn stays true through kSheathing and false through
         // kDrawing, so it changes only when the clip ends.
         constexpr bool IsWeaponDrawnOrDrawing(RE::WEAPON_STATE a_state) noexcept
@@ -406,7 +441,8 @@ namespace AnimationSync
         }
     }
 
-    void SyncAnimation(const RemoteFrame& a_remote, RemoteActor& a_actor, bool a_readyForWeaponDraw, float a_delta)
+    void SyncAnimation(const RemoteFrame& a_remote, RemoteActor& a_actor, bool a_readyForWeaponDraw,
+        bool a_attackPlaying, float a_delta)
     {
         PROFILE_FUNCTION();
         if (ActorFurniture::IsFurnitureInteractionPlaying(a_actor)
@@ -416,7 +452,8 @@ namespace AnimationSync
         }
 
         const auto current = ActorAnimation::GetTargetState(a_actor);
-        const auto target = GetPresentableState(a_remote, a_actor, a_readyForWeaponDraw);
+        const auto presentable = GetPresentableState(a_remote, a_actor, a_readyForWeaponDraw);
+        const auto target = a_attackPlaying ? GetAttackTarget(current, presentable) : presentable;
         if (ActorMovement::ShouldDeferLanding(a_actor, current.jumping && !target.jumping, a_delta))
         {
             return;

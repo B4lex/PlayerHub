@@ -443,6 +443,10 @@ message SharedActorState {
   // member's companion; 0 for none and for anyone else.
   uint64 look_target = 10;
   uint32 look_companion_id = 11;
+  // Its behavior graph's Speed and Direction, as Checkpoint.speed and direction: what its legs play,
+  // which the ground it covers does not tell while a clip moves it.
+  uint32 speed = 12;
+  uint32 direction = 13;
 }
 
 // From a roster's owner: the states of the actors due since the previous batch. Relayed latest-wins.

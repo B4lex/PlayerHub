@@ -118,7 +118,10 @@ kind:
   later, gets the effects of casts it never saw, such as Dragon Aspect.
 - **States:** every 0.05 s, the actors due: those in combat or moved 1 unit
   or turned a heading step, and the rest every 0.2 s or when health, flags,
-  or shout change. Position and heading as a checkpoint's, health per mille
+  or shout change, or their graph starts or stops moving. Position and heading
+  as a checkpoint's, `speed` and `direction` its graph's `Speed` and `Direction`
+  (`SampleLocomotion`; the ice wraith's and the chaurus hunter's graphs have no
+  `Speed`, so theirs is measured from the last sent state), health per mille
   (`ActorHealth::ReadPerMille`), flags `DEAD`, `WEAPON_DRAWN`, `IN_COMBAT`,
   `SNEAKING`, the drawn hands' casts as a checkpoint carries a player's
   (`CASTING_LEFT`/`RIGHT`, `CAST_RELEASED_LEFT`/`RIGHT`, `DUAL_CASTING`, read by
@@ -146,8 +149,9 @@ kind:
 - **Pause:** a game paused in a menu skips the sync pass
   (`Main::QFrameAnimTime` stops), so `SyncCoordinator::OnPausedFrame`, called
   from `MainLoopHook`'s non-advancing branch, sends the last sent states with
-  `paused` set on entry and every 0.5 s while paused, not in the main menu or
-  a loading screen. The first advancing pass sends every actor unpaused.
+  `paused` set and `speed` 0 on entry and every 0.5 s while paused, not in the
+  main menu or a loading screen. The first advancing pass sends every actor
+  unpaused.
 
 ## Stand-in
 

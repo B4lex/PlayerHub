@@ -33,6 +33,8 @@ namespace ActorAnimation
         // Set when a landing, attack, hand presentation, or swim releases the graph;
         // names the release for the log.
         const char* reassertReason{ nullptr };
+        // The actor stopped during an attack, whose states take no moveStop.
+        bool moveStopWithheld{ false };
         RE::BSAnimationGraphManager* graph{ nullptr };
         RE::BSAnimationGraphManager* landingSinkGraph{ nullptr };
     };

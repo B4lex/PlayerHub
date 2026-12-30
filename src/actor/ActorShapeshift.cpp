@@ -112,7 +112,7 @@ namespace ActorShapeshift
         // human attack.
         if (accepted && Multiplayer::IsBeastAttack(a_action))
         {
-            AttackDispatch::Own(a_remote, *actorPtr);
+            AttackDispatch::Own(a_remote, *actorPtr, Network::AttackAction::kNormal);
         }
         return accepted;
     }

@@ -975,7 +975,8 @@ namespace Network::Wire
                     .companion = state.look_companion_id };
                 if (state.heading >= kHeadingSteps || state.health > Multiplayer::kMaximumSharedActorHealth
                     || !Multiplayer::SharedActorFlags::IsValid(state.flags) || state.has_shout != shouting
-                    || !Detail::IsValidQuantizedPitch(state.pitch) || !Multiplayer::IsValidPartyActor(lookTarget))
+                    || !Detail::IsValidQuantizedPitch(state.pitch) || !Multiplayer::IsValidPartyActor(lookTarget)
+                    || state.speed > kMaximumQuantizedSpeed || state.direction >= kDirectionSteps)
                 {
                     return std::unexpected("shared actor state");
                 }
@@ -987,7 +988,9 @@ namespace Network::Wire
                     .health = static_cast<std::uint16_t>(state.health),
                     .flags = state.flags,
                     .pitch = static_cast<float>(state.pitch) / kPitchScale,
-                    .lookTarget = lookTarget });
+                    .lookTarget = lookTarget,
+                    .speed = static_cast<float>(state.speed),
+                    .direction = DequantizeDirection(state.direction) });
                 if (!ReadOptionalFormReference(state.has_shout, state.shout, actor.shout))
                 {
                     return std::unexpected("shared actor state shout");
@@ -2151,7 +2154,9 @@ namespace Network::Wire
                 .flags = state.flags & Multiplayer::SharedActorFlags::kKnown,
                 .pitch = Detail::QuantizePitch(state.pitch),
                 .look_target = state.lookTarget.session,
-                .look_companion_id = state.lookTarget.companion };
+                .look_companion_id = state.lookTarget.companion,
+                .speed = QuantizeSpeed(state.speed),
+                .direction = QuantizeDirection(state.direction) };
             if (!WriteOptionalFormReference(state.shout, states->actors[i].has_shout, states->actors[i].shout))
             {
                 return {};

@@ -224,6 +224,34 @@ namespace SharedActorPublisher
             return actor ? PartyActors::Identify(*actor) : Multiplayer::PartyActor{};
         }
 
+        // What the engine feeds the actor's graph. While a clip moves the actor, such as a power attack's,
+        // it holds Speed and moves the graph neither into locomotion nor out of it (ID 42767).
+        void SampleLocomotion(const Tracked& a_tracked, RE::Actor& a_actor, Multiplayer::SharedActorState& a_state)
+        {
+            static const RE::BSFixedString speedVariable{ "Speed" };
+            static const RE::BSFixedString directionVariable{ "Direction" };
+            if (a_actor.IsDead())
+            {
+                return;
+            }
+            float speed = 0.0F;
+            if (!a_actor.GetGraphVariableFloat(speedVariable, speed) && a_tracked.sent && a_tracked.sinceSent > 0.0F)
+            {
+                // The ice wraith's and the chaurus hunter's graphs have none.
+                speed = std::hypot(a_state.x - a_tracked.sent->x, a_state.y - a_tracked.sent->y) / a_tracked.sinceSent;
+            }
+            float direction = 0.0F;
+            (void)a_actor.GetGraphVariableFloat(directionVariable, direction);
+            // The encoder replaces values that are not finite.
+            a_state.speed = speed;
+            a_state.direction = direction;
+        }
+
+        bool IsMovingInGraph(const Multiplayer::SharedActorState& a_state)
+        {
+            return a_state.speed >= Multiplayer::kMinimumMovingGraphSpeed;
+        }
+
         Multiplayer::SharedActorState SampleState(const Tracked& a_tracked, RE::Actor& a_actor)
         {
             const auto position = a_actor.GetPosition();
@@ -267,7 +295,7 @@ namespace SharedActorPublisher
                 }
                 pitch = a_actor.GetAngleX();
             }
-            return Multiplayer::SharedActorState{ .id = a_tracked.info.id,
+            Multiplayer::SharedActorState state{ .id = a_tracked.info.id,
                 .x = position.x,
                 .y = position.y,
                 .z = position.z,
@@ -277,16 +305,18 @@ namespace SharedActorPublisher
                 .shout = std::move(shout),
                 .pitch = pitch,
                 .lookTarget = lookTarget };
+            SampleLocomotion(a_tracked, a_actor, state);
+            return state;
         }
 
         // Fighting and moving actors go in every batch; the rest at the idle interval, unless their
-        // health, flags, shout, or look target changed.
+        // health, flags, shout, or look target changed, or their graph stopped or started moving.
         bool IsDue(const Tracked& a_tracked, const Multiplayer::SharedActorState& a_state)
         {
             const auto& sent = a_tracked.sent;
             if (!sent || a_tracked.sinceSent >= kIdleIntervalSeconds || sent->health != a_state.health
                 || sent->flags != a_state.flags || sent->shout != a_state.shout
-                || sent->lookTarget != a_state.lookTarget)
+                || sent->lookTarget != a_state.lookTarget || IsMovingInGraph(*sent) != IsMovingInGraph(a_state))
             {
                 return true;
             }
@@ -921,7 +951,9 @@ namespace SharedActorPublisher
         {
             if (tracked.sent)
             {
+                // It stands still in the paused game.
                 _states.actors.push_back(*tracked.sent);
+                _states.actors.back().speed = 0.0F;
             }
         }
         Network::PublishSharedActorStates(_states);

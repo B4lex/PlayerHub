@@ -57,6 +57,8 @@ type scriptedCompanion struct {
 	slot    int
 	pos     vec
 	heading float64
+	// As its graph's Speed; it always faces where it walks.
+	speed float64
 	// Per mille of the maximum.
 	health float64
 	// The leader's enemy it attacks, or 0.
@@ -188,13 +190,14 @@ func (c *scriptedCompanion) moveTo(p vec, stop, dt float64) float64 {
 		step = d - stop
 	}
 	c.pos = vec{c.pos.x + dx/d*step, c.pos.y + dy/d*step, p.z}
-	c.heading = math.Atan2(dx, dy)
+	c.heading, c.speed = math.Atan2(dx, dy), min(speed, step/dt)
 	return d - step
 }
 
 // advanceCompanion follows the bot, or as a member's companion attacks the leader's nearest enemy.
 func (b *bot) advanceCompanion(c *scriptedCompanion, dt float64) {
 	c.elapsed += dt
+	c.speed = 0
 	if c.health <= 0 {
 		if c.elapsed >= companionCorpseSeconds {
 			b.companions.removed = append(b.companions.removed, c.id)
@@ -266,9 +269,9 @@ func (b *bot) sendCompanions(now time.Time) {
 			companion.infoDue = false
 		}
 		at := wire.Quantize(wire.Sample{X: companion.pos.x, Y: companion.pos.y, Z: companion.pos.z,
-			Heading: companion.heading}, 0)
+			Heading: companion.heading, Speed: companion.speed}, 0)
 		state := &pb.SharedActorState{Id: companion.id, X: at.GetX(), Y: at.GetY(), Z: at.GetZ(),
-			Heading: at.GetHeading(), Health: uint32(math.Ceil(companion.health))}
+			Heading: at.GetHeading(), Health: uint32(math.Ceil(companion.health)), Speed: at.GetSpeed()}
 		switch {
 		case companion.health <= 0:
 			state.Flags = uint32(pb.SharedActorFlag_SHARED_ACTOR_FLAG_DEAD)

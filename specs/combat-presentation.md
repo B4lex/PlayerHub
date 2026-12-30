@@ -2,7 +2,8 @@
 
 ## Status
 
-Not run in game: dual casts ([Spells](#spells)),
+Not run in game: dual casts ([Spells](#spells)), a peer that starts or stops
+walking during its swing ([Dispatch](#dispatch)),
 [active effects](#active-effects), powers and a remote actor's shouted words
 ([Shouts and powers](#shouts-and-powers)), the `[Gameplay]` settings'
 non-default values, a party member's spells and shouts acting on the
@@ -47,7 +48,7 @@ attack data records.
 | --- | --- |
 | `sync/combat/CombatSync` | Source attack and hand-presentation capture; receiver action queue, dispatch gating, and hand presentation stage; publishing the player's shots in a party and handing a member's to its stand-in |
 | `sync/animation/AnimationSync` | Weapon stance as part of the presentable state; graph epoch |
-| `actor/AttackDispatch` | Attack gating (`CanStart`, `CanChain`, `CanPowerUp`), `Dispatch`, and attack ownership (`Own`, `Advance`) |
+| `actor/AttackDispatch` | Attack gating (`CanStart`, `CanChain`, `CanPowerUp`), `Dispatch`, and attack ownership (`Own`, `Advance`), also of the attacks [replayed on a stand-in](shared-enemies.md#replay) |
 | `actor/HandPresentation` | `ApplyBlock`, `ApplyBowDraw`, `ApplySpellCast`, and their ownership of the graph |
 | `actor/ShotCapture` | The launch hook in a weapon's fire: the player's [shots](#shots), and the shared actors', passed to `SharedActorGraphCapture` |
 | `actor/ArrowPresentation` | The harmless arrow or bolt a stand-in launches for each of its source's shots, and refusing its pickup |
@@ -255,10 +256,11 @@ waited 0.5–1.2 s with more queued behind them, and behind power attacks of
 The chosen event goes through the firewall bypass with `kAttackingDisabled`
 cleared only for that synchronous call. The receiver does not send `moveStop`,
 zero the speed, or pause translation, so Skyrim picks its walking or running
-attack branch. While an attack owns the graph, jumps and equip changes wait, so
-they cannot cut it off. Ownership ends when the actor's melee attack state
-returns to `None`, or on the bounded start (1.25 s) and playback (4 s)
-fallbacks; grounded locomotion is then reasserted.
+attack branch, and the swing goes on standing, walking, or running with its
+source ([Graph state](locomotion.md#graph-state)). While an attack owns the
+graph, jumps and equip changes wait, so they cannot cut it off. Ownership ends
+when the actor's melee attack state returns to `None`, or on the bounded start
+(1.25 s) and playback (4 s) fallbacks; grounded locomotion is then reasserted.
 
 | Action | Plain event | Power event by the actor's hands |
 | --- | --- | --- |
@@ -1082,8 +1084,8 @@ furniture:
   rejected event is retried at most 4 times, 0.25 s apart.
 - An accepted attack (`Multiplayer::IsBeastAttack`: the werewolf attacks and
   the vampire lord's melee) owns the graph as a human attack's
-  [dispatch](#dispatch) does (`AttackDispatch::Own`), so
-  locomotion waits until its attack state ends and is then reasserted. Without
+  [dispatch](#dispatch) does (`AttackDispatch::Own`), so no locomotion edge is
+  sent until its attack state ends, and locomotion is then reasserted. Without
   it, the werewolf graph's `CombatAttacks` state rejects `moveStart` and
   `moveStop` and holds translation.
 - A beast actor runs none of the human attack queue or hand presentation.

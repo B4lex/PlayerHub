@@ -420,18 +420,26 @@ Each roster enemy with a state gets an `SharedActorCopy`:
   stand-in lost before it showed leaves the copy to the hold scans.
 - **Motion:** each state is played from where the stand-in is shown toward
   the new position over the time since the enemy's previous state, between
-  0.05 and 0.3 s, with the heading turned the short way. The speed is
-  measured from the oldest state of the last 0.2 s of the leader's sample
-  time to the newest (or from the previous state alone, up to 0.3 s old), and
-  counts while the newest state's motion plays. It picks the gait with
-  hysteresis, so a late state or an enemy shuffling in place does not flip
-  it: moving from 30 units/s, standing only after 0.2 s under 15, running
-  from 200 and walking again under 150; sneaking from `SNEAKING`. Placement goes
+  0.05 and 0.3 s, with the heading turned the short way. On foot the stand-in
+  follows at that motion's own speed (`State::pathSpeed`), so it neither falls
+  behind an enemy that speeds up nor jumps after it. Placement goes
   through `ActorMovement` with the ground probe, after the peers in the pass
   so the stand-ins share its probe budget. While the enemy is in furniture
   (`SharedActorInfo.furniture` or `IN_FURNITURE`), a new placement keeps the
   leader's height without the ground probe, so a spider in its ceiling hole
   or a draugr in a raised coffin is not dropped to the floor.
+- **Gait:** the legs play the enemy's graph `Speed` and `Direction`
+  (`SharedActorState.speed`, `direction`), eased between states as a peer's are
+  between checkpoints
+  ([Locomotion](locomotion.md#graph-state)), never the ground covered: a swing,
+  stagger, or taunt moves an enemy whose legs do not walk, and one circling or
+  backing off faces another way than it goes. The stand-in stands below 5
+  (`kMinimumMovingGraphSpeed`, Skyrim's own threshold,
+  [assumption 38](#engine-assumptions)), runs from 200, and walks again under
+  150; it sneaks from `SNEAKING`. A speed more than 0.3 s past its motion counts
+  as 0, so a stream that ends leaves no stand-in walking on the spot. A dragon
+  in flight keeps the speed measured over the states of the last 0.2 s
+  ([Dragons](#dragons)).
 - **Stance:** a humanoid or creature stand-in draws and sheathes with the
   leader's `WEAPON_DRAWN`. A wearer's first draw waits for its hands
   (`EquipmentSync::IsReadyForWeaponDraw`); a drawn one stays drawn while new
@@ -1085,9 +1093,27 @@ An event the graph refuses holds the events behind it while it is retried:
   end later than its enemy's;
 - an event ending in `Stop`, but a flight event, is dropped at once: the
   graph is not in the state it stops, as after an idle the stand-in never
-  played;
+  played. So are `blockAnticipateStart` and `blockHitStart`, which only a raised
+  block takes, since a retry only holds back the enemy's next attack;
 - any other event, such as an attack while the draw that precedes it still
   plays, is retried for 0.25 s.
+
+An accepted swing or bash (`GetStartedSwing`: an attack or bash start, a bow's
+draw excepted) owns the stand-in's graph until its attack state ends, as a
+peer's attack does (`AttackDispatch::Own`,
+[Dispatch](combat-presentation.md#dispatch)). Meanwhile the stand-in stops and
+starts walking with its enemy, but without `moveStart` and `moveStop`, which the
+states a swing plays in do not take ([assumption 39](#engine-assumptions)): each
+would be refused and retried for the rest of the swing. A dragon's attacks are
+left out, since an owned attack holds back its breath
+([Shout and power receiver](combat-presentation.md#shout-and-power-receiver)).
+
+A stand-in never waits for its graph to take a locomotion edge before it moves
+(`ActorAnimation::GetTranslationMode`,
+[Translation](locomotion.md#translation)): a graph that refuses one plays a clip
+of the enemy's, whose motion the states carry. A human's swing blends from the
+standing clip to the walking and running ones by its speed, which the graph eases
+itself ([Graph state](locomotion.md#graph-state)).
 
 Shots that came with the events are not replayed: `SharedActorCopy::SyncShots`
 hands them to `ArrowPresentation` after the replay
@@ -1390,6 +1416,24 @@ land as hits; replay drops paired events ([Replay](#replay)).
     12000 units of the player for an extra large one. The combat target is set
     and cleared only by a combat controller (IDs 38565 and 38566), so one set on
     a stand-in stays (checked by disassembly on 1.7.104).
+
+38. Skyrim writes every actor's graph `Speed` and `Direction` with each animation
+    update (IDs 42767 and 42777) and sends `ActionMoveStart` and `ActionMoveStop`
+    (default objects 97 and 98) as `Speed` crosses 5. While
+    `MovementTweenerAgentAnimationDriven` moves the actor, which sets
+    `HighProcess + 0x46D` (IDs 42238 and 42239), both keep their last values and
+    neither action is sent (checked by disassembly on 1.7.104). That an enemy the
+    leader does not look at still updates both was not checked in game.
+39. No state that an attack or bash start enters holds a `moveStart` or `moveStop`
+    transition in the vanilla actor behaviors, but the intro of a one-handed
+    sneak attack; a drawn bow's lower body does. Every attack state sends
+    `attackStop` as it is left, or a human's as the ready state is entered, which
+    ends the actor's attack state (read from the files).
+40. `1hm_behavior.hkx` weighs the swing clips of NPCs and players by `SpeedDamped`:
+    standing up to 25, walking at 82, running at 288 forward. Its right, left, and
+    left-hand attack states ease it toward `Speed` in any perspective
+    (`SpeedDamped_BSInterpValueModifier`, gain 0.1), and the executable does not
+    name it (read from the files).
 
 ## Acceptance criteria
 

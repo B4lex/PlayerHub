@@ -49,7 +49,8 @@ namespace AnimationSync
 
     void OnCheckpointPlayed(const CheckpointUpdate& a_update);
 
-    void SyncAnimation(const RemoteFrame& a_remote, RemoteActor& a_actor, bool a_readyForWeaponDraw, float a_delta);
+    void SyncAnimation(const RemoteFrame& a_remote, RemoteActor& a_actor, bool a_readyForWeaponDraw,
+        bool a_attackPlaying, float a_delta);
 
     // The played checkpoint's state as the actor can show it now.
     [[nodiscard]] Multiplayer::AnimationState GetPresentableState(

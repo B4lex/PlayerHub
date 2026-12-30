@@ -65,6 +65,7 @@ func SharedActorStates(s *pb.SharedActorStates) bool {
 		if _, repeated := seen[e.GetId()]; repeated || e.GetId() == 0 || e.GetHeading() > MaximumHeading ||
 			e.GetHealth() > MaximumSharedActorHealth || !sharedActorFlags(e.GetFlags()) || !sharedActorFlight(e.GetFlags()) ||
 			e.GetPitch() > MaximumPitch || e.GetPitch() < -MaximumPitch ||
+			e.GetSpeed() > MaximumSpeed || e.GetDirection() > MaximumDirection ||
 			e.GetLookCompanionId() != 0 && e.GetLookTarget() == 0 ||
 			(e.GetFlags()&uint32(pb.SharedActorFlag_SHARED_ACTOR_FLAG_SHOUTING) != 0) != (e.Shout != nil) || !optionalFormRef(e.Shout) {
 			return false

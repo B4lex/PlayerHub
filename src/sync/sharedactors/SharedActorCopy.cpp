@@ -11,6 +11,7 @@
 #include "actor/AnimationEvents.h"
 #include "actor/AnimationFirewall.h"
 #include "actor/ArrowPresentation.h"
+#include "actor/AttackDispatch.h"
 #include "actor/CombatIsolation.h"
 #include "actor/DragonCorpse.h"
 #include "actor/DragonEffects.h"
@@ -23,6 +24,8 @@
 #include "actor/SurvivalPolicy.h"
 #include "actor/VoicePresentation.h"
 #include "forms/FormLookup.h"
+#include "protocol/MovementState.h"
+#include "protocol/PlayerState.h"
 #include "protocol/Quantization.h"
 #include "runtime/FrameTime.h"
 #include "runtime/Profiling.h"
@@ -57,19 +60,16 @@ namespace SharedActorCopy
         // A sample is played over the time since the source's previous one, within these bounds.
         constexpr float kMinimumMotionSeconds = 0.05F;
         constexpr float kMaximumMotionSeconds = 0.3F;
-        // The speed is measured over the samples of this window, so an actor shuffling in place
-        // or a sample's rounding does not read as walking. The owner sends a moving or fighting
-        // actor every 0.05 s and the rest every 0.2 s.
+        // A flying race's speed is measured over the samples of this window, so a sample's rounding
+        // does not vary it.
         constexpr float kSpeedWindowSeconds = 0.2F;
-        // Vanilla NPCs walk at about 80-130 units per second and run at 300-400. Each pair of
-        // thresholds starts and stops a gait apart, so a speed near one does not flip it.
-        constexpr float kStartMovingSpeed = 30.0F;
-        constexpr float kStandingSpeed = 15.0F;
+        // Vanilla NPCs walk at about 80-130 units per second and run at 300-400. The thresholds start
+        // and stop running apart, so a speed near one does not flip it.
         constexpr float kStartRunningSpeed = 200.0F;
         constexpr float kStopRunningSpeed = 150.0F;
-        // A stand-in stops only after this long below kStandingSpeed: a late sample, whose motion
-        // ends before it arrives, does not stop it.
-        constexpr float kStopHoldSeconds = 0.2F;
+        // The source's graph speed stands this long past the motion to its sample: a late sample does
+        // not stop the stand-in, and a stream that ended does not leave it walking on the spot.
+        constexpr float kStaleSpeedSeconds = 0.3F;
         // A graph may refuse an event while it finishes a transition the stand-in entered later
         // than its source, such as a draw before an attack.
         constexpr float kRefusedEventRetrySeconds = 0.25F;
@@ -143,11 +143,13 @@ namespace SharedActorCopy
         static_assert(IsFurnitureExitEvent("idleSleepHoleExitStart") && IsFurnitureExitEvent("IdleWebExit"));
         static_assert(!IsFurnitureExitEvent("IdleStop") && !IsFurnitureExitEvent("bashExit"));
 
-        // A refused stop finds the graph outside what it stops, so retrying it only holds back the
-        // events behind it.
+        // A refused stop finds the graph outside what it stops, and a refused reaction of a raised block
+        // finds it lowered, so retrying either only holds back the events behind it, such as the next
+        // attack.
         constexpr bool IsDroppedWhenRefused(std::string_view a_event)
         {
-            return ASCIICase::EndsWith(a_event, "Stop") && !AnimationEvents::IsFlightEvent(a_event);
+            return (ASCIICase::EndsWith(a_event, "Stop") && !AnimationEvents::IsFlightEvent(a_event))
+                || ASCIICase::Equals(a_event, "blockAnticipateStart") || ASCIICase::Equals(a_event, "blockHitStart");
         }
 
         // Attack starts, power attacks, a bow's draw and release, blocks, and a dragon's flight, whose
@@ -159,7 +161,30 @@ namespace SharedActorCopy
                 || ASCIICase::Equals(a_event, "roarStart") || AnimationEvents::IsFlightEvent(a_event);
         }
 
+        // The swing or bash an event starts, whose clip owns the graph until it ends. A drawn bow is
+        // none: its lower body stands or moves by the same locomotion edges as without it.
+        constexpr std::optional<Network::AttackAction> GetStartedSwing(std::string_view a_event)
+        {
+            using ASCIICase::Contains;
+            if (!Contains(a_event, "Start") || Contains(a_event, "bow"))
+            {
+                return std::nullopt;
+            }
+            if (Contains(a_event, "bash"))
+            {
+                return Network::AttackAction::kBash;
+            }
+            return Contains(a_event, "attack") ? std::optional{ Network::AttackAction::kNormal } : std::nullopt;
+        }
+
+        static_assert(GetStartedSwing("attackPowerStartForward") == Network::AttackAction::kNormal);
+        static_assert(GetStartedSwing("AttackStartLungeBite") == Network::AttackAction::kNormal);
+        static_assert(GetStartedSwing("bashPowerStart") == Network::AttackAction::kBash);
+        static_assert(!GetStartedSwing("bowAttackStart") && !GetStartedSwing("crossbowAttackStart"));
+        static_assert(!GetStartedSwing("attackStop") && !GetStartedSwing("staggerStart"));
+
         static_assert(IsDroppedWhenRefused("IdleStop") && IsDroppedWhenRefused("blockStop"));
+        static_assert(IsDroppedWhenRefused("blockAnticipateStart") && !IsDroppedWhenRefused("blockStart"));
         static_assert(!IsDroppedWhenRefused("staggerStart") && !IsDroppedWhenRefused("HoverStop"));
         static_assert(WaitsForGraph("attackStart1HMBackSlash") && WaitsForGraph("bowAttackStart"));
         static_assert(WaitsForGraph("attackRelease") && WaitsForGraph("AttackStartLungeBite"));
@@ -236,6 +261,12 @@ namespace SharedActorCopy
                             a_actor.GetHandle().native_handle(), head.name, a_state.headRefusedSeconds, age);
                     }
                     ++CountsOf(a_state).replayed;
+                    // An owned attack also holds back shouts, so a dragon's, whose breaths follow close on
+                    // its bites, is left alone.
+                    if (const auto swing = GetStartedSwing(head.name); swing && !a_state.flies)
+                    {
+                        AttackDispatch::Own(*a_state.actor, a_actor, *swing);
+                    }
                     if (a_state.flies && AnimationEvents::IsFlightEvent(head.name))
                     {
                         a_state.flight.sourceEventElapsed = 0.0F;
@@ -327,7 +358,9 @@ namespace SharedActorCopy
                 .pitch = a_source.pitch,
                 .health = a_source.health,
                 .flags = a_source.flags,
-                .lookTarget = a_source.lookTarget };
+                .lookTarget = a_source.lookTarget,
+                .speed = a_source.speed,
+                .direction = a_source.direction };
         }
 
         bool IsSolid(const State& a_state)
@@ -368,12 +401,18 @@ namespace SharedActorCopy
                 = a_state.duration > 0.0F ? (std::min)(a_state.elapsed / a_state.duration, 1.0F) : 1.0F;
             const auto& from = a_state.from;
             const auto& to = a_state.to;
+            const bool stale = a_state.elapsed > a_state.duration + kStaleSpeedSeconds;
+            const bool sweeps = fraction < 1.0F && from.speed >= Multiplayer::kMinimumMovingGraphSpeed
+                && to.speed >= Multiplayer::kMinimumMovingGraphSpeed;
             return Sample{ .position = from.position + (to.position - from.position) * fraction,
                 .heading = BlendHeading(from.heading, to.heading, fraction),
                 .pitch = std::lerp(from.pitch, to.pitch, fraction),
                 .health = to.health,
                 .flags = to.flags,
-                .lookTarget = to.lookTarget };
+                .lookTarget = to.lookTarget,
+                .speed = stale ? 0.0F : std::lerp(from.speed, to.speed, fraction),
+                .direction = sweeps ? Multiplayer::InterpolateMovementDirection(from.direction, to.direction, fraction)
+                                    : to.direction };
         }
 
         // A dead source's position is its ragdoll's, about hip height above its feet, and its stance is
@@ -443,30 +482,18 @@ namespace SharedActorCopy
                 / (std::max)(seconds, kMinimumMotionSeconds);
         }
 
-        void UpdateGait(State& a_state, float a_delta)
+        // Standing or moving as the source's graph, not by the ground it covers: a swing, a stagger, or a
+        // taunt moves an actor whose legs do not walk.
+        void UpdateGait(State& a_state, float a_graphSpeed)
         {
-            if (IsAirborne(a_state))
+            if (IsAirborne(a_state) || a_graphSpeed < Multiplayer::kMinimumMovingGraphSpeed)
             {
                 a_state.gait = Gait::kStanding;
-                a_state.stillSeconds = 0.0F;
                 return;
             }
-            // A sample's speed counts while its motion plays.
-            const float speed = a_state.elapsed < a_state.duration ? a_state.speed : 0.0F;
-            const bool moving = a_state.gait != Gait::kStanding;
-            if (speed >= (moving ? kStandingSpeed : kStartMovingSpeed))
-            {
-                a_state.stillSeconds = 0.0F;
-                const bool running
-                    = speed >= (a_state.gait == Gait::kRunning ? kStopRunningSpeed : kStartRunningSpeed);
-                a_state.gait = running ? Gait::kRunning : Gait::kWalking;
-                return;
-            }
-            a_state.stillSeconds += FrameTime::Clamp(a_delta);
-            if (a_state.stillSeconds >= kStopHoldSeconds)
-            {
-                a_state.gait = Gait::kStanding;
-            }
+            const bool running
+                = a_graphSpeed >= (a_state.gait == Gait::kRunning ? kStopRunningSpeed : kStartRunningSpeed);
+            a_state.gait = running ? Gait::kRunning : Gait::kWalking;
         }
 
         // a_copyBase: the member's own copy's, when the stand-in is made from it.
@@ -1014,6 +1041,7 @@ namespace SharedActorCopy
         {
             a_state.from = sample;
             a_state.duration = 0.0F;
+            a_state.pathSpeed = 0.0F;
             a_state.trailSize = 0;
         }
         else
@@ -1021,6 +1049,7 @@ namespace SharedActorCopy
             const float since = SecondsBetween(*a_state.sampleTime, a_sampleTime);
             a_state.from = Shown(a_state);
             a_state.duration = std::clamp(since, kMinimumMotionSeconds, kMaximumMotionSeconds);
+            a_state.pathSpeed = a_state.from.position.GetDistance(sample.position) / a_state.duration;
             a_state.headingRate
                 = GetTurn(a_state.to.heading, sample.heading) / (std::max)(since, kMinimumMotionSeconds);
         }
@@ -1097,8 +1126,8 @@ namespace SharedActorCopy
             }
         }
         a_state.elapsed += FrameTime::Clamp(a_delta);
-        UpdateGait(a_state, a_delta);
         const auto shown = Shown(a_state);
+        UpdateGait(a_state, shown.speed);
         auto& remote = *a_state.actor;
         if (IsConcealed(a_state))
         {
@@ -1155,12 +1184,15 @@ namespace SharedActorCopy
                 remote, a_state.to.position, a_state.speed, false,
                 !IsSourceInFurniture(a_state) && !IsAirborne(a_state), false);
         }
-        ActorMovement::SetAnimationSample(remote, a_state.speed, 0.0F);
+        const bool airborne = IsAirborne(a_state);
+        ActorMovement::SetAnimationSample(
+            remote, airborne ? a_state.speed : shown.speed, airborne ? 0.0F : shown.direction);
         // On foot a turn shows by its samples alone; in flight its rate banks the body too.
-        const float headingRate
-            = IsAirborne(a_state) && a_state.elapsed < a_state.duration ? a_state.headingRate : 0.0F;
-        ActorMovement::SetTargetTransform(
-            remote, shown.position, shown.heading, headingRate, shown.pitch, a_state.speed);
+        const float headingRate = airborne && a_state.elapsed < a_state.duration ? a_state.headingRate : 0.0F;
+        // On foot at the motion's own speed: slower, the stand-in would fall behind while its source
+        // speeds up, and jump the rest once it stands.
+        ActorMovement::SetTargetTransform(remote, shown.position, shown.heading, headingRate, shown.pitch,
+            airborne ? a_state.speed : a_state.pathSpeed);
 
         bool furniturePlaying = false;
         if (const auto actor = remote.handle.get(); actor && remote.ready)

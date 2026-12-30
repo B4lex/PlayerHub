@@ -172,6 +172,24 @@ namespace Network
         return static_cast<float>(a_heading) * kTwoPi / static_cast<float>(kHeadingSteps);
     }
 
+    [[nodiscard]] inline std::uint32_t QuantizeSpeed(float a_speed) noexcept
+    {
+        const float speed = std::isfinite(a_speed) ? a_speed : 0.0F;
+        return static_cast<std::uint32_t>(
+            std::clamp(std::round(speed), 0.0F, static_cast<float>(kMaximumQuantizedSpeed)));
+    }
+
+    [[nodiscard]] inline std::uint32_t QuantizeDirection(float a_direction) noexcept
+    {
+        const float direction = Multiplayer::NormalizeMovementDirection(a_direction);
+        return static_cast<std::uint32_t>(std::lround(direction * kDirectionSteps)) % kDirectionSteps;
+    }
+
+    [[nodiscard]] constexpr float DequantizeDirection(std::uint32_t a_direction) noexcept
+    {
+        return static_cast<float>(a_direction) / static_cast<float>(kDirectionSteps);
+    }
+
     [[nodiscard]] inline QuantizedOffset Quantize(const Multiplayer::Offset& a_offset) noexcept
     {
         return { .x = Detail::RoundToInt32(a_offset.x),
@@ -207,9 +225,6 @@ namespace Network
     [[nodiscard]] inline QuantizedCheckpoint Quantize(const PlayerTransform& a_transform)
     {
         using namespace CheckpointFlags;
-        const float speed = std::isfinite(a_transform.speed) ? a_transform.speed : 0.0F;
-        const float direction = Multiplayer::NormalizeMovementDirection(a_transform.direction);
-
         std::uint32_t flags = static_cast<std::uint32_t>(a_transform.animationState.movementState) & kMovementStateMask;
         const auto set = [&flags](bool a_value, std::uint32_t a_flag) {
             if (a_value)
@@ -261,9 +276,8 @@ namespace Network
             .castTarget = (a_transform.handPresentation.castingLeft || a_transform.handPresentation.castingRight)
                 ? a_transform.handPresentation.castTarget
                 : 0,
-            .speed = static_cast<std::uint32_t>(std::clamp(std::round(speed), 0.0F,
-                static_cast<float>(kMaximumQuantizedSpeed))),
-            .direction = static_cast<std::uint32_t>(std::lround(direction * kDirectionSteps)) % kDirectionSteps,
+            .speed = QuantizeSpeed(a_transform.speed),
+            .direction = QuantizeDirection(a_transform.direction),
             .flags = flags,
             .time = a_transform.sampleTime % kSampleTimeModulus,
             .skeleton = a_transform.skeleton,
@@ -312,7 +326,7 @@ namespace Network
             .lookPitch = static_cast<float>(a_checkpoint.lookPitch) / kPitchScale,
             .aim = a_checkpoint.aim == QuantizedOffset{} ? std::nullopt : std::optional{ Dequantize(a_checkpoint.aim) },
             .speed = static_cast<float>(a_checkpoint.speed),
-            .direction = static_cast<float>(a_checkpoint.direction) / static_cast<float>(kDirectionSteps),
+            .direction = DequantizeDirection(a_checkpoint.direction),
             .animationState = Multiplayer::AnimationState{
                 .movementState = static_cast<Multiplayer::MovementState>(flags & kMovementStateMask),
                 .jumping = (flags & kJumping) != 0,

@@ -180,7 +180,8 @@ otherwise:
     EquipmentSync::SyncEquipment           # -> handsSettled, readyForWeaponDraw
                                            # a beast: SyncBeastEquipment, both true
     FurnitureSync::SyncFurniture           # exit or target change -> furniturePlaying
-    AnimationSync::SyncAnimation           # unless an attack or furniture owns the graph
+    AnimationSync::SyncAnimation           # unless furniture owns the graph; during an attack
+                                           # only standing, walking, and running
     FurnitureSync::SyncFurnitureEntry
     unless furniture owns the actor:
         a beast: ShapeshiftSync::SyncBeast # beast actions, levitation, casts, Mist Form and bats

@@ -93,6 +93,26 @@ namespace Multiplayer
         return direction >= 1.0F ? 0.0F : direction;
     }
 
+    // Skyrim cross-blends a Direction change of at least this much instead of sweeping through the
+    // clips between.
+    inline constexpr float kDirectionCrossBlendThreshold = 0.125F;
+
+    // Between two samples of a moving actor. A change that is cross-blended stays at the first until the
+    // second is reached, so it steps.
+    [[nodiscard]] inline float InterpolateMovementDirection(float a_from, float a_to, float a_fraction) noexcept
+    {
+        const float change = std::remainder(a_to - a_from, 1.0F);
+        if (std::abs(change) >= kDirectionCrossBlendThreshold)
+        {
+            return a_from;
+        }
+        return NormalizeMovementDirection(a_from + change * a_fraction);
+    }
+
+    // Skyrim moves an actor's graph from standing into locomotion and back as its Speed crosses this
+    // (ID 42767).
+    inline constexpr float kMinimumMovingGraphSpeed = 5.0F;
+
     [[nodiscard]] constexpr const char* GetMovementStateName(MovementState a_state) noexcept
     {
         switch (a_state)

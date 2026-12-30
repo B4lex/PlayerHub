@@ -18,6 +18,7 @@ func validSharedActorInfo() *pb.SharedActorInfo {
 func validSharedActorStates() *pb.SharedActorStates {
 	return &pb.SharedActorStates{Epoch: 1, Time: MaximumTime, Paused: true, Actors: []*pb.SharedActorState{
 		{Id: 0x100, X: -4, Y: 8, Z: 12, Heading: MaximumHeading, Health: MaximumSharedActorHealth,
+			Speed: MaximumSpeed, Direction: MaximumDirection,
 			Flags: uint32(pb.SharedActorFlag_SHARED_ACTOR_FLAG_DEAD | pb.SharedActorFlag_SHARED_ACTOR_FLAG_SNEAKING |
 				pb.SharedActorFlag_SHARED_ACTOR_FLAG_IN_FURNITURE | pb.SharedActorFlag_SHARED_ACTOR_FLAG_GHOST)},
 		{Id: 0x200, Flags: uint32(pb.SharedActorFlag_SHARED_ACTOR_FLAG_CASTING_LEFT | pb.SharedActorFlag_SHARED_ACTOR_FLAG_CAST_RELEASED_LEFT |
@@ -142,6 +143,8 @@ func TestSharedActorStates(t *testing.T) {
 		"unknown flag": func(s *pb.SharedActorStates) { s.Actors[0].Flags = 1 << 21 },
 		"pitch":        func(s *pb.SharedActorStates) { s.Actors[3].Pitch = MaximumPitch + 1 },
 		"pitch below":  func(s *pb.SharedActorStates) { s.Actors[3].Pitch = -MaximumPitch - 1 },
+		"speed":        func(s *pb.SharedActorStates) { s.Actors[0].Speed = MaximumSpeed + 1 },
+		"direction":    func(s *pb.SharedActorStates) { s.Actors[0].Direction = MaximumDirection + 1 },
 		"fly state":    func(s *pb.SharedActorStates) { s.Actors[3].Flags = 7 << SharedActorFlyStateShift },
 		"wings on the ground": func(s *pb.SharedActorStates) {
 			s.Actors[3].Flags = uint32(pb.WingState_WING_STATE_FLAPPING) << SharedActorWingStateShift

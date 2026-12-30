@@ -25,9 +25,6 @@ namespace
     constexpr float kMinimumTravelSpeed = 1.0F;
     constexpr std::size_t kMaximumPending = 16;
     constexpr float kTwoPi = 6.28318530717958647692F;
-    // ActorAnimation cross-blends a Direction change of at least this much, as Skyrim does
-    // for the player, so stepping it there keeps the blend instead of sweeping the clips.
-    constexpr float kMaximumInterpolatedDirectionChange = 0.125F;
     constexpr double kDryLogSeconds = 0.02;
     // Above an idle player's drift of about 20 units per second.
     constexpr float kDryLogMinimumSpeed = 50.0F;
@@ -47,12 +44,7 @@ namespace
         {
             return a_from.direction;
         }
-        const float change = std::remainder(a_to.direction - a_from.direction, 1.0F);
-        if (std::abs(change) >= kMaximumInterpolatedDirectionChange)
-        {
-            return a_from.direction;
-        }
-        return Multiplayer::NormalizeMovementDirection(a_from.direction + change * a_fraction);
+        return Multiplayer::InterpolateMovementDirection(a_from.direction, a_to.direction, a_fraction);
     }
 
     RE::NiPoint3 GetPosition(const Network::PlayerTransform& a_checkpoint)

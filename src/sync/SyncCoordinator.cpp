@@ -550,9 +550,9 @@ namespace SyncCoordinator
 
                 bool furniturePlaying = FurnitureSync::SyncFurniture(remote, actor);
                 const bool attackPlaying = AttackDispatch::IsPlaying(actor);
-                if (!attackPlaying && !furniturePlaying)
+                if (!furniturePlaying)
                 {
-                    AnimationSync::SyncAnimation(remote, actor, readyForWeaponDraw, a_delta);
+                    AnimationSync::SyncAnimation(remote, actor, readyForWeaponDraw, attackPlaying, a_delta);
                 }
                 furniturePlaying = FurnitureSync::SyncFurnitureEntry(remote, actor, attackPlaying, furniturePlaying);
                 if (!furniturePlaying && beast)

@@ -3305,8 +3305,12 @@ type SharedActorState struct {
 	// member's companion; 0 for none and for anyone else.
 	LookTarget      uint64 `protobuf:"varint,10,opt,name=look_target,json=lookTarget,proto3" json:"look_target,omitempty"`
 	LookCompanionId uint32 `protobuf:"varint,11,opt,name=look_companion_id,json=lookCompanionId,proto3" json:"look_companion_id,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// Its behavior graph's Speed and Direction, as Checkpoint.speed and direction: what its legs play,
+	// which the ground it covers does not tell while a clip moves it.
+	Speed         uint32 `protobuf:"varint,12,opt,name=speed,proto3" json:"speed,omitempty"`
+	Direction     uint32 `protobuf:"varint,13,opt,name=direction,proto3" json:"direction,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *SharedActorState) Reset() {
@@ -3412,6 +3416,20 @@ func (x *SharedActorState) GetLookTarget() uint64 {
 func (x *SharedActorState) GetLookCompanionId() uint32 {
 	if x != nil {
 		return x.LookCompanionId
+	}
+	return 0
+}
+
+func (x *SharedActorState) GetSpeed() uint32 {
+	if x != nil {
+		return x.Speed
+	}
+	return 0
+}
+
+func (x *SharedActorState) GetDirection() uint32 {
+	if x != nil {
+		return x.Direction
 	}
 	return 0
 }
@@ -6997,7 +7015,7 @@ const file_playerhub_v1_messages_proto_rawDesc = "" +
 	"\bsummoned\x18\x0e \x01(\bR\bsummoned\"9\n" +
 	"\x11SharedActorRemove\x12\x14\n" +
 	"\x05epoch\x18\x01 \x01(\rR\x05epoch\x12\x0e\n" +
-	"\x02id\x18\x02 \x01(\rR\x02id\"\xa4\x02\n" +
+	"\x02id\x18\x02 \x01(\rR\x02id\"\xd8\x02\n" +
 	"\x10SharedActorState\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\rR\x02id\x12\f\n" +
 	"\x01x\x18\x02 \x01(\x11R\x01x\x12\f\n" +
@@ -7011,7 +7029,9 @@ const file_playerhub_v1_messages_proto_rawDesc = "" +
 	"\vlook_target\x18\n" +
 	" \x01(\x04R\n" +
 	"lookTarget\x12*\n" +
-	"\x11look_companion_id\x18\v \x01(\rR\x0flookCompanionId\"\x8d\x01\n" +
+	"\x11look_companion_id\x18\v \x01(\rR\x0flookCompanionId\x12\x14\n" +
+	"\x05speed\x18\f \x01(\rR\x05speed\x12\x1c\n" +
+	"\tdirection\x18\r \x01(\rR\tdirection\"\x8d\x01\n" +
 	"\x11SharedActorStates\x12\x14\n" +
 	"\x05epoch\x18\x01 \x01(\rR\x05epoch\x12\x12\n" +
 	"\x04time\x18\x02 \x01(\rR\x04time\x12\x16\n" +

@@ -33,6 +33,9 @@ namespace SharedActorCopy
         std::uint32_t flags{ 0 };
         // A flying race's.
         Multiplayer::PartyActor lookTarget;
+        // Its graph's Speed and Direction.
+        float speed{ 0.0F };
+        float direction{ 0.0F };
     };
 
     struct TrailPoint
@@ -98,7 +101,9 @@ namespace SharedActorCopy
         Sample to;
         float elapsed{ 0.0F };
         float duration{ 0.0F };
-        // The latest samples' positions, oldest first, which the speed is measured over.
+        // Units per second of that motion.
+        float pathSpeed{ 0.0F };
+        // The latest samples' positions, oldest first, which a flying race's speed is measured over.
         std::array<TrailPoint, 8> trail{};
         std::size_t trailSize{ 0 };
         // Units per second over the trail's recent samples, horizontal but in flight.
@@ -106,7 +111,6 @@ namespace SharedActorCopy
         // Radians per second to the newest sample.
         float headingRate{ 0.0F };
         Gait gait{ Gait::kStanding };
-        float stillSeconds{ 0.0F };
         std::optional<std::uint32_t> sampleTime;
         bool sampleApplied{ false };
         float spawnWaitSeconds{ 0.0F };

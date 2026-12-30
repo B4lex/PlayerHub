@@ -127,6 +127,8 @@ type scriptedEnemy struct {
 	slot    int
 	pos     vec
 	heading float64
+	// On the ground, as its graph's Speed; it always faces where it walks.
+	speed float64
 	// A dragon's.
 	pitch   float64
 	fly     pb.FlyState
@@ -344,7 +346,7 @@ func (enemy *scriptedEnemy) moveTo(p vec, speed, stop, dt float64) float64 {
 	}
 	step := min(speed*dt, d-stop)
 	enemy.pos = vec{enemy.pos.x + dx/d*step, enemy.pos.y + dy/d*step, p.z}
-	enemy.heading = math.Atan2(dx, dy)
+	enemy.heading, enemy.speed = math.Atan2(dx, dy), step/dt
 	enemy.setMoving(true)
 	return d - step
 }
@@ -373,6 +375,7 @@ func (b *bot) advanceEnemy(enemy *scriptedEnemy, now time.Time, dt float64) {
 		return
 	}
 	enemy.elapsed += dt
+	enemy.speed = 0
 	target, ok := b.attackTarget()
 	t := b.target.pos
 	switch enemy.phase {
@@ -498,10 +501,14 @@ func (b *bot) sendEnemies(now time.Time) {
 		if enemy.infoDue {
 			continue
 		}
+		speed := enemy.speed
+		if e.paused {
+			speed = 0
+		}
 		c := wire.Quantize(wire.Sample{X: enemy.pos.x, Y: enemy.pos.y, Z: enemy.pos.z, Heading: enemy.heading,
-			Pitch: enemy.pitch}, 0)
+			Pitch: enemy.pitch, Speed: speed}, 0)
 		state := &pb.SharedActorState{Id: enemy.id, X: c.GetX(), Y: c.GetY(), Z: c.GetZ(), Heading: c.GetHeading(),
-			Health: uint32(math.Ceil(enemy.health)), Pitch: c.GetPitch()}
+			Health: uint32(math.Ceil(enemy.health)), Pitch: c.GetPitch(), Speed: c.GetSpeed()}
 		switch {
 		case enemy.phase == enemyDead:
 			state.Flags = uint32(pb.SharedActorFlag_SHARED_ACTOR_FLAG_DEAD)

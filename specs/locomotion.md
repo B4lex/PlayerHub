@@ -117,18 +117,20 @@ derived only when the applied checkpoint changes jump phase.
 
 ### Graph state
 
-- `Speed`, `SpeedSampled`, `SpeedDamped`, `Direction`, `TurnDelta`,
-  `IsSprinting`, `iSyncSprintState`, and `iSyncIdleLocomotion` are written every
-  pass, before translation. Speed and direction are the pose's `sampledSpeed`
+- `Speed`, `SpeedSampled`, `Direction`, `TurnDelta`, `IsSprinting`,
+  `iSyncSprintState`, and `iSyncIdleLocomotion` are written every pass, before
+  translation. Speed and direction are the pose's `sampledSpeed`
   and `direction` (`ActorMovement::SetAnimationSample`), which the speed and
   direction channels also report
   ([Remote actor](remote-actor.md#graph-channels)). An invalid or zero sample
   while moving keeps the last `Speed` for `kZeroSpeedHoldSeconds` (0.25 s),
   since a held stop's last moving checkpoint can carry speed 0, then falls back
   to the actor's walk or run speed (zero speed for longer is running in place,
-  where the source's graph plays its gait). Only `0_master.hkx` declares
-  `SpeedDamped`, and its damping modifier damps another value, so writing it
-  removes no damping.
+  where the source's graph plays its gait). `SpeedDamped`, by which swings blend
+  from standing to walking and running clips, is left to the graph: the vanilla
+  swing states ease it toward `Speed`
+  ([assumption 40](shared-enemies.md#engine-assumptions)), and written each pass
+  it would step with the speed and switch the clips in the middle of a swing.
 - Compound changes are staged one graph update apart, so dependent events are
   not sent together: `idle -> running -> sprinting` and back; base movement
   before sprint; sneak movement after sneak idle; takeoff after grounded
@@ -143,6 +145,18 @@ derived only when the applied checkpoint changes jump phase.
   locomotion past 0.1 s; then convergence continues. An edge into the state the
   graph already holds is skipped, and a wrong stance left latched is repaired
   by [stance reconciliation](#stance-reconciliation).
+- While an attack owns the graph no edge is sent, since the states it plays in
+  take none ([assumption 39](shared-enemies.md#engine-assumptions)), and a new
+  state is latched at once with its variables, so the legs of a swing follow the
+  source through a whole chain and the attack's exit enters standing or moving
+  by `iSyncIdleLocomotion`. A peer only stands, walks, or runs then
+  (`GetAttackTarget`); its jump, sneak, sprint, and weapon changes wait for the
+  attack to end, since they would cut it off or be lost.
+- The reassert that follows an attack also asserts a stop the attack withheld
+  (`Dispatch::moveStopWithheld`), since a graph without `iSyncIdleLocomotion` may
+  leave it walking: for a peer as any other `moveStop`, and once without a retry
+  for a [stand-in](shared-enemies.md#replay), whose graph may already stand and
+  refuse it.
 - A graph that appears, is replaced, or becomes unavailable drops all dispatch
   tracking through `InvalidateAnimationDispatch`, as recovery, furniture exit,
   and mounting do: latched and staged locomotion, the landing, weapon
@@ -164,7 +178,8 @@ derived only when the applied checkpoint changes jump phase.
 - `ActorAnimation::GetTranslationMode` decides each pass, after the graph
   update and a deferred furniture entry, whether and how the actor translates,
   since translating while the graph request is unavailable or rejected is
-  sliding:
+  sliding. A [shared actor's stand-in](shared-enemies.md#replay) never holds. For
+  a peer:
   - it holds while the graph revision matching the checkpoint is unsettled, at
     most 0.15 s, then follows the pose with the graph state reached so far
     (holding for the whole retry left actors running on the spot, then jumping

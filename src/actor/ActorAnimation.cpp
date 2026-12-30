@@ -28,9 +28,6 @@ namespace ActorAnimation
         // The graph refuses locomotion while it is still leaving an attack, and a
         // power attack's exit was measured holding it past 0.1 seconds.
         constexpr float kLocomotionEventRetrySeconds = 0.75F;
-        // Skyrim cross-blends directional locomotion (CyclicFreeze, then
-        // CyclicCrossBlend) instead of sweeping through intermediate directions.
-        constexpr float kDirectionCrossBlendThreshold = 0.125F;
         constexpr float kDirectionCrossBlendIntervalSeconds = 0.25F;
         // Longer than a held stop's zero-speed tail (the stop hold plus one checkpoint),
         // shorter than running in place against a wall or through a load.
@@ -171,6 +168,8 @@ namespace ActorAnimation
             bool jumpRequired{ false };
             bool landingInWater{ false };
             bool jumpLandRequired{ false };
+            // A moveStop an attack withheld from a stand-in, sent once.
+            bool moveStopOwed{ false };
             bool moveRequired{ false };
             bool sneakRequired{ false };
             bool sprintRequired{ false };
@@ -182,18 +181,17 @@ namespace ActorAnimation
         {
             kSpeedVariable = 1U << 0,
             kSampledSpeedVariable = 1U << 1,
-            kDampedSpeedVariable = 1U << 2,
-            kDirectionVariable = 1U << 3,
-            kTurnVariable = 1U << 4,
-            kSprintVariable = 1U << 5,
-            kSyncSprintVariable = 1U << 6,
-            kSyncIdleVariable = 1U << 7,
-            kJumpVariable = 1U << 8
+            kDirectionVariable = 1U << 2,
+            kTurnVariable = 1U << 3,
+            kSprintVariable = 1U << 4,
+            kSyncSprintVariable = 1U << 5,
+            kSyncIdleVariable = 1U << 6,
+            kJumpVariable = 1U << 7
         };
 
         // A graph without iSyncSprintState or iSyncIdleLocomotion still takes the state.
-        constexpr std::uint32_t kRequiredVariables = kSpeedVariable | kSampledSpeedVariable | kDampedSpeedVariable
-            | kDirectionVariable | kTurnVariable | kSprintVariable | kJumpVariable;
+        constexpr std::uint32_t kRequiredVariables = kSpeedVariable | kSampledSpeedVariable | kDirectionVariable
+            | kTurnVariable | kSprintVariable | kJumpVariable;
 
         float GetGraphSpeedForState(
             RE::Actor& a_actor, float a_sampleSpeed, float a_heldSpeed, Multiplayer::MovementState a_state)
@@ -483,13 +481,26 @@ namespace ActorAnimation
                 return std::nullopt;
             }
 
+            // No state a swing or a bash plays in takes a locomotion edge in the vanilla behaviors, but
+            // the intro of a one-handed sneak attack, so the graph would refuse one for the whole
+            // attack. The state is latched without it: the attack's exit enters standing or moving by
+            // iSyncIdleLocomotion, and the reassert that follows covers a graph that does not read it.
+            const bool attacking = state.attack.pending;
+            if (attacking && plan.dispatchRequired && plan.hasPrevious && IsMoving(previous.movementState) != isMoving)
+            {
+                dispatch.moveStopWithheld = !isMoving;
+            }
+            const bool moveStopWithheld = plan.reassert && dispatch.moveStopWithheld && !isMoving;
+            plan.moveStopOwed = moveStopWithheld && a_remote.IsSharedActor();
+
             const bool replaying = plan.weaponReplay.replayingBase || plan.reassert;
             const auto axisRequired = [&](bool a_previous, bool a_current) {
-                return !plan.jumpLandRequired
+                return !plan.jumpLandRequired && !attacking
                     && ((plan.dispatchRequired && (plan.hasPrevious ? a_previous != a_current : a_current))
                         || (replaying && a_current));
             };
-            plan.moveRequired = axisRequired(IsMoving(previous.movementState), isMoving);
+            plan.moveRequired = axisRequired(IsMoving(previous.movementState), isMoving)
+                || (moveStopWithheld && !a_remote.IsSharedActor());
             plan.sneakRequired = axisRequired(IsSneaking(previous.movementState), isSneaking);
             plan.sprintRequired = axisRequired(IsSprinting(previous.movementState), isSprinting);
 
@@ -580,6 +591,11 @@ namespace ActorAnimation
             {
                 a_edges.move = SendEdge(a_remote, moveStopEvent, selectors.moving == SelectorState::kOff);
             }
+            else if (a_plan.moveStopOwed)
+            {
+                // A graph whose attack ended standing refuses it, which is no failure to retry.
+                (void)SendNetworkAnimationEvent(a_remote, moveStopEvent);
+            }
             // Only the selector states count: the sneak variables also read as not sneaking
             // in branches without a sneak transition, such as weapon equip.
             if (a_plan.sneakRequired && !IsSneaking(a_plan.state.movementState))
@@ -633,7 +649,6 @@ namespace ActorAnimation
         {
             PROFILE_SCOPE("ApplyAnimationUpdate graph variables");
             static const RE::BSFixedString inJumpStateVariable{ "bInJumpState" };
-            static const RE::BSFixedString speedDampedVariable{ "SpeedDamped" };
             auto* strings = RE::FixedStrings::GetSingleton();
             if (!strings)
             {
@@ -654,7 +669,9 @@ namespace ActorAnimation
             {
                 write(speedAccepted, kSpeedVariable);
                 write(a_actor.SetGraphVariableFloat(strings->speedSampled, graphSpeed), kSampledSpeedVariable);
-                write(a_actor.SetGraphVariableFloat(speedDampedVariable, graphSpeed), kDampedSpeedVariable);
+                // SpeedDamped, by which a swing blends from standing to walking and running clips, is left
+                // to the graph: the vanilla swing states ease it toward Speed, and written here it would
+                // step instead and switch the clips.
                 write(a_actor.SetGraphVariableFloat(strings->turnDelta, 0.0F), kTurnVariable);
             }
             // The source's graph keeps its last Direction while standing, and the
@@ -687,14 +704,13 @@ namespace ActorAnimation
                 const auto accepted = [rejected](VariableBit a_bit) { return (rejected & a_bit) == 0; };
                 logs::debug(
                     "Animation sync graph variable refresh changed: actor={:08X} revision={} state={} result={} "
-                    "speed={} sampledSpeed={} dampedSpeed={} direction={} turn={} sprint={} syncSprint={} "
-                    "syncIdle={} jump={}",
+                    "speed={} sampledSpeed={} direction={} turn={} sprint={} syncSprint={} syncIdle={} jump={}",
                     a_remote.handle.native_handle(), static_cast<unsigned long long>(a_plan.revision),
                     Multiplayer::GetMovementStateName(a_plan.state.movementState),
                     (rejected & kRequiredVariables) == 0 ? "accepted" : "rejected", accepted(kSpeedVariable),
-                    accepted(kSampledSpeedVariable), accepted(kDampedSpeedVariable), accepted(kDirectionVariable),
-                    accepted(kTurnVariable), accepted(kSprintVariable), accepted(kSyncSprintVariable),
-                    accepted(kSyncIdleVariable), accepted(kJumpVariable));
+                    accepted(kSampledSpeedVariable), accepted(kDirectionVariable), accepted(kTurnVariable),
+                    accepted(kSprintVariable), accepted(kSyncSprintVariable), accepted(kSyncIdleVariable),
+                    accepted(kJumpVariable));
                 state.dispatch.rejectedVariables = rejected;
             }
             return rejected;
@@ -771,6 +787,7 @@ namespace ActorAnimation
                 logs::debug("Animation sync reasserted locomotion: actor={:08X} reason={} state={}", actorHandle,
                     dispatch.reassertReason, Multiplayer::GetMovementStateName(a_plan.state.movementState));
                 dispatch.reassertReason = nullptr;
+                dispatch.moveStopWithheld = false;
                 ArmGraphProbe(state, "reassert");
             }
             dispatch.variableAttempts = 0;
@@ -881,7 +898,7 @@ namespace ActorAnimation
             }
             const float directionChange = std::abs(sampleDirection - blend.direction);
             const float cyclicDirectionChange = (std::min)(directionChange, 1.0F - directionChange);
-            if (cyclicDirectionChange >= kDirectionCrossBlendThreshold && blend.cooldown <= 0.0F)
+            if (cyclicDirectionChange >= Multiplayer::kDirectionCrossBlendThreshold && blend.cooldown <= 0.0F)
             {
                 (void)SendNetworkAnimationEvent(a_remote, cyclicFreezeEvent);
                 blend.direction = sampleDirection;
@@ -1244,11 +1261,6 @@ namespace ActorAnimation
         RemoteActor& a_remote, const std::optional<Multiplayer::AnimationState>& a_presentable, float a_deltaTime)
     {
         using ActorMovement::TranslationMode;
-        if (HoldTranslationForDispatch(a_remote, a_deltaTime))
-        {
-            return std::nullopt;
-        }
-
         const auto& state = a_remote.animation;
         const auto& target = state.targetAnimationState;
         const bool attackPlaying = state.attack.pending;
@@ -1263,6 +1275,16 @@ namespace ActorAnimation
             }
             return IsMoving(a_followed.movementState) ? TranslationMode::kMoving : TranslationMode::kStanding;
         };
+        if (a_remote.IsSharedActor())
+        {
+            // Its graph refuses locomotion while a clip replayed from its source plays, such as a stagger,
+            // and that clip's motion is in the source's positions: held back, it would jump after them.
+            return a_presentable ? std::optional{ getMode(*a_presentable) } : std::nullopt;
+        }
+        if (HoldTranslationForDispatch(a_remote, a_deltaTime))
+        {
+            return std::nullopt;
+        }
         if (a_presentable && (*a_presentable == target || target.jumping))
         {
             return getMode(target);
