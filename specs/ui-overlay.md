@@ -1076,7 +1076,9 @@ taken only while it is shown (`PartySync::HasInvitation`).
   `kTrailHoldSeconds` and then drains; a rise fills the bar faster, since
   health arrives in steps up to four times a second. Any health above zero
   fills at least one pixel, so only a member that is down or disconnected has a
-  bar without a fill. The panel keeps this per session (`UpdateShownHealth`).
+  bar without a fill. The panel keeps this per session (`UpdateShownHealth`),
+  and takes a member's first sent health at once, with neither a lost part nor
+  a rise ([Party](party.md#health)).
 - **Shadow:** unframed, the panel has no background of its own;
   `PartyShadow::Draw` lays one dark smoke-like shape behind all rows, evaluated
   by a pixel shader over one rectangle, so the CPU does no per-row work. The

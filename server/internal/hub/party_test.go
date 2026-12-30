@@ -424,6 +424,22 @@ func TestPartyVitalsCarryTheMaximum(t *testing.T) {
 		"party 1 leader 1 1:1 2:2@420/310 3:3 joined 3")
 }
 
+// The last health stays without its maximum, so the members' panels take the next one as it is
+// instead of showing the difference as damage.
+func TestPartyVitalsAreUnconfirmedAfterAReconnect(t *testing.T) {
+	f, p := players(t, 2)
+	f.join(1, p[0], p[1])
+	f.send(p[1], partyVitalsOf(900, 250))
+	f.drain(p...)
+	f.hub.Disconnect(p[1])
+	expect(t, f.received(p[0]), "party 1 leader 1 1:1 0:2@900/250 disconnected 2", "roster -2")
+	again, _ := f.connectSession(2, "Serana")
+	expect(t, f.received(p[0]), "roster +3 Serana", "party 1 leader 1 1:1 3:2@900 reconnected 2")
+	// Unchanged health is relayed too, since it confirms the kept one.
+	f.send(again, partyVitalsOf(900, 250))
+	expect(t, f.received(p[0]), "party vitals 2 900/250")
+}
+
 func TestPartyVitalsRateLimit(t *testing.T) {
 	f, p := players(t, 2)
 	f.join(1, p[0], p[1])

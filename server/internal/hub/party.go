@@ -43,7 +43,7 @@ type partySeat struct {
 	name   string
 	role   uint32
 	health uint32
-	// Whole points; 0 until the member sends it.
+	// Whole points; 0 until the member sends it, again after a reconnect.
 	maximumHealth uint32
 	// From the member's appearance; 0 and nil until it sends one.
 	level uint32
@@ -420,6 +420,8 @@ func (h *Hub) rejoinParty(m *member) {
 	if !seat.offlineUntil.IsZero() {
 		seat.offlineUntil = time.Time{}
 		h.partyOffline--
+		// The kept health may be outdated, as after loading another save, until the member sends its own.
+		seat.maximumHealth = 0
 		change = pb.PartyChange_PARTY_CHANGE_RECONNECTED
 	}
 	h.broadcastParty(p, change, m.Session)

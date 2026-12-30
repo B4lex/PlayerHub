@@ -123,6 +123,8 @@ namespace UI
             HealthBar::Health bar;
             float holdSeconds{ 0.0F };
             bool online{ false };
+            // False while the health is the server's stand-in for one the member has not sent yet.
+            bool known{ false };
         };
 
         class PartyPanel final : public Window
@@ -487,13 +489,14 @@ namespace UI
                 {
                     ShownHealth shown{ .session = member.player.session,
                         .health = member.health,
-                        .online = member.IsOnline() };
+                        .online = member.IsOnline(),
+                        .known = member.maximumHealth != 0 };
                     if (shown.online)
                     {
                         shown.bar = HealthBar::Health{ .share = member.health, .trail = member.health };
                     }
                     const auto last = std::ranges::find(shownHealth, shown.session, &ShownHealth::session);
-                    if (shown.online && last != shownHealth.end() && last->online)
+                    if (shown.online && last != shownHealth.end() && last->online && last->known)
                     {
                         auto& bar = shown.bar;
                         if (const auto left = shown.health - last->bar.share; left > 0.0F)

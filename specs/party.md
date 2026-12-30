@@ -144,6 +144,10 @@ Non-goals:
 - The server keeps each seat's last values, full until the first, lists them in
   `PartyState`, and relays a change to the other members. Besides the panel, a
   member's stand-in holds them ([Member health](damage.md#member-health)).
+- A maximum of 0 marks a health the member has not sent itself: the full one of
+  a new seat, or the kept one after a reconnect, whose maximum `rejoinParty`
+  clears since the member may have loaded another save. The panel does not show
+  the step to the first sent health as damage.
 
 ## Level and race
 
@@ -379,7 +383,8 @@ commands, for every bot or for one by name or number.
    tells the inviter; a withdrawn one closes the prompt. A player who vanished
    the inviter never sees it.
 3. A member who loses health shows a shorter bar on every nearby member's panel
-   within about half a second. Its level and race show at any distance, and a
+   within about half a second. One that joins or reconnects wounded shows its
+   health without a lost part. Its level and race show at any distance, and a
    level-up reaches the other panels.
 4. A member leaving or removed disappears from every panel. When one member
    would be left, or the leader leaves, the party ends for everyone.

@@ -30,7 +30,7 @@ namespace UI::HealthBar
         constexpr ImU32 kOutlineColor = IM_COL32(66, 66, 66, 126);
         // For the plain track drawn while the shader is unavailable.
         constexpr ImU32 kFallbackBack = IM_COL32(7, 7, 7, 255);
-        constexpr ImU32 kFallbackTrail = IM_COL32(184, 149, 79, 255);
+        constexpr ImU32 kFallbackTrail = IM_COL32(239, 194, 103, 255);
         constexpr ImU32 kFallbackFill = IM_COL32(128, 36, 29, 255);
 
         // The track inside the frame. uv is the position in pixels from its top left corner, so a
@@ -63,7 +63,7 @@ cbuffer Bar : register(b0)
 static const float3 kDarkFill = float3(44.0, 9.0, 8.0) / 255.0;
 static const float3 kBrightFill = float3(125.0, 40.0, 32.0) / 255.0;
 static const float3 kBack = float3(7.0, 7.0, 7.0) / 255.0;
-static const float3 kTrail = float3(184.0, 149.0, 79.0) / 255.0;
+static const float3 kTrail = float3(239.0, 194.0, 103.0) / 255.0;
 static const float3 kWhite = float3(1.0, 1.0, 1.0);
 static const float kGrainAlpha = 0.16;
 static const float kEdgeLightGain = 0.55;
