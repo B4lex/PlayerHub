@@ -1079,8 +1079,10 @@ taken only while it is shown (`PartySync::HasInvitation`).
   bar without a fill. The panel keeps this per session (`UpdateShownHealth`).
 - **Shadow:** unframed, the panel has no background of its own;
   `PartyShadow::Draw` lays one dark smoke-like shape behind all rows, evaluated
-  by a pixel shader over one rectangle, so the CPU does no per-row work. While
-  the shader is unavailable the panel has no shadow.
+  by a pixel shader over one rectangle, so the CPU does no per-row work. The
+  smoke rises with time (`kRiseCellsPerSecond`); the two noise reads that shape
+  it rise at different speeds, so it changes shape instead of sliding up as one
+  picture. While the shader is unavailable the panel has no shadow.
 - **Location:** a connected member that is not
   [nearby](network.md#nearby-players) has its [location](party.md#location)
   where the others have the bar (`DrawLocation`), cut to the bar's width. The

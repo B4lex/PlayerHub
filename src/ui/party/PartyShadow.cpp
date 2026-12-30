@@ -23,12 +23,15 @@ namespace UI::PartyShadow
         // cells.
         constexpr float kWarpShare = 0.5F;
         constexpr float kNoiseCellFonts = 0.8F;
+        // How fast the noise rises, in its largest cells.
+        constexpr double kRiseCellsPerSecond = 0.15;
         // At its darkest, per the background opacity.
         constexpr float kAlpha = 0.8F;
 
         // uv is the position in pixels from the first row's portrait centre. The fractal's octaves
         // step a little off 2, with an offset, so their lattices do not line up, and the second
-        // push reads the noise elsewhere so the two do not move together.
+        // push reads the noise elsewhere so the two do not move together, and rises faster, so the
+        // smoke changes shape instead of sliding up as one picture.
         constexpr std::string_view kSource = R"(
 struct Fragment
 {
@@ -49,6 +52,7 @@ cbuffer Smoke : register(b0)
     float rowBlend;
     float solidShare;
     float softShare;
+    float rise;
 };
 
 float Hash(int2 cell)
@@ -140,7 +144,8 @@ float FindCoverage(float2 position)
 float4 Smoke(Fragment input) : SV_Target
 {
     float2 cell = input.uv / noiseCell;
-    float2 push = float2(FractalNoise(cell), FractalNoise(cell + float2(5.2, 1.3))) - 0.5;
+    float2 push = float2(FractalNoise(cell + float2(0.0, rise)),
+        FractalNoise(cell + float2(5.2, 1.3 + 1.6 * rise))) - 0.5;
     float coverage = FindCoverage(input.uv + 2.0 * warpReach * push);
     return float4(input.color.rgb, input.color.a * coverage);
 }
@@ -159,7 +164,8 @@ float4 Smoke(Fragment input) : SV_Target
             float rowBlend{ 0.0F };
             float solidShare{ kSolidShare };
             float softShare{ kSoftShare };
-            float padding[2]{};
+            float rise{ 0.0F };
+            float padding{ 0.0F };
         };
         static_assert(sizeof(Constants) % 16 == 0 && sizeof(Constants) <= GPU::kShadedConstantBytes);
 
@@ -201,7 +207,8 @@ float4 Smoke(Fragment input) : SV_Target
             .last = last,
             .noiseCell = kNoiseCellFonts * ImGui::GetFontSize(),
             .warpReach = kWarpShare * a_radius,
-            .rowBlend = kRowBlendShare * a_radius };
+            .rowBlend = kRowBlendShare * a_radius,
+            .rise = static_cast<float>(ImGui::GetTime() * kRiseCellsPerSecond) };
         // The farthest the shape reaches, with the farthest the noise can push a sample.
         const auto margin = kSoftShare * a_radius + constants.warpReach;
         const ImVec2 uvMin{ -margin, -margin };
