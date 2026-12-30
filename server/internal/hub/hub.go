@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"playerhub/server/internal/clock"
+	"playerhub/server/internal/config"
 	"playerhub/server/internal/delivery"
 	"playerhub/server/internal/interest"
 	"playerhub/server/internal/limit"
@@ -200,7 +201,30 @@ type Hub struct {
 	voiceScratch []*voice.Endpoint
 }
 
+// NewOptions takes what the server's configuration sets.
+func NewOptions(c config.Config) Options {
+	opts := Options{
+		ActionsPerSecond:      c.Limits.ActionsPerSecond,
+		ActionBurst:           c.Limits.ActionBurst,
+		Interest:              interest.Config(c.Interest),
+		ChatNearbyRadius:      c.Chat.NearbyRadius,
+		TradeRequestRadius:    c.Trade.RequestRadius,
+		TradeKeepRadius:       c.Trade.KeepRadius,
+		TradeInviteSeconds:    c.Trade.InviteSeconds,
+		PartyInviteSeconds:    c.Party.InviteSeconds,
+		PartyReconnectSeconds: c.Party.ReconnectSeconds,
+		VoiceRadius:           c.Voice.Radius,
+		Combat:                combatOptions(c.Combat),
+		Sharing:               SharingOptions{Distance: c.Enemies.ShareDistance},
+	}
+	if c.Budget.Enabled {
+		opts.EntersPerSecond = c.Budget.EntersPerSecond
+	}
+	return opts
+}
+
 func New(opts Options) *Hub {
+	defaults := NewOptions(config.Default())
 	if opts.Clock == nil {
 		opts.Clock = clock.Real{}
 	}
@@ -214,31 +238,31 @@ func New(opts Options) *Hub {
 		opts.OnGlobalChat = func(*pb.PlayerIdentity, string) {}
 	}
 	if opts.ActionsPerSecond == 0 {
-		opts.ActionsPerSecond, opts.ActionBurst = 10, 10
+		opts.ActionsPerSecond, opts.ActionBurst = defaults.ActionsPerSecond, defaults.ActionBurst
 	}
 	if opts.Interest == (interest.Config{}) {
-		opts.Interest = interest.DefaultConfig()
+		opts.Interest = defaults.Interest
 	}
 	if opts.ChatNearbyRadius == 0 {
-		opts.ChatNearbyRadius = 8192
+		opts.ChatNearbyRadius = defaults.ChatNearbyRadius
 	}
 	if opts.TradeRequestRadius == 0 {
-		opts.TradeRequestRadius, opts.TradeKeepRadius = 400, 1000
+		opts.TradeRequestRadius, opts.TradeKeepRadius = defaults.TradeRequestRadius, defaults.TradeKeepRadius
 	}
 	if opts.TradeInviteSeconds == 0 {
-		opts.TradeInviteSeconds = 30
+		opts.TradeInviteSeconds = defaults.TradeInviteSeconds
 	}
 	if opts.PartyInviteSeconds == 0 {
-		opts.PartyInviteSeconds = 30
+		opts.PartyInviteSeconds = defaults.PartyInviteSeconds
 	}
 	if opts.PartyReconnectSeconds == 0 {
-		opts.PartyReconnectSeconds = 60
+		opts.PartyReconnectSeconds = defaults.PartyReconnectSeconds
 	}
 	if opts.VoiceRadius == 0 {
-		opts.VoiceRadius = 3072
+		opts.VoiceRadius = defaults.VoiceRadius
 	}
 	if opts.Combat == (CombatOptions{}) {
-		opts.Combat = DefaultCombat()
+		opts.Combat = defaults.Combat
 	}
 	if opts.OnHitRejected == nil {
 		opts.OnHitRejected = func(string) {}
@@ -974,7 +998,7 @@ func (h *Hub) chat(m *member, request *pb.ChatSend) error {
 			recipient.outbox.AppendGlobal(bytes)
 		}
 	case pb.ChatChannel_CHAT_CHANNEL_PARTY:
-		h.partyChat(m, bytes)
+		h.relayToParty(m.party, nil, bytes)
 	default:
 		for _, r := range h.recipients {
 			r.outbox.AppendGlobal(bytes)

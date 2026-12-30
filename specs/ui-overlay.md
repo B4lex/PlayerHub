@@ -129,8 +129,10 @@ once.
 - `GPU` holds what the overlay's own passes share: the frame target and the
   scene, pixel shaders compiled at runtime by `D3DCompile`, `AddImage` with an
   opaque or premultiplied blend callback, and `AddShaded`, a rectangle in a
-  draw list drawn by a caller's pixel shader. `PassScope` restores every
-  pipeline state it touched, since the engine tracks what it bound.
+  draw list drawn by a caller's pixel shader. `ShadedShader` compiles such a
+  shader on first use, with the input and noise function they share.
+  `PassScope` restores every pipeline state it touched, since the engine tracks
+  what it bound.
 - A multisampled back buffer, a shader that does not compile, or textures that
   cannot be created turn the blur off for the session with one warning; the
   backdrop is then a plain dark fill.

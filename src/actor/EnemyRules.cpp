@@ -7,9 +7,6 @@ namespace EnemyRules
 {
     namespace
     {
-        // Such as a follower's raised mage's summon; only stops a loop of commanders.
-        constexpr int kMaximumCommandDepth = 4;
-
         bool IsFightingPlayer(RE::Actor& a_actor, RE::PlayerCharacter& a_player)
         {
             if (a_actor.IsHostileToActor(&a_player))

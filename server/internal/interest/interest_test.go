@@ -5,11 +5,12 @@ import (
 	"testing"
 	"time"
 
+	"playerhub/server/internal/config"
 	"playerhub/server/internal/wire/pb"
 )
 
 func TestDecideHysteresisAndDwell(t *testing.T) {
-	rules := NewRules(DefaultConfig())
+	rules := NewRules(Config(config.Default().Interest))
 	now := time.Unix(100, 0)
 	viewer := &View{Slot: 1, Space: Space{FormID: 60}}
 	at := func(x float64) *View { return &View{Slot: 2, Space: Space{FormID: 60}, X: x} }
@@ -36,7 +37,7 @@ func TestDecideHysteresisAndDwell(t *testing.T) {
 func TestSpaceAndExclusionsAreHard(t *testing.T) {
 	hidden := Hidden{}
 	pairs := Pairs{}
-	rules := NewRules(DefaultConfig(), hidden, pairs)
+	rules := NewRules(Config(config.Default().Interest), hidden, pairs)
 	now := time.Unix(100, 0)
 	recent := now.Add(-100 * time.Millisecond)
 	viewer := &View{Slot: 1, Space: Space{FormID: 60}}
@@ -111,7 +112,7 @@ func TestGridFindsNeighboursOnly(t *testing.T) {
 }
 
 func TestViewerRadiusAndRateClasses(t *testing.T) {
-	rules := NewRules(DefaultConfig())
+	rules := NewRules(Config(config.Default().Interest))
 	now := time.Unix(100, 0)
 	viewer := &View{Slot: 1, Space: Space{FormID: 60}, Radius: 2048}
 	target := &View{Slot: 2, Space: Space{FormID: 60}, X: 3000}

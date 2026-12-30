@@ -14,6 +14,7 @@
 #include "forms/FormLookup.h"
 #include "protocol/SharedActorState.h"
 #include "runtime/FrameTime.h"
+#include "runtime/GameSession.h"
 #include "runtime/GameThread.h"
 #include "runtime/PluginTime.h"
 #include "runtime/Profiling.h"
@@ -23,7 +24,6 @@
 
 #include <algorithm>
 #include <atomic>
-#include <cstddef>
 #include <cstdint>
 #include <iterator>
 #include <memory>
@@ -1243,8 +1243,7 @@ namespace EnemyMirror
         {
             return;
         }
-        auto* saveLoadGame = RE::BGSSaveLoadGame::GetSingleton();
-        if (saveLoadGame && saveLoadGame->GetSaveGameSaving())
+        if (GameSession::IsSaving())
         {
             return;
         }

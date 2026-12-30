@@ -1,12 +1,8 @@
 #include "sync/companions/CompanionPublisher.h"
 #include "actor/CompanionRules.h"
 #include "actor/HeldActors.h"
-#include "actor/HitCapture.h"
 #include "runtime/PluginTime.h"
 #include "sync/companions/CompanionCombat.h"
-
-#include <utility>
-#include <vector>
 
 namespace CompanionPublisher
 {
@@ -54,20 +50,6 @@ namespace CompanionPublisher
                         }
                     }
                 }
-            }
-
-            // Their hits on the leader's enemies' stand-ins are captured.
-            void OnRosterChanged() override
-            {
-                std::vector<HitCapture::Attacker> attackers;
-                attackers.reserve(GetTracked().size());
-                for (const auto& tracked : GetTracked())
-                {
-                    attackers.push_back({ .actorHandle = tracked.handle.native_handle(),
-                        .companion = tracked.info.id,
-                        .level = tracked.info.level });
-                }
-                HitCapture::SetAttackers(Multiplayer::RosterKind::kCompanions, std::move(attackers));
             }
         };
 

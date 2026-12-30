@@ -411,7 +411,7 @@ The same capture and application carry hits on and by a leader's shared enemies
 - **Member's capture:** `EnemyMirror::AppendHitTargets` adds each ready, living
   enemy stand-in as a damage target. Its hits are sent with `target_enemy_id`,
   unless the leader's game is paused.
-- **Leader's capture:** `EnemyPublisher` names its enemies to
+- **Leader's capture:** `SharedActorPublisher::Roster` names the enemies to
   `HitCapture::SetAttackers`. A melee hit, arrow, or spell effect of one on a
   member's stand-in is captured with `attacker_enemy_id`, but no shout's, which
   act natively in the member's world.

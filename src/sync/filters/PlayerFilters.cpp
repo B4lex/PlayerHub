@@ -222,13 +222,9 @@ namespace PlayerFilters
     {
         std::string server;
         const auto volume = (std::min)(a_volume, kMaximumVolume);
-        if (a_player.session == 0 || Set(a_player, &Entry::volume, volume, server, a_save) == Change::kNone)
+        if ((a_player.session == 0 || Set(a_player, &Entry::volume, volume, server, a_save) == Change::kNone) && a_save)
         {
-            if (a_save)
-            {
-                SaveVolume();
-            }
-            return;
+            SaveVolume();
         }
     }
 

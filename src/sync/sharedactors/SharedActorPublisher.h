@@ -66,7 +66,6 @@ namespace SharedActorPublisher
         // The first pass of an audience with the player in the world, and its end.
         virtual void OnStarted() {}
         virtual void OnReset() {}
-        virtual void OnRosterChanged() {}
 
         // Not tracked or rejected, and loaded in the player's space.
         [[nodiscard]] bool IsNew(RE::Actor& a_actor, RE::PlayerCharacter& a_player) const;
@@ -84,6 +83,7 @@ namespace SharedActorPublisher
 
         void Reset(std::string_view a_reason, bool a_publishRemovals);
         void UpdateWatched();
+        void UpdateAttackers();
         void UpdateFurniture(Tracked& a_tracked, RE::Actor& a_actor);
         std::optional<Multiplayer::SharedActorInfo> MakeInfo(RE::Actor& a_actor);
         void UpdateDragonScript(Tracked& a_tracked, const RE::Actor& a_actor);

@@ -1,5 +1,7 @@
 #include "runtime/GameSession.h"
 
+#include <RE/Skyrim.h>
+
 #include <atomic>
 
 namespace GameSession
@@ -23,5 +25,11 @@ namespace GameSession
     bool IsInGame()
     {
         return inGame.load(std::memory_order_acquire);
+    }
+
+    bool IsSaving()
+    {
+        const auto* saveLoadGame = RE::BGSSaveLoadGame::GetSingleton();
+        return saveLoadGame && saveLoadGame->GetSaveGameSaving();
     }
 }

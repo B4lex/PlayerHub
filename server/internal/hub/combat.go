@@ -5,6 +5,7 @@ import (
 	"math"
 	"time"
 
+	"playerhub/server/internal/config"
 	"playerhub/server/internal/validate"
 	"playerhub/server/internal/wire"
 	"playerhub/server/internal/wire/pb"
@@ -59,10 +60,25 @@ type CombatOptions struct {
 	SpellHitsPerSecond, SpellHitBurst float64
 }
 
+func combatOptions(c config.Combat) CombatOptions {
+	return CombatOptions{
+		PartyDamage:        c.PartyDamage,
+		PvP:                Curve{Scale: c.PvPScale, Exponent: c.PvPExponent, Pivot: c.PvPPivot, Cap: c.PvPHitCap},
+		MeleeReach:         c.MeleeReach,
+		ArrowReach:         c.ArrowReach,
+		SpellReach:         c.SpellReach,
+		ReachSpeed:         c.ReachSpeed,
+		MeleeHitsPerSecond: c.MeleeHitsPerSecond,
+		MeleeHitBurst:      c.MeleeHitBurst,
+		ArrowHitsPerSecond: c.ArrowHitsPerSecond,
+		ArrowHitBurst:      c.ArrowHitBurst,
+		SpellHitsPerSecond: c.SpellHitsPerSecond,
+		SpellHitBurst:      c.SpellHitBurst,
+	}
+}
+
 func DefaultCombat() CombatOptions {
-	return CombatOptions{PartyDamage: true, PvP: Curve{Scale: 1, Exponent: 1, Pivot: 0.1, Cap: 1},
-		MeleeReach: 400, ArrowReach: 10000, SpellReach: 10000, ReachSpeed: 800, MeleeHitsPerSecond: 4,
-		MeleeHitBurst: 6, ArrowHitsPerSecond: 2, ArrowHitBurst: 3, SpellHitsPerSecond: 6, SpellHitBurst: 10}
+	return combatOptions(config.Default().Combat)
 }
 
 func (h *Hub) friendlyFire(p *party) pb.FriendlyFire {

@@ -21,12 +21,10 @@ func (h *Hub) objectDestruction(m *member, destruction *pb.ObjectDestruction) er
 	bytes := wire.Marshal(&pb.ServerMessage{Message: &pb.ServerMessage_ObjectDestruction{
 		ObjectDestruction: &pb.ObjectDestruction{
 			SessionId: m.Session, Object: destruction.GetObject(), Health: destruction.GetHealth()}}})
-	for _, s := range p.seats {
-		r := h.members[s.slot]
-		if s.slot == 0 || r == nil || r == m || r.outbox == nil || !r.Placed() || r.view.Space != m.view.Space {
-			continue
+	for _, r := range h.connectedMembers(p) {
+		if r != m && r.Placed() && r.view.Space == m.view.Space {
+			r.outbox.AppendGlobal(bytes)
 		}
-		r.outbox.AppendGlobal(bytes)
 	}
 	return nil
 }

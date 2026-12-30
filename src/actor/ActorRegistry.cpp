@@ -11,6 +11,7 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <shared_mutex>
@@ -235,6 +236,20 @@ namespace ActorRegistry
             return Find(std::addressof(a_actor));
         }
 
+        // Whether a_actor is registered and a_test, a flag or a predicate of its registration, holds.
+        template <class Test>
+        bool Matches(const RE::Actor* a_actor, Test a_test)
+        {
+            if (!a_actor)
+            {
+                return false;
+            }
+
+            const auto lock = LockSharedUnlessMainThread();
+            const auto* registration = Find(a_actor);
+            return registration && std::invoke(a_test, *registration);
+        }
+
         std::optional<AimTarget> ReadAimTarget(const Registration* a_registration)
         {
             return a_registration && a_registration->aimed ? std::optional<AimTarget>{ a_registration->aimTarget }
@@ -409,14 +424,7 @@ namespace ActorRegistry
 
     bool IsCastAnimationOwned(const RE::Actor* a_actor)
     {
-        if (!a_actor)
-        {
-            return false;
-        }
-
-        const auto lock = LockSharedUnlessMainThread();
-        const auto* registration = Find(a_actor);
-        return registration && registration->castAnimationOwned;
+        return Matches(a_actor, &Registration::castAnimationOwned);
     }
 
     void SetVoiceAnimationOwned(const RemoteActor& a_remote, bool a_owned)
@@ -426,14 +434,7 @@ namespace ActorRegistry
 
     bool IsVoiceAnimationOwned(const RE::Actor* a_actor)
     {
-        if (!a_actor)
-        {
-            return false;
-        }
-
-        const auto lock = LockSharedUnlessMainThread();
-        const auto* registration = Find(a_actor);
-        return registration && registration->voiceAnimationOwned;
+        return Matches(a_actor, &Registration::voiceAnimationOwned);
     }
 
     void SetVoiceFireSuppressed(const RemoteActor& a_remote, bool a_suppressed)
@@ -443,14 +444,7 @@ namespace ActorRegistry
 
     bool IsVoiceFireSuppressed(const RE::Actor* a_actor)
     {
-        if (!a_actor)
-        {
-            return false;
-        }
-
-        const auto lock = LockSharedUnlessMainThread();
-        const auto* registration = Find(a_actor);
-        return registration && registration->voiceFireSuppressed;
+        return Matches(a_actor, &Registration::voiceFireSuppressed);
     }
 
     void SetDead(const RemoteActor& a_remote)
@@ -460,14 +454,7 @@ namespace ActorRegistry
 
     bool IsDead(const RE::Actor* a_actor)
     {
-        if (!a_actor)
-        {
-            return false;
-        }
-
-        const auto lock = LockSharedUnlessMainThread();
-        const auto* registration = Find(a_actor);
-        return registration && registration->dead;
+        return Matches(a_actor, &Registration::dead);
     }
 
     void SetMounted(const RemoteActor& a_remote, bool a_mounted)
@@ -552,14 +539,7 @@ namespace ActorRegistry
 
     bool IsPartyMember(const RE::Actor* a_actor)
     {
-        if (!a_actor)
-        {
-            return false;
-        }
-
-        const auto lock = LockSharedUnlessMainThread();
-        const auto* registration = Find(a_actor);
-        return registration && registration->partyMember;
+        return Matches(a_actor, &Registration::partyMember);
     }
 
     void SetEnemy(RemoteActor& a_remote, bool a_creature)
@@ -572,14 +552,7 @@ namespace ActorRegistry
 
     bool IsEnemy(const RE::Actor* a_actor)
     {
-        if (!a_actor)
-        {
-            return false;
-        }
-
-        const auto lock = LockSharedUnlessMainThread();
-        const auto* registration = Find(a_actor);
-        return registration && registration->enemy;
+        return Matches(a_actor, &Registration::enemy);
     }
 
     void SetCompanion(RemoteActor& a_remote, bool a_creature)
@@ -592,26 +565,13 @@ namespace ActorRegistry
 
     bool IsCompanion(const RE::Actor* a_actor)
     {
-        if (!a_actor)
-        {
-            return false;
-        }
-
-        const auto lock = LockSharedUnlessMainThread();
-        const auto* registration = Find(a_actor);
-        return registration && registration->companion;
+        return Matches(a_actor, &Registration::companion);
     }
 
     bool IsSharedActor(const RE::Actor* a_actor)
     {
-        if (!a_actor)
-        {
-            return false;
-        }
-
-        const auto lock = LockSharedUnlessMainThread();
-        const auto* registration = Find(a_actor);
-        return registration && (registration->enemy || registration->companion);
+        return Matches(a_actor,
+            [](const Registration& a_registration) { return a_registration.enemy || a_registration.companion; });
     }
 
     void SetSolid(const RemoteActor& a_remote, bool a_solid)
@@ -621,26 +581,13 @@ namespace ActorRegistry
 
     bool IsPassable(const RE::Actor* a_actor)
     {
-        if (!a_actor)
-        {
-            return false;
-        }
-
-        const auto lock = LockSharedUnlessMainThread();
-        const auto* registration = Find(a_actor);
-        return registration && !registration->solid;
+        return Matches(a_actor, [](const Registration& a_registration) { return !a_registration.solid; });
     }
 
     bool IsPassableForPlayer(const RE::Actor* a_actor)
     {
-        if (!a_actor)
-        {
-            return false;
-        }
-
-        const auto lock = LockSharedUnlessMainThread();
-        const auto* registration = Find(a_actor);
-        return registration && (!registration->solid || registration->companion);
+        return Matches(a_actor,
+            [](const Registration& a_registration) { return !a_registration.solid || a_registration.companion; });
     }
 
     void SetAttackSpeedScale(const RemoteActor& a_remote, float a_scale)

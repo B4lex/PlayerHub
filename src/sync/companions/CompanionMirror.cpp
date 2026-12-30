@@ -1,12 +1,11 @@
 #include "sync/companions/CompanionMirror.h"
-#include "runtime/FrameTime.h"
+#include "runtime/GameSession.h"
 #include "runtime/GameThread.h"
 #include "runtime/PluginTime.h"
 #include "runtime/Profiling.h"
 #include "sync/party/PartySync.h"
 #include "sync/sharedactors/SharedActorCopy.h"
 
-#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <string_view>
@@ -304,8 +303,7 @@ namespace CompanionMirror
         {
             return;
         }
-        auto* saveLoadGame = RE::BGSSaveLoadGame::GetSingleton();
-        if (saveLoadGame && saveLoadGame->GetSaveGameSaving())
+        if (GameSession::IsSaving())
         {
             return;
         }

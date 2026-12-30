@@ -22,6 +22,6 @@ namespace PlayerTeleport
     [[nodiscard]] bool HasArrived(const RE::PlayerCharacter& a_player, const Place& a_place);
 
     // Game thread: moves the player from where it stands to free ground beside it, facing back.
-    // False when there is none.
-    bool StepAside(RE::PlayerCharacter& a_player);
+    // Without any, it stays.
+    void StepAside(RE::PlayerCharacter& a_player);
 }

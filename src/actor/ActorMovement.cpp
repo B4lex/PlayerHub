@@ -127,7 +127,6 @@ namespace ActorMovement
             }
             ground.afterPose = false;
             ground.target = target;
-            ground.hit = hit.has_value();
             ground.probed = true;
             ground.probeElapsed = 0.0F;
             ground.probePosition = a_sourcePosition;

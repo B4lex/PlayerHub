@@ -34,7 +34,7 @@ A stand-in's **source** is the actor it shows, in its owner's world.
 | `server/internal/hub/rosters.go` | Audiences, scopes, and epochs per owner and kind, each roster with its actors' last positions, relaying, and hits between enemies, members, and companions |
 | `server/internal/validate/shared_actor.go` | The owner's messages: roster limits, graph event names, health, flags, scale |
 | `src/protocol/SharedActorState.h` | Plain values: kinds, IDs, epochs, flags, info, states, actions, scope |
-| `sync/sharedactors/SharedActorPublisher` | The owner's side: `Roster`, which a kind derives from to choose its actors (`Keeps`, `Collect`), tracks them, and sends infos, removals, states, and actions |
+| `sync/sharedactors/SharedActorPublisher` | The owner's side: `Roster`, which a kind derives from to choose its actors (`Keeps`, `Collect`), tracks them, names them to `HitCapture` as attackers, and sends infos, removals, states, and actions |
 | `actor/SharedActorGraphCapture` | The graph input events the tracked actors accept and the shots they fire, a queue per kind |
 | `sync/sharedactors/SharedActorCopy` | One stand-in: spawn, motion, furniture, health, death, graph event replay, shots, arrival, and departure. `State::kind` says which kind it shows |
 | `sync/sharedactors/SharedActorBase` | The base a stand-in is spawned from ([Missing base](#missing-base)) |

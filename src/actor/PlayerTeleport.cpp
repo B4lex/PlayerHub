@@ -88,21 +88,20 @@ namespace PlayerTeleport
             && std::hypot(position.x - a_place.position.x, position.y - a_place.position.y) <= kArrivalDistance;
     }
 
-    bool StepAside(RE::PlayerCharacter& a_player)
+    void StepAside(RE::PlayerCharacter& a_player)
     {
         auto* cell = a_player.GetParentCell();
         if (!GameThread::Require("PlayerTeleport::StepAside") || !cell)
         {
-            return false;
+            return;
         }
         const auto origin = a_player.GetPosition();
         const auto spot = FindSpotBeside(*cell, origin, a_player.GetAngleZ());
         if (!spot)
         {
-            return false;
+            return;
         }
         a_player.SetPosition(*spot, true);
         a_player.SetHeading(std::atan2(origin.x - spot->x, origin.y - spot->y));
-        return true;
     }
 }

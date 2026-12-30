@@ -21,10 +21,6 @@ func (h *Hub) partyEnvironment(m *member, environment *pb.PartyEnvironment) erro
 	}
 	bytes := wire.Marshal(&pb.ServerMessage{Message: &pb.ServerMessage_PartyEnvironment{
 		PartyEnvironment: environment}})
-	for _, s := range p.seats {
-		if r := h.members[s.slot]; s.slot != 0 && r != nil && r != m && r.outbox != nil {
-			r.outbox.AppendGlobal(bytes)
-		}
-	}
+	h.relayToParty(p, m, bytes)
 	return nil
 }

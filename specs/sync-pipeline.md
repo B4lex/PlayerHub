@@ -22,7 +22,7 @@ feature's rules to its own system, the transport to [Network](network.md).
 | `runtime/PluginStartup` | Sizes the trampoline that `SKSE::Init` allocates, loads the configuration, installs every hook, and handles SKSE messages |
 | `runtime/MainLoopHook` | The one main-loop detour; binds the game thread and runs a pass |
 | `runtime/GameThread` | `Bind`, `IsAuthoritative`, `Require`: the engine-mutation thread guard |
-| `runtime/GameSession` | Whether a game is loaded, set by `PresenceSync` |
+| `runtime/GameSession` | Whether a game is loaded, set by `PresenceSync`, and whether the game is writing a save |
 | `runtime/VanillaIntro` | Whether the vanilla Helgen intro holds the connection ([Vanilla intro](#vanilla-intro)) |
 | `runtime/RemoteActorActivation` | The local player's activation of a remote actor or mount, on its worker thread ([UI overlay](ui-overlay.md#player-menu-in-the-world)) |
 | `runtime/PluginTime` | Plugin time per pass, averaged over 100 ms windows ([UI overlay](ui-overlay.md#plugin-time)) |

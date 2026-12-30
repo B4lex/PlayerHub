@@ -163,13 +163,14 @@ namespace PartySync
                     .leader = member.player.session == s_party.leader,
                     .local = member.player.session == local });
             }
+            // Without a connection the local session is 0, as is the leader outside a party.
             view.localLeader = s_party.id != 0 && s_party.leader == local;
-            view.friendlyFire = s_party.id != 0 ? s_party.friendlyFire : Multiplayer::FriendlyFire::kUnavailable;
-            view.sharedTime = s_party.id != 0 && s_party.sharedTime;
-            view.sharedWeather = s_party.id != 0 && s_party.sharedWeather;
-            view.sharedEnemies = s_party.id != 0 && s_party.sharedEnemies;
+            view.friendlyFire = s_party.friendlyFire;
+            view.sharedTime = s_party.sharedTime;
+            view.sharedWeather = s_party.sharedWeather;
+            view.sharedEnemies = s_party.sharedEnemies;
             view.enemyHealth = s_party.enemyHealth;
-            view.sharedMechanisms = s_party.id != 0 && s_party.sharedMechanisms;
+            view.sharedMechanisms = s_party.sharedMechanisms;
             view.teleportBlock = s_teleportBlock;
             if (s_received && !s_received->answered)
             {

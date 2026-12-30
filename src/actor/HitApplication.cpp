@@ -51,7 +51,7 @@ namespace HitApplication
             bool blocked{ false };
         };
 
-        // Set on the game thread for the length of Apply's actor hit, so the hooks see it
+        // Set on the game thread for the length of Land's actor hit, so the hooks see it
         // only there.
         thread_local Context* t_context = nullptr;
 
@@ -470,6 +470,41 @@ namespace HitApplication
             static REL::Relocation<func_t> func{ RELOCATION_ID(37673, 38627) };
             func(a_aggressor, a_target, a_projectile, a_leftHand);
         }
+
+        // The effects of a spell hit or a heal carry all of it.
+        bool HasActorHit(Multiplayer::HitKind a_kind)
+        {
+            return a_kind != Multiplayer::HitKind::kSpell && a_kind != Multiplayer::HitKind::kHeal;
+        }
+
+        struct Outcome
+        {
+            float yardstick{ 0.0F };
+            float healthBefore{ 0.0F };
+            float healthAfter{ 0.0F };
+        };
+
+        // a_level picks the reference health the hit's shares are of. Sets a_context's damage.
+        Outcome Land(Context& a_context, std::uint16_t a_level)
+        {
+            auto& victim = *a_context.victim;
+            auto& standIn = *a_context.standIn;
+            const auto& hit = *a_context.hit;
+            const auto yardstick = DamageScale::GetReferenceHealth(a_level);
+            a_context.damage = hit.physical * yardstick;
+            const auto healthBefore = victim.AsActorValueOwner()->GetActorValue(RE::ActorValue::kHealth);
+            if (HasActorHit(hit.kind))
+            {
+                t_context = &a_context;
+                CallActorHit(&standIn, &victim, nullptr, (hit.flags & Multiplayer::HitFlags::kLeftHand) != 0);
+                t_context = nullptr;
+            }
+            const auto cast = ApplyItems(victim, standIn, hit);
+            ApplyEffects(victim, standIn, hit, yardstick, cast);
+            return Outcome{ .yardstick = yardstick,
+                .healthBefore = healthBefore,
+                .healthAfter = victim.AsActorValueOwner()->GetActorValue(RE::ActorValue::kHealth) };
+        }
     }
 
     void InstallHooks()
@@ -529,27 +564,13 @@ namespace HitApplication
                 ui && ui->GameIsPaused());
             return;
         }
-        const auto yardstick = DamageScale::GetReferenceHealth(a_level);
-        const bool effectsOnly = a_hit.kind == Multiplayer::HitKind::kSpell || a_hit.kind == Multiplayer::HitKind::kHeal;
         Context context{ .standIn = &a_standIn,
             .victim = &a_player,
             .player = &a_player,
             .hit = &a_hit,
-            .damage = a_hit.physical * yardstick,
-            .blocked = !effectsOnly && WasBlocking(a_player, a_hitTime) };
-
-        const auto healthBefore = a_player.AsActorValueOwner()->GetActorValue(RE::ActorValue::kHealth);
-        if (!effectsOnly)
-        {
-            t_context = &context;
-            CallActorHit(&a_standIn, &a_player, nullptr, (a_hit.flags & Multiplayer::HitFlags::kLeftHand) != 0);
-            t_context = nullptr;
-        }
-        const auto cast = ApplyItems(a_player, a_standIn, a_hit);
-        ApplyEffects(a_player, a_standIn, a_hit, yardstick, cast);
-
+            .blocked = HasActorHit(a_hit.kind) && WasBlocking(a_player, a_hitTime) };
         // A lethal hit leaves its kill queued; PlayerDown catches it and puts the player down.
-        const auto healthAfter = a_player.AsActorValueOwner()->GetActorValue(RE::ActorValue::kHealth);
+        const auto [yardstick, healthBefore, healthAfter] = Land(context, a_level);
         logs::debug("Applied party hit {} from {}: kind={} share={:.4f} damage={:.2f} yardstick={:.1f} blocked={} "
                     "health={:.1f}->{:.1f} effects={} items={} lethal={}",
             a_hit.sequence, static_cast<unsigned long long>(a_hit.session), Multiplayer::GetHitKindName(a_hit.kind),
@@ -570,21 +591,8 @@ namespace HitApplication
                 Multiplayer::GetHitKindName(a_hit.kind));
             return;
         }
-        const auto yardstick = DamageScale::GetReferenceHealth(a_level);
-        const bool effectsOnly = a_hit.kind == Multiplayer::HitKind::kSpell;
-        Context context{
-            .standIn = &a_standIn, .victim = &a_actor, .hit = &a_hit, .damage = a_hit.physical * yardstick
-        };
-        const auto healthBefore = a_actor.AsActorValueOwner()->GetActorValue(RE::ActorValue::kHealth);
-        if (!effectsOnly)
-        {
-            t_context = &context;
-            CallActorHit(&a_standIn, &a_actor, nullptr, (a_hit.flags & Multiplayer::HitFlags::kLeftHand) != 0);
-            t_context = nullptr;
-        }
-        const auto cast = ApplyItems(a_actor, a_standIn, a_hit);
-        ApplyEffects(a_actor, a_standIn, a_hit, yardstick, cast);
-        const auto healthAfter = a_actor.AsActorValueOwner()->GetActorValue(RE::ActorValue::kHealth);
+        Context context{ .standIn = &a_standIn, .victim = &a_actor, .hit = &a_hit };
+        const auto [yardstick, healthBefore, healthAfter] = Land(context, a_level);
         logs::debug(
             "Applied hit {} from {} on shared actor {:08X}: attackerEnemy={:08X} attackerCompanion={:08X} kind={} "
             "share={:.4f} damage={:.2f} "

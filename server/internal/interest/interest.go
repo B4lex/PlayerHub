@@ -21,11 +21,6 @@ type Config struct {
 	MinimumViewRadius float64
 }
 
-func DefaultConfig() Config {
-	return Config{EnterRadius: 8192, LeaveRadius: 9830, MinDwellSeconds: 1, UpdateHz: 5, MaxVisible: 64,
-		MaxPosed: 32, CapHysteresis: 1024, NearDistance: 4096, FarRateHz: 10, MinimumViewRadius: 1024}
-}
-
 // Space is a worldspace or an interior cell, named by its plugin, which is lowercased
 // because the game matches plugin names without case. A context without either
 // reference is an interior with an empty name.

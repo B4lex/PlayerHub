@@ -1,7 +1,6 @@
 #include "sync/enemies/EnemyPublisher.h"
 #include "actor/ActorFurniture.h"
 #include "actor/EnemyRules.h"
-#include "actor/HitCapture.h"
 #include "actor/SharedActorList.h"
 #include "protocol/SharedActorState.h"
 #include "runtime/PluginTime.h"
@@ -11,7 +10,6 @@
 #include <cstddef>
 #include <mutex>
 #include <unordered_set>
-#include <utility>
 #include <vector>
 
 namespace EnemyPublisher
@@ -156,20 +154,6 @@ namespace EnemyPublisher
                 s_watchingFights.store(false, std::memory_order_release);
                 const std::scoped_lock lock{ s_fightLock };
                 s_fightsQueued.clear();
-            }
-
-            // Their hits on the stand-ins of party members and their companions are captured.
-            void OnRosterChanged() override
-            {
-                std::vector<HitCapture::Attacker> attackers;
-                attackers.reserve(GetTracked().size());
-                for (const auto& tracked : GetTracked())
-                {
-                    attackers.push_back({ .actorHandle = tracked.handle.native_handle(),
-                        .enemy = tracked.info.id,
-                        .level = tracked.info.level });
-                }
-                HitCapture::SetAttackers(Multiplayer::RosterKind::kEnemies, std::move(attackers));
             }
 
         private:

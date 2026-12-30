@@ -13,7 +13,7 @@ class CheckpointPlayout
 public:
     using Clock = std::chrono::steady_clock;
 
-    bool Push(Network::PlayerTransform&& a_checkpoint, Clock::time_point a_received);
+    void Push(Network::PlayerTransform&& a_checkpoint, Clock::time_point a_received);
 
     template <class Play>
     void Advance(Multiplayer::PeerSlot a_playerID, Clock::time_point a_now, Play&& a_play)

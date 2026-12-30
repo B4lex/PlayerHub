@@ -67,11 +67,11 @@ namespace
     }
 }
 
-bool CheckpointPlayout::Push(Network::PlayerTransform&& a_checkpoint, Clock::time_point a_received)
+void CheckpointPlayout::Push(Network::PlayerTransform&& a_checkpoint, Clock::time_point a_received)
 {
     if (hasReceived && a_checkpoint.sequence <= receivedSequence)
     {
-        return false;
+        return;
     }
 
     const double arrival = ToSeconds(a_received);
@@ -119,7 +119,6 @@ bool CheckpointPlayout::Push(Network::PlayerTransform&& a_checkpoint, Clock::tim
         pending.erase(pending.begin());
     }
     pending.push_back(Entry{ .checkpoint = std::move(a_checkpoint), .time = time });
-    return true;
 }
 
 void CheckpointPlayout::Reset()

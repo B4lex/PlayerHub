@@ -13,9 +13,6 @@ namespace UI::PartyShadow
         // Per portrait radius: dark out to kSolidShare, then a smoothstep out to kSoftShare.
         constexpr float kSolidShare = 0.8F;
         constexpr float kSoftShare = 1.3F;
-        // Between a shape per row (0) and one column with straight sides (1), which fills the gaps
-        // between the rows.
-        constexpr float kJoin = 0.0F;
         // How far apart, per radius, two rows' distances blend instead of the nearer one taking
         // over; a sharp switch halfway between rows shows as a light seam along the gap.
         constexpr float kRowBlendShare = 1.0F;
@@ -33,13 +30,6 @@ namespace UI::PartyShadow
         // push reads the noise elsewhere so the two do not move together, and rises faster, so the
         // smoke changes shape instead of sliding up as one picture.
         constexpr std::string_view kSource = R"(
-struct Fragment
-{
-    float4 position : SV_POSITION;
-    float4 color : COLOR0;
-    float2 uv : TEXCOORD0;
-};
-
 cbuffer Smoke : register(b0)
 {
     float radius;
@@ -48,20 +38,11 @@ cbuffer Smoke : register(b0)
     float last;
     float noiseCell;
     float warpReach;
-    float join;
     float rowBlend;
     float solidShare;
     float softShare;
     float rise;
 };
-
-float Hash(int2 cell)
-{
-    uint hash = uint(cell.x) * 374761393u + uint(cell.y) * 668265263u;
-    hash = (hash ^ (hash >> 13)) * 1274126177u;
-    hash ^= hash >> 16;
-    return float(hash & 0xFFFFFFu) / 16777215.0;
-}
 
 float ValueNoise(float2 position)
 {
@@ -101,8 +82,8 @@ float SmoothMin(float a, float b)
     return min(a, b) - overlap * overlap * rowBlend * 0.25;
 }
 
-// How far y lies from the rows: join of the way from the nearest portrait centre's distance,
-// blended with its neighbours', to the distance from the segment through all of them.
+// How far y lies from the rows: the nearest portrait centre's distance, blended with its
+// neighbours'.
 float FindRowDistance(float y)
 {
     float nearest = abs(y);
@@ -121,7 +102,7 @@ float FindRowDistance(float y)
         }
         nearest = max(nearest, 0.0);
     }
-    return lerp(nearest, max(max(0.0, -y), y - last), join);
+    return nearest;
 }
 
 // The circles' profile around the portraits' column, and from the column to right a band with the
@@ -160,40 +141,20 @@ float4 Smoke(Fragment input) : SV_Target
             float last{ 0.0F };
             float noiseCell{ 0.0F };
             float warpReach{ 0.0F };
-            float join{ kJoin };
             float rowBlend{ 0.0F };
             float solidShare{ kSolidShare };
             float softShare{ kSoftShare };
             float rise{ 0.0F };
-            float padding{ 0.0F };
+            float padding[2]{};
         };
         static_assert(sizeof(Constants) % 16 == 0 && sizeof(Constants) <= GPU::kShadedConstantBytes);
 
-        GPU::ComPtr<REX::W32::ID3D11PixelShader> s_shader;
-        bool s_failed{ false };
-
-        // Null until the renderer is up, and for good once the shader failed, which
-        // CompilePixelShader logs.
-        REX::W32::ID3D11PixelShader* GetShader()
-        {
-            if (s_shader.Get() || s_failed)
-            {
-                return s_shader.Get();
-            }
-            auto* device = GPU::GetDevice();
-            if (!device)
-            {
-                return nullptr;
-            }
-            s_shader = GPU::CompilePixelShader(*device, kSource, "Smoke");
-            s_failed = !s_shader.Get();
-            return s_shader.Get();
-        }
+        GPU::ShadedShader s_shader{ kSource, "Smoke" };
     }
 
     void Draw(std::span<const ImVec2> a_centers, float a_radius, float a_right)
     {
-        auto* shader = a_centers.empty() || !(a_radius > 0.0F) ? nullptr : GetShader();
+        auto* shader = a_centers.empty() || !(a_radius > 0.0F) ? nullptr : s_shader.Get();
         if (!shader)
         {
             return;

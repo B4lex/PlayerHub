@@ -52,7 +52,7 @@ Non-goals:
 
 | Module | Responsibility |
 | --- | --- |
-| `sync/enemies/EnemyPublisher` | Leader: which actors are shared, as a `SharedActorPublisher::Roster`, the actors the player's side fought, and the attackers `HitCapture` captures |
+| `sync/enemies/EnemyPublisher` | Leader: which actors are shared, as a `SharedActorPublisher::Roster`, and the actors the player's side fought |
 | `actor/EnemyRules` | Which actors may be shared, the hostility and dormant enemy rules the leader shares by and the member holds by, and who counts as the player's side |
 | `actor/EnemyHealthScale` | Leader: the damage its enemies take, cut by the party's size |
 | `actor/SharedActorList` | The actor bases listed in `PlayerHub/shared-actors/` |

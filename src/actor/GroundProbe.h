@@ -10,7 +10,6 @@ namespace GroundProbe
     struct Hit
     {
         float z{ 0.0F };
-        RE::COL_LAYER layer{ RE::COL_LAYER::kUnidentified };
     };
 
     struct Result

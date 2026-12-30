@@ -5,6 +5,7 @@
 #include "actor/DragonCorpse.h"
 #include "actor/EnemyRules.h"
 #include "actor/HeadTracking.h"
+#include "actor/HitCapture.h"
 #include "forms/FormLookup.h"
 #include "protocol/Quantization.h"
 #include "runtime/FrameTime.h"
@@ -15,7 +16,6 @@
 #include "sync/equipment/EquipmentSync.h"
 #include "sync/party/PartyActors.h"
 #include "sync/voice/VoiceSync.h"
-#include "text/ASCIICase.h"
 
 #include <algorithm>
 #include <array>
@@ -352,7 +352,24 @@ namespace SharedActorPublisher
             }
         }
         SharedActorGraphCapture::SetWatched(_kind, std::move(watched));
-        OnRosterChanged();
+        UpdateAttackers();
+    }
+
+    // The enemies' hits on the stand-ins of party members and their companions are captured, and the
+    // companions' on the stand-ins of the leader's enemies.
+    void Roster::UpdateAttackers()
+    {
+        const bool enemies = _kind == Multiplayer::RosterKind::kEnemies;
+        std::vector<HitCapture::Attacker> attackers;
+        attackers.reserve(_tracked.size());
+        for (const auto& tracked : _tracked)
+        {
+            HitCapture::Attacker attacker{ .actorHandle = tracked.handle.native_handle(),
+                .level = tracked.info.level };
+            (enemies ? attacker.enemy : attacker.companion) = tracked.info.id;
+            attackers.push_back(attacker);
+        }
+        HitCapture::SetAttackers(_kind, std::move(attackers));
     }
 
     // The server forgets the roster with the epoch, so removals go only while it lasts.

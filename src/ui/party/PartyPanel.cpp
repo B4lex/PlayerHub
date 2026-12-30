@@ -53,10 +53,8 @@ namespace UI
         constexpr float kRowGapFonts = 0.35F;
         constexpr float kGlyphGapFonts = 0.3F;
         constexpr float kRemoveGlyphFonts = 0.5F;
-        // How far the race portrait reaches above the name line and below the bar, which it
-        // spans; and its gap to the name line and the bar.
+        // How far the race portrait reaches above the name line and below the bar, which it spans.
         constexpr float kPortraitOverhangFonts = 0.4F;
-        constexpr float kPortraitGapFonts = 0.0F;
         // The shadow behind the rows fades out at this share of the bar's length.
         constexpr float kShadowBarShare = 1.1F;
         // After a drop, the lost health stays shown this long, then drains.
@@ -346,7 +344,7 @@ namespace UI
                 const auto barTop = lineTop + ImGui::GetTextLineHeight() + std::round(kLineGapFonts * fontSize);
                 const auto radius = (barTop + size.y + overhang - origin.y) * 0.5F;
                 const ImVec2 center{ origin.x + radius, origin.y + radius };
-                const ImVec2 barMin{ std::round(origin.x + 2.0F * radius + kPortraitGapFonts * fontSize), barTop };
+                const ImVec2 barMin{ std::round(origin.x + 2.0F * radius), barTop };
                 ImGui::SetCursorScreenPos(ImVec2{ barMin.x, lineTop });
                 // Offline or down, the portrait holds the state's mark and its tooltip.
                 const ImRect stateIcon = online && !down
@@ -606,13 +604,13 @@ namespace UI
                 ImGui::EndPopup();
             }
 
-            // A logo font glyph as an item before the name, false without the font.
-            static bool DrawGlyph(const char* a_glyph, ImU32 a_color)
+            // A logo font glyph as an item before the name, nothing without the font.
+            static void DrawGlyph(const char* a_glyph, ImU32 a_color)
             {
                 auto* const font = Fonts::GetLogo();
                 if (!font)
                 {
-                    return false;
+                    return;
                 }
                 const auto fontSize = ImGui::GetFontSize();
                 const auto width = std::round(font->CalcTextSizeA(fontSize, FLT_MAX, 0.0F, a_glyph).x);
@@ -620,7 +618,6 @@ namespace UI
                 ImGui::Dummy(ImVec2{ width, ImGui::GetTextLineHeight() });
                 ImGui::GetWindowDrawList()->AddText(font, fontSize, min, a_color, a_glyph);
                 ImGui::SameLine(0.0F, std::floor(kGlyphGapFonts * fontSize));
-                return true;
             }
 
             PartySync::View view;

@@ -23,13 +23,10 @@ func (h *Hub) mechanismState(m *member, state *pb.MechanismState) error {
 		MechanismState: &pb.MechanismState{SessionId: m.Session, Object: state.GetObject(),
 			Activated: state.GetActivated(), Door: state.GetDoor(), Unlocked: state.GetUnlocked(),
 			Scripts: state.GetScripts()}}})
-	for _, s := range p.seats {
-		r := h.members[s.slot]
-		if s.slot == 0 || r == nil || r == m || r.outbox == nil ||
-			state.GetRecipient() != 0 && state.GetRecipient() != s.session {
-			continue
+	for _, r := range h.connectedMembers(p) {
+		if r != m && (state.GetRecipient() == 0 || state.GetRecipient() == r.Session) {
+			r.outbox.AppendGlobal(bytes)
 		}
-		r.outbox.AppendGlobal(bytes)
 	}
 	return nil
 }

@@ -3,6 +3,7 @@
 #include "actor/ActorHealth.h"
 #include "actor/PrecisionIsolation.h"
 #include "actor/RemoteCollision.h"
+#include "runtime/GameSession.h"
 #include "runtime/GameThread.h"
 
 #include <algorithm>
@@ -315,8 +316,7 @@ namespace HeldActors
         {
             return;
         }
-        auto* saveLoadGame = RE::BGSSaveLoadGame::GetSingleton();
-        if (saveLoadGame && saveLoadGame->GetSaveGameSaving())
+        if (GameSession::IsSaving())
         {
             return;
         }

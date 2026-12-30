@@ -6,6 +6,7 @@ import (
 	"slices"
 	"time"
 
+	"playerhub/server/internal/config"
 	"playerhub/server/internal/delivery"
 	"playerhub/server/internal/interest"
 	"playerhub/server/internal/limit"
@@ -51,7 +52,7 @@ type SharingOptions struct {
 }
 
 func DefaultSharing() SharingOptions {
-	return SharingOptions{Distance: 12288}
+	return SharingOptions{Distance: config.Default().Enemies.ShareDistance}
 }
 
 const (
@@ -99,7 +100,7 @@ type scopeKey struct {
 func (h *Hub) connectedMembers(p *party) []*member {
 	connected := make([]*member, 0, validate.MaximumPartyMembers)
 	for _, s := range p.seats {
-		if m := h.members[s.slot]; s.slot != 0 && m != nil && m.party == p {
+		if m := h.members[s.slot]; s.slot != 0 && m != nil && m.outbox != nil && m.party == p {
 			connected = append(connected, m)
 		}
 	}

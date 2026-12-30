@@ -21,7 +21,6 @@ import (
 	"playerhub/server/internal/config"
 	"playerhub/server/internal/delivery"
 	"playerhub/server/internal/hub"
-	"playerhub/server/internal/interest"
 	"playerhub/server/internal/loadtest"
 	"playerhub/server/internal/metrics"
 	"playerhub/server/internal/playback"
@@ -123,61 +122,20 @@ func run(ctx context.Context, c config.Config, log *slog.Logger, profile bool) e
 	captures := recording.NewCaptures(store, log, changed)
 	sessions := session.NewServer(nil, identities, c, log)
 	sessions.UseMetrics(recorder)
-	var entersPerSecond float64
 	if c.Budget.Enabled {
 		sessions.UseBudget(delivery.NewBudget(c.Budget.UplinkBytesPerSecond, c.Budget.PerRecipientBytesPerSecond))
-		entersPerSecond = c.Budget.EntersPerSecond
 	}
-	h := hub.New(hub.Options{
-		EntersPerSecond:       entersPerSecond,
-		ChatNearbyRadius:      c.Chat.NearbyRadius,
-		TradeRequestRadius:    c.Trade.RequestRadius,
-		TradeKeepRadius:       c.Trade.KeepRadius,
-		TradeInviteSeconds:    c.Trade.InviteSeconds,
-		PartyInviteSeconds:    c.Party.InviteSeconds,
-		PartyReconnectSeconds: c.Party.ReconnectSeconds,
-		VoiceRadius:           c.Voice.Radius,
-		Combat: hub.CombatOptions{
-			PartyDamage: c.Combat.PartyDamage,
-			PvP: hub.Curve{Scale: c.Combat.PvPScale, Exponent: c.Combat.PvPExponent, Pivot: c.Combat.PvPPivot,
-				Cap: c.Combat.PvPHitCap},
-			MeleeReach:         c.Combat.MeleeReach,
-			ArrowReach:         c.Combat.ArrowReach,
-			SpellReach:         c.Combat.SpellReach,
-			ReachSpeed:         c.Combat.ReachSpeed,
-			MeleeHitsPerSecond: c.Combat.MeleeHitsPerSecond,
-			MeleeHitBurst:      c.Combat.MeleeHitBurst,
-			ArrowHitsPerSecond: c.Combat.ArrowHitsPerSecond,
-			ArrowHitBurst:      c.Combat.ArrowHitBurst,
-			SpellHitsPerSecond: c.Combat.SpellHitsPerSecond,
-			SpellHitBurst:      c.Combat.SpellHitBurst,
-		},
-		Sharing:          hub.SharingOptions{Distance: c.Enemies.ShareDistance},
-		OnHitRejected:    recorder.HitRejected,
-		ActionsPerSecond: c.Limits.ActionsPerSecond,
-		ActionBurst:      c.Limits.ActionBurst,
-		Interest: interest.Config{
-			EnterRadius:       c.Interest.EnterRadius,
-			LeaveRadius:       c.Interest.LeaveRadius,
-			MinDwellSeconds:   c.Interest.MinDwellSeconds,
-			UpdateHz:          c.Interest.UpdateHz,
-			MaxVisible:        c.Interest.MaxVisible,
-			MaxPosed:          c.Interest.MaxPosed,
-			CapHysteresis:     c.Interest.CapHysteresis,
-			NearDistance:      c.Interest.NearDistance,
-			FarRateHz:         c.Interest.FarRateHz,
-			MinimumViewRadius: c.Interest.MinimumViewRadius,
-		},
-		Recorder: captures,
-		Logger:   log,
-		OnChange: changed,
-		OnGlobalChat: func(speaker *pb.PlayerIdentity, text string) {
-			if feed != nil {
-				feed.Chat(speaker.GetSlot(), speaker.GetName(), text)
-			}
-		},
-	})
-	loop := hub.NewLoop(h, c.SendRateHz)
+	options := hub.NewOptions(c)
+	options.Recorder = captures
+	options.Logger = log
+	options.OnChange = changed
+	options.OnGlobalChat = func(speaker *pb.PlayerIdentity, text string) {
+		if feed != nil {
+			feed.Chat(speaker.GetSlot(), speaker.GetName(), text)
+		}
+	}
+	options.OnHitRejected = recorder.HitRejected
+	loop := hub.NewLoop(hub.New(options), c.SendRateHz)
 	loopContext, stopLoop := context.WithCancel(context.Background())
 	defer stopLoop()
 	go loop.Run(loopContext)

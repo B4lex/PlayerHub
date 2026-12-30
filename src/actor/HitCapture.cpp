@@ -9,7 +9,6 @@
 #include "runtime/Profiling.h"
 
 #include <algorithm>
-#include <array>
 #include <atomic>
 #include <mutex>
 #include <span>

@@ -81,6 +81,15 @@ func (h *Hub) sendParty(m *member, message *pb.ServerMessage) {
 	}
 }
 
+// relayToParty sends bytes to p's connected members other than except, which may be nil.
+func (h *Hub) relayToParty(p *party, except *member, bytes []byte) {
+	for _, r := range h.connectedMembers(p) {
+		if r != except {
+			r.outbox.AppendGlobal(bytes)
+		}
+	}
+}
+
 func partyInviteClose(id uint32, reason pb.PartyInviteCloseReason) *pb.ServerMessage {
 	return &pb.ServerMessage{Message: &pb.ServerMessage_PartyInviteClose{
 		PartyInviteClose: &pb.PartyInviteClose{InviteId: id, Reason: reason}}}
@@ -262,11 +271,7 @@ func (h *Hub) partyVitals(m *member, vitals *pb.PartyVitals) error {
 	seat.health, seat.maximumHealth = vitals.GetHealth(), vitals.GetMaximumHealth()
 	bytes := wire.Marshal(&pb.ServerMessage{Message: &pb.ServerMessage_PartyVitals{PartyVitals: &pb.PartyVitals{
 		SessionId: m.Session, Health: seat.health, MaximumHealth: seat.maximumHealth}}})
-	for _, s := range p.seats {
-		if r := h.members[s.slot]; s.slot != 0 && r != m && r.outbox != nil {
-			r.outbox.AppendGlobal(bytes)
-		}
-	}
+	h.relayToParty(p, m, bytes)
 	return nil
 }
 
@@ -289,12 +294,7 @@ func (h *Hub) partyState(p *party, change pb.PartyChange, subject uint64) []byte
 }
 
 func (h *Hub) broadcastParty(p *party, change pb.PartyChange, subject uint64) {
-	bytes := h.partyState(p, change, subject)
-	for _, s := range p.seats {
-		if r := h.members[s.slot]; s.slot != 0 && r != nil && r.outbox != nil {
-			r.outbox.AppendGlobal(bytes)
-		}
-	}
+	h.relayToParty(p, nil, h.partyState(p, change, subject))
 }
 
 // removeSeat ends the party when its leader goes or one member would be left.
@@ -459,14 +459,6 @@ func (h *Hub) refreshPartyLocation(m *member, previous *pb.Context) {
 func sameLocation(a, b *pb.Context) bool {
 	return proto.Equal(a.GetInteriorCell(), b.GetInteriorCell()) && proto.Equal(a.GetWorldspace(), b.GetWorldspace()) &&
 		proto.Equal(a.GetLocation(), b.GetLocation())
-}
-
-func (h *Hub) partyChat(m *member, bytes []byte) {
-	for _, s := range m.party.seats {
-		if r := h.members[s.slot]; s.slot != 0 && r != nil && r.outbox != nil {
-			r.outbox.AppendGlobal(bytes)
-		}
-	}
 }
 
 func (h *Hub) expireParties(now time.Time) {

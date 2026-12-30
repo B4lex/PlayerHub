@@ -1,16 +1,11 @@
 #include "actor/CompanionRules.h"
 #include "actor/ActorRegistry.h"
+#include "actor/EnemyRules.h"
 
 #include <memory>
 
 namespace CompanionRules
 {
-    namespace
-    {
-        // Such as a follower's summon that summons; only stops a loop of commanders.
-        constexpr int kMaximumCommandDepth = 4;
-    }
-
     bool IsCompanion(const RE::Actor& a_actor)
     {
         if (a_actor.IsPlayerRef() || ActorRegistry::IsRegistered(&a_actor) || a_actor.IsAMount())
@@ -20,7 +15,7 @@ namespace CompanionRules
         const auto* actor = std::addressof(a_actor);
         // Keeps the actor the loop looks at.
         RE::NiPointer<RE::Actor> commander;
-        for (int depth = 0; depth < kMaximumCommandDepth; ++depth)
+        for (int depth = 0; depth < EnemyRules::kMaximumCommandDepth; ++depth)
         {
             if (!actor->IsCommandedActor())
             {
@@ -31,7 +26,7 @@ namespace CompanionRules
             {
                 return false;
             }
-            commander = actor->GetCommandingActor();
+            commander = EnemyRules::GetCommander(*actor);
             if (!commander)
             {
                 return false;

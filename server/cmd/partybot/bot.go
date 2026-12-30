@@ -44,15 +44,6 @@ type event struct {
 	err        error
 }
 
-func (s *shared) isBot(slot uint32) bool {
-	for _, b := range s.bots {
-		if b.conn != nil && b.slot == slot {
-			return true
-		}
-	}
-	return false
-}
-
 func (s *shared) isBotSession(session uint64) bool {
 	for _, b := range s.bots {
 		if b.session == session {

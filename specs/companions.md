@@ -51,7 +51,7 @@ Non-goals:
 | Module | Responsibility |
 | --- | --- |
 | `actor/CompanionRules` | Which local actors are companions |
-| `sync/companions/CompanionPublisher` | The owner's `Roster` of kind `COMPANIONS` and the attackers `HitCapture` captures |
+| `sync/companions/CompanionPublisher` | The owner's `Roster` of kind `COMPANIONS` |
 | `sync/companions/CompanionCombat` | Starting and ending the own companions' combat with enemy stand-ins |
 | `sync/companions/CompanionMirror` | A roster per owner in whose scope the local player is: stand-ins, removal around loads and saves, targets and aggressors for `DamageSync` |
 

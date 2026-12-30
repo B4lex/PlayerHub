@@ -30,6 +30,24 @@ Vertex FullScreen(uint id : SV_VertexID)
 }
 )";
 
+        // Fragment is what Dear ImGui's vertex shader puts out.
+        constexpr std::string_view kShadedSource = R"(
+struct Fragment
+{
+    float4 position : SV_POSITION;
+    float4 color : COLOR0;
+    float2 uv : TEXCOORD0;
+};
+
+float Hash(int2 cell)
+{
+    uint hash = uint(cell.x) * 374761393u + uint(cell.y) * 668265263u;
+    hash = (hash ^ (hash >> 13)) * 1274126177u;
+    hash ^= hash >> 16;
+    return float(hash & 0xFFFFFFu) / 16777215.0;
+}
+)";
+
         // D3DCOMPILE_OPTIMIZATION_LEVEL3, a macro once <d3dcompiler.h> is included.
         constexpr std::uint32_t kOptimizationLevel3 = 1U << 15;
 
@@ -413,6 +431,24 @@ Vertex FullScreen(uint id : SV_VertexID)
             shader = nullptr;
         }
         return shader;
+    }
+
+    REX::W32::ID3D11PixelShader* ShadedShader::Get()
+    {
+        if (shader.Get() || failed)
+        {
+            return shader.Get();
+        }
+        auto* device = GetDevice();
+        if (!device)
+        {
+            return nullptr;
+        }
+        std::string whole{ kShadedSource };
+        whole += source;
+        shader = CompilePixelShader(*device, whole, entryPoint);
+        failed = !shader.Get();
+        return shader.Get();
     }
 
     PassScope::PassScope(const Frame& a_frame)

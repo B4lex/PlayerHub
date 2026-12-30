@@ -39,13 +39,6 @@ namespace UI::HealthBar
         // blend over both, then on the fill the specular line with its glow, the rim light, and the
         // leading edge line.
         constexpr std::string_view kSource = R"(
-struct Fragment
-{
-    float4 position : SV_POSITION;
-    float4 color : COLOR0;
-    float2 uv : TEXCOORD0;
-};
-
 cbuffer Bar : register(b0)
 {
     float2 size;
@@ -72,14 +65,6 @@ static const float kGlowAlpha = 0.16;
 static const float kSpecularAlpha = 0.28;
 static const float kRimAlpha = 0.32;
 static const float kLineAlpha = 0.45;
-
-float Hash(int2 cell)
-{
-    uint hash = uint(cell.x) * 374761393u + uint(cell.y) * 668265263u;
-    hash = (hash ^ (hash >> 13)) * 1274126177u;
-    hash ^= hash >> 16;
-    return float(hash & 0xFFFFFFu) / 16777215.0;
-}
 
 // The share of the pixel centred on p that from..to covers.
 float Cover(float p, float from, float to)
@@ -160,26 +145,7 @@ float4 Bar(Fragment input) : SV_Target
         };
         static_assert(sizeof(Constants) % 16 == 0 && sizeof(Constants) <= GPU::kShadedConstantBytes);
 
-        GPU::ComPtr<REX::W32::ID3D11PixelShader> s_shader;
-        bool s_failed{ false };
-
-        // Null until the renderer is up, and for good once the shader failed, which
-        // CompilePixelShader logs.
-        REX::W32::ID3D11PixelShader* GetShader()
-        {
-            if (s_shader.Get() || s_failed)
-            {
-                return s_shader.Get();
-            }
-            auto* device = GPU::GetDevice();
-            if (!device)
-            {
-                return nullptr;
-            }
-            s_shader = GPU::CompilePixelShader(*device, kSource, "Bar");
-            s_failed = !s_shader.Get();
-            return s_shader.Get();
-        }
+        GPU::ShadedShader s_shader{ kSource, "Bar" };
 
         float ToPixels(float a_fonts)
         {
@@ -234,7 +200,7 @@ float4 Bar(Fragment input) : SV_Target
             .bandTop = std::round(kBandTopShare * track.y),
             .grainCell = (std::max)(1.0F, kGrainCellFonts * fontSize),
             .seed = a_seed };
-        auto* shader = GetShader();
+        auto* shader = s_shader.Get();
         if (!shader
             || !GPU::AddShaded(*drawList, *shader, std::as_bytes(std::span{ &constants, 1 }), trackMin, trackMax,
                 ImVec2{}, track, IM_COL32_WHITE))

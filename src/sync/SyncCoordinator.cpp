@@ -9,6 +9,7 @@
 #include "actor/RemoteCollision.h"
 #include "actor/RemoteLights.h"
 #include "network/ServerClient.h"
+#include "runtime/GameSession.h"
 #include "runtime/GameThread.h"
 #include "runtime/PluginTime.h"
 #include "runtime/Profiling.h"
@@ -170,7 +171,7 @@ namespace SyncCoordinator
 
             for (auto& update : changes.transforms)
             {
-                (void)a_peers[update.playerID].playout.Push(std::move(update.transform), update.received);
+                a_peers[update.playerID].playout.Push(std::move(update.transform), update.received);
             }
 
             for (auto& update : changes.appearances)
@@ -331,8 +332,7 @@ namespace SyncCoordinator
             {
                 return;
             }
-            auto* saveLoadGame = RE::BGSSaveLoadGame::GetSingleton();
-            if (saveLoadGame && saveLoadGame->GetSaveGameSaving())
+            if (GameSession::IsSaving())
             {
                 return;
             }

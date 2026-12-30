@@ -5,7 +5,6 @@
 #include "actor/GraphVocabulary.h"
 
 #include <algorithm>
-#include <cstddef>
 #include <format>
 #include <iterator>
 

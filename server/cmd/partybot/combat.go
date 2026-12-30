@@ -110,16 +110,7 @@ func botPoison() *pb.HitItem {
 }
 
 func (b *bot) setFriendlyFire(on bool) {
-	if b.party.id == 0 {
-		b.say("not in a party")
-		return
-	}
-	if b.party.leader != b.session {
-		b.say("the bot does not lead its party; the server ignores the setting")
-	}
-	settings := b.party.settings()
-	settings.FriendlyFire = on
-	b.postSettings(settings)
+	b.changeSettings(func(settings *pb.PartySettings) { settings.FriendlyFire = on })
 }
 
 func (b *bot) receiveHit(h *pb.Hit) {

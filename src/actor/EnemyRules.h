@@ -4,6 +4,9 @@
 
 namespace EnemyRules
 {
+    // Enough for the summon of a mage a follower raised; only stops a loop of commanders.
+    inline constexpr int kMaximumCommandDepth = 4;
+
     // Any thread: whose summon, raised dead, or thrall a_actor is, or null.
     [[nodiscard]] RE::NiPointer<RE::Actor> GetCommander(const RE::Actor& a_actor);
 

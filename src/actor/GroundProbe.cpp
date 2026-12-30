@@ -63,8 +63,7 @@ namespace GroundProbe
                     root = root->parent;
                 }
                 const auto* collidable = static_cast<const RE::hkpCollidable*>(root);
-                const auto layer = collidable->GetCollisionLayer();
-                if (!IsWalkable(layer))
+                if (!IsWalkable(collidable->GetCollisionLayer()))
                 {
                     return;
                 }
@@ -74,10 +73,7 @@ namespace GroundProbe
                 rayHit.shapeKey = a_hitInfo.shapeKey;
                 rayHit.rootCollidable = collidable;
                 earlyOutHitFraction = a_hitInfo.hitFraction;
-                hitLayer = layer;
             }
-
-            RE::COL_LAYER hitLayer{ RE::COL_LAYER::kUnidentified };
         };
 
         std::optional<Hit> CastRay(RE::bhkWorld& a_world, const RE::NiPoint3& a_from, const RE::NiPoint3& a_to)
@@ -94,8 +90,7 @@ namespace GroundProbe
             {
                 return std::nullopt;
             }
-            return Hit{ .z = a_from.z + (a_to.z - a_from.z) * collector.rayHit.hitFraction,
-                .layer = collector.hitLayer };
+            return Hit{ .z = a_from.z + (a_to.z - a_from.z) * collector.rayHit.hitFraction };
         }
 
         std::optional<Hit> CastRay(RE::bhkWorld& a_world, float a_x, float a_y, float a_top, float a_bottom)

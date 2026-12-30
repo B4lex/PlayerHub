@@ -11,6 +11,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"playerhub/server/internal/clock"
+	"playerhub/server/internal/config"
 	"playerhub/server/internal/delivery"
 	"playerhub/server/internal/interest"
 	"playerhub/server/internal/validate"
@@ -1411,9 +1412,9 @@ func quarterCheckpoint(sequence uint64, x int32) *pb.ClientMessage {
 
 func newFixtureWith(t *testing.T, change func(*interest.Config)) *fixture {
 	c := clock.NewFake()
-	config := interest.DefaultConfig()
-	change(&config)
-	return &fixture{t: t, clock: c, hub: New(Options{Clock: c, Interest: config}), boxes: make(map[uint32]*delivery.Outbox)}
+	settings := interest.Config(config.Default().Interest)
+	change(&settings)
+	return &fixture{t: t, clock: c, hub: New(Options{Clock: c, Interest: settings}), boxes: make(map[uint32]*delivery.Outbox)}
 }
 
 func TestCapKeepsTheNearestWithHysteresis(t *testing.T) {
