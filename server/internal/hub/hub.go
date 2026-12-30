@@ -100,6 +100,7 @@ type member struct {
 	partyTeleports   limit.TokenBucket
 	// The destruction stage changes this player relays to its party.
 	objectDestructions limit.TokenBucket
+	mechanismStates    limit.TokenBucket
 
 	// The last hit sequence accepted from this client.
 	hitSequence uint32
@@ -514,6 +515,8 @@ func (h *Hub) HandleReceived(slot uint32, message *pb.ClientMessage, received ti
 		return h.partyEnvironment(m, body.PartyEnvironment)
 	case *pb.ClientMessage_ObjectDestruction:
 		return h.objectDestruction(m, body.ObjectDestruction)
+	case *pb.ClientMessage_MechanismState:
+		return h.mechanismState(m, body.MechanismState)
 	case *pb.ClientMessage_PartyTeleport:
 		return h.partyTeleport(m, body.PartyTeleport)
 	case *pb.ClientMessage_Hit:

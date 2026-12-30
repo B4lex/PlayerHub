@@ -168,6 +168,7 @@ namespace Multiplayer
         bool sharedEnemies{ false };
         // Extra health of the leader's enemies for each other connected member, in percent.
         std::uint8_t enemyHealth{ 0 };
+        bool sharedMechanisms{ false };
 
         [[nodiscard]] const PartyMember* FindMember(SessionID a_session) const
         {
@@ -197,6 +198,7 @@ namespace Multiplayer
         bool sharedWeather{ false };
         bool sharedEnemies{ false };
         std::uint8_t enemyHealth{ 0 };
+        bool sharedMechanisms{ false };
     };
 
     struct PartyVitals

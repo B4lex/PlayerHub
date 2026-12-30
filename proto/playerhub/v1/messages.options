@@ -33,3 +33,6 @@ playerhub.v1.SharedActorInfo.effects max_count:32
 playerhub.v1.SharedActorActions.actors type:FT_CALLBACK
 playerhub.v1.SharedActorGraphEvents.events max_count:16 max_size:97
 playerhub.v1.SharedActorGraphEvents.shots max_count:4
+playerhub.v1.MechanismState.scripts max_count:4
+playerhub.v1.MechanismScript.name max_size:65
+playerhub.v1.MechanismScript.state max_size:33

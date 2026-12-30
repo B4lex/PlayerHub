@@ -458,6 +458,7 @@ namespace Config
             a_visitor.Bool("SyncEnemies", ID::kPartySyncEnemies, a_settings.sharedEnemies, ID::kPartySyncEnemiesHint);
             a_visitor.Percent("EnemyHealthPerMember", ID::kPartyEnemyHealth, a_settings.enemyHealth,
                 ID::kPartyEnemyHealthHint, 0, Multiplayer::kMaximumEnemyHealth, PartyPreferences::kEnemyHealthStep);
+            a_visitor.Bool("SyncDoors", ID::kPartySyncDoors, a_settings.sharedMechanisms, ID::kPartySyncDoorsHint);
         }
 
         void DescribeAdvanced(AdvancedSettings& a_settings, SettingsVisitor& a_visitor)

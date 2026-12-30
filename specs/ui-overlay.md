@@ -2237,7 +2237,8 @@ under [headings](#theme) as in the settings window:
 - `kPartyGroupEnemies`: the [shared enemies](shared-enemies.md#sharing) switch and the
   [enemy health](shared-enemies.md#health-scaling) slider.
 - `kPartyGroupWorld`: the shared time and shared weather switches
-  ([Shared weather and time](party.md#shared-weather-and-time)).
+  ([Shared weather and time](party.md#shared-weather-and-time)) and the
+  [shared mechanisms](shared-mechanisms.md) switch.
 - `kPartyGroupOther`: the [friendly fire](party.md#friendly-fire) switch. The
   heading is hidden with it while the server forbids party damage.
 
@@ -2274,6 +2275,9 @@ The rows behave as follows:
   (`DrawSharedWeather`, `##PartySharedWeather`) always show and follow
   `View::sharedTime` and `View::sharedWeather`; a click calls
   `PartySync::SetSharedTime` or `SetSharedWeather`.
+- Shared mechanisms (`DrawSharedMechanisms`, `##PartySharedMechanisms`) always
+  shows and follows `View::sharedMechanisms`; a click calls
+  `PartySync::SetSharedMechanisms`.
 - Friendly fire (`DrawFriendlyFire`, `##PartyFriendlyFire`) is hidden while
   `View::friendlyFire` is `UNAVAILABLE`; a click calls
   `PartySync::SetFriendlyFire`.

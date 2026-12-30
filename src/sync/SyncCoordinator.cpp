@@ -37,6 +37,7 @@
 #include "sync/nameplates/NameplateSync.h"
 #include "sync/movement/MovementSync.h"
 #include "sync/look/DefaultLook.h"
+#include "sync/mechanisms/MechanismSync.h"
 #include "sync/presence/PresenceSync.h"
 #include "sync/shapeshift/ShapeshiftSync.h"
 #include "sync/skeleton/PoseWindow.h"
@@ -231,6 +232,7 @@ namespace SyncCoordinator
             PartySync::QueueNetworkChanges(changes);
             DamageSync::QueueNetworkChanges(changes);
             DestructionSync::QueueNetworkChanges(changes);
+            MechanismSync::QueueNetworkChanges(changes);
             EnemyPublisher::QueueNetworkChanges(changes);
             CompanionPublisher::QueueNetworkChanges(changes);
             // Each moves out only its own rosters' events.
@@ -625,6 +627,7 @@ namespace SyncCoordinator
         {
             DamageSync::Sync(s_peers, nullptr, false, a_delta);
             DestructionSync::Sync(s_peers, nullptr, false, a_delta);
+            MechanismSync::Sync(s_peers, nullptr, false, a_delta);
             EnemyPublisher::Sync(nullptr, false, a_delta);
             CompanionPublisher::Sync(nullptr, false, a_delta);
             EnemyMirror::Sync(nullptr, false, a_delta);
@@ -658,6 +661,7 @@ namespace SyncCoordinator
 
         auto* localCell = a_player->GetParentCell();
         const bool localCellUnsynced = UnsyncedCells::UpdateLocal(localCell);
+        MechanismSync::Sync(s_peers, a_player, inWorld && localCell && !localCellUnsynced, a_delta);
         if (!localCell)
         {
             EnemyMirror::Sync(a_player, false, a_delta);

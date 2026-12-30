@@ -351,6 +351,7 @@ party neither uses nor changes them. The settings window has no page for them
 | `SyncTimeOfDay` | Members follow the leader's time of day ([Party](party.md#shared-weather-and-time)) | `true` |
 | `SyncWeather` | Members follow the leader's weather ([Party](party.md#shared-weather-and-time)) | `false` |
 | `SyncEnemies` | Members near the leader see and fight its enemies ([Shared enemies](shared-enemies.md#sharing)) | `true` |
+| `SyncDoors` | The doors, levers, and puzzles a member uses move for every member ([Shared mechanisms](shared-mechanisms.md)) | `true` |
 | `EnemyHealthPerMember` | Extra health of the leader's enemies for each other connected member in percent, `0..100` in steps of `10` (`PartyPreferences::kEnemyHealthStep`) ([Shared enemies](shared-enemies.md#health-scaling)) | `50` |
 
 ### `[Voice]`

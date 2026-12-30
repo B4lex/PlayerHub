@@ -12,10 +12,11 @@ import (
 	"playerhub/server/internal/wire/pb"
 )
 
-// partySettings keeps the other defaults: shared time and enemies on, shared weather off.
+// partySettings keeps the other defaults: shared time, enemies, and mechanisms on, shared weather
+// off.
 func partySettings(friendlyFire bool) *pb.ClientMessage {
 	return &pb.ClientMessage{Message: &pb.ClientMessage_PartySettings{
-		PartySettings: &pb.PartySettings{FriendlyFire: friendlyFire, SharedTime: true, SharedEnemies: true,
+		PartySettings: &pb.PartySettings{FriendlyFire: friendlyFire, SharedTime: true, SharedEnemies: true, SharedMechanisms: true,
 			EnemyHealth: defaultEnemyHealth}}}
 }
 

@@ -106,7 +106,8 @@ func enemyAttackerHit(sequence uint32, target uint64, id uint32, physical uint32
 
 func sharingEnemies(on bool) *pb.ClientMessage {
 	return &pb.ClientMessage{Message: &pb.ClientMessage_PartySettings{
-		PartySettings: &pb.PartySettings{SharedTime: true, SharedEnemies: on, EnemyHealth: defaultEnemyHealth}}}
+		PartySettings: &pb.PartySettings{SharedTime: true, SharedEnemies: on, SharedMechanisms: true,
+			EnemyHealth: defaultEnemyHealth}}}
 }
 
 // enemyParty forms a party of n led by the first player that shares enemies, all placed along the
@@ -193,7 +194,8 @@ func (f *fixture) enemyHealths(slot uint32) []uint32 {
 
 func enemyHealth(percent uint32) *pb.ClientMessage {
 	return &pb.ClientMessage{Message: &pb.ClientMessage_PartySettings{
-		PartySettings: &pb.PartySettings{SharedTime: true, SharedEnemies: true, EnemyHealth: percent}}}
+		PartySettings: &pb.PartySettings{SharedTime: true, SharedEnemies: true, SharedMechanisms: true,
+			EnemyHealth: percent}}}
 }
 
 func TestTheLeaderSetsEnemyHealth(t *testing.T) {

@@ -1837,6 +1837,14 @@ msgctxt "PartySyncWeatherHint"
 msgid "Party members follow the leader's weather while both are outdoors in the same world."
 msgstr "與隊長同在同一世界的戶外時，隊伍成員跟隨隊長的天氣。"
 
+msgctxt "PartySyncDoors"
+msgid "Sync doors and puzzles"
+msgstr "同步門與謎題"
+
+msgctxt "PartySyncDoorsHint"
+msgid "The doors, levers, and puzzles a party member uses move for every member."
+msgstr "隊伍成員使用的門、拉桿和謎題會在所有成員的世界中一起動作。"
+
 msgctxt "PartySyncEnemies"
 msgid "Sync enemies"
 msgstr "同步敵人"

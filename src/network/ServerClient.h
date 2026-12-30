@@ -8,6 +8,7 @@
 #include "protocol/SharedActorState.h"
 #include "protocol/EquipmentState.h"
 #include "protocol/HitState.h"
+#include "protocol/MechanismState.h"
 #include "protocol/PartyState.h"
 #include "protocol/PeerSlot.h"
 #include "protocol/PlayerInspection.h"
@@ -69,6 +70,7 @@ namespace Network
         std::vector<Multiplayer::PartyEvent> partyEvents;
         std::vector<ReceivedHit> hits;
         std::vector<Multiplayer::ObjectDestruction> objectDestructions;
+        std::vector<Multiplayer::MechanismState> mechanismStates;
         std::vector<Multiplayer::SharedActorEvent> sharedActorEvents;
         // Shared actor messages were dropped: the rosters received so far are incomplete.
         bool sharedActorEventsLost = false;
@@ -138,6 +140,7 @@ namespace Network
     void PublishSharedActorStates(const Multiplayer::SharedActorStates& a_states);
     void PublishSharedActorActions(const Multiplayer::SharedActorActions& a_actions);
     void PublishObjectDestruction(const Multiplayer::ObjectDestruction& a_destruction);
+    void PublishMechanismState(const Multiplayer::MechanismState& a_state);
 
     [[nodiscard]] std::string GetServerKey();
 

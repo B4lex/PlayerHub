@@ -2,6 +2,7 @@ package validate
 
 import (
 	"errors"
+	"strings"
 
 	"playerhub/server/internal/wire/pb"
 )
@@ -15,6 +16,10 @@ const (
 	MaximumObjectHealth = 1000
 	// PartySettings.enemy_health is a percentage for each other member.
 	MaximumEnemyHealth = 100
+	// The nanopb max_count and max_size in messages.options.
+	MaximumMechanismScripts  = 4
+	MaximumScriptNameLength  = 64
+	MaximumScriptStateLength = 32
 )
 
 var ErrParty = errors.New("invalid party message")
@@ -38,6 +43,8 @@ func party(m *pb.ClientMessage) (bool, error) {
 		return true, checkParty(PartyEnvironment(body.PartyEnvironment))
 	case *pb.ClientMessage_ObjectDestruction:
 		return true, checkParty(ObjectDestruction(body.ObjectDestruction))
+	case *pb.ClientMessage_MechanismState:
+		return true, checkParty(MechanismState(body.MechanismState))
 	case *pb.ClientMessage_PartyTeleport:
 		return true, checkParty(body.PartyTeleport.GetSessionId() != 0)
 	}
@@ -66,6 +73,30 @@ func PartyEnvironment(e *pb.PartyEnvironment) bool {
 func ObjectDestruction(d *pb.ObjectDestruction) bool {
 	return d.GetSessionId() == 0 && d.GetObject() != nil && formRef(d.GetObject()) &&
 		d.GetHealth() <= MaximumObjectHealth
+}
+
+// MechanismState checks a member's door or mechanism, which must say something about it; the server
+// sets the session.
+func MechanismState(s *pb.MechanismState) bool {
+	door := s.GetDoor()
+	if s.GetSessionId() != 0 || s.GetObject() == nil || !formRef(s.GetObject()) ||
+		door < pb.DoorState_DOOR_STATE_NONE || door > pb.DoorState_DOOR_STATE_OPEN ||
+		len(s.GetScripts()) > MaximumMechanismScripts {
+		return false
+	}
+	for _, script := range s.GetScripts() {
+		if !scriptText(script.GetName(), MaximumScriptNameLength) ||
+			!scriptText(script.GetState(), MaximumScriptStateLength) {
+			return false
+		}
+	}
+	return s.GetActivated() || door != pb.DoorState_DOOR_STATE_NONE || s.GetUnlocked() || len(s.GetScripts()) != 0
+}
+
+// scriptText checks a Papyrus script's or state's name, which is visible ASCII.
+func scriptText(text string, maximum int) bool {
+	return text != "" && len(text) <= maximum &&
+		!strings.ContainsFunc(text, func(c rune) bool { return c <= ' ' || c > '~' })
 }
 
 func checkParty(ok bool) error {

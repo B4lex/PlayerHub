@@ -103,6 +103,11 @@ func (h *Hub) setPartySettings(m *member, settings *pb.PartySettings) error {
 		h.opts.Logger.Info("party shared weather", "party", p.id, "on", p.sharedWeather)
 		changed = true
 	}
+	if p.sharedMechanisms != settings.GetSharedMechanisms() {
+		p.sharedMechanisms = settings.GetSharedMechanisms()
+		h.opts.Logger.Info("party shared mechanisms", "party", p.id, "on", p.sharedMechanisms)
+		changed = true
+	}
 	if p.enemyHealth != settings.GetEnemyHealth() {
 		p.enemyHealth = settings.GetEnemyHealth()
 		h.opts.Logger.Info("party enemy health", "party", p.id, "percent", p.enemyHealth)

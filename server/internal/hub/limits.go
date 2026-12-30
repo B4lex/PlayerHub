@@ -30,6 +30,9 @@ const (
 	// One explosion can move several objects to a new stage at once.
 	objectDestructionsPerSecond = 8.0
 	objectDestructionBurst      = 16.0
+	// A leader sends a member it meets every door and mechanism around it, at most 30 per second.
+	mechanismStatesPerSecond = 50.0
+	mechanismStateBurst      = 100.0
 )
 
 type chatThrottle struct {

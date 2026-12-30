@@ -39,7 +39,9 @@ turns it on, holds a member's own hostile actors out of play and shows it the
 leader's enemies near the leader, and members' swings and spells, which damage
 objects in each other's worlds, with each destruction stage a member's side
 reaches reached in the others' worlds, so object scripts advance quests there
-([Object damage](remote-actor.md#object-damage)), no [kill
+([Object damage](remote-actor.md#object-damage)), [shared
+mechanisms](shared-mechanisms.md), which move the doors, levers, and puzzles a
+member uses in the others' worlds, no [kill
 moves](#kill-moves), and the [teleport](#teleport) a player makes to a distant
 member, it changes nothing in a player's world.
 
@@ -80,7 +82,7 @@ Non-goals:
 | `ui/party/PortalButton` | The button that teleports to a member ([UI overlay](ui-overlay.md#party-panel)) |
 | `server/internal/hub/teleport.go` | A `PartyTeleport` answered with where the member stands |
 | `ui/party/PartyPreferences` | The leader's party preferences window that the preferences button opens ([UI overlay](ui-overlay.md#party-preferences)) |
-| `server/internal/hub/combat.go` | The leader's `PartySettings`: friendly fire, shared time, shared weather, shared enemies, and enemy health, which each `PartyState` carries ([Party settings](#party-settings)) |
+| `server/internal/hub/combat.go` | The leader's `PartySettings`: friendly fire, shared time, shared weather, shared enemies, enemy health, and shared mechanisms, which each `PartyState` carries ([Party settings](#party-settings)) |
 | `server/internal/hub/environment.go` | The leader's `PartyEnvironment` relayed to the other members ([Shared weather and time](#shared-weather-and-time)) |
 | `sync/environment/EnvironmentSync` | The leader's weather and hour sent, a member's clock and weather following them ([Shared weather and time](#shared-weather-and-time)) |
 | `server/internal/hub/destruction.go` | A member's `ObjectDestruction` relayed to the other members in its space ([Destruction stages](remote-actor.md#destruction-stages)) |
@@ -261,12 +263,13 @@ Goal: a leader's choices hold for every party it leads, also after a restart of
 the game. Non-goals: a preference taking effect in another player's party, and
 the server keeping one.
 
-A party has five settings, which only its leader changes, in the
+A party has six settings, which only its leader changes, in the
 [party preferences window](ui-overlay.md#party-preferences):
 [friendly fire](#friendly-fire),
 [shared time and shared weather](#shared-weather-and-time),
-[shared enemies](shared-enemies.md#sharing), and
-[enemy health](shared-enemies.md#health-scaling).
+[shared enemies](shared-enemies.md#sharing),
+[enemy health](shared-enemies.md#health-scaling), and
+[shared mechanisms](shared-mechanisms.md).
 
 - **Preferences:** the leader's client keeps them in
   [`[PartyPreferences]`](configuration.md#partypreferences), which also holds
@@ -281,7 +284,7 @@ A party has five settings, which only its leader changes, in the
   arrived: hold their hostile actors, or move their clocks, which do not move
   back.
 - **A change:** `PartySync::SetFriendlyFire`, `SetSharedTime`,
-  `SetSharedWeather`, `SetSharedEnemies`, and `SetEnemyHealth` send
+  `SetSharedWeather`, `SetSharedEnemies`, `SetEnemyHealth`, and `SetSharedMechanisms` send
   `PartySettings` (`Multiplayer::PartySettings`) with all settings, the
   requested one changed and the others as the last state had them (or as last
   requested before that state's answer). The server takes it from the leader
@@ -537,6 +540,13 @@ server's `max_players_per_address` need it raised.
   (0, destroyed, by default), to test the receiving side alone; it passes the
   server's checks only while the bot is placed. A destruction the bot receives
   is printed with its sender, object, and health.
+- `share doors on|off` sets the party's [shared
+  mechanisms](shared-mechanisms.md) as its leader. `use <id> [open|closed]
+  [unlocked] [settled] [<script>=<state>...] [plugin]` sends a
+  [`MechanismState`](network.md#party) for a placed reference, named as for
+  `destroy`: a door with the state it ends in, a lock alone with `unlocked`, a
+  puzzle piece with its script's state before the use, or with `settled` the
+  state it ended in. A received one is printed with its sender and fields.
 - `enemies <n>` (0..64) makes a leading bot a scripted shared-enemy leader, to
   test the member side alone; its party must share enemies, as a new one does.
   By turns its enemies are `EncBandit01Melee1HTankNordM` in iron gear,

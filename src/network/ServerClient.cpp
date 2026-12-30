@@ -81,6 +81,9 @@ namespace Network
         // Members' stage changes come at the server's relay rate; a full queue drops the oldest.
         constexpr std::size_t kMaximumPendingObjectDestructions = 64;
         std::deque<Multiplayer::ObjectDestruction> pendingObjectDestructions;
+        // The leader's states for an arriving member wait here through its loading screen.
+        constexpr std::size_t kMaximumPendingMechanismStates = 512;
+        std::deque<Multiplayer::MechanismState> pendingMechanismStates;
         // The game thread drains these every pass, but not during a loading screen: a roster's states
         // batches merge while nothing else of it comes between, and graph events beyond
         // kMaximumPendingSharedActorActions are dropped.
@@ -313,6 +316,7 @@ namespace Network
             pendingPartyEvents.clear();
             pendingHits.clear();
             pendingObjectDestructions.clear();
+            pendingMechanismStates.clear();
             pendingSharedActorEvents.clear();
             pendingSharedActorActions = 0;
             sharedActorEventsLost = false;
@@ -794,6 +798,17 @@ namespace Network
             pendingObjectDestructions.push_back(std::move(a_destruction));
         }
 
+        void OnMechanismState(Multiplayer::MechanismState&& a_state)
+        {
+            std::scoped_lock lock{ remoteChangesLock };
+            if (pendingMechanismStates.size() >= kMaximumPendingMechanismStates)
+            {
+                logs::warn("Dropped the oldest queued mechanism state");
+                pendingMechanismStates.pop_front();
+            }
+            pendingMechanismStates.push_back(std::move(a_state));
+        }
+
         void OnRosterChange(Wire::RosterChange&& a_change)
         {
             logs::debug("Roster changed: joined={} left={}", a_change.joined.size(), a_change.left);
@@ -940,6 +955,10 @@ namespace Network
                     else if constexpr (std::is_same_v<T, Multiplayer::ObjectDestruction>)
                     {
                         OnObjectDestruction(std::move(a_value));
+                    }
+                    else if constexpr (std::is_same_v<T, Multiplayer::MechanismState>)
+                    {
+                        OnMechanismState(std::move(a_value));
                     }
                 },
                 std::move(a_message));
@@ -1403,6 +1422,14 @@ namespace Network
         }
     }
 
+    void PublishMechanismState(const Multiplayer::MechanismState& a_state)
+    {
+        if (IsConnected())
+        {
+            Send(Wire::EncodeMechanismState(a_state));
+        }
+    }
+
     void PublishSharedActorInfo(const Multiplayer::SharedActorInfo& a_info)
     {
         if (IsConnected())
@@ -1673,6 +1700,10 @@ namespace Network
         changes.objectDestructions.assign(std::make_move_iterator(pendingObjectDestructions.begin()),
             std::make_move_iterator(pendingObjectDestructions.end()));
         pendingObjectDestructions.clear();
+
+        changes.mechanismStates.assign(std::make_move_iterator(pendingMechanismStates.begin()),
+            std::make_move_iterator(pendingMechanismStates.end()));
+        pendingMechanismStates.clear();
 
         changes.sharedActorEvents.assign(
             std::make_move_iterator(pendingSharedActorEvents.begin()), std::make_move_iterator(pendingSharedActorEvents.end()));

@@ -63,6 +63,14 @@ Objects:
                               the plugin, Skyrim.esm by default) to a destruction stage, leaving it
                               health per mille of its maximum (0, destroyed, by default); members'
                               destructions are printed
+  share doors on|off          turn the party's shared doors, levers, and puzzles on or off, on for a
+                              new party; only the leader may
+  use <id> [open|closed] [unlocked] [settled] [<script>=<state>...] [plugin]
+                              send that the bot's side activated a placed door or mechanism (hex form
+                              ID in the plugin, Skyrim.esm by default): a door with the state it
+                              ends in, a lock alone with unlocked, a puzzle piece with its script's
+                              state before, or with settled the state it ended in; members' are
+                              printed
 Health:
   health <percent>            the health the party sees, 0..100 (stops drain)
   drain on|off                health falls to 10 % and refills, over and over
@@ -156,8 +164,9 @@ func (b *bot) command(name string, args []string) {
 		b.setFriendlyFire(on)
 	case "share":
 		on, ok := parseSwitch(args[min(1, len(args)):])
-		if !ok || (args[0] != "time" && args[0] != "weather" && args[0] != "enemies") {
-			b.say("usage: share time|weather|enemies on|off")
+		if !ok || (args[0] != "time" && args[0] != "weather" && args[0] != "enemies" &&
+			args[0] != "doors") {
+			b.say("usage: share time|weather|enemies|doors on|off")
 			return
 		}
 		b.setShared(args[0], on)
@@ -180,6 +189,8 @@ func (b *bot) command(name string, args []string) {
 		b.companionsCommand(args)
 	case "destroy":
 		b.destroyCommand(args)
+	case "use":
+		b.useCommand(args)
 	case "health":
 		percent, err := strconv.ParseFloat(argAt(args, 0), 64)
 		if err != nil || len(args) != 1 || percent < 0 || percent > 100 {

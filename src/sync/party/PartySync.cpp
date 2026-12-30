@@ -55,7 +55,8 @@ namespace PartySync
                 kSharedTime,
                 kSharedWeather,
                 kSharedEnemies,
-                kEnemyHealth
+                kEnemyHealth,
+                kSharedMechanisms
             };
 
             Kind kind{ Kind::kInvite };
@@ -168,6 +169,7 @@ namespace PartySync
             view.sharedWeather = s_party.id != 0 && s_party.sharedWeather;
             view.sharedEnemies = s_party.id != 0 && s_party.sharedEnemies;
             view.enemyHealth = s_party.enemyHealth;
+            view.sharedMechanisms = s_party.id != 0 && s_party.sharedMechanisms;
             view.teleportBlock = s_teleportBlock;
             if (s_received && !s_received->answered)
             {
@@ -461,10 +463,12 @@ namespace PartySync
             }
             if (a_state.sharedTime != previous.sharedTime || a_state.sharedWeather != previous.sharedWeather
                 || a_state.sharedEnemies != previous.sharedEnemies || a_state.enemyHealth != previous.enemyHealth
-                || previous.id != a_state.id)
+                || a_state.sharedMechanisms != previous.sharedMechanisms || previous.id != a_state.id)
             {
-                logs::debug("Party {} shared time: {}, weather: {}, enemies: {}, enemy health: +{}% per member",
-                    a_state.id, a_state.sharedTime, a_state.sharedWeather, a_state.sharedEnemies, a_state.enemyHealth);
+                logs::debug(
+                    "Party {} shared time: {}, weather: {}, enemies: {}, enemy health: +{}% per member, mechanisms: {}",
+                    a_state.id, a_state.sharedTime, a_state.sharedWeather, a_state.sharedEnemies, a_state.enemyHealth,
+                    a_state.sharedMechanisms);
             }
             PostChange(previous, a_state, local);
             s_party = std::move(a_state);
@@ -536,7 +540,8 @@ namespace PartySync
                 .sharedTime = preferences.sharedTime,
                 .sharedWeather = preferences.sharedWeather,
                 .sharedEnemies = preferences.sharedEnemies,
-                .enemyHealth = static_cast<std::uint8_t>(preferences.enemyHealth) };
+                .enemyHealth = static_cast<std::uint8_t>(preferences.enemyHealth),
+                .sharedMechanisms = preferences.sharedMechanisms };
         }
 
         void HandleCommand(const RE::PlayerCharacter* a_player, const Command& a_command)
@@ -592,6 +597,7 @@ namespace PartySync
                 case Command::Kind::kSharedWeather:
                 case Command::Kind::kSharedEnemies:
                 case Command::Kind::kEnemyHealth:
+                case Command::Kind::kSharedMechanisms:
                 {
                     if (s_party.id == 0
                         || (a_command.kind == Command::Kind::kFriendlyFire
@@ -604,7 +610,8 @@ namespace PartySync
                         .sharedTime = s_party.sharedTime,
                         .sharedWeather = s_party.sharedWeather,
                         .sharedEnemies = s_party.sharedEnemies,
-                        .enemyHealth = s_party.enemyHealth });
+                        .enemyHealth = s_party.enemyHealth,
+                        .sharedMechanisms = s_party.sharedMechanisms });
                     switch (a_command.kind)
                     {
                         case Command::Kind::kFriendlyFire:
@@ -621,6 +628,9 @@ namespace PartySync
                             break;
                         case Command::Kind::kEnemyHealth:
                             settings.enemyHealth = a_command.percent;
+                            break;
+                        case Command::Kind::kSharedMechanisms:
+                            settings.sharedMechanisms = a_command.accept;
                             break;
                         default:
                             break;
@@ -794,6 +804,11 @@ namespace PartySync
     void SetEnemyHealth(std::uint8_t a_percent)
     {
         PushCommand(Command{ .kind = Command::Kind::kEnemyHealth, .percent = a_percent });
+    }
+
+    void SetSharedMechanisms(bool a_on)
+    {
+        PushCommand(Command{ .kind = Command::Kind::kSharedMechanisms, .accept = a_on });
     }
 
     const Multiplayer::PartyState& GetParty()

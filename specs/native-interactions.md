@@ -821,8 +821,9 @@ Death:
   walking away (up to 8.3 s for a bed); the actor then catches up along the
   network path, or snaps if the source stands still by then.
 - Furniture: crafting, recipes, skill progression, sleep and wait UI, ownership
-  and crime, arbitrary activators, doors, containers, scripted furniture, and
-  paired idles are not synchronized; there is no global reservation across
+  and crime, containers, scripted furniture, and paired idles are not
+  synchronized, and doors, activators, and levers only in a party
+  ([Shared mechanisms](shared-mechanisms.md)); there is no global reservation across
   clients; a peer without the furniture's plugin shows the actor standing.
 - Mounts: the source's mount appearance (a random vanilla horse stands in, and
   one vanilla dragon for every dragon), mount and dismount animations, combat

@@ -887,7 +887,8 @@ namespace Network::Wire
                 .sharedTime = a_state.shared_time,
                 .sharedWeather = a_state.shared_weather,
                 .sharedEnemies = a_state.shared_enemies,
-                .enemyHealth = static_cast<std::uint8_t>(a_state.enemy_health) };
+                .enemyHealth = static_cast<std::uint8_t>(a_state.enemy_health),
+                .sharedMechanisms = a_state.shared_mechanisms };
             if (result.id == 0)
             {
                 if (a_state.members_count != 0 || a_state.leader != 0)
@@ -1188,7 +1189,8 @@ namespace Network::Wire
         playerhub_v1_PartySettings WritePartySettings(const Multiplayer::PartySettings& a_settings)
         {
             return playerhub_v1_PartySettings{ a_settings.friendlyFire, a_settings.sharedTime,
-                a_settings.sharedWeather, a_settings.sharedEnemies, a_settings.enemyHealth };
+                a_settings.sharedWeather, a_settings.sharedEnemies, a_settings.enemyHealth,
+                a_settings.sharedMechanisms };
         }
 
         playerhub_v1_ChatChannel WriteChatChannel(Multiplayer::ChatChannel a_channel)
@@ -2227,6 +2229,34 @@ namespace Network::Wire
             playerhub_v1_ClientMessage_object_destruction_tag, playerhub_v1_ObjectDestruction_fields, &destruction);
     }
 
+    std::string EncodeMechanismState(const Multiplayer::MechanismState& a_state)
+    {
+        if (a_state.session != 0 || !Multiplayer::IsValidMechanismState(a_state))
+        {
+            return {};
+        }
+        playerhub_v1_MechanismState state = playerhub_v1_MechanismState_init_zero;
+        state.recipient = a_state.recipient;
+        state.has_object = true;
+        state.activated = a_state.activated;
+        state.door = static_cast<playerhub_v1_DoorState>(a_state.door);
+        state.unlocked = a_state.unlocked;
+        if (!WriteFormReference(a_state.object, state.object))
+        {
+            return {};
+        }
+        for (const auto& script : a_state.scripts)
+        {
+            auto& written = state.scripts[state.scripts_count++];
+            if (!CopyString(written.name, script.name) || !CopyString(written.state, script.state))
+            {
+                return {};
+            }
+        }
+        return EncodeClientMessage(
+            playerhub_v1_ClientMessage_mechanism_state_tag, playerhub_v1_MechanismState_fields, &state);
+    }
+
     std::string EncodeTradeRequest(Multiplayer::PeerSlot a_slot)
     {
         playerhub_v1_TradeRequest request{ a_slot };
@@ -2999,6 +3029,31 @@ namespace Network::Wire
                     return std::unexpected("object destruction");
                 }
                 result.health = static_cast<std::uint16_t>(destruction.health);
+                return result;
+            }
+            case playerhub_v1_ServerMessage_mechanism_state_tag:
+            {
+                const auto& state = message.message.mechanism_state;
+                Multiplayer::MechanismState result{ .session = state.session_id };
+                if (state.session_id == 0 || state.recipient != 0 || !state.has_object
+                    || !ReadFormReference(state.object, result.object)
+                    || state.door < playerhub_v1_DoorState_DOOR_STATE_NONE
+                    || state.door > playerhub_v1_DoorState_DOOR_STATE_OPEN)
+                {
+                    return std::unexpected("mechanism state");
+                }
+                result.activated = state.activated;
+                result.door = static_cast<Multiplayer::DoorState>(state.door);
+                result.unlocked = state.unlocked;
+                for (pb_size_t i = 0; i < state.scripts_count; ++i)
+                {
+                    result.scripts.push_back(
+                        Multiplayer::MechanismScript{ state.scripts[i].name, state.scripts[i].state });
+                }
+                if (!Multiplayer::IsValidMechanismState(result))
+                {
+                    return std::unexpected("mechanism state content");
+                }
                 return result;
             }
             case playerhub_v1_ServerMessage_shared_actor_audience_tag:

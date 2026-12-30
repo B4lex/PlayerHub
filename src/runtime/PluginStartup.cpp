@@ -15,6 +15,7 @@
 #include "actor/HitCapture.h"
 #include "actor/CombatIsolation.h"
 #include "actor/JumpSound.h"
+#include "actor/MechanismCapture.h"
 #include "actor/PartySpellHealth.h"
 #include "actor/PlayerDown.h"
 #include "actor/PrecisionIsolation.h"
@@ -110,6 +111,7 @@ namespace PluginStartup
             EnemyPublisher::RegisterEventSinks();
             EnemyMirror::RegisterEventSinks();
             DestructionStages::RegisterEventSinks();
+            MechanismCapture::RegisterEventSink();
             PresenceSync::RegisterEventSinks();
             RemoteActorActivation::RegisterEventSink();
             TradeSync::RegisterEventSinks();

@@ -69,8 +69,8 @@ Non-goals:
 - Followers and summons of the players, which are [companions](companions.md).
   An enemy's summons are enemies ([Leader](#leader)).
 - Scaling the enemies' damage or number by party size (their health is,
-  [Health scaling](#health-scaling)), shared loot, doors, traps, and world
-  events.
+  [Health scaling](#health-scaling)), shared loot, traps, and world
+  events. Doors and levers are [shared mechanisms](shared-mechanisms.md).
 - Prey: wildlife that flees, which the game counts as hostile
   ([Leader](#leader)).
 - Kill moves, which no world plays in a party ([Kill moves](#kill-moves)).

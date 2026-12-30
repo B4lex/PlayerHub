@@ -1884,6 +1884,14 @@ msgctxt "PartySyncWeatherHint"
 msgid "Party members follow the leader's weather while both are outdoors in the same world."
 msgstr "Les membres du groupe suivent la météo du chef lorsque tous sont dehors dans le même monde."
 
+msgctxt "PartySyncDoors"
+msgid "Sync doors and puzzles"
+msgstr "Synchroniser les portes et énigmes"
+
+msgctxt "PartySyncDoorsHint"
+msgid "The doors, levers, and puzzles a party member uses move for every member."
+msgstr "Les portes, leviers et énigmes qu'un membre du groupe utilise bougent pour tous les membres."
+
 msgctxt "PartySyncEnemies"
 msgid "Sync enemies"
 msgstr "Synchroniser les ennemis"

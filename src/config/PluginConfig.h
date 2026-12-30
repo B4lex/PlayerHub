@@ -180,6 +180,7 @@ namespace Config
         bool sharedEnemies{ true };
         // In percent for each other connected member.
         std::uint32_t enemyHealth{ 50 };
+        bool sharedMechanisms{ true };
 
         bool operator==(const PartyPreferences&) const = default;
     };

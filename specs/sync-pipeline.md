@@ -107,13 +107,13 @@ write before render ([Remote actor](remote-actor.md#frame-order)).
 NameplateSync::Clear                      # an early return leaves no plates
 restore save eligibility after a save    # and the held actors' freeze, shared actors' stand-ins (shared-enemies.md#hold)
 DefaultLook::Refresh                    # re-resolve a changed [DefaultLook]
-ApplyNetworkChanges                       # the one drain; trade, party, hit, destruction, and shared actor events queued
+ApplyNetworkChanges                       # the one drain; trade, party, hit, destruction, mechanism, and shared actor events queued
 ServePlayerDetails                        # the open player menu's level and location
 PlayCheckpoints                           # each peer's due checkpoints play
 ActorLifecycle::RefillSpawnAllowance
 PartySync::Sync(player or null)           # party events, overlay commands, timers; health and teleport with a player (party.md)
 EnvironmentSync::Sync(player or null)     # the leader's weather and hour out, a member's clock and sky in (party.md#shared-weather-and-time)
-if no player: DamageSync, DestructionSync, EnemyPublisher, CompanionPublisher, EnemyMirror,
+if no player: DamageSync, DestructionSync, MechanismSync, EnemyPublisher, CompanionPublisher, EnemyMirror,
               CompanionMirror without a player,
               UnsyncedCells::UpdateLocal(nullptr), VoiceChatSync::UpdateLocal(nullptr, false), return
 YieldActivatedFurniture                   # queued local furniture activations
@@ -148,6 +148,7 @@ if inWorld:
 else: discard captured attacks, shots, beast actions, and idle events
 TradeSync::Sync                           # trade events, overlay commands, cancels, offers, a commit
 unsynced = UnsyncedCells::UpdateLocal     # the player's cell, or null
+MechanismSync::Sync                       # used doors and mechanisms out, members' in, off in an unsynced cell (shared-mechanisms.md)
 if no local cell: EnemyMirror::Sync and CompanionMirror::Sync(out of the world), return
 PrecisionIsolation::Update                # reassert after the player's Havok world changes
 for each peer: SyncPeer(unsynced)

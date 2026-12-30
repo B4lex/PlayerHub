@@ -1853,6 +1853,14 @@ msgctxt "PartySyncWeatherHint"
 msgid "Party members follow the leader's weather while both are outdoors in the same world."
 msgstr "同じワールドの屋外にいるとき、パーティーメンバーはリーダーの天候に合わせます。"
 
+msgctxt "PartySyncDoors"
+msgid "Sync doors and puzzles"
+msgstr "扉と仕掛けを同期"
+
+msgctxt "PartySyncDoorsHint"
+msgid "The doors, levers, and puzzles a party member uses move for every member."
+msgstr "パーティーメンバーが使った扉、レバー、仕掛けは、全員の世界で動きます。"
+
 msgctxt "PartySyncEnemies"
 msgid "Sync enemies"
 msgstr "敵を同期"

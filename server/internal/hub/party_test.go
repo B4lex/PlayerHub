@@ -12,7 +12,8 @@ const defaultEnemyHealth = 50
 
 // defaultPartySettings are the plugin's default party preferences.
 func defaultPartySettings() *pb.PartySettings {
-	return &pb.PartySettings{FriendlyFire: true, SharedTime: true, SharedEnemies: true, EnemyHealth: defaultEnemyHealth}
+	return &pb.PartySettings{FriendlyFire: true, SharedTime: true, SharedEnemies: true, EnemyHealth: defaultEnemyHealth,
+		SharedMechanisms: true}
 }
 
 func partyRequest(slot uint32) *pb.ClientMessage {
@@ -90,7 +91,7 @@ func TestANewPartyTakesTheSettingsOfItsInvitation(t *testing.T) {
 	messages := f.messages(p[1])
 	state := messages[len(messages)-1].GetPartyState()
 	if state.GetFriendlyFire() != pb.FriendlyFire_FRIENDLY_FIRE_OFF || state.GetSharedTime() ||
-		!state.GetSharedWeather() || state.GetSharedEnemies() {
+		!state.GetSharedWeather() || state.GetSharedEnemies() || state.GetSharedMechanisms() {
 		t.Fatalf("a new party has settings %v", state)
 	}
 	// Neither another invitation of the leader nor a member's changes them.
@@ -100,7 +101,7 @@ func TestANewPartyTakesTheSettingsOfItsInvitation(t *testing.T) {
 		messages = f.messages(p[i+2])
 		joined := messages[len(messages)-1].GetPartyState()
 		if joined.GetFriendlyFire() != state.GetFriendlyFire() || joined.GetSharedTime() ||
-			!joined.GetSharedWeather() || joined.GetSharedEnemies() {
+			!joined.GetSharedWeather() || joined.GetSharedEnemies() || joined.GetSharedMechanisms() {
 			t.Fatalf("an invitation into the party changed its settings to %v", joined)
 		}
 	}
@@ -117,7 +118,7 @@ func TestALeaderIsNotRefusedSettingsItChangesByHand(t *testing.T) {
 	}
 	for range 10 {
 		for _, on := range []*bool{&settings.FriendlyFire, &settings.SharedTime, &settings.SharedWeather,
-			&settings.SharedEnemies} {
+			&settings.SharedEnemies, &settings.SharedMechanisms} {
 			*on = !*on
 			change()
 		}

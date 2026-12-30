@@ -61,6 +61,7 @@ namespace PartySync
         bool sharedEnemies{ false };
         // Extra health of the leader's enemies for each other connected member, in percent.
         std::uint8_t enemyHealth{ 0 };
+        bool sharedMechanisms{ false };
         // What keeps the local player from teleporting to any member.
         PartyTeleport::Block teleportBlock{ PartyTeleport::Block::kNone };
 
@@ -82,6 +83,7 @@ namespace PartySync
     void SetSharedWeather(bool a_on);
     void SetSharedEnemies(bool a_on);
     void SetEnemyHealth(std::uint8_t a_percent);
+    void SetSharedMechanisms(bool a_on);
     [[nodiscard]] bool CopyView(std::uint64_t& a_revision, View& a_view);
     [[nodiscard]] bool IsInParty();
     // Any thread: whether another player's invitation waits for the local player's answer.

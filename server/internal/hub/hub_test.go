@@ -367,6 +367,25 @@ func describe(m *pb.ServerMessage) string {
 	case *pb.ServerMessage_ObjectDestruction:
 		d := body.ObjectDestruction
 		return fmt.Sprintf("destruction %x from %d health %d", d.Object.FormId, d.SessionId, d.Health)
+	case *pb.ServerMessage_MechanismState:
+		st := body.MechanismState
+		s := fmt.Sprintf("mechanism %x from %d", st.Object.FormId, st.SessionId)
+		if st.Recipient != 0 {
+			s += fmt.Sprintf(" to %d", st.Recipient)
+		}
+		if st.Activated {
+			s += " activated"
+		}
+		if st.Door != pb.DoorState_DOOR_STATE_NONE {
+			s += " " + strings.ToLower(strings.TrimPrefix(st.Door.String(), "DOOR_STATE_"))
+		}
+		if st.Unlocked {
+			s += " unlocked"
+		}
+		for _, script := range st.Scripts {
+			s += " " + script.Name + "=" + script.State
+		}
+		return s
 	case *pb.ServerMessage_Roster:
 		s := "roster"
 		for _, e := range body.Roster.Joined {
@@ -424,6 +443,9 @@ func describeParty(state *pb.PartyState) string {
 	}
 	if !state.SharedEnemies {
 		s += " enemies-off"
+	}
+	if !state.SharedMechanisms {
+		s += " mechanisms-off"
 	}
 	return s
 }

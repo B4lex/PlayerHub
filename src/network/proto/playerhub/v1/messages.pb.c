@@ -99,6 +99,12 @@ PB_BIND(playerhub_v1_Hit, playerhub_v1_Hit, 4)
 PB_BIND(playerhub_v1_ObjectDestruction, playerhub_v1_ObjectDestruction, 2)
 
 
+PB_BIND(playerhub_v1_MechanismScript, playerhub_v1_MechanismScript, AUTO)
+
+
+PB_BIND(playerhub_v1_MechanismState, playerhub_v1_MechanismState, 2)
+
+
 PB_BIND(playerhub_v1_SharedActorInfo, playerhub_v1_SharedActorInfo, 4)
 
 
@@ -211,6 +217,8 @@ PB_BIND(playerhub_v1_PartyDestination, playerhub_v1_PartyDestination, 2)
 
 
 PB_BIND(playerhub_v1_ServerMessage, playerhub_v1_ServerMessage, 4)
+
+
 
 
 

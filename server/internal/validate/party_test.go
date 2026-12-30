@@ -2,6 +2,7 @@ package validate
 
 import (
 	"math"
+	"strings"
 	"testing"
 
 	"playerhub/server/internal/wire/pb"
@@ -25,6 +26,15 @@ func TestPartyMessages(t *testing.T) {
 		destruction(func(*pb.ObjectDestruction) {}),
 		destruction(func(d *pb.ObjectDestruction) { d.Health = 0 }),
 		destruction(func(d *pb.ObjectDestruction) { d.Health = MaximumObjectHealth }),
+		mechanism(func(*pb.MechanismState) {}),
+		mechanism(func(s *pb.MechanismState) { s.Recipient = 3 }),
+		mechanism(func(s *pb.MechanismState) { s.Activated, s.Scripts = true, nil }),
+		mechanism(func(s *pb.MechanismState) { s.Door, s.Scripts = pb.DoorState_DOOR_STATE_OPEN, nil }),
+		mechanism(func(s *pb.MechanismState) { s.Unlocked, s.Scripts = true, nil }),
+		mechanism(func(s *pb.MechanismState) {
+			s.Scripts[0].Name = strings.Repeat("n", MaximumScriptNameLength)
+			s.Scripts[0].State = strings.Repeat("s", MaximumScriptStateLength)
+		}),
 	}
 	for _, m := range valid {
 		if err := Message(m); err != nil {
@@ -56,6 +66,23 @@ func TestPartyMessages(t *testing.T) {
 		destruction(func(d *pb.ObjectDestruction) { d.Object = &pb.FormRef{FormId: 0x10} }),
 		destruction(func(d *pb.ObjectDestruction) { d.Object.FormId = 1 << 24 }),
 		destruction(func(d *pb.ObjectDestruction) { d.Health = MaximumObjectHealth + 1 }),
+		mechanism(func(s *pb.MechanismState) { s.SessionId = 2 }),
+		mechanism(func(s *pb.MechanismState) { s.Object = nil }),
+		mechanism(func(s *pb.MechanismState) { s.Object.Plugin = "" }),
+		mechanism(func(s *pb.MechanismState) { s.Scripts = nil }),
+		mechanism(func(s *pb.MechanismState) { s.Door = pb.DoorState_DOOR_STATE_OPEN + 1 }),
+		mechanism(func(s *pb.MechanismState) { s.Door = -1 }),
+		mechanism(func(s *pb.MechanismState) { s.Scripts[0].Name = "" }),
+		mechanism(func(s *pb.MechanismState) { s.Scripts[0].State = "" }),
+		mechanism(func(s *pb.MechanismState) { s.Scripts[0].State = "a b" }),
+		mechanism(func(s *pb.MechanismState) { s.Scripts[0].Name = "é" }),
+		mechanism(func(s *pb.MechanismState) { s.Scripts[0].Name = strings.Repeat("n", MaximumScriptNameLength+1) }),
+		mechanism(func(s *pb.MechanismState) { s.Scripts[0].State = strings.Repeat("s", MaximumScriptStateLength+1) }),
+		mechanism(func(s *pb.MechanismState) {
+			for len(s.Scripts) <= MaximumMechanismScripts {
+				s.Scripts = append(s.Scripts, s.Scripts[0])
+			}
+		}),
 	}
 	for _, m := range invalid {
 		if err := Message(m); err != ErrParty {
@@ -75,6 +102,14 @@ func destruction(change func(*pb.ObjectDestruction)) *pb.ClientMessage {
 	d := &pb.ObjectDestruction{Object: &pb.FormRef{Plugin: "Skyrim.esm", FormId: 0x1000F5}, Health: 500}
 	change(d)
 	return &pb.ClientMessage{Message: &pb.ClientMessage_ObjectDestruction{ObjectDestruction: d}}
+}
+
+// mechanism changes a valid MechanismState of a puzzle ring.
+func mechanism(change func(*pb.MechanismState)) *pb.ClientMessage {
+	s := &pb.MechanismState{Object: &pb.FormRef{Plugin: "Skyrim.esm", FormId: 0x4E2B9},
+		Scripts: []*pb.MechanismScript{{Name: "HallofStoriesDiskScript", State: "position02"}}}
+	change(s)
+	return &pb.ClientMessage{Message: &pb.ClientMessage_MechanismState{MechanismState: s}}
 }
 
 // environment changes a valid outdoor PartyEnvironment.

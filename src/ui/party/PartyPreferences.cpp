@@ -131,6 +131,16 @@ namespace UI
         }
     }
 
+    void PartyPreferences::DrawSharedMechanisms()
+    {
+        if (DrawSwitch(Text::ID::kPartySyncDoors, Text::ID::kPartySyncDoorsHint, "##PartySharedMechanisms",
+                view.sharedMechanisms, sharedMechanisms))
+        {
+            PartySync::SetSharedMechanisms(sharedMechanisms.value);
+            SavePreference(&Config::PartyPreferences::sharedMechanisms, sharedMechanisms.value);
+        }
+    }
+
     void PartyPreferences::DrawSharedEnemies()
     {
         if (DrawSwitch(Text::ID::kPartySyncEnemies, Text::ID::kPartySyncEnemiesHint, "##PartySharedEnemies",
@@ -205,6 +215,7 @@ namespace UI
         Controls::GroupHeading(Text::Get(Text::ID::kPartyGroupWorld), true);
         DrawSharedTime();
         DrawSharedWeather();
+        DrawSharedMechanisms();
         DrawFriendlyFire();
     }
 }

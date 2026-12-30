@@ -29,6 +29,8 @@ type party struct {
 	sharedTime    bool
 	sharedWeather bool
 	sharedEnemies bool
+	// The doors and mechanisms a member uses move for every member.
+	sharedMechanisms bool
 	// Extra health of the leader's enemies for each other connected member, in percent.
 	enemyHealth uint32
 }
@@ -200,7 +202,8 @@ func (h *Hub) answerParty(m *member, answer *pb.PartyAnswer) error {
 		settings := invite.settings
 		p = &party{id: h.nextParty, leader: sender.Session, friendlyFire: settings.GetFriendlyFire(),
 			sharedTime: settings.GetSharedTime(), sharedWeather: settings.GetSharedWeather(),
-			sharedEnemies: settings.GetSharedEnemies(), enemyHealth: settings.GetEnemyHealth()}
+			sharedEnemies: settings.GetSharedEnemies(), enemyHealth: settings.GetEnemyHealth(),
+			sharedMechanisms: settings.GetSharedMechanisms()}
 		h.parties[p.id] = p
 		h.addSeat(p, sender)
 		// The sender's other invitations now join the party they formed.
@@ -209,7 +212,7 @@ func (h *Hub) answerParty(m *member, answer *pb.PartyAnswer) error {
 		}
 		h.opts.Logger.Info("party formed", "party", p.id, "leader", sender.Slot, "friendly_fire", p.friendlyFire,
 			"shared_time", p.sharedTime, "shared_weather", p.sharedWeather, "shared_enemies", p.sharedEnemies,
-			"enemy_health", p.enemyHealth)
+			"enemy_health", p.enemyHealth, "shared_mechanisms", p.sharedMechanisms)
 	}
 	// Invitations sent before joining were for a party of the new member's own.
 	h.closePartyInvitesFrom(m, nil, pb.PartyInviteCloseReason_PARTY_INVITE_CLOSE_REASON_CANCELLED)
@@ -270,7 +273,8 @@ func (h *Hub) partyVitals(m *member, vitals *pb.PartyVitals) error {
 func (h *Hub) partyState(p *party, change pb.PartyChange, subject uint64) []byte {
 	state := &pb.PartyState{PartyId: p.id, Leader: p.leader, Change: change, Subject: subject,
 		Members: make([]*pb.PartyMember, 0, len(p.seats)), FriendlyFire: h.friendlyFire(p),
-		SharedTime: p.sharedTime, SharedWeather: p.sharedWeather, SharedEnemies: p.sharedEnemies}
+		SharedTime: p.sharedTime, SharedWeather: p.sharedWeather, SharedEnemies: p.sharedEnemies,
+		SharedMechanisms: p.sharedMechanisms}
 	// A client does not know whether the server shares enemies, and would scale ones nobody helps with.
 	if h.opts.Sharing.Enemies {
 		state.EnemyHealth = p.enemyHealth

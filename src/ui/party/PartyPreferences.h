@@ -58,6 +58,7 @@ namespace UI
         void DrawSharedWeather();
         void DrawSharedEnemies();
         void DrawEnemyHealth();
+        void DrawSharedMechanisms();
 
         bool open{ false };
         bool focusRequested{ false };
@@ -69,6 +70,7 @@ namespace UI
         Change<bool> sharedWeather;
         Change<bool> sharedEnemies;
         Change<std::uint8_t> enemyHealth;
+        Change<bool> sharedMechanisms;
         // Under the mouse, sent once on release; a new view does not take it back.
         std::optional<std::uint8_t> draggedEnemyHealth;
 

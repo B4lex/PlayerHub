@@ -31,18 +31,21 @@ type partyMirror struct {
 	sharedEnemies bool
 	// In percent for each other connected member.
 	enemyHealth uint32
+	// The doors and mechanisms a member uses move for every member.
+	sharedMechanisms bool
 }
 
 // newPartySettings is what a party the bot forms starts with, the plugin's default preferences.
 func newPartySettings() *pb.PartySettings {
-	return &pb.PartySettings{FriendlyFire: true, SharedTime: true, SharedEnemies: true, EnemyHealth: 50}
+	return &pb.PartySettings{FriendlyFire: true, SharedTime: true, SharedEnemies: true, EnemyHealth: 50,
+		SharedMechanisms: true}
 }
 
 // settings is the party's settings as the leader would send them unchanged.
 func (p *partyMirror) settings() *pb.PartySettings {
 	return &pb.PartySettings{FriendlyFire: p.friendlyFire == pb.FriendlyFire_FRIENDLY_FIRE_ON,
 		SharedTime: p.sharedTime, SharedWeather: p.sharedWeather, SharedEnemies: p.sharedEnemies,
-		EnemyHealth: p.enemyHealth}
+		EnemyHealth: p.enemyHealth, SharedMechanisms: p.sharedMechanisms}
 }
 
 // enemyHealthFactor is how many times its own health an enemy of the leader has, as the plugin
@@ -115,6 +118,8 @@ func (b *bot) handleParty(m *pb.ServerMessage) {
 		b.receiveEnvironment(body.PartyEnvironment)
 	case *pb.ServerMessage_ObjectDestruction:
 		b.receiveDestruction(body.ObjectDestruction)
+	case *pb.ServerMessage_MechanismState:
+		b.receiveMechanism(body.MechanismState)
 	}
 }
 
@@ -230,7 +235,8 @@ func (b *bot) receiveState(st *pb.PartyState) {
 	previous := b.party
 	b.party = partyMirror{id: st.GetPartyId(), leader: st.GetLeader(), members: st.GetMembers(),
 		friendlyFire: st.GetFriendlyFire(), sharedTime: st.GetSharedTime(), sharedWeather: st.GetSharedWeather(),
-		sharedEnemies: st.GetSharedEnemies(), enemyHealth: st.GetEnemyHealth()}
+		sharedEnemies: st.GetSharedEnemies(), enemyHealth: st.GetEnemyHealth(),
+		sharedMechanisms: st.GetSharedMechanisms()}
 	if st.GetPartyId() == 0 || !(st.GetSharedTime() || st.GetSharedWeather()) {
 		b.leaderEnvironment = nil
 	}
@@ -303,10 +309,10 @@ func (b *bot) describeParty(change pb.PartyChange, subject string) string {
 		members[i] = fmt.Sprintf("%s %d%%", entry, m.GetHealth()/10)
 	}
 	return fmt.Sprintf("party %d, %s: %s; friendly fire %s; shared time %s; shared weather %s; "+
-		"shared enemies %s, health +%d%% per member",
+		"shared enemies %s, health +%d%% per member; shared doors %s",
 		b.party.id, describeChange(change, subject), strings.Join(members, ", "),
 		friendlyFireName(b.party.friendlyFire), onOff(b.party.sharedTime), onOff(b.party.sharedWeather),
-		onOff(b.party.sharedEnemies), b.party.enemyHealth)
+		onOff(b.party.sharedEnemies), b.party.enemyHealth, onOff(b.party.sharedMechanisms))
 }
 
 func (b *bot) setHealth(perMille float64) {

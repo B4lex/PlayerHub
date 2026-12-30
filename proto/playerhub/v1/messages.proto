@@ -190,6 +190,8 @@ message PartySettings {
   bool shared_enemies = 4;
   // Extra health of the leader's enemies for each other connected member, 0..100 percent.
   uint32 enemy_health = 5;
+  // The doors, levers, gates, and puzzle pieces a member uses move for every member.
+  bool shared_mechanisms = 6;
 }
 
 // From a client: asks where the party member with that session stands, to teleport its player there.
@@ -315,6 +317,38 @@ message ObjectDestruction {
   FormRef object = 2;
   // The object's health after the change, per mille of its maximum; 0 only when it has none left.
   uint32 health = 3;
+}
+
+enum DoorState {
+  // Not a door, or a door that leads to another space.
+  DOOR_STATE_NONE = 0;
+  DOOR_STATE_CLOSED = 1;
+  DOOR_STATE_OPEN = 2;
+}
+
+// A Papyrus script on a mechanism and the state it is in.
+message MechanismScript {
+  string name = 1;
+  string state = 2;
+}
+
+// From a member whose side used a door, lever, gate, or puzzle piece, and from the leader to a member
+// it shares a space with. The server sets the session and relays it to the other members, or to the
+// recipient alone.
+message MechanismState {
+  uint64 session_id = 1;
+  // From a client only: the one member it is for; 0 for all others.
+  uint64 recipient = 2;
+  // The placed reference.
+  FormRef object = 3;
+  // The sender's side activated it. The scripts are then in the states it was activated from, and
+  // otherwise in those they settled in.
+  bool activated = 4;
+  // The state a door ends in, also while it still moves there.
+  DoorState door = 5;
+  // A door whose lock is open. A locked one does not say so: no member locks a door for another.
+  bool unlocked = 6;
+  repeated MechanismScript scripts = 7;
 }
 
 // Which of a party member's own actors a roster holds: the enemies a leader shares, or any member's
@@ -493,6 +527,7 @@ message ClientMessage {
     SharedActorActions shared_actor_actions = 34;
     ObjectDestruction object_destruction = 35;
     PartyTeleport party_teleport = 36;
+    MechanismState mechanism_state = 37;
   }
 }
 
@@ -731,6 +766,9 @@ message PartyState {
   // Extra health of the leader's enemies for each other connected member, 0..100 percent; 0 while
   // the server shares no enemies.
   uint32 enemy_health = 10;
+  // The doors, levers, gates, and puzzle pieces a member uses move for every member; a new party
+  // starts with it on.
+  bool shared_mechanisms = 11;
 }
 
 // Answers a PartyTeleport. Neither interior_cell nor worldspace is set when the member cannot be
@@ -788,5 +826,6 @@ message ServerMessage {
     SharedActorActions shared_actor_actions = 37;
     ObjectDestruction object_destruction = 38;
     PartyDestination party_destination = 39;
+    MechanismState mechanism_state = 40;
   }
 }
