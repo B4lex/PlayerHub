@@ -324,10 +324,13 @@ msgid "Nameplates"
 msgstr "Noms des joueurs"
 
 msgctxt "UINameplatesComment"
-msgid "Shows other players' names above their heads while they are in sight."
+msgid ""
+"Shows other players' names above their heads while they are in sight. Party\n"
+"members out of sight or farther away are shown with their distance."
 msgstr ""
 "Affiche le nom des autres joueurs au-dessus de leur tête lorsqu'ils sont en "
-"vue."
+"vue. Les membres du groupe hors de vue ou plus éloignés s'affichent avec leur "
+"distance."
 
 msgctxt "UINameplateDistance"
 msgid "Nameplate distance"
@@ -896,6 +899,12 @@ msgstr "Vous utilisez une version obsolète de PlayerHub et devez la mettre à j
 msgctxt "NoticeFriendOnline"
 msgid "{} is online"
 msgstr "{} est en ligne"
+
+#. {} is how far a party member is, in meters
+#, c++-format
+msgctxt "NameplateMeters"
+msgid "{} m"
+msgstr "{} m"
 
 #. {0} is the key that opens the settings, {1} the name of the Connection tab
 #, c++-format

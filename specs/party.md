@@ -18,7 +18,8 @@ party, invites another connected player from the
 The player whose invitation formed the party leads it until it ends. Members
 see each other's names, races, and levels, the leader, who is disconnected, and each nearby member's
 health or distant one's [location](#location) in the [party panel](ui-overlay.md#party-panel),
-tell members from other players by their [nameplates](ui-overlay.md#nameplates)' color, and talk on the
+tell members from other players by their [nameplates](ui-overlay.md#nameplates)' color, find those
+out of sight by the distance under their names, and talk on the
 Party [chat](ui-overlay.md#chat) channel, whatever the distance between them.
 
 This system owns the party's membership and its rules: invitations, the
@@ -70,7 +71,7 @@ Non-goals:
 | `server/internal/hub/party.go` | Parties, seats by session, invitations: requests, answers, withdrawals, leaving, kicks, health, ending a party, disconnects, reconnects, expiry, party chat recipients |
 | `server/internal/validate/party.go` | The client messages' fields, `MaximumPartyMembers`, `MaximumPartyHealth` |
 | `src/protocol/PartyState.h` | Plain party values: invitations, closes, the state, vitals, the member limit |
-| `sync/party/PartySync` | The local mirror of the party, invitations sent and received, requests waiting for an answer, notices, publishing the local player's health, the `View` the overlay draws, membership by peer slot (`IsMember`), which also colors [nameplates](ui-overlay.md#nameplates) |
+| `sync/party/PartySync` | The local mirror of the party, invitations sent and received, requests waiting for an answer, notices, publishing the local player's health, the `View` the overlay draws, membership by peer slot (`IsMember`), which also colors [nameplates](ui-overlay.md#nameplates) and keeps members' in view through walls |
 | `sync/party/PartyActors` | A party member or its companion by session and companion ID (`Multiplayer::PartyActor`): whom an actor of this world is, and the actor here for an ID |
 | `actor/ActorHealth` | The local player's maximum health and its health per mille of it; a stand-in's health and maximum held ([Damage](damage.md#member-health)) |
 | `ui/party/PartyPrompt` | The invitation prompt ([UI overlay](ui-overlay.md#party-prompt)) |

@@ -3,6 +3,7 @@
 #include "runtime/GameSession.h"
 #include "runtime/Profiling.h"
 #include "sync/nameplates/NameplateSync.h"
+#include "text/Text.h"
 #include "ui/Fonts.h"
 #include "ui/Theme.h"
 #include "ui/hud/GameView.h"
@@ -18,6 +19,8 @@
 #include <cmath>
 #include <optional>
 #include <span>
+#include <string>
+#include <string_view>
 
 namespace UI
 {
@@ -35,6 +38,12 @@ namespace UI
         constexpr float kSpeakingGap = 0.4F;
         // U+E00C of the logo font.
         constexpr const char* kSpeakerGlyph = "\xEE\x80\x8C";
+        // The marker's gaps in font sizes: to the name above it, whose descenders reach below its line,
+        // and between its diamond and its distance.
+        constexpr float kMarkerGap = 0.15F;
+        constexpr float kDiamondGap = 0.3F;
+        // U+E032 of the logo font.
+        constexpr const char* kDiamondGlyph = "\xEE\x80\xB2";
         constexpr std::array<ImVec2, 4> kOutlineOffsets{ { { -1.0F, -1.0F }, { 1.0F, -1.0F }, { -1.0F, 1.0F },
             { 1.0F, 1.0F } } };
 
@@ -53,6 +62,66 @@ namespace UI
                 return std::nullopt;
             }
             return ImVec2{ x * a_display.x, (1.0F - y) * a_display.y };
+        }
+
+        void DrawOutlined(ImDrawList& a_list, ImFont* a_font, float a_size, const ImVec2& a_position, float a_outline,
+            ImU32 a_color, ImU32 a_shadow, std::string_view a_text)
+        {
+            const auto* const text = a_text.data();
+            const auto* const textEnd = text + a_text.size();
+            for (const auto& offset : kOutlineOffsets)
+            {
+                a_list.AddText(a_font, a_size,
+                    ImVec2{ a_position.x + offset.x * a_outline, a_position.y + offset.y * a_outline }, a_shadow, text,
+                    textEnd);
+            }
+            a_list.AddText(a_font, a_size, a_position, a_color, text, textEnd);
+        }
+
+        // The line under the name of a party member that is out of sight or range: a diamond and the distance.
+        struct Marker
+        {
+            std::string distance;
+            // From the top of the marker, the gap to the name included.
+            float textTop{ 0.0F };
+            float textLeft{ 0.0F };
+            // The diamond stands as tall as the digits beside it.
+            float diamondTop{ 0.0F };
+            float diamondSize{ 0.0F };
+            ImVec2 size;
+        };
+
+        Marker MeasureMarker(ImFont* a_font, float a_fontSize, std::uint32_t a_meters)
+        {
+            Marker marker{ .distance = Text::Format(Text::ID::kNameplateMeters, a_meters),
+                .textTop = std::round(a_fontSize * kMarkerGap) };
+            const auto textSize = a_font->CalcTextSizeA(a_fontSize, FLT_MAX, 0.0F, marker.distance.data(),
+                marker.distance.data() + marker.distance.size());
+            if (Fonts::GetLogo())
+            {
+                const auto* const digit = a_font->GetFontBaked(a_fontSize)->FindGlyphNoFallback('0');
+                marker.diamondSize = std::round(digit ? digit->Y1 - digit->Y0 : textSize.y);
+                marker.diamondTop = marker.textTop + std::round(digit ? digit->Y0 : 0.0F);
+                marker.textLeft = marker.diamondSize + std::round(a_fontSize * kDiamondGap);
+            }
+            marker.size = ImVec2{ marker.textLeft + textSize.x, marker.textTop + textSize.y };
+            return marker;
+        }
+
+        void DrawMarker(ImDrawList& a_list, ImFont* a_font, float a_fontSize, const Marker& a_marker,
+            const ImVec2& a_min, float a_outline, float a_alpha)
+        {
+            const auto shadow = ImGui::GetColorU32(ImVec4{ 0.0F, 0.0F, 0.0F, kOutlineAlpha * a_alpha });
+            if (auto* const glyphFont = Fonts::GetLogo())
+            {
+                const auto accent = Theme::GetAccent();
+                DrawOutlined(a_list, glyphFont, a_marker.diamondSize,
+                    ImVec2{ a_min.x, a_min.y + a_marker.diamondTop }, a_outline,
+                    ImGui::GetColorU32(ImVec4{ accent.x, accent.y, accent.z, a_alpha }), shadow, kDiamondGlyph);
+            }
+            DrawOutlined(a_list, a_font, a_fontSize,
+                ImVec2{ a_min.x + a_marker.textLeft, a_min.y + a_marker.textTop }, a_outline,
+                ImGui::GetColorU32(Theme::Tint(a_alpha)), shadow, a_marker.distance);
         }
 
         class NameplateLayer final : public Window
@@ -101,7 +170,10 @@ namespace UI
                     anchor.z += kHeadClearance * world.scale;
                     const auto point = Project(a_camera, anchor, display);
                     const auto nearness = 1.0F - std::clamp(plate.distanceFraction, 0.0F, 1.0F);
-                    const auto alpha = plate.alpha * std::clamp(nearness / kDistanceFadeFraction, 0.0F, 1.0F);
+                    // A party member's plate goes on beyond the range with the marker.
+                    const auto rangeFade
+                        = plate.isPartyMember ? 1.0F : std::clamp(nearness / kDistanceFadeFraction, 0.0F, 1.0F);
+                    const auto alpha = plate.alpha * rangeFade;
                     if (!point || alpha <= 0.0F)
                     {
                         continue;
@@ -114,11 +186,15 @@ namespace UI
                     // The role's mark and the name are centered as one.
                     const auto markSize = plate.role ? RoleBadge::GetMarkSize(size) : 0.0F;
                     const auto markSpace = plate.role ? markSize + RoleBadge::GetMarkGap(size) : 0.0F;
+                    const auto marker = plate.markerAlpha > 0.0F ? MeasureMarker(font, size, plate.distanceMeters)
+                                                                 : Marker{};
+                    // The marker moves the name up as it appears between it and the head.
                     const ImVec2 left{ std::round(point->x - (markSpace + textSize.x) * 0.5F),
-                        std::round(point->y - textSize.y) };
+                        std::round(point->y - marker.size.y * plate.markerAlpha - textSize.y) };
                     const ImVec2 origin{ left.x + markSpace, left.y };
-                    if (left.x > display.x || left.y > display.y || origin.x + textSize.x < 0.0F
-                        || left.y + textSize.y < 0.0F)
+                    const auto halfWidth = (std::max)(markSpace + textSize.x, marker.size.x) * 0.5F;
+                    if (point->x - halfWidth > display.x || left.y > display.y || point->x + halfWidth < 0.0F
+                        || left.y + textSize.y + marker.size.y < 0.0F)
                     {
                         continue;
                     }
@@ -132,14 +208,15 @@ namespace UI
                             RoleBadge::GetMarkRounding(markSize) + outline);
                         RoleBadge::DrawMark(*drawList, markMin, markSize, plate.role, alpha);
                     }
-                    for (const auto& offset : kOutlineOffsets)
+                    const auto color = ImGui::GetColorU32(
+                        plate.isPartyMember ? ImVec4{ accent.x, accent.y, accent.z, alpha } : Theme::Tint(alpha));
+                    DrawOutlined(*drawList, font, size, origin, outline, color, shadow, plate.label);
+                    if (plate.markerAlpha > 0.0F)
                     {
-                        drawList->AddText(font, size, ImVec2{ origin.x + offset.x * outline, origin.y + offset.y * outline },
-                            shadow, text, textEnd);
+                        DrawMarker(*drawList, font, size, marker,
+                            ImVec2{ std::round(point->x - marker.size.x * 0.5F), left.y + textSize.y }, outline,
+                            alpha * plate.markerAlpha);
                     }
-                    const auto color
-                        = plate.isPartyMember ? ImVec4{ accent.x, accent.y, accent.z, alpha } : Theme::Tint(alpha);
-                    drawList->AddText(font, size, origin, ImGui::GetColorU32(color), text, textEnd);
                     if (plate.isSpeaking && glyphFont)
                     {
                         const auto glyph = std::round(textSize.y * kSpeakingScale);
@@ -147,7 +224,7 @@ namespace UI
                             std::round(origin.y + (textSize.y - glyph) * 0.5F) };
                         drawList->AddText(glyphFont, glyph, ImVec2{ glyphMin.x + outline, glyphMin.y + outline }, shadow,
                             kSpeakerGlyph);
-                        drawList->AddText(glyphFont, glyph, glyphMin, ImGui::GetColorU32(color), kSpeakerGlyph);
+                        drawList->AddText(glyphFont, glyph, glyphMin, color, kSpeakerGlyph);
                     }
                 }
             }

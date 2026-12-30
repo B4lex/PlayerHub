@@ -307,7 +307,9 @@ msgid "Nameplates"
 msgstr ""
 
 msgctxt "UINameplatesComment"
-msgid "Shows other players' names above their heads while they are in sight."
+msgid ""
+"Shows other players' names above their heads while they are in sight. Party\n"
+"members out of sight or farther away are shown with their distance."
 msgstr ""
 
 msgctxt "UINameplateDistance"
@@ -855,6 +857,12 @@ msgstr ""
 #, c++-format
 msgctxt "NoticeFriendOnline"
 msgid "{} is online"
+msgstr ""
+
+#. {} is how far a party member is, in meters
+#, c++-format
+msgctxt "NameplateMeters"
+msgid "{} m"
 msgstr ""
 
 #. {0} is the key that opens the settings, {1} the name of the Connection tab

@@ -12,6 +12,7 @@
 #include "sync/voicechat/VoiceChatSync.h"
 
 #include <algorithm>
+#include <cmath>
 #include <functional>
 #include <vector>
 
@@ -24,6 +25,9 @@ namespace NameplateSync
         // A cost cap per main-loop pass, not a duration.
         constexpr std::uint32_t kMaximumSightChecksPerPass = 8;
         constexpr float kFadeSeconds = 0.2F;
+        // Keeps the marker from flickering while a party member passes behind trees and pillars.
+        constexpr float kMarkerDelaySeconds = 0.5F;
+        constexpr float kUnitsPerMeter = 70.0F;
 
         std::vector<Plate> s_plates;
         bool s_enabled = false;
@@ -50,7 +54,14 @@ namespace NameplateSync
         {
             a_state.inSight = false;
             a_state.sightCheckRemaining = 0.0F;
+            a_state.markerDelayRemaining = 0.0F;
             a_state.alpha = 0.0F;
+            a_state.markerAlpha = 0.0F;
+        }
+
+        float Fade(float a_alpha, bool a_shown, float a_step)
+        {
+            return a_shown ? (std::min)(a_alpha + a_step, 1.0F) : (std::max)(a_alpha - a_step, 0.0F);
         }
 
         bool TrackHead(RemoteState& a_state, Multiplayer::PeerSlot a_playerID, RE::Actor& a_actor)
@@ -189,9 +200,14 @@ namespace NameplateSync
 
             // The activation prompt names the hovered player; a dead one has no prompt.
             const bool hovered = actor.get() == crosshairTarget.get() && !ActorRegistry::IsDead(actor.get());
+            const bool isPartyMember = PartySync::IsMember(playerID);
+            state.markerDelayRemaining
+                = state.inSight ? kMarkerDelaySeconds : (std::max)(state.markerDelayRemaining - delta, 0.0F);
+            const bool marked = isPartyMember && state.markerDelayRemaining <= 0.0F;
             const auto step = delta / kFadeSeconds;
-            state.alpha = state.inSight && !hovered ? (std::min)(state.alpha + step, 1.0F)
-                                                    : (std::max)(state.alpha - step, 0.0F);
+            // A plate that starts to appear does so in its final shape.
+            state.markerAlpha = state.alpha > 0.0F ? Fade(state.markerAlpha, marked, step) : (marked ? 1.0F : 0.0F);
+            state.alpha = Fade(state.alpha, (state.inSight || isPartyMember) && !hovered, step);
             if (state.alpha <= 0.0F)
             {
                 continue;
@@ -201,9 +217,11 @@ namespace NameplateSync
             s_plates.push_back(Plate{ .head = state.head.get(),
                 .label = state.label,
                 .role = state.role,
-                .isPartyMember = PartySync::IsMember(playerID),
+                .isPartyMember = isPartyMember,
                 .alpha = state.alpha,
+                .markerAlpha = state.markerAlpha,
                 .distanceFraction = distance / range,
+                .distanceMeters = static_cast<std::uint32_t>(std::lround(distance / kUnitsPerMeter)),
                 .isSpeaking = VoiceChatSync::IsSpeaking(playerID) });
         }
         std::ranges::sort(s_plates, std::greater{}, &Plate::distanceFraction);

@@ -367,6 +367,7 @@ any size with the other glyphs and they stay sharp at every scale:
 | U+E02F | The upward chevron before a member's level on the [party panel](#party-panel) |
 | U+E030 | The submenu chevron of the [player menu](#player-menu) |
 | U+E031 | The enter mark, an arrow into a bracket, of the [party panel](#party-panel)'s portal button |
+| U+E032 | The diamond of a party member's [marker](#nameplates) |
 
 - `assets/logo/generate.py`, run with `uv run --script`, builds the font with
   skia-pathops and fixed timestamps from `assets/logo/logo.svg`,
@@ -915,10 +916,18 @@ while the character is within `[UI] NameplateDistance` of the player and in
 sight, so players can tell who is who. In a [party](party.md), the other
 members' names are in the accent, and a [role](#roles)'s mark stands before its
 holder's name. A plate hides while the crosshair is on its player, since the
-activation prompt then names them. Non-goals: a mark for [friends](#friends),
-since the accent then would not tell members apart, a level, health bar, or
-other detail on the plate, plates for players without a character in the local
-world, plates through walls, and a plate for the player's own character.
+activation prompt then names them. A member out of sight or beyond the
+distance keeps its plate with a marker, a second line of a diamond and how far
+it is in meters, so members find each other as long as the member's character
+is in the local world, which reaches farther than `NameplateDistance` allows
+([Interest and delivery](interest-and-delivery.md#subscriptions)). Non-goals:
+a mark for [friends](#friends), since the accent then would not tell members
+apart, a level, health bar, or other detail on the plate, plates for players
+without a character in the local world, whose
+[location](party.md#location) the party panel shows instead, plates through
+walls outside the party, a marker at the screen's edge for a member off
+screen, a setting for the marker alone, and a plate for the player's own
+character.
 
 - `NameplateSync` (`sync/nameplates/`) runs on the game thread at the end of
   each pass, after every peer is synced
@@ -939,8 +948,18 @@ world, plates through walls, and a plate for the player's own character.
   kept for 0.2 s; an actor outside the frustum keeps its last result and is
   tested again after 0.05 s, so a plate appears soon after the camera turns
   to it. At most 8 rays are cast per pass; a peer over that budget is
-  tested in a later pass. Out of range a peer's result is cleared, so it
-  comes back only after a fresh test.
+  tested in a later pass. Out of range a peer's result is cleared and no ray
+  is cast, so it comes back only after a fresh test.
+- A party member (`PartySync::IsMember` on the peer's slot, read each pass, so
+  joining or leaving changes the plate at once) has a plate whatever its
+  sight and distance. The marker's line fades in and out over the same 0.2 s
+  under the name (`RemoteState::markerAlpha`) once the member has been out of
+  sight, which it is beyond the range too, for `kMarkerDelaySeconds` (0.5 s of
+  clamped frame time), so one passing behind trees keeps the plain name. A
+  plate that starts to appear has the marker from its first frame if it is
+  due. The distance is the one compared with the range, at `kUnitsPerMeter`
+  (70), rounded. `NameplateDistance = 0` hides members too, as
+  `Nameplates = false` does.
 - A peer whose actor is the crosshair's target
   (`CrosshairPickData::GetActiveTarget`, read once per pass) has no plate
   while it is alive: the HUD's activation prompt names it, at the bottom of
@@ -953,12 +972,11 @@ world, plates through walls, and a plate for the player's own character.
   lacks. Its [role](#roles)'s mark is `ChatRoster::FindRoleMark` of the roster
   entry's role. Both are read again only when the roster's revision
   (`ChatRoster::GetRevision`), which a change to the roles advances too, or the
-  language changes. Whether it is a party member's is `PartySync::IsMember` on
-  the peer's slot, read each pass for a shown plate, so joining or leaving
-  changes the color at once.
+  language changes.
 - `NameplateSync::GetPlates` gives the pass's plates sorted farthest first,
-  each with the head node, label, role mark, party member flag, fade, and
-  distance as a fraction of the range. The node and label are owned by the peer's state
+  each with the head node, label, role mark, party member flag, fade, the
+  marker's fade, the distance in meters, and the distance as a fraction of the
+  range, above 1 beyond it. The node and label are owned by the peer's state
   until the next pass. Off the main-loop thread it returns none: the overlay
   is expected to draw on that thread ([Item picker](#3d-preview) relies on
   the same), and the layer reads node transforms.
@@ -980,13 +998,21 @@ world, plates through walls, and a plate for the player's own character.
   accent for a party member, over an outline. A [role](#roles)'s mark stands before
   the name, which keeps its own color, and the [voice chat](#voice-chat)
   speaker before both; they are centered on the anchor as one. The plate fades
-  out over the last `kDistanceFadeFraction` of the range; a plate wholly off
+  out over the last `kDistanceFadeFraction` of the range, except a party
+  member's, which goes on beyond it at `kFarFontScale`; a plate wholly off
   screen is skipped.
-- Per pass the cost is one distance per peer with a character, the budgeted
-  rays, one crosshair target lookup, one roster revision read, and a look
-  through the party's members, at most five, per shown plate; nothing allocates
-  once the plates vector has grown. Drawing costs five text draws per plate,
-  and two rectangles and a glyph for a mark.
+- The marker stands on the anchor under the name, which its fade moves up by
+  the line and `kMarkerGap`. Its diamond, a glyph of the [logo](#logo) font in
+  the accent and as tall as the digits, and the distance
+  (`Text::ID::kNameplateMeters`), white in the name's face and size, are
+  centered as one over the same outline. Without the font the distance stands
+  alone.
+- Per pass the cost is one distance and a look through the party's members, at
+  most five, per peer with a character, the budgeted rays, one crosshair target
+  lookup, and one roster revision read; nothing allocates once the plates
+  vector has grown. Drawing costs five text draws per plate, two rectangles and
+  a glyph for a mark, and ten text draws for a marker, of which a party has at
+  most four.
 
 ## Notices
 
@@ -2310,7 +2336,7 @@ carried, and played is in [Voice chat](voice-chat.md).
   before its name, in the name's color. The glyph is static: it shows whether
   the peer is heard, not how loud. `NameplateSync` copies
   `VoiceChatSync::IsSpeaking` into each plate (`Plate::isSpeaking`), so a
-  plate shows it only while in sight and in range, as its name.
+  plate shows it only while it shows the name.
 - The [player list](#player-list) draws the same glyph in the accent before a
   speaking player's mute and vanish marks.
 - Without the font, neither shows the speaker.
@@ -3228,7 +3254,13 @@ IDs matched against 1.5.97 where given.
     matrix the frame was rendered with, its fourth row gives a depth that is
     positive in front of the camera, and its viewport is 0 to 1 with y up
     (ID 70640's arithmetic matches a standard projection). SE IDs: 53029,
-    69270, and 39444 for ID 40520, with the same layer.
+    69270, and 39444 for ID 40520, with the same layer. A party member's marker
+    follows a character the engine culls, as behind an interior's walls: its
+    graph then copies no bones (`Character::ModifyAnimationUpdateData`, ID
+    38054, and ID 63575, by the 3D's `kNotVisible`), so the head keeps its last
+    pose, but every update of the root still moves all bones
+    (`BSFlattenedBoneTree`, ID 70746), and no visibility check was found on the
+    root's own update. This has not been checked in game.
 15. `INISettingCollection` holds `sLanguage:General` with the game's
     language by the overlay's first frame, since the renderer starts after
     the INI files are read. Its values for the official languages are
@@ -3512,7 +3544,10 @@ IDs matched against 1.5.97 where given.
     accent, changing at once when a member joins or leaves, and every other
     name, a friend's too, is white. Behind a wall or hill the name fades out within
     about half a second, and fades in on returning to view; near the range's
-    end it fades out. Turning the camera to a player shows the name almost at
+    end it fades out. A party member's name stays there instead, and within
+    about a second a line under it shows a diamond and the distance in meters,
+    also in plain view beyond the range, until its character leaves the world;
+    back in sight and range the line fades out. Turning the camera to a player shows the name almost at
     once. No name shows in menus, dialogue, with the HUD hidden, behind the
     trade window, or with `Nameplates` off. Many players in view do not lower
     the frame rate noticeably.
