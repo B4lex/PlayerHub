@@ -391,8 +391,10 @@ not lead it, `EnvironmentSync` takes the latest `PartyEnvironment` of the pass
   `SkyControl::ReleaseWeather` releases the override only while it is the one
   held.
 - The Sky's save writes the climate, the current, last, default, and override
-  weathers, and the region, so a save made while holding a weather would keep
-  the leader's weather forever. The SKSE co-save (`PHUB`, record
+  weathers, and the region, so a save made while holding a weather would load
+  with the leader's weather until the sky's update (SE 25684, AE 26231) drops
+  the override, once a change is due: 1 to 23 game hours after the last one, by
+  the climate's volatility. The SKSE co-save (`PHUB`, record
   `WTHR` version 1) keeps the held weather's form ID; on `kPostLoadGame` a
   loaded sky whose override is that weather counts as held again, and the
   member's next pass keeps it while it still follows that weather or releases
@@ -591,8 +593,8 @@ server's `max_players_per_address` need it raised.
    Not checked in the disassembly or in game.
 2. SKSE calls the serialization save callback on the main thread, and the load
    callbacks before `kPostLoadGame`. A save off the main thread records
-   nothing, and its load gets its own weather back only when a script
-   releases the override.
+   nothing, and its load keeps the leader's weather as the override until the
+   sky's next change is due.
 3. `TESObjectREFR::MoveTo` on the player only stores a target
    (`PLAYER_TARGET_LOC`), which the call `MainLoopHook` wraps (ID 40438) moves
    it to. Without a map marker that path moves the player alone, not its mount.
@@ -657,8 +659,9 @@ server's `max_players_per_address` need it raised.
     worldspace, or the switch off, the member's own weather returns. A member
     without the leader's weather mod gets a vanilla weather of the same kind.
     Either switch works without the other.
-18. A member who saves while holding the leader's weather and loads that save
-    outside a party gets its own weather back.
+18. A member who leaves the party keeps the hour, and its own weather returns.
+    A member who saves while holding the leader's weather and loads that save
+    outside a party gets its own weather back too.
 19. In a party, a lethal melee attack by the local player or by a local
     actor, on any actor, lands as a hit and never starts a kill move; outside
     a party kill moves play as in vanilla.
@@ -718,7 +721,7 @@ server's `max_players_per_address` need it raised.
   count it.
 - A member's clock jump skips what a wait would simulate, such as health
   regeneration over the hours.
-- A save loaded without PlayerHub keeps the leader's weather it was saved with
-  until a script releases the sky's override.
+- A save loaded without PlayerHub keeps the leader's weather it was saved with,
+  in every region, until the sky's next change is due.
 - Members with different timescales drift between messages and are pulled back
   in small steps every 5 s.

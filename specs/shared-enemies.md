@@ -24,7 +24,8 @@ and wing effects of `DragonEffects` have not run in game, nor have the aim of a
 stand-in's balls and the reach of their explosions, unlike its flames. No run has
 shown a swing passing a held copy by ([Hold](#hold)). A copy taking its enemy's health
 ([Copy health](#copy-health)) has not been confirmed in game. The summons of
-the leader's enemies and the dead they raise have not been shared in game.
+the leader's enemies and the dead they raise have not been shared in game, nor
+have actors [listed](#shared-actor-list) by the base they were placed with.
 [Health scaling](#health-scaling) has only been seen in game with two members
 and melee hits: spells, poisons, arrows, falls, the predicted lethal hits, and a
 party changing size during a fight have not.
@@ -150,11 +151,13 @@ them is the roster's ([Owner](shared-actors.md#owner)):
 - **Listed:** an actor whose base is listed ([Shared actor list](#shared-actor-list))
   is shared without the hostility check, if it passes `MayShare`. Arvel the
   Swift neither turns hostile nor is hit before he flees on an ignore-combat
-  package, and is shared while he hangs in his web.
+  package, and is shared while he hangs in his web. Ambushers the dormant rule
+  misses are listed too.
 - **Dormant:** a dormant ambusher (`EnemyRules::IsDormantEnemy`,
   [Hold](#hold)) is shared while it is in furniture, such as a draugr in its
   coffin or alcove or a spider in its ceiling hole, which a member would
-  otherwise see empty. One waiting at a post is not shared until it wakes.
+  otherwise see empty. One waiting at a post is not shared until it wakes,
+  unless it is listed.
 - **Fought:** an actor the player's side hits or kills during the audience
   is also shared, hostile or not, alive or dead, if it passes the same
   exclusions (`EnemyRules::MayShare`): the player's side is read from
@@ -182,13 +185,30 @@ update does not overwrite.
 - An entry from a plugin that is not loaded is skipped without a warning, so
   one file can list bases of optional mods. A malformed line or a form that
   is not a `TESNPC` is logged as a warning and skipped.
-- An actor matches when its base (`GetActorBase`) or, for a leveled actor,
-  its template base (`GetTemplateBase`) is listed, so every reference of the
-  base matches, including copies a mod places or spawns.
+- An actor matches when its base (`GetActorBase`) is listed or, for a leveled
+  actor, the base it was placed with or the leveled list's pick
+  (`ExtraLeveledCreature::originalBase` and `templateBase`), so every reference
+  of the base matches, including copies a mod places or spawns.
+- A leveled actor runs on a temporary base, which no line can name: leveling it
+  (ID 14374, SE 14256) keeps the other two in the extra data (checked by
+  disassembly on 1.7.104 and 1.5.97). List the placed base, which is the same in
+  every game with the same plugins. The pick, which an in-game console may show
+  as the base, differs between games.
+- A listed base takes in all its references, and a member's copies of them are
+  held wherever it is in the party, so a base that is also placed as a
+  peaceful actor should not be listed.
 - The bases are kept in a set written once before the main loop reads it.
   Each side's scan asks only after its other rules, and an empty list costs
   one check.
-- Listed: Arvel the Swift (`Skyrim.esm|0x039646`, `MS13Arvel`).
+- Listed: Arvel the Swift (`Skyrim.esm|0x039646`, `MS13Arvel`), and 51 ambusher
+  bases that `masterAmbushScript` keeps at aggression 0, each with an enabled
+  reference without an activate parent, which the
+  [dormant rule](#hold) misses. An example is the draugr `0008009E` of Bleak Falls
+  Barrow, placed from `LvlDraugrAmbushWarlock` (`Skyrim.esm|0x06F83E`). They
+  cover 164 of the 181 such references in `Skyrim.esm` and the DLC masters. The
+  rest are two in an unused demo cell and 15 whose base does not carry the
+  script. 27 of the 785 enabled references of these bases wait outside
+  furniture, and are shared there before they wake.
 
 In furniture or out of it, the leader shares a listed actor and a member
 [holds](#hold) its own copy from the first scan that finds it, as with a
@@ -231,13 +251,14 @@ a party that shares enemies, wherever it is, not only near the leader:
   are all ambushers (760 with `masterAmbushScript`, the rest ambush ghosts,
   bandits, and sailors); a missing crime faction would not have separated
   them from wildlife and horses. Ambushers without an activate parent, woken
-  by detection or by another ambusher's script, about 130 placed, are held
-  once hostile as before. A copy left in play would wake on the member's own
+  by detection or by another ambusher's script, are held through the
+  [shared actor list](#shared-actor-list), or once hostile when their base is
+  not listed. A copy left in play would wake on the member's own
   box and then be held once hostile, out of step with the leader's actor.
   Held from the start, the copy is out of sight; the leader shares its actor
   while it waits in furniture, whose stand-in lies there in its place
   ([Furniture](#furniture)), and once it wakes. A dormant actor waiting
-  elsewhere stays out of sight until it wakes, and one the
+  elsewhere stays out of sight until it wakes, unless it is listed, and one the
   leader kills before it wakes is shared as fought ([Leader](#leader)).
 - Scanned every 0.5 s over the high and middle-high process lists, and on the
   next pass after a `TESCombatEvent` that puts an actor in combat with the
@@ -1452,9 +1473,9 @@ land as hits; replay drops paired events ([Replay](#replay)).
     runs once cut free, whether or not anyone has hit him, and not its own
     Arvel. A line in a file of `PlayerHub/shared-actors/` naming another base
     shares that base's actors the same way once the game restarts.
-17. A member sees the leader's draugr lying in their coffins and alcoves and
-    the frostbite spider in its ceiling hole where the leader's wait, and
-    sees each get out as the leader's does, also when the member hit the
+17. A member sees the leader's draugr lying in their coffins and alcoves, with
+    or without an activate parent, and the frostbite spider in its ceiling hole
+    where the leader's wait, and sees each get out as the leader's does, also when the member hit the
     stand-in first; a stand-in is never seen standing inside or beside the
     furniture its enemy lies in, and one killed in it or while getting out falls
     from the pose it was in. A member's swings and spells at Arvel in his

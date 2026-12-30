@@ -1,4 +1,60 @@
 ; PlayerHub: actor bases a party leader shares as enemies, and members hold, without the hostility check.
 ; Each line: the base as Plugin.esp|0xFormID, then optionally a tab and a note.
+; For a leveled actor, use the base it was placed with, such as an Lvl... one. An in-game console may show
+; the leveled list's pick instead, which differs between games.
 ; Every .txt file in this folder is read; add your own file rather than editing this one.
 Skyrim.esm|0x039646	Arvel the Swift
+
+; Ambushers that masterAmbushScript keeps unaggressive until they wake, of which at least one is placed
+; without the activate parent that would mark it as dormant.
+Skyrim.esm|0x01BB28	JyrikGauldurson
+Skyrim.esm|0x04A04E	LvlDraugrAmbushMelee2HMale
+Skyrim.esm|0x04A59A	LvlDraugrAmbushMelee2HHelmetMale
+Skyrim.esm|0x0524E5	EncSkeleton01AmbushMelee1H
+Skyrim.esm|0x052543	EncSkeleton01AmbushMelee2H
+Skyrim.esm|0x0567C8	LvlDraugrAmbushMelee1HMale
+Skyrim.esm|0x0567CB	LvlDraugrAmbushMelee1HHelmetMale
+Skyrim.esm|0x05CF36	dunMarkarthWizard_Spider
+Skyrim.esm|0x06F837	LvlDraugrAmbushMelee1HDefenderMale
+Skyrim.esm|0x06F838	LvlDraugrAmbushMelee2HBerserkerMale
+Skyrim.esm|0x06F83A	LvlDraugrAmbushMissileFemale
+Skyrim.esm|0x06F83E	LvlDraugrAmbushWarlock
+Skyrim.esm|0x0739A8	dunFellglow_SkeletonMeleeAlcoveSleeping1HDefender
+Skyrim.esm|0x0739A9	dunFellglow_SkeletonMeleeAlcoveSleeping2HBerserker
+Skyrim.esm|0x076249	LvlFalmerAmbushMissile
+Skyrim.esm|0x07DE80	EncDwarvenSpiderAmbush
+Skyrim.esm|0x08900D	LvlSprigganAmbush
+Skyrim.esm|0x09B94B	dunShimmermistCenturion
+Skyrim.esm|0x09DDCE	DA16LvlBanditMeleeOrcMAmbush
+Skyrim.esm|0x0A6842	dunGeirmundSigdis
+Skyrim.esm|0x0A6850	LvlDraugrAmbushMissileMale
+Skyrim.esm|0x0AB6FF	dunFolgunthur_MikrulGauldurson
+Skyrim.esm|0x0ABA9C	dunFolgunthurThralls_LvlDraugrAmbushMelee1HDefender
+Skyrim.esm|0x0ABAA0	dunFolgunthurThralls_LvlDraugrAmbushMelee1HMelee
+Skyrim.esm|0x0ABAA1	dunFolgunthurThralls_LvlDraugrAmbushMissile
+Skyrim.esm|0x0ABAA2	dunFolgunthurThralls_LvlDraugrAmbushWarlock
+Skyrim.esm|0x0B7989	LvlDraugrAmbushBossMale
+Skyrim.esm|0x0BDFAE	LvlFalmerAmbushMelee
+Skyrim.esm|0x0BF7B3	LvlDraugrAmbushMelee1HDefenderFemale
+Skyrim.esm|0x0BF7B6	LvlDraugrAmbushMelee2HBerserkerFemale
+Skyrim.esm|0x0BF7B7	LvlDraugrAmbushMelee2HHelmetFemale
+Skyrim.esm|0x0CABB5	dunFellglow_SkeletonMeleeAlcoveSleepingMissile
+Skyrim.esm|0x0CAEF5	LvlWarlockNecroAmbushDarkElfM
+Skyrim.esm|0x0D0E54	LvlBanditAmbushMeleeTank
+Skyrim.esm|0x0D37F4	dunFrostmereCryptPaleLady
+Skyrim.esm|0x0D5C7A	dunFortSnowhawkLvlWarlockNecromancerAmbush
+Skyrim.esm|0x0DA06B	EncSkeleton01AmbushMelee1HShield
+Skyrim.esm|0x0DA07C	EncSkeleton01AmbushMissileHoldPosition32
+Skyrim.esm|0x0DD9D9	LvlDraugrAmbushBossMaleNoDragonPriest
+Skyrim.esm|0x0E36D8	DA16LvlVaerminaDevoteeAmbushMaleWarlock
+Skyrim.esm|0x0E738E	LvlDraugrAmbushWarlockNoFurniture
+Skyrim.esm|0x0ECF3F	dunReachwaterRockThralls_LvlDraugrAmbushMissile
+Skyrim.esm|0x0ECF41	dunReachwaterRockThralls_LvlDraugrAmbushMelee1HDefender
+Skyrim.esm|0x0ECF42	dunReachwaterRockThralls_LvlDraugrAmbushWarlock
+Skyrim.esm|0x10EE4D	LvlDwarvenSpiderAmbush
+Skyrim.esm|0x10EE51	LvlDwarvenSphereAmbush
+Skyrim.esm|0x10F544	dunAnsilvundDraugrAmbushMelee2HAggro
+Skyrim.esm|0x10FCE7	LvlDwarvenCenturionAmbush
+Dragonborn.esm|0x01CB9C	DLC2dunNchardakLvlDwarvenSphereAmbushHoldPositionLinkCustom02384
+Dragonborn.esm|0x0248E9	DLC2AcolyteAhzidal
+Dragonborn.esm|0x03A2A9	LvlDraugrAmbushMelee1HDefenderMaleNoFurnitureNoShouts

@@ -83,6 +83,8 @@ namespace SharedActorList
             logs::debug("Shared actor list: {} added {} bases, skipped {} from plugins not loaded", ToUTF8(a_path),
                 added, missing);
         }
+
+        bool IsListed(const RE::TESForm* a_base) { return a_base && s_bases.contains(a_base->GetFormID()); }
     }
 
     void Initialize()
@@ -108,12 +110,13 @@ namespace SharedActorList
         {
             return false;
         }
-        const auto* base = a_actor.GetActorBase();
-        if (base && s_bases.contains(base->GetFormID()))
+        if (IsListed(a_actor.GetActorBase()))
         {
             return true;
         }
-        const auto* templateBase = a_actor.GetTemplateBase();
-        return templateBase && templateBase != base && s_bases.contains(templateBase->GetFormID());
+        // A leveled actor runs on a base created at run time; the base it was placed with and the
+        // leveled list's pick stay in this extra data (IDs 14374 and 20231).
+        const auto* leveled = a_actor.extraList.GetByType<RE::ExtraLeveledCreature>();
+        return leveled && (IsListed(leveled->originalBase) || IsListed(leveled->templateBase));
     }
 }
