@@ -1,10 +1,5 @@
 # Performance
 
-## Status
-
-The [measurements](#measurements) ran under Proton, not on native Windows,
-where socket calls cost less, so the checkpoint send is likely cheaper there.
-
 ## Scope
 
 How the plugin spends each frame, how that cost grows with remote players,
@@ -57,7 +52,8 @@ Taken on one Linux machine running Skyrim AE 1.7.104 under Proton, with 200
 bots replayed from one recording
 ([Recording and replay](recording-and-replay.md#load-testing)). Hardware,
 graphics mods, and the frame limit were not recorded, so frame times compare
-runs with each other, not with other machines.
+runs with each other, not with other machines. Socket calls cost less on native
+Windows, so the checkpoint send is likely cheaper there.
 
 ### Growth with remote actors
 
@@ -115,12 +111,9 @@ actor on every pass.
 
 About 70–90 µs of plugin time at 82 fps:
 
-- The overlay, 45 µs while something is on screen: `Overlay new frame`
-  (DX11 backend, fonts, input, and `NewFrame`) 19 µs, `Overlay windows`
-  19 µs, `Overlay render` 6 µs. With nothing on screen the render is skipped
-  and windows draw nothing, so the overlay takes 26–35 µs, of which
-  `Overlay new frame` is still 17–21 µs. The ImGui frame is built every frame,
-  whether or not anything is shown.
+- The overlay, 45 µs while something is on screen and 26–35 µs otherwise, when
+  the render is skipped. The ImGui frame is built every frame, whether or not
+  anything is shown.
 - The main loop, 25–45 µs. Most of it is the checkpoint send: about 20
   checkpoints a second, each written to the socket on the main thread through
   IXWebSocket's `sendBinary`, 60–80 µs per write under Wine against 4 µs to
@@ -144,36 +137,28 @@ about 13 per pass on the main-loop thread at 200 actors.
 
 ## What affects frame time
 
-Affects it:
-
-- **The number of spawned remote actors.** Plugin time grows by about 10 µs
-  per actor per frame, and Skyrim's own cost per actor is larger. This is the
-  dominant factor; the interest cap bounds it.
+- **The number of spawned remote actors** is the dominant factor: about 10 µs
+  of plugin time per actor per frame, and more in Skyrim itself. The interest
+  cap bounds it.
 - **Spawns** cost about 240 µs each; `SpawnsPerSecond` spreads them out.
 - **Graph events** sent to remote actors cost about 22 µs each inside Skyrim;
   most passes send a few.
-- **Equipment reconciliation passes** add, remove, and equip items. They run
-  only after an equipment change, a spawn, or a mismatch, but actors that
-  spawn together reconcile in the same passes: while 200 bots spawned, single
-  passes spent up to 7 ms in `EquipmentSync::SyncEquipment`.
-- **The overlay** costs a fixed 40–100 µs whenever the plugin is loaded, more
-  with open windows and nameplates.
+- **Equipment reconciliation passes** run only after an equipment change, a
+  spawn, or a mismatch, but actors that spawn together reconcile in the same
+  passes: while 200 bots spawned, single passes spent up to 7 ms in
+  `EquipmentSync::SyncEquipment`.
+- **The overlay** costs a fixed 40–100 µs, more with open windows and
+  nameplates.
 
-Does not measurably affect it:
-
-- Registry lookups in engine hooks: there is no lock contention in a normal
-  build (0.1–0.3 µs per hook call).
-- Receiving and decoding: it runs on the connection thread.
-- Allocations ([Allocations](#allocations)).
-- Stance selector reads, nameplate sight checks, and the remote light budget:
-  each under 0.1 ms per pass at 200 actors.
+Registry lookups in engine hooks, receiving and decoding, allocations, stance
+selector reads, nameplate sight checks, and the remote light budget do not
+measurably affect it: each is under 0.1 ms per pass at 200 actors or runs on
+another thread.
 
 ## Optimizations in place
 
-- **Interest.** The server sends each client at most `interest.max_visible`
-  (64) peers and the poses of the nearest `interest.max_posed` (32), far peers
-  at `interest.far_rate_hz` (10), suppresses repeats from idle peers, and lets
-  at most `budget.enters_per_second` (20) peers enter per second
+- **Interest.** The server caps visible and posed peers, slows far ones,
+  suppresses repeats from idle ones, and spreads new ones over time
   ([Interest and delivery](interest-and-delivery.md)).
 - **Spawn rate.** `[Advanced] SpawnsPerSecond` (20) bounds spawns per second
   ([Sync pipeline](sync-pipeline.md#actor-lifecycle)).
@@ -181,26 +166,20 @@ Does not measurably affect it:
   network-placed, or attack-scaled actors return before the registry lock
   while no actor has that flag; the main thread reads the registry without the
   lock ([Remote actor](remote-actor.md#registry)).
-- **Stance sampling.** Selector states are read every
-  `kGraphStanceSampleSeconds` (0.1 s) and when an edge needs them, through an
-  exact vtable match instead of an RTTI cast per behavior node
-  ([Locomotion](locomotion.md#stance-reconciliation)).
-- **Ground probes.** An actor is probed again after its source moves, at most
-  every `kGroundProbeIntervalSeconds` (0.1 s), and otherwise every
-  `kGroundProbeRefreshSeconds` (1 s); a pass casts at most
-  `kMaximumGroundRaysPerPass` (24) rays
-  ([Locomotion](locomotion.md#ground-offset)).
+- **Stance sampling.** Selector states are read every 0.1 s and when an edge
+  needs them, through an exact vtable match instead of an RTTI cast per
+  behavior node ([Locomotion](locomotion.md#stance-reconciliation)).
+- **Ground probes** wait for the source to move and share a budget of rays per
+  pass ([Locomotion](locomotion.md#ground-offset)).
 - **Equipment checks.** A mismatch is checked every 0.25 s; a matched actor or
   one whose attempts are spent is compared without allocating and read in full
   every 5 s ([Appearance and equipment](appearance-and-equipment.md#reconciliation)).
-- **Nameplate sight checks.** A plate is checked every `kSightCheckSeconds`
-  (0.2 s), or `kOffscreenCheckSeconds` (0.05 s) while off screen, where no ray
-  is cast; a pass casts at most `kMaximumSightChecksPerPass` (8) rays
-  ([UI overlay](ui-overlay.md#nameplates)).
+- **Nameplate sight checks** keep their result for a time and share a budget of
+  rays per pass ([UI overlay](ui-overlay.md#nameplates)).
 - **Remote lights.** `[Advanced] LightsLimit` (0 by default) caps the remote
   lights that light the scene ([Remote actor](remote-actor.md#light-budget)).
-- **Item preview.** A spinning model is captured at most every
-  `kSpinCaptureIntervalSeconds` (1/30 s) ([UI overlay](ui-overlay.md#3d-preview)).
+- **Item preview.** A spinning model is captured at most 30 times a second
+  ([UI overlay](ui-overlay.md#3d-preview)).
 - **Connection thread.** The client sends no WebSocket pings, so IXWebSocket's
   thread sleeps until data arrives or a send wakes it
   ([Network](network.md#transport)).
@@ -237,9 +216,8 @@ Does not measurably affect it:
   `Plugin allocated bytes` over all plugin threads, `Main-loop thread
   allocations`, and `Allocations <stage>` for the calling thread within a
   stage (`PROFILE_ALLOCATIONS`), nested stages included.
-- Other plots: `Remote peers`, `Remote actors`, `Nameplates`,
-  `Inbound checkpoints`, `Inbound actions`, the inbound appearance, equipment,
-  and effects count, and `Server message bytes`.
+- Other plots count remote peers and actors, nameplates, inbound messages by
+  kind, and `Server message bytes`.
 - `tracy-csvexport` reads a capture on Linux: `-e` gives self times, `-u` every
   zone, and `-u -p` the plots too.
 - A load test that resembles play: record a player in one spot, then run a
@@ -269,18 +247,14 @@ the [time breakdown panel](ui-overlay.md#time-breakdown-panel).
   to plugin time, since it lengthens the frame directly. Other threads' time
   is a separate off-thread total, since cores share it and the frame waits for
   it only in part.
-- **Rows.** At the end of each plugin time window, `EndFrame` takes the stage
-  totals and each counter's change since the last window, and publishes two
-  lists of rows averaged per pass. The stage list is the stage tree followed
-  by the main-thread hook total, so it adds up to plugin time. It has a row
-  for every stage registered so far, however small, in registration order, and
-  a stage with child stages always gets a rest row for what they do not
-  cover, so the panel keeps the same rows in the same order and only
-  grows when a stage runs for the first time. The hook list has the
-  main-thread and off-thread totals, each with its most expensive counters
-  (`kMainThreadHookRows` 5, `kOtherThreadHookRows` 8) by time, with their
-  calls per pass; a hook below `kMinimumRowNanoseconds` (5 µs) is left out,
-  and a total with listed hooks always gets a rest row.
+- **Rows.** At the end of each plugin time window, `EndFrame` publishes two
+  lists of rows averaged per pass. The stage list is the stage tree in
+  registration order followed by the main-thread hook total, so it adds up to
+  plugin time; a stage with child stages always gets a rest row for what they
+  do not cover, so the panel keeps the same rows in the same order. The hook
+  list has the main-thread and off-thread totals, each with its most expensive
+  counters (`kMainThreadHookRows` 5, `kOtherThreadHookRows` 8) and their calls
+  per pass; a hook below `kMinimumRowNanoseconds` (5 µs) is left out.
 - **Cost.** Two clock reads per stage entry and per hook call, and atomic adds
   shared across the animation and AI threads. Configure it with
   `-m releasedbg` for timings close to a release build; in `debug` mode the
@@ -305,10 +279,7 @@ the [time breakdown panel](ui-overlay.md#time-breakdown-panel).
    profiling code, hook timing, or stages; plugin time there is the scopes
    alone.
 6. With `--time_breakdown=y` the time breakdown panel shows every stage that
-   has run, in a fixed order; with their rest rows they add up to their
-   parent, and plugin time includes the main-thread hook total. Below them it
-   lists the main-thread and off-thread hook totals with their costliest
-   hooks and calls per pass.
+   has run, in a fixed order; with their rest rows they add up to their parent.
 
 ## Known limitations
 

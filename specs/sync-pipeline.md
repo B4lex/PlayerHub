@@ -2,8 +2,8 @@
 
 ## Status
 
-The [vanilla intro](#vanilla-intro) new-game wait's end on the race menu
-closing has not run in game with Alternate Perspective's start.
+Alternate Perspective's start, whose race menu closing ends the
+[new-game wait](#vanilla-intro), has not run in game.
 
 ## Scope
 
@@ -46,14 +46,11 @@ attack may play, and `CombatIsolation` keeps the local world from fighting the
 actor.
 
 Dependencies run `runtime -> sync -> actor` for game-thread work,
-`sync -> network/protocol` for data, `sync -> audio` for voice,
-`actor -> protocol` for value types only, and `actor -> runtime/GameThread` for
-the thread guard. `network/` and `protocol/` include no Skyrim headers.
-`runtime` calls the installers in `actor`, which own their detours and event
-sinks. `RemoteActor` (`actor/RemoteActor.h`) is the replicated actor instance;
-`RE::Actor` stays qualified. Some log messages and `GameThread::Require` names
-(`UpdateControlledNPC`, `SpawnControlledNPC`) keep older words so logs of
-different builds stay comparable.
+`sync -> network/protocol` for data, `sync -> audio` for voice, and
+`actor -> protocol` for value types only. `network/` and `protocol/` include no
+Skyrim headers. `runtime` calls the installers in `actor`, which own their
+detours and event sinks. `RemoteActor` is the replicated actor instance;
+`RE::Actor` stays qualified.
 
 ## Threading
 
@@ -65,10 +62,9 @@ different builds stay comparable.
   dereferences an engine object; a caller on another thread is refused and
   logged once.
 - `PlayerCharacter::UpdateAnimation` and `SKSE::TaskInterface::AddTask` tasks
-  run on changing worker threads, so neither may mutate an actor or graph.
-  Writing `Actor::actorState1` movement bits from the animation hook crashed
-  later in FaceGen, so the plugin never writes engine-owned movement-state
-  fields.
+  run on changing worker threads, so neither may mutate an actor or graph. The
+  plugin never writes engine-owned movement-state fields such as
+  `Actor::actorState1`, which crashed later in FaceGen.
 - Network callbacks only validate and queue plain values behind a lock. Hook
   callbacks on worker threads only query `ActorRegistry`, or queue the local
   player's beast actions and idle events behind `ShapeshiftSync`'s or
@@ -106,7 +102,8 @@ write before render ([Remote actor](remote-actor.md#frame-order)).
 ```text
 NameplateSync::Clear                      # an early return leaves no plates
 restore save eligibility after a save    # and the held actors' freeze, shared actors' stand-ins (shared-enemies.md#hold)
-DefaultLook::Refresh                    # re-resolve a changed [DefaultLook]
+GameplayPolicy::Update                    # changed [Gameplay] values, for the hooks
+DefaultLook::Refresh                      # re-resolve a changed [DefaultLook]
 ApplyNetworkChanges                       # the one drain; trade, party, hit, destruction, mechanism, and shared actor events queued
 ServePlayerDetails                        # the open player menu's level and location
 PlayCheckpoints                           # each peer's due checkpoints play
@@ -226,53 +223,31 @@ published before the attack, presentation, or shout that uses it.
 `PoseWindow::Update` runs before `IdleSync::QueueLocalIdles`, since an opening
 window ends the held idle, and before the checkpoint, whose pose it gates.
 
-Local sampling state lives in structs `SyncCoordinator` owns, not function
-statics, so it can be reset with `= {}`: `CheckpointPublisher::State` (cadence,
-sequence, `MovementSync::LocalState`) and `AnimationSync::LocalState` (graph
-epoch, jump tracking, stop and arrival holds, last published state). They live
-as long as the process.
+Local sampling state lives in structs `SyncCoordinator` owns, so it can be
+reset with `= {}`: `CheckpointPublisher::State` and
+`AnimationSync::LocalState`. They live as long as the process.
 
 Appearance, equipment, and effects publish on their own schedules and republish on every
 new connection generation ([Network](network.md#latest-wins-publishers)).
 
 ### Graph event survey
 
-A debug-build diagnostic (without `NDEBUG`, like the
-[graph probe](locomotion.md#graph-probe)) showing which graph events a
-modpack's animations use. Nothing acts on it.
-
-- `GraphEventSurvey::ObserveLocalGraphEvent` records, on the hook's thread,
-  each event name the player's graph accepts for the first time in the
-  process, up to 1024 names.
-- `GraphEventSurvey::LogLocalGraphEvents` logs `Local graph event first seen`
-  for each one 0.3 s of clamped frame time later, so the transition it started
-  has activated its clips, with the active graph (third or first person) and
-  every active `hkbClipGenerator`'s animation from
-  `GraphProbe::DescribeActiveClips`.
+A debug-build diagnostic showing which graph events a modpack's animations use.
+`GraphEventSurvey` logs `Local graph event first seen` for each event name the
+player's graph accepts for the first time in the process, 0.3 s later, so the
+transition it started has activated its clips, with the active graph and every
+active clip's animation.
 
 ### Graph trace
 
 A debug-build diagnostic showing how a modded graph behavior runs on the local
 player: the events entering and leaving it, its states, and the variables it
-reads and sets. Nothing acts on it.
-
-- An event at index 1217 or later and a variable at index 230 or later of a
-  graph with the vanilla prefix is modded
-  (`GraphVocabulary::kVanillaEventCount`, `kVanillaVariableCount`,
-  [Remote actor](remote-actor.md#source-window)). `GraphProbe::ReadTrace`
-  traces only such a graph. Each graph change logs `Graph trace graph changed`
-  with its modded event and variable names.
-- `GraphTrace::ObserveLocalGraphEvent` queues every event the player's graph
-  accepts (up to 256 between passes). `GraphTrace::Update` reads the active
-  graph each pass and turns accepted events, state machine changes (current
-  state, activation, deactivation), and changes of bool and integer variables
-  into lines. Consecutive repeats of one event collapse into one line with the
-  repeat count.
-- A modded event or a modded variable change opens a 3 s window, extended by
-  each later one; lines inside it are logged as `Graph trace:`. Lines from the
-  1.5 s before it opens are kept (up to 128) and logged first with their
-  offset in seconds, so the vanilla state the behavior started from shows.
-  `Graph trace opened` and `Graph trace closed` bound each window.
+reads and sets. It traces only a graph with the vanilla prefix, past which
+events and variables are modded (`GraphVocabulary::kVanillaEventCount`,
+`kVanillaVariableCount`, [Remote actor](remote-actor.md#source-window)). A
+modded event or variable change opens a 3 s window, extended by each later one,
+whose accepted events, state machine changes, and variable changes are logged
+as `Graph trace:`, with the 1.5 s before it.
 
 ## World presence
 
@@ -306,33 +281,24 @@ still sends the cell's peers), and a list per server.
   [form reference](network.md#form-references) and the name it had when added,
   in `PlayerHub.locations` beside `PlayerHub.ini`, one line per cell:
   `Plugin.esp|0xFormID`, a tab, and the name. It is read on first use and
-  written whole on each change (`PluginFiles::ReplaceFile`); a failed write
-  posts a [notice](ui-overlay.md#notices) that the change lasts until the game
-  exits. Malformed lines are logged and skipped, and a repeated cell is kept
-  once. Plugin names compare without case. The list is the same on every
-  server and needs no connection.
+  written whole on each change; a failed write posts a
+  [notice](ui-overlay.md#notices). Malformed lines are logged and skipped. The
+  list is the same on every server and needs no connection.
 - `UpdateLocal` runs on the game thread once per pass. Only when the player's
-  interior FormID or the list's revision changes does it build the cell's
-  reference (`FormLookup::MakeFormReference`) and name (`GetFullName`, else
-  the editor ID, else the reference), look the cell up, and publish the
-  result under the module's lock for the overlay (`GetLocalCell`). An
-  exterior, no cell, or an interior without a plugin (a dynamic form)
-  publishes none, which cannot be added. A change between hidden and shown
-  logs `Unsynced cells hide remote players in ...` or
-  `Unsynced cells show remote players again` at info.
+  interior or the list's revision changes does it build the cell's reference
+  and name, look the cell up, and publish the result for the overlay
+  (`GetLocalCell`). An exterior, or an interior without a plugin, publishes
+  none, which cannot be added.
 - `AddLocalCell` and `Remove` may run on any thread: the overlay adds the cell
-  `UpdateLocal` published, so it reads no engine state. Each change bumps the
-  revision, so the next pass applies it.
-- While the player's cell is on the list, every peer counts as outside the local
-  space: its actor and mount are retired (`RetireForUnsyncedCell`, logged as
-  `Recycling remote player actor ... in an unsynced cell`), queued actions are
-  cleared, and nothing spawns. The reconstructable state is kept, so the
-  players [spawn](#actor-lifecycle) again once the player leaves the cell or
-  the cell is removed from the list. [Voice chat](voice-chat.md#playback)
-  hears nobody there, and without actors there are no nameplates or world
-  player menus, and no trade can be offered to a player there, since the
-  menu's trade item needs its actor in range. Chat and the player list are
-  unchanged.
+  `UpdateLocal` published, so it reads no engine state, and the next pass
+  applies the change.
+- While the player's cell is on the list, every peer counts as outside the
+  local space: its actor and mount are retired, queued actions are cleared, and
+  nothing spawns. The reconstructable state is kept, so the players
+  [spawn](#actor-lifecycle) again once the player leaves the cell or the cell
+  is removed from the list. [Voice chat](voice-chat.md#playback) hears nobody
+  there, and without actors there are no nameplates, world player menus, or
+  trade offers. Chat and the player list are unchanged.
 - The list is edited in the settings window's `[Gameplay]` page
   ([UI overlay](ui-overlay.md#unsynced-locations)).
 
@@ -350,31 +316,25 @@ the intro never holds. `IsPlaying` reads an atomic, so the overlay may call it;
   (`kPlayerControlStage`, the first free play after the cart) and the player is
   the prisoner.
 - The player is the prisoner once `Actor::GetWornArmor` finds the cuffs worn
-  below stage 160, kept for the rest of the check (`s_prisoner`). MQ101 running
-  is not enough: Alternate Perspective keeps it at stage 0 through its own
-  start and runs its Helgen visitor path with the player free, neither
-  equipping the cuffs, while the vanilla start and that mod's cart branch do.
+  below stage 160, kept for the rest of the check. MQ101 running is not enough:
+  Alternate Perspective keeps it at stage 0 through its own start, and runs its
+  Helgen visitor path with the player free, neither with the cuffs.
 - A stopped, completed, or never started MQ101 never holds, so an alternate
   start, a console skip, or a later stage connects at once.
-- The quest is checked only while the hold can change: from `kNewGame`, or from
+- The quest is checked only while the hold can change: from `kNewGame` or
   `kPostLoadGame`, each pass until the hold is off, then not until the next
-  game (`s_restart`), so a cart ride begun later is not held. Between
-  `kPreLoadGame` and `kPostLoadGame` the hold keeps its last value, since the
-  quest state is the previous game's or partly loaded.
+  game, so a cart ride begun later is not held. During a load the hold keeps
+  its last value.
 - At `kNewGame` SKSE passes the start quest. When it is MQ101 the hold starts
-  at once (`s_awaitingStart`), since stage 10 equips the cuffs some Papyrus
-  time after the player reaches the world. The wait ends when the cuffs are
-  worn, MQ101 completes or reaches stage 160, at `kPreLoadGame`, when the race
-  menu (`RE::RaceSexMenu`) closes without the cuffs (`s_raceMenuSeen`), or
-  after 5 s (`kStartWaitSeconds`) of clamped frame time without cuffs or race
-  menu; the last two log a prisoner start that did not happen. The open race
-  menu holds the wait regardless of time: the prisoner start opens it long
-  after stage 10, while Alternate Perspective's opens it before any stage, so
-  that start connects when it closes. Other start quests start no wait.
+  at once, since stage 10 equips the cuffs some Papyrus time after the player
+  reaches the world. The wait ends when the cuffs are worn, MQ101 completes or
+  reaches stage 160, at `kPreLoadGame`, when the race menu closes without the
+  cuffs, or after 5 s (`kStartWaitSeconds`) without cuffs or race menu. The
+  open race menu holds the wait regardless of time: the prisoner start opens it
+  long after stage 10, while Alternate Perspective's opens it before any stage,
+  so that start connects when it closes.
 - `IsPlaying` is false outside a game (`GameSession::IsInGame`).
-- Each check ending with the hold off, and each change, logs `Vanilla intro
-  hold on` or `off` with MQ101's running flag and stage, the prisoner flag, and
-  the wait; `kNewGame` logs whether its quest is MQ101.
+- `Vanilla intro hold on` and `off` log each change with MQ101's state.
 
 ## Receive state
 
@@ -424,18 +384,18 @@ field are reconstructable; historical attacks and ended idles are not.
 ## Checkpoint playout
 
 Checkpoints leave the source every 0.05 s but arrive unevenly: the server
-batches them per send interval, replaces overtaken ones, sends far peers at
-`far_rate_hz`, and suppresses idle repeats
+batches them, replaces overtaken ones, sends far peers at `far_rate_hz`, and
+suppresses idle repeats
 ([Interest and delivery](interest-and-delivery.md#batching)), and the network
 adds jitter. Following each newest checkpoint would make the actor alternate
 between catching up and waiting, so `CheckpointPlayout` plays each peer's
 checkpoints at their sampled spacing, a little behind the newest. In a
-simulation (60 fps source, 20 Hz relay with idle suppression and jitter spikes,
-receivers at 30–144 fps) this cut a following actor's per-pass speed deviation
-from about 23% to 7%, and passes without movement from 3% to 0.3%, for about
-50 ms more delay. The whole checkpoint waits, so movement state, jumps, stance,
-hands, furniture, death, and anchored actions stay with the position they were
-sampled at ([Combat presentation](combat-presentation.md#receiver-queue)).
+simulation (60 fps source, 20 Hz relay with jitter spikes, receivers at 30–144
+fps) this cut a following actor's per-pass speed deviation from about 23% to 7%
+for about 50 ms more delay. The whole checkpoint waits, so movement state,
+stance, hands, furniture, death, and anchored actions stay with the position
+they were sampled at
+([Combat presentation](combat-presentation.md#receiver-queue)).
 
 - **Sender time.** Each checkpoint carries the source's monotonic clock in
   milliseconds modulo 16384 (`time`, [Network](network.md#checkpoint-and-context)).
@@ -474,14 +434,12 @@ sampled at ([Combat presentation](combat-presentation.md#receiver-queue)).
   `direction` along the shorter way while both move and differ by less than
   1/8 turn; otherwise it holds the played one, so a larger change steps and is
   cross-blended ([Locomotion](locomotion.md#direction)).
-- A gap over 0.25 s means the player stood still (idle repeats are not sent) or
-  the connection stalled, so the segment starts only the next checkpoint's
-  distance over its speed before it, at least one `interval`, at most the gap.
-  Nothing interpolates across a coordinate-space or mount change or more than
-  4096 units. With nothing waiting the pose holds the played checkpoint; there
-  is no extrapolation. A wait of 0.02 s or more that began while moving at 50
-  or more logs its end (`Checkpoint playout ran dry`, with duration and
-  estimates; the first 10, then every 100th).
+- A gap over 0.25 s means the player stood still or the connection stalled, so
+  the segment starts only the next checkpoint's distance over its speed before
+  it, at least one `interval`, at most the gap. Nothing interpolates across a
+  coordinate-space or mount change or more than 4096 units. With nothing
+  waiting the pose holds the played checkpoint; there is no extrapolation. A
+  wait that began while moving logs its end (`Checkpoint playout ran dry`).
 
 Every step is constant work per peer per pass with no allocation after a
 peer's first checkpoint.
@@ -562,14 +520,13 @@ runtime base and on load would bind to whichever dynamic form got the same ID,
 crashing the load.
 
 Leaving a reference out of a save also erases its record from the session's
-change map (`BGSSaveLoadGame::saveLoadChanges`): the save writer (ID 35599) does
-so for every form whose `CheckSaveGame` answers false. A load destroys only the
-runtime references that still have a record there (ID 35566), so an actor that
-was alive during a save, an autosave included, can outlive a later load in the
-same session. A remote player's actor is still tracked then and is removed when
-its peer leaves with the load. Shared actors' stand-ins are not, so
+change map (`BGSSaveLoadGame::saveLoadChanges`, ID 35599). A load destroys only
+the runtime references that still have a record there (ID 35566), so an actor
+that was alive during a save, an autosave included, can outlive a later load in
+the same session. A remote player's actor is still tracked then and is removed
+when its peer leaves with the load. Shared actors' stand-ins are not, so
 `ActorSpawner::Forget` gives each a new record before the load
-([Shared enemies](shared-enemies.md#stand-ins)).
+([Shared actors](shared-actors.md#stand-in)).
 
 ## Timing
 
@@ -583,19 +540,15 @@ the elapsed time divides the distance travelled into the published speed.
 ## Engine assumptions
 
 - [Vanilla intro](#vanilla-intro) stage meanings come from the 1.7.104 data
-  files: `QF_MQ101_0003372B` Fragment_316 (stage 160) restores control and
-  movement; Fragment_4 (stage 10) and Fragment_227 (stage 70) equip
-  `PrisonerCuffsPlayer`, Fragment_74 (stage 240) removes it; the prisoner start
-  opens the race menu only from Fragment_13 in the Helgen yard. Alternate
-  Perspective's `QF_MQ101_0003372B_new` equips the cuffs only in its cart branch
-  (stage 4, then Fragment_389), not in its start (Fragment_332) or visitor path,
-  and `APMQ101` opens the race menu at its start.
+  files: MQ101's stages 10 and 70 equip `PrisonerCuffsPlayer`, stage 160
+  restores control and movement, and stage 240 removes the cuffs; the prisoner
+  start opens the race menu only in the Helgen yard. Alternate Perspective
+  equips the cuffs only in its cart branch and opens the race menu at its
+  start.
 - `GetWornArmor` sees a Papyrus `EquipItem` by the next pass.
 - SKSE dispatches `kNewGame` after `TESQuest::EnsureQuestStarted` (ID 25003)
-  returns, with that quest as `data` (read from `skse64_1_7_104.dll`; assumed
-  for SE; the pointer is only compared). The new-game wait guards against the
-  player reaching the world before a queued MQ101 start runs, which was never
-  observed.
+  returns, with that quest as `data` (assumed for SE; the pointer is only
+  compared).
 - `kPostLoadGame` arrives before the loaded game's first pass with the player
   in the world, so a save in the intro starts with the hold set.
 
