@@ -43,17 +43,6 @@ namespace RemoteLights
         std::optional<std::uint64_t> s_configRevision;
         std::uint32_t s_limit{ 0 };
 
-        struct LogState
-        {
-            std::uint32_t limit{ 0 };
-            std::size_t remote{ 0 };
-            std::size_t culled{ 0 };
-
-            bool operator==(const LogState&) const = default;
-        };
-
-        LogState s_logged;
-
         void FollowConfig()
         {
             const auto revision = Config::GetRevision();
@@ -189,14 +178,6 @@ namespace RemoteLights
                 }
             }
             RestoreUnseen();
-        }
-
-        const LogState state{ .limit = s_limit, .remote = s_candidates.size(), .culled = s_culled.size() };
-        if (state != s_logged)
-        {
-            s_logged = state;
-            logs::debug("Remote light budget: limit={} remoteLights={} culled={}", state.limit, state.remote,
-                state.culled);
         }
     }
 }

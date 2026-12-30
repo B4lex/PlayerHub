@@ -16,7 +16,6 @@ namespace ActorFlight
         using ActorConstants::ShouldLogOccurrence;
         using Multiplayer::FlyState;
         using Multiplayer::GetFlyStateName;
-        using Multiplayer::GetWingStateName;
         using Multiplayer::WingState;
 
         constexpr float kReconcileSeconds = 0.25F;
@@ -36,7 +35,6 @@ namespace ActorFlight
         constexpr float kSourceEventLagSeconds = 0.3F;
         constexpr float kPitchRateSmoothingSeconds = 0.2F;
         constexpr float kMovingSpeed = 20.0F;
-        constexpr float kDiagnosticSeconds = 2.0F;
         constexpr float kRadiansToDegrees = 57.2957795130823208768F;
         // How far inside its band the receiver puts a flap's or feather's speed ratio, so the
         // graph's one-update-late TargetSpeedDamped still lands in it.
@@ -192,32 +190,9 @@ namespace ActorFlight
             return nullptr;
         }
 
-        bool SendFlightEvent(RE::Actor& a_actor, Flight& a_flight, const char* a_eventName)
+        bool SendFlightEvent(RE::Actor& a_actor, const char* a_eventName)
         {
-            const RE::BSFixedString eventName{ a_eventName };
-            const bool accepted = AnimationFirewall::NotifyNetworkAnimationGraph(a_actor, eventName);
-            if (!accepted)
-            {
-                const auto rejectedEvents = ++a_flight.rejectedEvents;
-                if (ShouldLogOccurrence(rejectedEvents))
-                {
-                    logs::debug("Remote flight graph rejected flight event: actor={:08X} event={} count={}",
-                        a_actor.GetHandle().native_handle(), a_eventName, rejectedEvents);
-                }
-            }
-            return accepted;
-        }
-
-        float GetGraphFloat(RE::Actor& a_actor, const char* a_name)
-        {
-            float value = 0.0F;
-            return a_actor.GetGraphVariableFloat(RE::BSFixedString{ a_name }, value) ? value : -1.0F;
-        }
-
-        bool GetGraphBool(RE::Actor& a_actor, const char* a_name)
-        {
-            bool value = false;
-            return a_actor.GetGraphVariableBool(RE::BSFixedString{ a_name }, value) && value;
+            return AnimationFirewall::NotifyNetworkAnimationGraph(a_actor, RE::BSFixedString{ a_eventName });
         }
 
         bool ReadWingThresholds(RE::Actor& a_actor, Flight& a_flight)
@@ -288,44 +263,6 @@ namespace ActorFlight
             ActorRegistry::SetGaitSpeed(a_remote, a_speed);
         }
 
-        void LogSample(RE::Actor& a_actor, const Flight& a_flight, WingState a_wing, float a_speed)
-        {
-            const auto channels = ActorRegistry::GetFlightChannels(&a_actor);
-            const auto* controller = a_actor.GetCharController();
-            std::int32_t state = -1;
-            (void)a_actor.GetGraphVariableInt(RE::BSFixedString{ "iState" }, state);
-            logs::debug(
-                "Remote flight sample: actor={:08X} flyState={} wing={} graph={} iState={} speed={:.1f} "
-                "graphSpeed={:.1f} targetSpeed={:.1f} targetSpeedDamped={:.1f} turnDelta={:.3f} pitchDelta={:.3f} "
-                "sentTurnDelta={:.3f} sentPitchDelta={:.3f} flapping={} gliding={} feathering={} pitch={:.3f} "
-                "angleX={:.3f} moveDirZ={:.3f} flightPitchBlend={:.3f} canPitch={}",
-                a_actor.GetHandle().native_handle(), GetFlyStateName(a_flight.requested), GetWingStateName(a_wing),
-                GetGraphFlightName(ReadGraphFlight(a_actor)), state, a_speed, GetGraphFloat(a_actor, "Speed"),
-                GetGraphFloat(a_actor, "TargetSpeed"), GetGraphFloat(a_actor, "TargetSpeedDamped"),
-                GetGraphFloat(a_actor, "TurnDelta"),
-                GetGraphFloat(a_actor, "PitchDelta"), channels ? channels->turnDelta : 0.0F,
-                channels ? channels->pitchDelta : 0.0F, GetGraphBool(a_actor, "IsFlapping"),
-                GetGraphBool(a_actor, "IsGliding"), GetGraphBool(a_actor, "IsFeathering"),
-                controller ? controller->pitchAngle : 0.0F, a_actor.GetAngleX(), GetGraphFloat(a_actor, "MoveDirZ"),
-                GetGraphFloat(a_actor, "FlightPitchBlend"),
-                controller && controller->flags.any(RE::CHARACTER_FLAGS::kCanPitch));
-        }
-
-        void LogSampleWhenDue(RE::Actor& a_actor, Flight& a_flight, WingState a_wing, float a_speed, float a_deltaTime)
-        {
-            if (a_flight.requested == FlyState::kNone)
-            {
-                a_flight.diagnosticElapsed = 0.0F;
-                return;
-            }
-            a_flight.diagnosticElapsed += a_deltaTime;
-            if (a_flight.diagnosticElapsed >= kDiagnosticSeconds)
-            {
-                a_flight.diagnosticElapsed = 0.0F;
-                LogSample(a_actor, a_flight, a_wing, a_speed);
-            }
-        }
-
         bool MissedTakeOff(RE::Actor& a_actor, const Flight& a_flight)
         {
             return a_flight.replaysEvents && a_flight.requested == FlyState::kTakeOff
@@ -349,14 +286,10 @@ namespace ActorFlight
                 a_flight.pendingEvent = nullptr;
                 return;
             }
-            if (!SendFlightEvent(a_actor, a_flight, a_flight.pendingEvent))
+            if (!SendFlightEvent(a_actor, a_flight.pendingEvent))
             {
                 return;
             }
-            logs::debug("Remote flight graph took a retried flight event: actor={:08X} flyState={} event={} "
-                        "heldSeconds={:.2f}",
-                a_actor.GetHandle().native_handle(), GetFlyStateName(a_flight.requested), a_flight.pendingEvent,
-                a_flight.requestedElapsed);
             a_flight.pendingEvent = nullptr;
             a_flight.sourceEventElapsed = 0.0F;
             // The reconcile hold covers the clip the event started.
@@ -438,7 +371,7 @@ namespace ActorFlight
             const auto from = a_flight.started ? a_flight.requested : FlyState::kNone;
             const char* eventName
                 = a_flight.started && a_flight.replaysEvents ? nullptr : GetTransitionEvent(from, a_state);
-            const bool accepted = eventName && SendFlightEvent(a_actor, a_flight, eventName);
+            const bool accepted = eventName && SendFlightEvent(a_actor, eventName);
             if (eventName || from != a_state)
             {
                 logs::debug("Remote flight state changed: actor={:08X} from={} to={} event={} accepted={} "
@@ -481,7 +414,7 @@ namespace ActorFlight
             const auto graph = ReadGraphFlight(a_actor);
             if (const char* correction = GetCorrectionEvent(expected, graph))
             {
-                const bool accepted = SendFlightEvent(a_actor, a_flight, correction);
+                const bool accepted = SendFlightEvent(a_actor, correction);
                 a_flight.reconcileInterval = accepted ? kReconcileSeconds : kRejectedReconcileSeconds;
                 const auto corrections = ++a_flight.corrections;
                 if (ShouldLogOccurrence(corrections))
@@ -493,7 +426,5 @@ namespace ActorFlight
                 }
             }
         }
-
-        LogSampleWhenDue(a_actor, a_flight, a_wing, a_speed, deltaTime);
     }
 }

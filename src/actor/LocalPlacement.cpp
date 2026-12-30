@@ -55,9 +55,6 @@ namespace LocalPlacement
         {
             // Moved into the other's cell too, so the actor is saved and unloaded with the cell it
             // stands in.
-            logs::debug("Local actor moved into another cell: actor={:08X} from={:08X} to={:08X}", a_actor.GetFormID(),
-                cell ? cell->GetFormID() : 0,
-                a_place.placeOf->GetParentCell() ? a_place.placeOf->GetParentCell()->GetFormID() : 0);
             a_actor.MoveTo(a_place.placeOf);
         }
         else

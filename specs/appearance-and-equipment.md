@@ -203,7 +203,7 @@ texture, with the source's color, transparency, and glow. Other NiOverride data
 
 - **Interfaces:** `SKEEInterfaces::Initialize` asks SKEE for its interfaces at
   `kPostPostLoad`: `Overlay` and `Override`, both at version 2 or later,
-  `BodyMorph`, and `FaceMorph`. One line logs each found, missing, or too old.
+  `BodyMorph`, and `FaceMorph`. One line logs which features are available.
   Without both overlay interfaces no overlay is captured or applied.
 - **Capture:** for each area, the slots of the nodes `Body [Ovl#]`,
   `Hands [Ovl#]`, `Feet [Ovl#]`, and `Face [Ovl#]`, in that order, up to 32

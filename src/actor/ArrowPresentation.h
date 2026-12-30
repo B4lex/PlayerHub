@@ -28,9 +28,6 @@ namespace ArrowPresentation
 
     void InstallHooks();
 
-    // Any thread: where the local player's arrow or a stand-in's struck, whose logs on two peers compare one shot.
-    void LogLanding(const RE::Projectile& a_projectile, const RE::NiPoint3& a_location);
-
     // Game thread.
     void QueueShot(RemoteActor& a_remote, const Multiplayer::Shot& a_shot);
     // Every pass a stand-in may show its shots: launches the oldest one with the release of the stand-in's

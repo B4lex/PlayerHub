@@ -330,70 +330,6 @@ namespace SharedActorPublisher
                 || Network::Detail::QuantizePitch(a_state.pitch) != Network::Detail::QuantizePitch(sent->pitch);
             return moved || (a_state.flags & SharedActorFlags::kInCombat) != 0;
         }
-
-        void LogCastChange(const Tracked& a_tracked, const Multiplayer::SharedActorState& a_state, RE::Actor& a_actor)
-        {
-            constexpr auto kCastFlags = SharedActorFlags::kCastingLeft | SharedActorFlags::kCastingRight
-                | SharedActorFlags::kCastReleasedLeft | SharedActorFlags::kCastReleasedRight
-                | SharedActorFlags::kDualCasting;
-            const auto previous = a_tracked.sent ? a_tracked.sent->flags & kCastFlags : 0;
-            if ((a_state.flags & kCastFlags) == previous)
-            {
-                return;
-            }
-            const auto formID = [&a_actor](bool a_leftHand) {
-                const auto* object = a_actor.GetEquippedObject(a_leftHand);
-                return object ? object->GetFormID() : 0;
-            };
-            logs::debug("Shared actor cast changed: id={:08X} flags={:#x} previous={:#x} right={:08X} left={:08X}",
-                a_tracked.info.id, a_state.flags & kCastFlags, previous, formID(false), formID(true));
-        }
-
-        void LogShoutChange(const Tracked& a_tracked, const Multiplayer::SharedActorState& a_state)
-        {
-            constexpr auto kShoutFlags = SharedActorFlags::kShouting | SharedActorFlags::kShoutReleased
-                | SharedActorFlags::kShoutTwoWords | SharedActorFlags::kShoutThreeWords
-                | SharedActorFlags::kShoutFailed;
-            const auto previous = a_tracked.sent ? a_tracked.sent->flags & kShoutFlags : 0;
-            if ((a_state.flags & kShoutFlags) == previous)
-            {
-                return;
-            }
-            logs::debug("Shared actor shout changed: id={:08X} flags={:#x} previous={:#x} shout={}|{:06X}",
-                a_tracked.info.id, a_state.flags & kShoutFlags, previous, a_state.shout.plugin,
-                a_state.shout.localFormID);
-        }
-
-        void LogFlightChange(const Tracked& a_tracked, const Multiplayer::SharedActorState& a_state)
-        {
-            const auto previous = SharedActorFlags::GetFlyState(a_tracked.sent ? a_tracked.sent->flags : 0);
-            const auto current = SharedActorFlags::GetFlyState(a_state.flags);
-            if (current != previous)
-            {
-                logs::debug("Shared actor flight changed: id={:08X} flyState={} previous={} z={:.0f} furniture={}",
-                    a_tracked.info.id, Multiplayer::GetFlyStateName(current), Multiplayer::GetFlyStateName(previous),
-                    a_state.z, !a_tracked.info.furniture.IsEmpty());
-            }
-        }
-
-        void LogLookChange(const Tracked& a_tracked, const Multiplayer::SharedActorState& a_state)
-        {
-            const auto previous = a_tracked.sent ? a_tracked.sent->lookTarget : Multiplayer::PartyActor{};
-            if (a_state.lookTarget != previous)
-            {
-                logs::debug("Shared actor look target changed: id={:08X} session={} companion={:08X}",
-                    a_tracked.info.id, a_state.lookTarget.session, a_state.lookTarget.companion);
-            }
-        }
-
-        void LogGhostChange(const Tracked& a_tracked, const Multiplayer::SharedActorState& a_state)
-        {
-            const auto previous = a_tracked.sent ? a_tracked.sent->flags & SharedActorFlags::kGhost : 0;
-            if ((a_state.flags & SharedActorFlags::kGhost) != previous)
-            {
-                logs::debug("Shared actor ghost changed: id={:08X} ghost={}", a_tracked.info.id, previous == 0);
-            }
-        }
     }
 
     Roster::Roster(Multiplayer::RosterKind a_kind, std::size_t a_maximum)
@@ -471,13 +407,6 @@ namespace SharedActorPublisher
             // the exit event.
             else if (furniture == leaving)
             {
-                if (!std::exchange(a_tracked.leavingHeldLogged, true))
-                {
-                    logs::debug(
-                        "Shared actor furniture stays cleared during its exit: id={:08X} "
-                        "sitSleepState={}",
-                        a_tracked.info.id, std::to_underlying(GetSitSleepState(a_actor)));
-                }
                 return;
             }
         }
@@ -488,7 +417,6 @@ namespace SharedActorPublisher
         if (furniture.IsEmpty())
         {
             leaving = std::move(a_tracked.info.furniture);
-            a_tracked.leavingHeldLogged = false;
         }
         a_tracked.info.furniture = std::move(furniture);
         Network::PublishSharedActorInfo(a_tracked.info);
@@ -617,8 +545,6 @@ namespace SharedActorPublisher
             _effectsSends -= 1.0F;
             tracked.info.effects = std::move(effects);
             Network::PublishSharedActorInfo(tracked.info);
-            logs::debug("Shared actor effects changed: id={:08X} effects={} skipped={}", tracked.info.id,
-                tracked.info.effects.size(), skipped);
         }
     }
 
@@ -643,7 +569,7 @@ namespace SharedActorPublisher
     void Roster::Scan(RE::PlayerCharacter& a_player)
     {
         PROFILE_FUNCTION();
-        std::size_t removed = 0;
+        bool removed = false;
         std::erase_if(_tracked, [&](Tracked& a_tracked) {
             const auto actor = a_tracked.handle.get();
             const bool present = actor && IsPresent(*actor, a_player);
@@ -660,7 +586,7 @@ namespace SharedActorPublisher
             _trackedIDs.erase(a_tracked.info.id);
             logs::debug("Stopped sharing actor: kind={} id={:08X} loaded={} present={}", GetName(), a_tracked.info.id,
                 static_cast<bool>(actor), present);
-            ++removed;
+            removed = true;
             return true;
         });
 
@@ -669,7 +595,7 @@ namespace SharedActorPublisher
         Collect(a_player);
         std::ranges::sort(_candidates, {}, &Candidate::distanceSquared);
 
-        std::size_t added = 0;
+        bool added = false;
         std::size_t overLimit = 0;
         for (const auto& candidate : _candidates)
         {
@@ -704,17 +630,18 @@ namespace SharedActorPublisher
                 commander ? commander->GetFormID() : 0, info->summoned);
             _trackedIDs.insert(info->id);
             _tracked.push_back(Tracked{ .handle = candidate.handle, .info = std::move(*info) });
-            ++added;
+            added = true;
         }
 
-        if (added != 0 || removed != 0 || overLimit != _overLimit)
+        if (added || removed)
         {
             UpdateWatched();
-            logs::debug(
-                "Shared actors changed: kind={} epoch={} tracked={} added={} removed={} overLimit={} rejected={}",
-                GetName(), _epoch, _tracked.size(), added, removed, overLimit, _rejected.size());
         }
-        _overLimit = overLimit;
+        if (std::exchange(_overLimit, overLimit) != overLimit)
+        {
+            logs::debug("Actors past the sharing limit changed: kind={} tracked={} overLimit={}", GetName(),
+                _tracked.size(), overLimit);
+        }
     }
 
     void Roster::BeginStates(bool a_paused)
@@ -745,11 +672,6 @@ namespace SharedActorPublisher
             {
                 continue;
             }
-            LogCastChange(tracked, state, *actor);
-            LogShoutChange(tracked, state);
-            LogGhostChange(tracked, state);
-            LogFlightChange(tracked, state);
-            LogLookChange(tracked, state);
             tracked.sent = state;
             tracked.sinceSent = 0.0F;
             _states.actors.push_back(state);
@@ -766,9 +688,8 @@ namespace SharedActorPublisher
     {
         if (const auto dropped = SharedActorGraphCapture::Drain(_kind, _events); dropped != 0)
         {
-            _droppedEvents += dropped;
-            logs::debug("Shared actor graph events dropped, the capture queue was full: kind={} dropped={} total={}",
-                GetName(), dropped, _droppedEvents);
+            logs::debug("Shared actor graph events dropped, the capture queue was full: kind={} dropped={}", GetName(),
+                dropped);
         }
         if (_events.empty())
         {
@@ -803,15 +724,9 @@ namespace SharedActorPublisher
             if (const auto& shot = captured.shot)
             {
                 group->shots.push_back(*shot);
-                logs::debug("Shared actor fired a shot: id={:08X} pitch={:.3f} heading={:.3f} power={:.2f}",
-                    captured.id, shot->pitch, shot->heading, shot->power);
                 continue;
             }
             group->events.emplace_back(name);
-            if (ASCIICase::Equals(name, "roarStart"))
-            {
-                logs::debug("Shared actor roars: id={:08X}", captured.id);
-            }
         }
         _events.resize(kept);
         if (!_actions.actors.empty())
@@ -858,7 +773,6 @@ namespace SharedActorPublisher
             // Each epoch starts from an empty roster on the server.
             Reset("audience changed", false);
             _epoch = audience->epoch;
-            logs::debug("Shared actor audience: kind={} epoch={}", GetName(), _epoch);
         }
     }
 
@@ -893,10 +807,6 @@ namespace SharedActorPublisher
         const float delta = FrameTime::Clamp(a_delta);
         // The first batch after a pause carries every actor with the flag cleared.
         const bool resumed = std::exchange(_paused, false);
-        if (resumed)
-        {
-            logs::debug("Shared actors resumed: kind={} epoch={}", GetName(), _epoch);
-        }
         ApplyEquipmentChanges();
         _scanElapsed += delta;
         if (_scanElapsed >= kScanIntervalSeconds)
@@ -938,10 +848,6 @@ namespace SharedActorPublisher
         if (_paused && now - _pausedSentAt < kPausedInterval)
         {
             return;
-        }
-        if (!_paused)
-        {
-            logs::debug("Shared actors paused: kind={} epoch={} tracked={}", GetName(), _epoch, _tracked.size());
         }
         _paused = true;
         _pausedSentAt = now;

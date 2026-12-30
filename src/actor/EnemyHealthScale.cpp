@@ -1,5 +1,4 @@
 #include "actor/EnemyHealthScale.h"
-#include "actor/ActorConstants.h"
 #include "actor/EnemyRules.h"
 #include "actor/HitCapture.h"
 #include "runtime/Profiling.h"
@@ -54,15 +53,7 @@ namespace EnemyHealthScale
                     PROFILE_HOOK(s_damageProfile);
                     if (IsScaled(*a_actor, a_source))
                     {
-                        const auto damage = a_damage / factor;
-                        static std::atomic_uint32_t s_scaledCount{ 0 };
-                        if (const auto count = ++s_scaledCount; ActorConstants::ShouldLogOccurrence(count))
-                        {
-                            logs::debug(
-                                "Scaled damage to enemy: actor={:08X} source={:08X} damage={:.2f}->{:.2f} count={}",
-                                a_actor->GetFormID(), a_source ? a_source->GetFormID() : 0, a_damage, damage, count);
-                        }
-                        a_damage = damage;
+                        a_damage /= factor;
                     }
                 }
                 return _original(a_actor, a_damage, a_source, a_dontAdjustDifficulty);
@@ -89,16 +80,14 @@ namespace EnemyHealthScale
             static inline REL::Relocation<decltype(Thunk)> _original;
         };
 
-        bool InstallPredictionHook(REL::ID a_caller)
+        void InstallPredictionHook(REL::ID a_caller)
         {
             const auto original = CodeDetour::WriteCalleeDetour(a_caller, REL::ID(RELOCATION_ID(36506, 37506)),
                 reinterpret_cast<std::uintptr_t>(&PredictedDamageHook::Thunk), "enemy lethal prediction");
-            if (original == 0)
+            if (original != 0)
             {
-                return false;
+                PredictedDamageHook::_original = original;
             }
-            PredictedDamageHook::_original = original;
-            return true;
         }
     }
 
@@ -110,20 +99,15 @@ namespace EnemyHealthScale
         {
             return;
         }
-        const bool hit = InstallPredictionHook(REL::ID(RELOCATION_ID(42845, 44017)));
-        const bool spell = InstallPredictionHook(REL::ID(RELOCATION_ID(33638, 34416)));
-        const bool projectile = InstallPredictionHook(REL::ID(RELOCATION_ID(43088, 44283)));
+        InstallPredictionHook(REL::ID(RELOCATION_ID(42845, 44017)));
+        InstallPredictionHook(REL::ID(RELOCATION_ID(33638, 34416)));
+        InstallPredictionHook(REL::ID(RELOCATION_ID(43088, 44283)));
         // On AE the first detour took the first call, so this finds the second.
-        const bool projectileQueue = InstallPredictionHook(REL::ID(RELOCATION_ID(43118, 44283)));
-        logs::debug("Enemy health scale hooks: damage=true hit={} spell={} projectile={} projectileQueue={}", hit,
-            spell, projectile, projectileQueue);
+        InstallPredictionHook(REL::ID(RELOCATION_ID(43118, 44283)));
     }
 
     void SetFactor(float a_factor)
     {
-        if (s_factor.exchange(a_factor, std::memory_order_relaxed) != a_factor)
-        {
-            logs::debug("Enemy health factor: {:.2f}", a_factor);
-        }
+        s_factor.store(a_factor, std::memory_order_relaxed);
     }
 }

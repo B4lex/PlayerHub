@@ -21,7 +21,6 @@ namespace AttackDispatch
         bool power{ false };
         bool chainDispatched{ false };
         // Only reported in the attack logs.
-        RE::ATTACK_STATE_ENUM loggedState{ RE::ATTACK_STATE_ENUM::kNone };
         std::uint32_t chainCount{ 0 };
         std::uint32_t chainRejections{ 0 };
     };

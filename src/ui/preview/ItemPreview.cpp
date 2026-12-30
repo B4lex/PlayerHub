@@ -41,8 +41,6 @@ namespace UI::ItemPreview
         constexpr float kRefreshDelaySeconds = 1.5F;
         constexpr float kEffectWatchSeconds = 0.5F;
         constexpr float kStillEffectWaitSeconds = 0.25F;
-        // Captures of an animated model whose effect state is logged, for checking that it advances.
-        constexpr std::uint32_t kEffectSampleLogs = 6;
         // Dragging across this many font sizes turns the model by one radian.
         constexpr float kTurnFontsPerRadian = 8.0F;
         constexpr float kSpinRadiansPerSecond = std::numbers::pi_v<float> / 6.0F;
@@ -134,7 +132,6 @@ float4 Separate(Vertex input) : SV_Target
             CaptureState state{ CaptureState::kPending };
             std::uint64_t order{ 0 };
             int usedFrame{ -1 };
-            float requestedAt{ 0.0F };
             float capturedAt{ 0.0F };
             // Seconds it waited for its glow across loads, so a model taking the renderer back
             // does not start the wait over.
@@ -165,7 +162,6 @@ float4 Separate(Vertex input) : SV_Target
             std::optional<RE::NiTransform> transform;
             double requestedSince{ 0.0 };
             bool animated{ false };
-            std::uint32_t effectSamples{ 0 };
             float watchedUntil{ 0.0F };
         };
 
@@ -200,7 +196,6 @@ float4 Separate(Vertex input) : SV_Target
 
         bool running{ false };
         bool unavailable{ false };
-        bool captureLogged{ false };
         std::uint32_t loadedFormID{ 0 };
         CaptureJob job;
         // In 1.7.104 LoadInventoryItem (ID 51758) reuses a model still in loadedModels (up to 7,
@@ -249,7 +244,6 @@ float4 Separate(Vertex input) : SV_Target
             loadedFormID = 0;
             job = {};
             gameTransforms.clear();
-            logs::debug("Item preview stopped");
         }
 
         void Release()
@@ -276,8 +270,6 @@ float4 Separate(Vertex input) : SV_Target
             {
                 a_manager.Begin3D(RE::INTERFACE_LIGHT_SCHEME::kInventory);
                 running = true;
-                captureLogged = false;
-                logs::debug("Item preview started");
             }
         }
 
@@ -539,8 +531,6 @@ float4 Separate(Vertex input) : SV_Target
             TemporalAAOffScope(const TemporalAAOffScope&) = delete;
             TemporalAAOffScope& operator=(const TemporalAAOffScope&) = delete;
 
-            [[nodiscard]] bool WasEnabled() const { return previous; }
-
         private:
             RE::ImageSpaceManager::UNK_BSImagespaceShaderISTemporalAA* taa{ nullptr };
             bool previous{ false };
@@ -580,9 +570,6 @@ float4 Separate(Vertex input) : SV_Target
             }
             CaptureAmbientScope(const CaptureAmbientScope&) = delete;
             CaptureAmbientScope& operator=(const CaptureAmbientScope&) = delete;
-
-            // The world's ambient without direction.
-            [[nodiscard]] const RE::NiPoint3& WorldAmbient() const { return transform.translate; }
 
         private:
             static std::array<RE::NiColor, 6>* LastColors()
@@ -653,7 +640,6 @@ float4 Separate(Vertex input) : SV_Target
         {
             std::uint32_t total{ 0 };
             std::uint32_t pending{ 0 };
-            std::string_view firstDiffuse;
             std::string_view firstPending;
         };
 
@@ -686,10 +672,6 @@ float4 Separate(Vertex input) : SV_Target
                 if (material && material->GetType() == RE::BSShaderMaterial::Type::kLighting)
                 {
                     const auto& lighting = *static_cast<const RE::BSLightingShaderMaterialBase*>(material);
-                    if (result.firstDiffuse.empty() && lighting.diffuseTexture)
-                    {
-                        result.firstDiffuse = lighting.diffuseTexture->name.c_str();
-                    }
                     inspect(lighting.diffuseTexture.get());
                     inspect(lighting.normalTexture.get());
                 }
@@ -702,7 +684,6 @@ float4 Separate(Vertex input) : SV_Target
         {
             std::uint32_t effects{ 0 };
             std::uint32_t controllers{ 0 };
-            const RE::BSEffectShaderData* first{ nullptr };
         };
 
         // An enchanted item's glow is effect data on its shader properties, which the game
@@ -727,10 +708,6 @@ float4 Separate(Vertex input) : SV_Target
                     if (property && property->effectData)
                     {
                         ++result.effects;
-                        if (!result.first)
-                        {
-                            result.first = property->effectData.get();
-                        }
                     }
                 }
                 return RE::BSVisit::BSVisitControl::kContinue;
@@ -740,28 +717,10 @@ float4 Separate(Vertex input) : SV_Target
 
         void CheckAnimation(RE::NiAVObject& a_model)
         {
-            if (model.animated && model.effectSamples >= kEffectSampleLogs)
-            {
-                return;
-            }
-            const auto effects = InspectEffects(a_model);
             if (!model.animated)
             {
-                if (effects.effects == 0 && effects.controllers == 0)
-                {
-                    return;
-                }
-                model.animated = true;
-                logs::debug("Item model animated: formID={:08X} effects={} controllers={}", model.formID,
-                    effects.effects, effects.controllers);
-            }
-            ++model.effectSamples;
-            if (const auto* data = effects.first)
-            {
-                logs::debug("Item model effect: formID={:08X} clock={:.3f} offset=({:.3f}, {:.3f}) fill={:.3f} "
-                            "baseFill={:.3f} rim={:.3f}",
-                    model.formID, clock, data->uOffset, data->vOffset, data->fillColor.alpha, data->baseFillAlpha,
-                    data->baseRimAlpha);
+                const auto effects = InspectEffects(a_model);
+                model.animated = effects.effects > 0 || effects.controllers > 0;
             }
         }
 
@@ -793,8 +752,7 @@ float4 Separate(Vertex input) : SV_Target
 
         // The loaded model once it can be captured: attached, given one more engine update pass,
         // and with every texture present unless a_force.
-        RE::NiAVObject* ReadyModel(
-            RE::Inventory3DManager& a_manager, RE::UI& a_ui, bool a_force, TextureCheck& a_textures)
+        RE::NiAVObject* ReadyModel(RE::Inventory3DManager& a_manager, RE::UI& a_ui, bool a_force)
         {
             auto* object = AttachModel(a_manager, a_ui);
             if (!object)
@@ -808,13 +766,13 @@ float4 Separate(Vertex input) : SV_Target
                 job.attachedAt = clock;
                 return nullptr;
             }
-            a_textures = InspectTextures(*object);
-            if (a_textures.pending > 0 && !a_force)
+            const auto check = InspectTextures(*object);
+            if (check.pending > 0 && !a_force)
             {
                 if (!std::exchange(job.texturesLogged, true))
                 {
                     logs::debug("Item preview waiting for textures: formID={:08X} pending={}/{} first={}",
-                        loadedFormID, a_textures.pending, a_textures.total, a_textures.firstPending);
+                        loadedFormID, check.pending, check.total, check.firstPending);
                 }
                 return nullptr;
             }
@@ -932,15 +890,6 @@ float4 Separate(Vertex input) : SV_Target
             }
             context.CopySubresourceRegion(frameTexture, 0, box->left, box->top, 0, textures.saved.Get(), 0, &textureBox);
 
-            if (!captureLogged)
-            {
-                captureLogged = true;
-                logs::debug("Item preview captured: formID={:08X} box=({}, {}, {}x{}) screen={}x{} radius={} "
-                            "gameTAA={} worldAmbient=({:.3f}, {:.3f}, {:.3f})",
-                    loadedFormID, box->left, box->top, box->width, box->height, description.width, description.height,
-                    a_model.worldBound.radius, noTemporalAA.WasEnabled(), ambient.WorldAmbient().x,
-                    ambient.WorldAmbient().y, ambient.WorldAmbient().z);
-            }
             return box;
         }
 
@@ -978,7 +927,7 @@ float4 Separate(Vertex input) : SV_Target
         }
 
         bool CaptureThumbnail(RE::Inventory3DManager& a_manager, RE::UI& a_ui, RE::NiAVObject& a_model,
-            ThumbnailSlot& a_slot, const TextureCheck& a_textures)
+            ThumbnailSlot& a_slot)
         {
             const auto frame = GPU::GetFrame();
             auto* scene = RE::UI3DSceneManager::GetSingleton();
@@ -1014,12 +963,6 @@ float4 Separate(Vertex input) : SV_Target
             };
             context.CopySubresourceRegion(thumbnailTextures.atlas.Get(), 0, index % kThumbnailColumns * kThumbnailSize,
                 index / kThumbnailColumns * kThumbnailSize, 0, thumbnailTextures.scratch.Get(), level, &source);
-            logs::debug(
-                "Item thumbnail captured: formID={:08X} box={}x{} level={} refresh={} sinceRequest={:.3f} "
-                "sinceLoad={:.3f} sinceAttach={:.3f} effect={} textures={} pending={} diffuse={}",
-                a_slot.formID, box->width, box->height, level, a_slot.state == CaptureState::kCaptured,
-                clock - a_slot.requestedAt, clock - job.loadedAt, clock - job.attachedAt, job.effectSeen,
-                a_textures.total, a_textures.pending, a_textures.firstDiffuse);
             return true;
         }
 
@@ -1242,7 +1185,7 @@ float4 Separate(Vertex input) : SV_Target
         }
 
         bool CaptureLoadedModel(RE::Inventory3DManager& a_manager, RE::UI& a_ui, RE::NiAVObject& a_object,
-            float a_delta, const TextureCheck& a_textures)
+            float a_delta)
         {
             const bool refresh = IsModelRefreshDue() && IsFreshLoad(model.formID, model.capturedAt);
             SetTransform(a_object, model.transform ? *model.transform : GameTransformOf(a_object));
@@ -1262,10 +1205,6 @@ float4 Separate(Vertex input) : SV_Target
             }
             if (!std::exchange(job.modelCaptured, true))
             {
-                logs::debug("Item model captured: formID={:08X} size={}x{} refresh={} textures={} pending={} "
-                            "diffuse={}",
-                    model.formID, model.size.x, model.size.y, refresh, a_textures.total, a_textures.pending,
-                    a_textures.firstDiffuse);
                 if (job.enchanted)
                 {
                     model.watchedUntil = clock + kEffectWatchSeconds;
@@ -1284,8 +1223,7 @@ float4 Separate(Vertex input) : SV_Target
         void ServeLoaded(RE::Inventory3DManager& a_manager, RE::UI& a_ui, float a_delta)
         {
             const bool timedOut = job.waited > kCaptureTimeoutSeconds;
-            TextureCheck check;
-            auto* object = ReadyModel(a_manager, a_ui, timedOut, check);
+            auto* object = ReadyModel(a_manager, a_ui, timedOut);
             bool failed = !object;
             if (object)
             {
@@ -1309,11 +1247,11 @@ float4 Separate(Vertex input) : SV_Target
                         slot.effectWaited += a_delta;
                         stillWaits = true;
                     }
-                    else if (CaptureThumbnail(a_manager, a_ui, *object, slot, check))
+                    else if (CaptureThumbnail(a_manager, a_ui, *object, slot))
                     {
                         if (job.texturesLogged)
                         {
-                            logs::warn("Item thumbnail: form {:08X} captured after {:.2f} s waiting for textures",
+                            logs::debug("Item thumbnail: form {:08X} captured after {:.2f} s waiting for textures",
                                 slot.formID, job.waited);
                         }
                         FinishStill(slot, true);
@@ -1325,7 +1263,7 @@ float4 Separate(Vertex input) : SV_Target
                 }
                 if (IsModelServed())
                 {
-                    failed = !CaptureLoadedModel(a_manager, a_ui, *object, a_delta, check) || failed;
+                    failed = !CaptureLoadedModel(a_manager, a_ui, *object, a_delta) || failed;
                 }
                 else if (stillWaits)
                 {
@@ -1450,9 +1388,7 @@ float4 Separate(Vertex input) : SV_Target
             {
                 return Thumbnail::kUnavailable;
             }
-            *slot = ThumbnailSlot{
-                .formID = a_formID, .background = a_background, .order = ++thumbnailOrder, .requestedAt = clock
-            };
+            *slot = ThumbnailSlot{ .formID = a_formID, .background = a_background, .order = ++thumbnailOrder };
         }
         slot->usedFrame = ImGui::GetFrameCount();
         if (slot->state == CaptureState::kFailed)

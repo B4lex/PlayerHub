@@ -72,8 +72,6 @@ namespace Network
         std::vector<Multiplayer::ObjectDestruction> objectDestructions;
         std::vector<Multiplayer::MechanismState> mechanismStates;
         std::vector<Multiplayer::SharedActorEvent> sharedActorEvents;
-        // Shared actor messages were dropped: the rosters received so far are incomplete.
-        bool sharedActorEventsLost = false;
         std::vector<Multiplayer::PeerSlot> exitedPlayerIDs;
         std::vector<Multiplayer::PeerSlot> disconnectedPlayerIDs;
         std::uint64_t connectionGeneration = 0;

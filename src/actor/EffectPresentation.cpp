@@ -73,9 +73,6 @@ namespace EffectPresentation
                 const std::unique_lock lock{ s_createdSpellsLock };
                 s_createdSpells.insert(spell);
             }
-            logs::debug("Effect presentation spell created: spell={:08X} effect={:08X} archetype={} constant={}",
-                spell->GetFormID(), a_effect.GetFormID(), static_cast<std::int32_t>(a_effect.GetArchetype()),
-                constant);
             return spell;
         }
 

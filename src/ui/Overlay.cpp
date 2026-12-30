@@ -125,7 +125,6 @@ namespace UI::Overlay
             }
 
             initialized = true;
-            logs::debug("UI overlay: initialized Dear ImGui {}", IMGUI_VERSION);
             return true;
         }
 
@@ -285,7 +284,5 @@ namespace UI::Overlay
         REL::Relocation<std::uintptr_t> rendererEndTimerCall{ RELOCATION_ID(75461, 77246), 0x9 };
         RendererEndHook::_original
             = SKSE::GetTrampoline().write_call<5>(rendererEndTimerCall.address(), RendererEndHook::Thunk);
-
-        logs::debug("Installed UI overlay renderer hook");
     }
 }

@@ -22,8 +22,6 @@ namespace CompanionMirror
         using Multiplayer::RosterEpoch;
         using Multiplayer::SharedActorID;
 
-        constexpr float kSummaryIntervalSeconds = 5.0F;
-
         struct Companion
         {
             Multiplayer::SharedActorInfo info;
@@ -37,14 +35,12 @@ namespace CompanionMirror
             // The sample time of the owner's newest SharedActorStates or SharedActorActions; none until
             // the first.
             std::optional<std::uint32_t> ownerTime;
-            bool paused{ false };
         };
 
         // Game thread only.
         std::unordered_map<RosterEpoch, Roster> s_rosters;
         std::uint64_t s_connectionGeneration = 0;
         bool s_excludedFromSaves = false;
-        float s_summaryElapsed = 0.0F;
 
         void RemoveStandIns()
         {
@@ -103,11 +99,6 @@ namespace CompanionMirror
             auto& companion = entry->second;
             if (added)
             {
-                logs::debug(
-                    "Companion received: owner={} id={:08X} base={}|{:06X} race={}|{:06X} level={} scale={:.2f} "
-                    "summoned={}",
-                    a_roster.owner, a_info.id, a_info.base.plugin, a_info.base.localFormID, a_info.race.plugin,
-                    a_info.race.localFormID, a_info.level, a_info.scale, a_info.summoned);
                 // The first scan of an audience sends every companion before the first states.
                 if (a_roster.ownerTime)
                 {
@@ -135,11 +126,6 @@ namespace CompanionMirror
         void Accept(Roster& a_roster, Multiplayer::SharedActorStates&& a_states)
         {
             a_roster.ownerTime = a_states.sampleTime;
-            if (a_states.paused != a_roster.paused)
-            {
-                a_roster.paused = a_states.paused;
-                logs::debug("Companions paused: owner={} paused={}", a_roster.owner, a_roster.paused);
-            }
             for (const auto& state : a_states.actors)
             {
                 if (const auto companion = a_roster.companions.find(state.id); companion != a_roster.companions.end())
@@ -199,34 +185,6 @@ namespace CompanionMirror
             }
             s_excludedFromSaves = a_excluded;
         }
-
-        void LogSummary(float a_delta)
-        {
-            s_summaryElapsed += FrameTime::Clamp(a_delta);
-            if (s_summaryElapsed < kSummaryIntervalSeconds)
-            {
-                return;
-            }
-            s_summaryElapsed = 0.0F;
-            const auto replay = SharedActorCopy::ConsumeReplayCounts(Multiplayer::RosterKind::kCompanions);
-            std::size_t companions = 0;
-            std::size_t standIns = 0;
-            for (const auto& [epoch, roster] : s_rosters)
-            {
-                companions += roster.companions.size();
-                for (const auto& [id, companion] : roster.companions)
-                {
-                    standIns += companion.copy.actor ? 1 : 0;
-                }
-            }
-            if (companions != 0)
-            {
-                logs::debug(
-                    "Companions: owners={} companions={} standIns={} replayed={} skipped={} dropped={} stale={}",
-                    s_rosters.size(), companions, standIns, replay.replayed, replay.skipped, replay.dropped,
-                    replay.stale);
-            }
-        }
     }
 
     void QueueNetworkChanges(Network::RemotePlayerChanges& a_changes)
@@ -268,7 +226,6 @@ namespace CompanionMirror
                 SharedActorCopy::Sync(companion.copy, companion.info, roster.ownerTime, a_delta);
             }
         }
-        LogSummary(a_delta);
     }
 
     void SyncPaused()

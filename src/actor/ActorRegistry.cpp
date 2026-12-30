@@ -48,12 +48,8 @@ namespace ActorRegistry
             std::atomic<std::uint32_t> pendingShotReleases{ 0 };
             std::atomic<std::uint32_t> pendingDragonEffects{ 0 };
             std::atomic<std::uint32_t> pendingFurnitureExitClipEnds{ 0 };
-            std::uint32_t hitObservationCount{ 0 };
             // Main-loop thread only.
             std::uint32_t combatSanitizationCount{ 0 };
-            std::uint32_t jumpLandEndCount{ 0 };
-            std::uint32_t weaponTransitionEndCount{ 0 };
-            std::uint32_t bashExitCount{ 0 };
             float authoritativeDirection{ 0.0F };
             bool authoritativeWeaponDrawn{ false };
             bool animationFirewallEnabled{ false };
@@ -333,17 +329,16 @@ namespace ActorRegistry
         return IsRegisteredNativeHandle(a_handle.native_handle());
     }
 
-    bool EnableAnimationFirewall(const RemoteActor& a_remote)
+    void EnableAnimationFirewall(const RemoteActor& a_remote)
     {
         auto lock = LockUnlessMainThread();
         auto* registration = Find(a_remote.animationGraphHolder);
         if (!registration || registration->animationFirewallEnabled)
         {
-            return false;
+            return;
         }
         LockForWrite(lock);
         registration->animationFirewallEnabled = true;
-        return true;
     }
 
     void DisableAnimationFirewall(const RemoteActor& a_remote)
@@ -859,50 +854,36 @@ namespace ActorRegistry
         return blockedEventCount;
     }
 
-    GraphOutputObservation ObserveGraphOutputEvent(const RE::TESObjectREFR* a_holder, std::string_view a_eventName,
-        bool a_isJumpLandEnd, bool a_shouldTraceWeaponEvent)
+    void ObserveGraphOutputEvent(
+        const RE::TESObjectREFR* a_holder, std::string_view a_eventName, bool a_isJumpLandEnd)
     {
-        GraphOutputObservation observation;
         std::scoped_lock lock{ s_mutex };
         auto* registration = Find(static_cast<const RE::IAnimationGraphManagerHolder*>(a_holder));
         if (!registration)
         {
-            return observation;
+            return;
         }
         if (a_isJumpLandEnd && registration->landingCompletionObservationAllowed
             && registration->observeJumpLandEndEvent)
         {
             ++registration->pendingJumpLandEnds;
-            observation.landingCompletionCount = ++registration->jumpLandEndCount;
             registration->observeJumpLandEndEvent = false;
-            observation.actorHandle = registration->actorHandle;
-        }
-        if (registration->observeWeaponTransitionEndEvent && a_shouldTraceWeaponEvent)
-        {
-            observation.traceWeaponEvent = true;
-            observation.expectedWeaponDrawn = registration->authoritativeWeaponDrawn;
-            observation.actorHandle = registration->actorHandle;
         }
         if (registration->observeWeaponTransitionEndEvent
             && IsWeaponTransitionEndEvent(a_eventName, registration->authoritativeWeaponDrawn))
         {
             ++registration->pendingWeaponTransitionEnds;
-            observation.weaponCompletionCount = ++registration->weaponTransitionEndCount;
             registration->observeWeaponTransitionEndEvent = false;
-            observation.actorHandle = registration->actorHandle;
         }
         if (ASCIICase::Equals(a_eventName, "bashExit"))
         {
             ++registration->pendingBashExits;
-            observation.bashExitCount = ++registration->bashExitCount;
-            observation.actorHandle = registration->actorHandle;
         }
         if (ASCIICase::Equals(a_eventName, "arrowRelease"))
         {
             ++registration->pendingArrowReleases;
             ++registration->pendingShotReleases;
         }
-        return observation;
     }
 
     void SetAuthoritativeDirection(const RemoteActor& a_remote)
@@ -942,13 +923,6 @@ namespace ActorRegistry
         // emitted from an animation worker.
         registration->pendingWeaponTransitionEnds = 0;
         registration->observeWeaponTransitionEndEvent = true;
-    }
-
-    std::optional<bool> GetAuthoritativeWeaponDrawnState(const RE::Actor& a_actor)
-    {
-        const auto lock = LockSharedUnlessMainThread();
-        const auto* registration = Find(a_actor);
-        return registration ? std::optional<bool>{ registration->authoritativeWeaponDrawn } : std::nullopt;
     }
 
     std::pair<std::uint32_t, std::uint32_t> BlockMagicEffect(const RE::MagicTarget* a_target)
@@ -997,22 +971,18 @@ namespace ActorRegistry
         return { registration->actorHandle, ++registration->blockedHealthDamage };
     }
 
-    std::pair<std::uint32_t, std::uint32_t> RequestHitObservation(const RE::Actor* a_actor)
+    void RequestHitObservation(const RE::Actor* a_actor)
     {
         if (!a_actor)
         {
-            return {};
+            return;
         }
 
         std::scoped_lock lock{ s_mutex };
-        auto* registration = Find(a_actor);
-        if (!registration)
+        if (auto* registration = Find(a_actor))
         {
-            return {};
+            ++registration->pendingHitObservations;
         }
-
-        ++registration->pendingHitObservations;
-        return { registration->actorHandle, ++registration->hitObservationCount };
     }
 
     void MarkPartyHit(const RE::Actor* a_actor)

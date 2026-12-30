@@ -55,7 +55,7 @@ namespace CombatIsolation
             kCompanion
         };
 
-        CombatQuery ClassifyCombatQuery(const RE::Actor* a_actor, const RE::Actor* a_target, std::string_view a_path)
+        CombatQuery ClassifyCombatQuery(const RE::Actor* a_actor, const RE::Actor* a_target)
         {
             PROFILE_HOOK(s_hostilityProfile);
             // A held actor is out of play for a party member: nothing fights it, and it fights nothing.
@@ -84,26 +84,7 @@ namespace CombatIsolation
             }
             if (IsSharedEnemyOfPlayer(a_actor, a_target) || IsSharedEnemyOfPlayer(a_target, a_actor))
             {
-                static std::atomic_uint32_t hostileCount{ 0 };
-                const auto count = ++hostileCount;
-                if (ShouldLogOccurrence(count))
-                {
-                    logs::debug(
-                        "Shared enemy stand-in hostile to the player: path={} actor={:08X} target={:08X} "
-                        "count={}",
-                        a_path, a_actor ? a_actor->GetFormID() : 0, a_target ? a_target->GetFormID() : 0, count);
-                }
                 return CombatQuery::kHostile;
-            }
-
-            static std::atomic_uint32_t suppressedCount{ 0 };
-            const auto count = ++suppressedCount;
-            if (ShouldLogOccurrence(count))
-            {
-                logs::debug(
-                    "Suppressed local hostility involving remote or held actor: path={} actor={:08X} target={:08X} "
-                    "count={}",
-                    a_path, a_actor ? a_actor->GetFormID() : 0, a_target ? a_target->GetFormID() : 0, count);
             }
             return CombatQuery::kIsolated;
         }
@@ -120,19 +101,6 @@ namespace CombatIsolation
             }
             const auto commander = EnemyRules::GetCommander(a_enemy);
             return commander && a_judge(*commander);
-        }
-
-        bool LogPlayerHostility(const RE::Actor* a_enemy, const RE::Actor* a_standIn, bool a_hostile,
-            std::string_view a_path)
-        {
-            static std::atomic_uint32_t count{ 0 };
-            if (const auto occurrence = ++count; ShouldLogOccurrence(occurrence))
-            {
-                logs::debug("Shared enemy judged a party member's stand-in as the player: path={} enemy={:08X} "
-                            "standIn={:08X} hostile={} count={}",
-                    a_path, a_enemy->GetFormID(), a_standIn->GetFormID(), a_hostile, occurrence);
-            }
-            return a_hostile;
         }
 
         void LogSuppressedHit(const RE::Actor* a_aggressor, const RE::TESObjectREFR* a_target, std::string_view a_path)
@@ -193,22 +161,10 @@ namespace CombatIsolation
             return true;
         }
 
-        bool IsRemoteActorRelease(const RE::Actor* a_actor, std::string_view a_path)
+        bool IsRemoteActorRelease(const RE::Actor* a_actor)
         {
             PROFILE_HOOK(s_releaseProfile);
-            if (!ActorRegistry::IsRegistered(a_actor))
-            {
-                return false;
-            }
-
-            static std::atomic_uint32_t suppressedCount{ 0 };
-            const auto count = ++suppressedCount;
-            if (ShouldLogOccurrence(count))
-            {
-                logs::debug("Suppressed remote actor release: path={} actor={:08X} count={}", a_path,
-                    a_actor->GetFormID(), count);
-            }
-            return true;
+            return ActorRegistry::IsRegistered(a_actor);
         }
 
         constexpr std::array<std::uint8_t, 5> kHostilityPrologue{
@@ -281,7 +237,7 @@ namespace CombatIsolation
         {
             static bool Thunk(RE::Actor* a_actor, RE::Actor* a_target, std::int32_t a_aggression, std::uint8_t a_mode)
             {
-                switch (ClassifyCombatQuery(a_actor, a_target, "Hostility"))
+                switch (ClassifyCombatQuery(a_actor, a_target))
                 {
                     case CombatQuery::kHostile:
                     case CombatQuery::kCompanion:
@@ -289,18 +245,14 @@ namespace CombatIsolation
                     case CombatQuery::kIsolated:
                         return false;
                     case CombatQuery::kAsPlayer:
-                        return LogPlayerHostility(a_actor, a_target,
-                            IsHostileToPlayer(*a_actor,
-                                [&](RE::Actor& a_judge) {
-                                    // Each judges by its own aggression, which the caller reads and truncates.
-                                    const auto aggression = std::addressof(a_judge) == a_actor
-                                        ? a_aggression
-                                        : static_cast<std::int32_t>(a_judge.AsActorValueOwner()->GetActorValue(
-                                              RE::ActorValue::kAggression));
-                                    return _original(
-                                        &a_judge, RE::PlayerCharacter::GetSingleton(), aggression, a_mode);
-                                }),
-                            "Hostility");
+                        return IsHostileToPlayer(*a_actor, [&](RE::Actor& a_judge) {
+                            // Each judges by its own aggression, which the caller reads and truncates.
+                            const auto aggression = std::addressof(a_judge) == a_actor
+                                ? a_aggression
+                                : static_cast<std::int32_t>(
+                                      a_judge.AsActorValueOwner()->GetActorValue(RE::ActorValue::kAggression));
+                            return _original(&a_judge, RE::PlayerCharacter::GetSingleton(), aggression, a_mode);
+                        });
                     case CombatQuery::kEngine:
                         break;
                 }
@@ -316,7 +268,7 @@ namespace CombatIsolation
         {
             static bool Thunk(RE::Actor* a_actor, RE::Actor* a_target)
             {
-                switch (ClassifyCombatQuery(a_actor, a_target, "IsHostileToActor"))
+                switch (ClassifyCombatQuery(a_actor, a_target))
                 {
                     case CombatQuery::kHostile:
                     case CombatQuery::kCompanion:
@@ -324,12 +276,9 @@ namespace CombatIsolation
                     case CombatQuery::kIsolated:
                         return false;
                     case CombatQuery::kAsPlayer:
-                        return LogPlayerHostility(a_actor, a_target,
-                            IsHostileToPlayer(*a_actor,
-                                [](RE::Actor& a_judge) {
-                                    return _original(&a_judge, RE::PlayerCharacter::GetSingleton());
-                                }),
-                            "IsHostileToActor");
+                        return IsHostileToPlayer(*a_actor, [](RE::Actor& a_judge) {
+                            return _original(&a_judge, RE::PlayerCharacter::GetSingleton());
+                        });
                     case CombatQuery::kEngine:
                         break;
                 }
@@ -347,22 +296,8 @@ namespace CombatIsolation
         {
             static bool Thunk(RE::Actor* a_actor, RE::Actor* a_target, RE::CombatGroup* a_combatGroup)
             {
-                const auto query = ClassifyCombatQuery(a_actor, a_target, "StartCombat");
-                if (query == CombatQuery::kAsPlayer || query == CombatQuery::kCompanion)
-                {
-                    const bool wasInCombat = a_actor->IsInCombat();
-                    const bool started = _original(a_actor, a_target, a_combatGroup);
-                    static std::atomic_uint32_t count{ 0 };
-                    if (const auto occurrence = ++count; !wasInCombat || ShouldLogOccurrence(occurrence))
-                    {
-                        logs::debug("{} started combat with a stand-in: actor={:08X} standIn={:08X} started={} "
-                                    "wasInCombat={} count={}",
-                            query == CombatQuery::kCompanion ? "Companion" : "Shared enemy", a_actor->GetFormID(),
-                            a_target->GetFormID(), started, wasInCombat, occurrence);
-                    }
-                    return started;
-                }
-                if (query != CombatQuery::kEngine)
+                const auto query = ClassifyCombatQuery(a_actor, a_target);
+                if (query == CombatQuery::kHostile || query == CombatQuery::kIsolated)
                 {
                     return false;
                 }
@@ -452,8 +387,6 @@ namespace CombatIsolation
             {
                 if (t_objectSwingAttacker && DestructionStages::IsDamageIgnored(*a_object, *t_objectSwingAttacker))
                 {
-                    logs::debug("Ignored replayed object damage: actor={:08X} object={:08X} damage={:.2f}",
-                        t_objectSwingAttacker->GetFormID(), a_object->GetFormID(), a_damage);
                     return;
                 }
                 _original(a_object, a_damage, a_force);
@@ -480,14 +413,8 @@ namespace CombatIsolation
                 return;
             }
             const auto* outerAttacker = std::exchange(t_objectSwingAttacker, a_attacker);
-            const auto* target = SwingHitTargetHook::_original(a_attacker);
+            (void)SwingHitTargetHook::_original(a_attacker);
             t_objectSwingAttacker = outerAttacker;
-            static std::atomic_uint32_t count{ 0 };
-            if (const auto occurrence = ++count; ShouldLogOccurrence(occurrence))
-            {
-                logs::debug("Remote party member swing hit objects only: attacker={:08X} droppedTarget={:08X} count={}",
-                    a_attacker->GetFormID(), target ? target->GetFormID() : 0, occurrence);
-            }
         }
 
         // The actor hit (ID 38627): builds HitData for the aggressor and applies
@@ -540,13 +467,6 @@ namespace CombatIsolation
                 PROFILE_HOOK(s_knockProfile);
                 if (ActorRegistry::IsRegistered(a_actor) || HeldActors::IsHeld(a_actor))
                 {
-                    static std::atomic_uint32_t suppressedCount{ 0 };
-                    const auto count = ++suppressedCount;
-                    if (ShouldLogOccurrence(count))
-                    {
-                        logs::debug("Suppressed knock of remote or held actor: actor={:08X} magnitude={:.2f} count={}",
-                            a_actor->GetFormID(), a_magnitude, count);
-                    }
                     return;
                 }
                 if (a_actor && !SpellIsolation::MayKnock(*a_actor))
@@ -565,7 +485,7 @@ namespace CombatIsolation
         {
             static bool Thunk(RE::AnimHandler* a_handler, RE::Actor& a_actor, const RE::BSFixedString& a_tag)
             {
-                if (IsRemoteActorRelease(&a_actor, "ArrowRelease"))
+                if (IsRemoteActorRelease(&a_actor))
                 {
                     return true;
                 }
@@ -591,13 +511,6 @@ namespace CombatIsolation
                 if (a_result != 0.0 && s_inParty.load(std::memory_order_relaxed))
                 {
                     a_result = 0.0;
-                    static std::atomic_uint32_t count{ 0 };
-                    if (const auto occurrence = ++count; ShouldLogOccurrence(occurrence))
-                    {
-                        const auto* target = static_cast<const RE::TESForm*>(a_param1);
-                        logs::debug("Refused kill move in a party: attacker={:08X} target={:08X} count={}",
-                            a_subject ? a_subject->GetFormID() : 0, target ? target->GetFormID() : 0, occurrence);
-                    }
                 }
                 return evaluated;
             }
@@ -605,7 +518,7 @@ namespace CombatIsolation
             static inline RE::SCRIPT_FUNCTION::Condition_t* _original{ nullptr };
         };
 
-        bool InstallKillMoveCondition()
+        void InstallKillMoveCondition()
         {
             // Replacing the table's pointer keeps whatever another plugin put there as the original.
             auto* command = RE::SCRIPT_FUNCTION::LocateScriptCommand("ShouldAttackKill");
@@ -613,11 +526,10 @@ namespace CombatIsolation
             {
                 logs::warn("Combat isolation could not find the ShouldAttackKill condition; kill moves stay "
                            "possible in a party");
-                return false;
+                return;
             }
             ShouldAttackKillCondition::_original = command->conditionFunction;
             command->conditionFunction = ShouldAttackKillCondition::Thunk;
-            return true;
         }
 
         void InstallReleaseHooks()
@@ -626,15 +538,13 @@ namespace CombatIsolation
             REL::Relocation<std::uintptr_t> arrowReleaseHandlerVTable{ RE::VTABLE_ArrowReleaseHandler[0] };
             ArrowReleaseHandlerHook::_original
                 = arrowReleaseHandlerVTable.write_vfunc(0x1, ArrowReleaseHandlerHook::Thunk);
-            logs::debug(
-                "Remote actor release hooks: arrowRelease={}", ArrowReleaseHandlerHook::_original.address() != 0);
         }
     }
 
     void InstallHooks()
     {
         InstallReleaseHooks();
-        const bool killMoveCondition = InstallKillMoveCondition();
+        InstallKillMoveCondition();
 
         HostilityHook::_original = WriteEntryDetour(REL::ID(RELOCATION_ID(36534, 37534)), kHostilityPrologue,
             reinterpret_cast<std::uintptr_t>(&HostilityHook::Thunk), "hostility decision");
@@ -660,15 +570,6 @@ namespace CombatIsolation
             "swing target ghost check");
         REL::Relocation<std::uintptr_t> referenceVTable{ RE::VTABLE_TESObjectREFR[0] };
         DamageObjectHook::_original = referenceVTable.write_vfunc(0x42, DamageObjectHook::Thunk);
-        logs::debug(
-            "Remote actor combat isolation hooks: hostility={} isHostileToActor={} startCombat={} weaponSwingHit={} "
-            "swingHitTarget={} actorHit={} knockExplosion={} swingTargetGhost={} damageObject={} "
-            "killMoveCondition={}",
-            HostilityHook::_original.address() != 0, IsHostileToActorHook::_original.address() != 0,
-            StartCombatHook::_original.address() != 0, WeaponSwingHitHook::_original.address() != 0,
-            SwingHitTargetHook::_original.address() != 0, ActorHitHook::_original.address() != 0,
-            KnockExplosionHook::_original.address() != 0, SwingTargetGhostHook::_original.address() != 0,
-            DamageObjectHook::_original.address() != 0, killMoveCondition);
     }
 
     bool IsStaleHit(const RE::Actor* a_attacker, const RE::TESObjectREFR* a_target)

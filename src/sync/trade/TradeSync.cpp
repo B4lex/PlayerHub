@@ -388,7 +388,6 @@ namespace TradeSync
             {
                 RejectPluginRows(plugin, [](std::size_t) {});
             }
-            logs::debug("Trade captured the inventory: rows={}", s_inventory.size());
             QueryInventoryPlugins();
         }
 

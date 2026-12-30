@@ -201,7 +201,6 @@ namespace ActorFace
     {
         FaceUpdateHook::_original = WriteCallDetour(REL::ID(RELOCATION_ID(26417, 26998)), 0xAD,
             reinterpret_cast<std::uintptr_t>(&FaceUpdateHook::Thunk), "face update");
-        logs::debug("Remote face hook: update={}", FaceUpdateHook::_original.address() != 0);
     }
 
     std::optional<FaceWeights> ReadFace(RE::Actor& a_actor)
@@ -238,7 +237,6 @@ namespace ActorFace
             s_slots.push_back(Slot{ .owner = a_remote.animationGraphHolder, .face = face });
             slot = s_slots.end() - 1;
             s_slotCount.store(s_slots.size(), std::memory_order_release);
-            logs::debug("Remote face weights shown: actor={:08X}", a_remote.handle.native_handle());
         }
         else if (slot->face != face)
         {
@@ -263,8 +261,6 @@ namespace ActorFace
         {
             return;
         }
-        logs::debug("Remote face weights released: actor={:08X} restore={}", a_remote.handle.native_handle(),
-            slot->written);
         if (slot->written)
         {
             slot->releasing = true;

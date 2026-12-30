@@ -1,5 +1,4 @@
 #include "actor/HitCapture.h"
-#include "actor/ActorConstants.h"
 #include "actor/ActorRegistry.h"
 #include "actor/DamageScale.h"
 #include "actor/GameplayPolicy.h"
@@ -442,15 +441,9 @@ namespace HitCapture
             return strength;
         }
 
-        struct ContactCredit
-        {
-            double seconds{ 0.0 };
-            bool started{ false };
-        };
-
         // Under s_lock: the seconds a concentration or cloak contact adds, the time since its last
         // fire, or one refresh interval for a new contact.
-        ContactCredit CreditContact(std::uint32_t a_actorHandle, const Attacker& a_attacker,
+        double CreditContact(std::uint32_t a_actorHandle, const Attacker& a_attacker,
             const RE::MagicItem* a_spell, const RE::Effect* a_effect)
         {
             const auto found = std::ranges::find_if(s_contacts, [&](const Contact& a_contact) {
@@ -465,9 +458,9 @@ namespace HitCapture
                     .spell = a_spell,
                     .effect = a_effect,
                     .at = s_clock });
-                return { .seconds = s_refreshSeconds, .started = true };
+                return s_refreshSeconds;
             }
-            return { .seconds = std::clamp(s_clock - std::exchange(found->at, s_clock), 0.0, kContactGapSeconds) };
+            return std::clamp(s_clock - std::exchange(found->at, s_clock), 0.0, kContactGapSeconds);
         }
 
         // Under s_lock: the stand-in's open spell hit or heal from the local player or a_attacker.
@@ -527,7 +520,6 @@ namespace HitCapture
             Multiplayer::HitKind a_kind, Multiplayer::HitEffectType a_type)
         {
             const auto* item = a_data.magicItem;
-            const auto* base = a_data.effect->baseEffect;
             auto* targetRef = a_target.GetTargetStatsObject();
             auto* standIn = targetRef ? targetRef->As<RE::Actor>() : nullptr;
             if (!standIn)
@@ -546,12 +538,6 @@ namespace HitCapture
             PROFILE_HOOK(s_captureProfile);
             if (!ConditionsPass(*a_data.effect, standIn, &a_caster))
             {
-                static std::atomic_uint32_t skippedCount{ 0 };
-                if (const auto count = ++skippedCount; ActorConstants::ShouldLogOccurrence(count))
-                {
-                    logs::debug("Skipped party spell effect whose conditions fail: spell={:08X} effect={:08X} count={}",
-                        item->GetFormID(), base->GetFormID(), count);
-                }
                 return;
             }
             const auto strength = MeasureSpellEffect(a_data, a_caster, *standIn);
@@ -567,17 +553,8 @@ namespace HitCapture
             auto& open = OpenSpellHitFor(*target, attacker, a_kind);
             if (concentration)
             {
-                const auto credit = CreditContact(handle, attacker, item, a_data.effect);
-                if (credit.started)
-                {
-                    logs::debug(
-                        "Started party concentration contact: target={} targetEnemy={:08X} attackerEnemy={:08X} "
-                        "targetCompanion={:08X} attackerCompanion={:08X} kind={} spell={:08X} effect={:08X} "
-                        "magnitude={:.2f}",
-                        static_cast<unsigned long long>(target->session), target->enemy, attacker.enemy,
-                        target->companion, attacker.companion, Multiplayer::GetHitKindName(a_kind), item->GetFormID(), base->GetFormID(), strength.magnitude);
-                }
-                if (const auto seconds = static_cast<float>(credit.seconds); seconds > 0.0F)
+                const auto seconds = static_cast<float>(CreditContact(handle, attacker, item, a_data.effect));
+                if (seconds > 0.0F)
                 {
                     MergeEffect(open.hit, a_type, strength.magnitude * seconds / yardstick, 0.0F);
                 }
@@ -732,13 +709,8 @@ namespace HitCapture
         RecoilRequestHook::_original = CodeDetour::WriteCallDetour(REL::ID(RELOCATION_ID(37633, 38586)),
             REL::Relocate(0xEAD, 0x10D5), reinterpret_cast<std::uintptr_t>(&RecoilRequestHook::Thunk),
             "remote actor recoil request");
-        const bool skill = CodeDetour::WriteIndirectCallDetour(actorHit, REL::Relocate(0x2C8, 0x2D2), SkillUse::kCall,
+        (void)CodeDetour::WriteIndirectCallDetour(actorHit, REL::Relocate(0x2C8, 0x2D2), SkillUse::kCall,
             reinterpret_cast<std::uintptr_t>(&AttackerSkillHook::Thunk), "party hit attacker skill");
-        logs::debug("Party hit capture hooks: weaponEffects={} populate={} projectilePopulate={} incomingDamage={} "
-                    "recoil={} skill={}",
-            WeaponEffectsHook::_original.address() != 0, PopulateHook::_original.address() != 0,
-            ProjectilePopulateHook::_original.address() != 0, IncomingDamageHook::_original.address() != 0,
-            RecoilRequestHook::_original.address() != 0, skill);
     }
 
     void SetTargets(std::vector<Target> a_targets)

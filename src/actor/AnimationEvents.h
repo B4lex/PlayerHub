@@ -7,7 +7,7 @@
 
 namespace AnimationEvents
 {
-    constexpr bool IsWeaponTransitionTraceEvent(std::string_view a_eventName) noexcept
+    constexpr bool IsWeaponTransitionEvent(std::string_view a_eventName) noexcept
     {
         return a_eventName.find("Equip") != std::string_view::npos
             || a_eventName.find("equip") != std::string_view::npos
@@ -15,10 +15,10 @@ namespace AnimationEvents
             || a_eventName.find("weapon") != std::string_view::npos;
     }
 
-    static_assert(IsWeaponTransitionTraceEvent("BeginWeaponSheathe"));
-    static_assert(IsWeaponTransitionTraceEvent("Unequip_OutMoving"));
-    static_assert(IsWeaponTransitionTraceEvent("weaponDraw"));
-    static_assert(!IsWeaponTransitionTraceEvent("FootLeft"));
+    static_assert(IsWeaponTransitionEvent("BeginWeaponSheathe"));
+    static_assert(IsWeaponTransitionEvent("Unequip_OutMoving"));
+    static_assert(IsWeaponTransitionEvent("weaponDraw"));
+    static_assert(!IsWeaponTransitionEvent("FootLeft"));
     // A creature's draw and sheathe: Actor::DrawWeaponMagicHands sends combatStanceStart before
     // weaponDraw, and the frostbite spider's graph leaves NonCombatState only on it; its attacks
     // need iCombatStance 1.

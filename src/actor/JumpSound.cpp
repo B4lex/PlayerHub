@@ -1,5 +1,4 @@
 #include "actor/JumpSound.h"
-#include "actor/ActorConstants.h"
 #include "actor/ActorRegistry.h"
 #include "runtime/CodeDetour.h"
 #include "runtime/Profiling.h"
@@ -7,7 +6,6 @@
 #include <RE/Skyrim.h>
 
 #include <array>
-#include <atomic>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -17,7 +15,6 @@ namespace JumpSound
 {
     namespace
     {
-        using ActorConstants::ShouldLogOccurrence;
         using CodeDetour::kCallDetourTrampolineSize;
         using CodeDetour::WriteCalleeDetour;
 
@@ -68,20 +65,6 @@ namespace JumpSound
             // Compound descriptors and sounds without an output model keep vanilla behavior.
             return !outputModel
                 || outputModel->data.flags.all(RE::BGSSoundOutput::Data::Flag::kAttenuatesWithDistance);
-        }
-
-        void LogAttenuatedSound(
-            std::uint32_t a_actorHandle, const RE::BGSSoundDescriptorForm& a_sound, float a_distance, float a_volume)
-        {
-            static std::atomic<std::uint32_t> s_count{ 0 };
-            const auto count = ++s_count;
-            if (!ShouldLogOccurrence(count))
-            {
-                return;
-            }
-            logs::debug("Attenuated remote actor jump sound: actor={:08X} sound={:08X} distance={:.0f} volume={:.2f} "
-                        "count={}",
-                a_actorHandle, a_sound.GetFormID(), a_distance, a_volume, count);
         }
 
         // The comments below name 1.7.104 IDs and offsets. Each SE ID was matched
@@ -138,7 +121,6 @@ namespace JumpSound
 
                 const float distance = a_data.position->GetDistance(listener->listenerPosition);
                 const float volume = DistanceVolume(distance);
-                LogAttenuatedSound(actorHandle, *sound, distance, volume);
                 if (volume <= 0.0F)
                 {
                     return false;
@@ -192,8 +174,5 @@ namespace JumpSound
             REL::Relocation<std::uintptr_t> footstepSinkVTable{ RE::VTABLE_BGSImpactManager[0] };
             FootstepHook::_original = footstepSinkVTable.write_vfunc(0x1, FootstepHook::Thunk);
         }
-        logs::debug("Remote actor jump sound hooks: pooledPlay={} impactSounds={} footstep={}",
-            PooledSoundPlayHook::_original.address() != 0, ImpactSoundsHook::_original.address() != 0,
-            FootstepHook::_original.address() != 0);
     }
 }

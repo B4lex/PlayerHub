@@ -1,5 +1,4 @@
 #include "actor/ArrowPresentation.h"
-#include "actor/ActorConstants.h"
 #include "actor/ActorMovement.h"
 #include "actor/ActorRegistry.h"
 #include "actor/RemoteActor.h"
@@ -10,7 +9,6 @@
 #include <RE/Skyrim.h>
 
 #include <algorithm>
-#include <atomic>
 #include <cstddef>
 #include <cstdint>
 
@@ -18,8 +16,6 @@ namespace ArrowPresentation
 {
     namespace
     {
-        using ActorConstants::ShouldLogOccurrence;
-
         // A shot arrives with the checkpoint or batch after its source's release, and the stand-in's
         // graph may play its own release a little before or after that.
         constexpr float kReleaseSeconds = 0.5F;
@@ -146,12 +142,6 @@ namespace ArrowPresentation
                 PROFILE_HOOK(s_arrowActivationProfile);
                 if (IsVisualArrow(a_targetRef))
                 {
-                    static std::atomic_uint32_t refusedCount{ 0 };
-                    if (const auto count = ++refusedCount; ShouldLogOccurrence(count))
-                    {
-                        logs::debug("Refused to pick up a remote actor's arrow: reference={:08X} count={}",
-                            a_targetRef->GetFormID(), count);
-                    }
                     return false;
                 }
                 return PROFILE_HOOK_ORIGINAL(
@@ -183,22 +173,6 @@ namespace ArrowPresentation
         REL::Relocation<std::uintptr_t> projectileVTable{ RE::VTABLE_BGSProjectile[0] };
         ActivateHook::_original = projectileVTable.write_vfunc(0x37, ActivateHook::Thunk);
         ActivateTextHook::_original = projectileVTable.write_vfunc(0x4C, ActivateTextHook::Thunk);
-        logs::debug("Installed remote actor arrow pickup hooks");
-    }
-
-    void LogLanding(const RE::Projectile& a_projectile, const RE::NiPoint3& a_location)
-    {
-        const auto& runtime = a_projectile.GetProjectileRuntimeData();
-        const auto shooter = runtime.shooter.get();
-        const auto* actor = shooter ? shooter->As<RE::Actor>() : nullptr;
-        if (!a_projectile.Is(RE::FormType::ProjectileArrow) || !actor
-            || (!actor->IsPlayerRef() && !ActorRegistry::IsRegistered(actor)))
-        {
-            return;
-        }
-        logs::debug("Arrow landed: shooter={:08X} remote={} position=({:.1f},{:.1f},{:.1f}) distance={:.0f}",
-            runtime.shooter.native_handle(), !actor->IsPlayerRef(), a_location.x, a_location.y, a_location.z,
-            runtime.distanceMoved);
     }
 
     void QueueShot(RemoteActor& a_remote, const Multiplayer::Shot& a_shot)

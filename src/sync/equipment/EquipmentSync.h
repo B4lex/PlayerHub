@@ -65,8 +65,7 @@ namespace EquipmentSync
         bool handsDeferred{ false };
     };
 
-    void AcceptRemoteEquipment(
-        RemoteState& a_remote, Multiplayer::PeerSlot a_playerID, Multiplayer::PlayerEquipment&& a_equipment);
+    void AcceptRemoteEquipment(RemoteState& a_remote, Multiplayer::PlayerEquipment&& a_equipment);
 
     void OnActorSpawned(RemoteState& a_remote);
 

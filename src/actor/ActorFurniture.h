@@ -9,9 +9,12 @@ namespace ActorFurniture
     enum class EntryGate : std::uint8_t
     {
         kNone,
+        kReferenceUnavailable,
+        kSpawnSettling,
         kAnimationUnsettled,
         kAnimationBlocked,
         kAlignment,
+        kNoFreeMarker,
         kMarkerDistance
     };
 
@@ -33,7 +36,6 @@ namespace ActorFurniture
         // Native entry reports success before the occupancy it records is
         // observable, and sometimes records none at all.
         bool occupancyObserved{ false };
-        bool entrySettleLogged{ false };
         EntryGate loggedEntryGate{ EntryGate::kNone };
         // IdleFurnitureExit leaves the furniture graph node outright.
         bool furnitureExitGraphForced{ false };

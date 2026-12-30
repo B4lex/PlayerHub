@@ -288,7 +288,6 @@ namespace CodeDetour
         {
             if (ReadCallTarget(site) == callee)
             {
-                logs::debug("Found {} call at ID {} + {:#x}", a_name, a_caller.id(), site - caller);
                 return SKSE::GetTrampoline().write_call<5>(site, a_thunk);
             }
         }

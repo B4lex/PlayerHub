@@ -21,7 +21,7 @@ namespace ActorRegistry
     [[nodiscard]] bool IsRegistered(RE::ActorHandle a_handle);
     [[nodiscard]] bool IsRegistered(RE::ObjectRefHandle a_handle);
 
-    [[nodiscard]] bool EnableAnimationFirewall(const RemoteActor& a_remote);
+    void EnableAnimationFirewall(const RemoteActor& a_remote);
     void DisableAnimationFirewall(const RemoteActor& a_remote);
     void SetFurnitureAnimationOwned(const RemoteActor& a_remote, bool a_owned);
     void SetHeldFurniture(const RemoteActor& a_remote, RE::FormID a_furnitureRefID);
@@ -133,29 +133,18 @@ namespace ActorRegistry
     [[nodiscard]] std::uint32_t RecordBlockedGraphEvent(
         const RE::IAnimationGraphManagerHolder* a_holder, const char* a_eventName);
 
-    struct GraphOutputObservation
-    {
-        std::uint32_t actorHandle{ 0 };
-        std::uint32_t landingCompletionCount{ 0 };
-        std::uint32_t weaponCompletionCount{ 0 };
-        std::uint32_t bashExitCount{ 0 };
-        bool traceWeaponEvent{ false };
-        bool expectedWeaponDrawn{ false };
-    };
-
-    [[nodiscard]] GraphOutputObservation ObserveGraphOutputEvent(const RE::TESObjectREFR* a_holder,
-        std::string_view a_eventName, bool a_isJumpLandEnd, bool a_shouldTraceWeaponEvent);
+    void ObserveGraphOutputEvent(
+        const RE::TESObjectREFR* a_holder, std::string_view a_eventName, bool a_isJumpLandEnd);
 
     void SetAuthoritativeDirection(const RemoteActor& a_remote);
     [[nodiscard]] std::optional<float> GetAuthoritativeDirection(const RE::Actor* a_actor);
     void SetAuthoritativeWeaponDrawnState(const RemoteActor& a_remote, bool a_weaponDrawn);
-    [[nodiscard]] std::optional<bool> GetAuthoritativeWeaponDrawnState(const RE::Actor& a_actor);
 
     [[nodiscard]] std::pair<std::uint32_t, std::uint32_t> BlockMagicEffect(const RE::MagicTarget* a_target);
     [[nodiscard]] std::pair<std::uint32_t, std::uint32_t> BlockHealthDamage(const RE::Actor* a_actor);
     [[nodiscard]] std::pair<std::uint32_t, std::uint32_t> BlockHealthActorValueDamage(
         const RE::ActorValueOwner* a_actorValueOwner);
-    std::pair<std::uint32_t, std::uint32_t> RequestHitObservation(const RE::Actor* a_actor);
+    void RequestHitObservation(const RE::Actor* a_actor);
     // A party hit's TESHitEvent on the stand-in, which its own reaction does not follow.
     void MarkPartyHit(const RE::Actor* a_actor);
     [[nodiscard]] bool ConsumePartyHitMark(const RE::Actor* a_actor);

@@ -191,21 +191,11 @@ namespace AttackDispatch
             attack.chainRejections += chaining ? 1 : 0;
             return false;
         }
-        if (a_attack.power)
+        if (powerFellBack || dualFellBack)
         {
-            const auto* actorValueOwner = actorPtr->AsActorValueOwner();
-            logs::debug(
-                "Animation sync dispatched power attack: actor={:08X} action={} direction={} event={} "
-                "presentedAsPlain={} presentedAsRightHand={} poweredUpPlayingAttack={} chained={} stamina={:.1f}",
-                a_remote.handle.native_handle(), Network::GetAttackActionName(a_attack.action),
-                Network::GetPowerAttackDirectionName(a_attack.direction), attackEvent.c_str(), powerFellBack,
-                dualFellBack, poweringUp, chaining,
-                actorValueOwner ? actorValueOwner->GetActorValue(RE::ActorValue::kStamina) : 0.0F);
-        }
-        else if (dualFellBack)
-        {
-            logs::debug("Animation sync presented dual-wield attack as a right-hand attack: actor={:08X}",
-                a_remote.handle.native_handle());
+            logs::debug("Animation sync presented a rejected attack as a {} attack: actor={:08X} action={} event={}",
+                powerFellBack ? "plain" : "right-hand", a_remote.handle.native_handle(),
+                Network::GetAttackActionName(a_attack.action), attackEvent.c_str());
         }
 
         if (startsNewAttack)
@@ -256,17 +246,6 @@ namespace AttackDispatch
         const auto attackState = actorState ? actorState->GetAttackState() : RE::ATTACK_STATE_ENUM::kNone;
         const bool attacking = attackState != RE::ATTACK_STATE_ENUM::kNone;
         state.observed = state.observed || attacking;
-        if (attackState != state.loggedState)
-        {
-            logs::debug(
-                "Animation sync remote attack state changed: actor={:08X} state={} previousState={} elapsed={:.3f} "
-                "chainDispatched={} chainRejections={}",
-                a_actor.GetHandle().native_handle(),
-                static_cast<std::underlying_type_t<RE::ATTACK_STATE_ENUM>>(attackState),
-                static_cast<std::underlying_type_t<RE::ATTACK_STATE_ENUM>>(state.loggedState), state.elapsed,
-                state.chainDispatched, state.chainRejections);
-            state.loggedState = attackState;
-        }
         // A chained swing writes kSwing on its weaponSwing annotation.
         if (state.chainDispatched
             && (attackState == RE::ATTACK_STATE_ENUM::kSwing || attackState == RE::ATTACK_STATE_ENUM::kDraw))

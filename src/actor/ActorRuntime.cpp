@@ -50,11 +50,10 @@ namespace ActorRuntime
             if (!has3D || !hasController || !hasGraph)
             {
                 ++a_remote.initializationWaitFrames;
-                if (a_remote.initializationWaitFrames == 1
-                    || a_remote.initializationWaitFrames % kActorInitializationLogInterval == 0)
+                if (a_remote.initializationWaitFrames % kActorInitializationLogInterval == 0)
                 {
                     logs::debug(
-                        "Waiting for remote actor actor initialization: actor={:08X} base={:08X} loaded3D={} "
+                        "Waiting for remote actor initialization: actor={:08X} base={:08X} loaded3D={} "
                         "controller={} graph={} waitedFrames={}",
                         a_remote.handle.native_handle(),
                         a_actor.GetActorBase() ? a_actor.GetActorBase()->GetFormID() : 0, has3D, hasController,
@@ -66,7 +65,7 @@ namespace ActorRuntime
             SurvivalPolicy::AssertDoNothingPackage(a_actor);
             a_remote.ready = true;
             logs::debug(
-                "Remote actor actor became ready: actor={:08X} base={:08X} desired={} hasCollision={} aiEnabled={} "
+                "Remote actor became ready: actor={:08X} base={:08X} desired={} hasCollision={} aiEnabled={} "
                 "waitedFrames={}",
                 a_remote.handle.native_handle(), a_actor.GetActorBase() ? a_actor.GetActorBase()->GetFormID() : 0,
                 Multiplayer::GetMovementStateName(a_remote.animation.targetAnimationState.movementState),

@@ -92,7 +92,6 @@ namespace Network
         std::deque<Multiplayer::SharedActorEvent> pendingSharedActorEvents;
         std::size_t pendingSharedActorActions = 0;
         std::uint32_t droppedSharedActorActions = 0;
-        bool sharedActorEventsLost = false;
         std::unordered_set<PeerSlot> pendingExits;
         std::unordered_set<PeerSlot> pendingDisconnects;
         struct ReceivedPose
@@ -319,7 +318,6 @@ namespace Network
             pendingMechanismStates.clear();
             pendingSharedActorEvents.clear();
             pendingSharedActorActions = 0;
-            sharedActorEventsLost = false;
             pendingExits.clear();
             pendingDisconnects.clear();
             receivedPoses.clear();
@@ -625,43 +623,6 @@ namespace Network
             }
 
             latestReceivedActionSequences.insert_or_assign(a_action.playerID, a_action.actionSequence);
-            if (a_action.idle)
-            {
-                logs::debug("Idle sync received idle action: player={} event={} actionSequence={} graphEpoch={} "
-                            "checkpointSequence={}",
-                    a_action.playerID, *a_action.idle, static_cast<unsigned long long>(a_action.actionSequence),
-                    static_cast<unsigned long long>(a_action.graphEpoch),
-                    static_cast<unsigned long long>(a_action.checkpointSequence));
-            }
-            else if (a_action.beast != Multiplayer::BeastAction::kNone)
-            {
-                logs::debug("Shapeshift sync received beast action: player={} action={} actionSequence={} "
-                            "graphEpoch={} checkpointSequence={}",
-                    a_action.playerID, static_cast<unsigned>(a_action.beast),
-                    static_cast<unsigned long long>(a_action.actionSequence),
-                    static_cast<unsigned long long>(a_action.graphEpoch),
-                    static_cast<unsigned long long>(a_action.checkpointSequence));
-            }
-            else if (a_action.shot)
-            {
-                logs::debug("Animation sync received shot: player={} pitch={:.3f} heading={:.3f} power={:.2f} "
-                            "actionSequence={} graphEpoch={} checkpointSequence={}",
-                    a_action.playerID, a_action.shot->pitch, a_action.shot->heading, a_action.shot->power,
-                    static_cast<unsigned long long>(a_action.actionSequence),
-                    static_cast<unsigned long long>(a_action.graphEpoch),
-                    static_cast<unsigned long long>(a_action.checkpointSequence));
-            }
-            else
-            {
-                logs::debug(
-                    "Animation sync received attack: player={} action={} power={} direction={} actionSequence={} "
-                    "graphEpoch={} checkpointSequence={}",
-                    a_action.playerID, GetAttackActionName(a_action.attack.action), a_action.attack.power,
-                    GetPowerAttackDirectionName(a_action.attack.direction),
-                    static_cast<unsigned long long>(a_action.actionSequence),
-                    static_cast<unsigned long long>(a_action.graphEpoch),
-                    static_cast<unsigned long long>(a_action.checkpointSequence));
-            }
             pendingAnimationActions.push_back(std::move(a_action));
         }
 
@@ -766,11 +727,11 @@ namespace Network
             }
             if (pendingSharedActorEvents.size() >= kMaximumPendingSharedActorEvents)
             {
-                // The roster cannot be rebuilt from what is left, so the mirror starts over.
-                logs::warn("Dropped {} queued shared actor messages", pendingSharedActorEvents.size());
+                logs::warn("Dropped {} queued shared actor messages; the party's shared enemies and companions may be "
+                           "incomplete",
+                    pendingSharedActorEvents.size());
                 pendingSharedActorEvents.clear();
                 pendingSharedActorActions = 0;
-                sharedActorEventsLost = true;
             }
             pendingSharedActorEvents.push_back(std::move(a_event));
         }
@@ -838,7 +799,6 @@ namespace Network
 
         void OnRoles(Wire::RoleList&& a_list)
         {
-            logs::debug("Roles changed: count={}", a_list.roles.size());
             const std::scoped_lock lock{ rosterLock };
             roster.roles = std::move(a_list.roles);
             rosterRevision.fetch_add(1, std::memory_order_acq_rel);
@@ -846,7 +806,6 @@ namespace Network
 
         void OnNearbyPlayersChange(const Wire::NearbyPlayersChange& a_change)
         {
-            logs::debug("Nearby players changed: joined={} left={}", a_change.joined.size(), a_change.left.size());
             const std::scoped_lock lock{ rosterLock };
             std::erase_if(nearbyPlayers, [&](PeerSlot a_slot) { return std::ranges::contains(a_change.left, a_slot); });
             for (const auto slot : a_change.joined)
@@ -974,7 +933,6 @@ namespace Network
                 {
                     PROFILE_THREAD_NAME("Server connection");
                     transportOpen.store(true, std::memory_order_release);
-                    logs::debug("WebSocket connected");
                     if (const auto current = GetSocket())
                     {
                         SendHello(*current);
@@ -1075,7 +1033,6 @@ namespace Network
                 const std::scoped_lock lock{ socketLock };
                 socket = next;
             }
-            logs::debug("Opening WebSocket connection");
             next->start();
         }
     }
@@ -1603,7 +1560,6 @@ namespace Network
             try
             {
                 StopSocket();
-                logs::debug("Server connection closed on request");
             }
             catch (const std::exception& a_exception)
             {
@@ -1709,7 +1665,6 @@ namespace Network
             std::make_move_iterator(pendingSharedActorEvents.begin()), std::make_move_iterator(pendingSharedActorEvents.end()));
         pendingSharedActorEvents.clear();
         pendingSharedActorActions = 0;
-        changes.sharedActorEventsLost = std::exchange(sharedActorEventsLost, false);
 
         changes.exitedPlayerIDs.assign(pendingExits.begin(), pendingExits.end());
         pendingExits.clear();

@@ -137,7 +137,6 @@ namespace VoiceSync
         }
         eventSources->AddEventSink<RE::TESSpellCastEvent>(SpellCastEventSink::GetSingleton());
         registered = true;
-        logs::debug("Registered local spell cast event sink");
     }
 
     bool CaptureLocalVoice(const LocalFrame& a_local, bool a_transformed)
@@ -196,8 +195,6 @@ namespace VoiceSync
                 continue;
             }
             auto reference = FormLookup::MakeFormReference(spell);
-            logs::debug("Voice sync observed local power cast: power={:08X} referenceable={}", formID,
-                reference.has_value());
             if (reference && s_pendingPowers.size() < kMaximumQueuedPowers)
             {
                 s_pendingPowers.push_back(std::move(*reference));
@@ -249,8 +246,8 @@ namespace VoiceSync
         }
         if (a_state->pendingPowers.size() >= kMaximumQueuedPowers)
         {
-            logs::warn("Voice sync rejected power action because the bounded queue is full: player={} "
-                       "actionSequence={}",
+            logs::debug("Voice sync rejected power action because the bounded queue is full: player={} "
+                        "actionSequence={}",
                 a_action.playerID, static_cast<unsigned long long>(a_action.actionSequence));
             return;
         }
@@ -268,7 +265,7 @@ namespace VoiceSync
         while (!queue.empty() && queue.front().age >= kPowerActionTimeoutSeconds)
         {
             const auto& power = queue.front().action.power;
-            logs::warn("Voice sync timed out queued power action: player={} power={}|{:06X} actionSequence={}",
+            logs::debug("Voice sync timed out queued power action: player={} power={}|{:06X} actionSequence={}",
                 a_remote.playerID, power.plugin, power.localFormID,
                 static_cast<unsigned long long>(queue.front().action.actionSequence));
             queue.pop_front();

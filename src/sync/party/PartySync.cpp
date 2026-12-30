@@ -251,7 +251,7 @@ namespace PartySync
             }
             if (s_received)
             {
-                logs::warn("Party invitation {} from {} replaces {} from {}", a_invite.id, a_invite.sender.name,
+                logs::debug("Party invitation {} from {} replaces {} from {}", a_invite.id, a_invite.sender.name,
                     s_received->id, s_received->sender.name);
             }
             s_received = Received{ .id = a_invite.id, .sender = a_invite.sender };
@@ -428,8 +428,6 @@ namespace PartySync
             const auto previous = std::exchange(s_party, Multiplayer::PartyState{});
             const auto away = std::exchange(s_awayServer, std::string{});
             s_requestedSettings.reset();
-            logs::debug("Party state: id={} members={} change={} subject={}", a_state.id, a_state.members.size(),
-                Multiplayer::GetPartyChangeName(a_state.change), static_cast<unsigned long long>(a_state.subject));
             if (a_state.id == 0)
             {
                 if (previous.id != 0)

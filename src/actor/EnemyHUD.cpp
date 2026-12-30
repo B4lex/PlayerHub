@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <array>
-#include <atomic>
 #include <cstdint>
 #include <mutex>
 #include <vector>
@@ -33,16 +32,6 @@ namespace EnemyHUD
                 s_fighting, [a_actor](const StandIn& a_standIn) { return a_standIn.actor == a_actor; });
         }
 
-        // The meter asks every frame while it shows; log only a new stand-in.
-        void LogMeterTarget(const RE::Actor& a_actor)
-        {
-            static std::atomic<RE::FormID> last{ 0 };
-            if (const auto formID = a_actor.GetFormID(); last.exchange(formID) != formID)
-            {
-                logs::debug("Enemy meter shows a fighting stand-in: actor={:08X}", formID);
-            }
-        }
-
         // Actor::IsCombatTarget (ID 38571): whether the actor's combat group targets the other.
         // The enemy meter takes a target from its message (ID 51672 + 0xB0) only while this
         // holds or the target is hurt, and its update (ID 51671 + 0x360) hides the meter once it
@@ -56,7 +45,6 @@ namespace EnemyHUD
             {
                 if (IsFightingPlayer(a_actor, a_other))
                 {
-                    LogMeterTarget(*a_actor);
                     return true;
                 }
                 return _original(a_actor, a_other);
@@ -121,9 +109,6 @@ namespace EnemyHUD
         HUDActorsHook::_original = CodeDetour::WriteEntryDetour(REL::ID(RELOCATION_ID(40237, 41240)),
             REL::Relocate(Prologue{ kSEHUDActorsPrologue }, Prologue{ kHUDActorsPrologue }),
             reinterpret_cast<std::uintptr_t>(&HUDActorsHook::Thunk), "HUD enemy actors");
-        logs::debug("Enemy HUD hooks: meterTarget={} meterUpdate={} hudActors={}",
-            MeterCombatTargetHook<0>::_original.address() != 0, MeterCombatTargetHook<1>::_original.address() != 0,
-            HUDActorsHook::_original.address() != 0);
     }
 
     void SetFighting(std::span<const RE::ActorHandle> a_standIns)
@@ -139,13 +124,6 @@ namespace EnemyHUD
         }
 
         const std::scoped_lock lock(s_lock);
-        const bool same = std::ranges::equal(fighting, s_fighting,
-            [](const StandIn& a_left, const StandIn& a_right) { return a_left.actor == a_right.actor; });
-        if (same)
-        {
-            return;
-        }
-        logs::debug("Fighting enemy stand-ins: count={} previous={}", fighting.size(), s_fighting.size());
         s_fighting.swap(fighting);
     }
 }

@@ -80,8 +80,6 @@ namespace SharedActorCopy
         // Of the resolved base: a flying race, a dragon.
         bool flies{ false };
         ActorFlight::Flight flight;
-        // Whom its head was last turned to, for logs.
-        RE::FormID lookTarget{ 0 };
         // Spawned on its source's perch or in its mound: its graph goes there once it is ready.
         bool perchPending{ false };
         DragonCorpse::Burn burn;
@@ -164,15 +162,6 @@ namespace SharedActorCopy
         std::optional<bool> ghost;
     };
 
-    struct ReplayCounts
-    {
-        std::uint32_t replayed{ 0 };
-        std::uint32_t skipped{ 0 };
-        std::uint32_t dropped{ 0 };
-        // Too late to play by the owner's newest time.
-        std::uint32_t stale{ 0 };
-    };
-
     // Game thread.
     void AcceptInfo(State& a_state, const Multiplayer::SharedActorInfo& a_info);
     void AcceptState(State& a_state, const Multiplayer::SharedActorState& a_source, std::uint32_t a_sampleTime);
@@ -202,6 +191,4 @@ namespace SharedActorCopy
     // At a save load, whose world teardown destroys the stand-in.
     void Forget(State& a_state);
     void SetExcludedFromSaves(const State& a_state, bool a_excluded);
-    // Since the last call, over every stand-in of the kind.
-    [[nodiscard]] ReplayCounts ConsumeReplayCounts(Multiplayer::RosterKind a_kind);
 }

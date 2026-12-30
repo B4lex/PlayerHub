@@ -1,7 +1,6 @@
 #include "actor/SpellIsolation.h"
 #include "actor/ActorConstants.h"
 #include "actor/ActorRegistry.h"
-#include "actor/ArrowPresentation.h"
 #include "actor/DestructionStages.h"
 #include "actor/EffectPresentation.h"
 #include "actor/GameplayPolicy.h"
@@ -222,14 +221,6 @@ namespace SpellIsolation
             const bool self = casterActor && casterActor->AsMagicTarget() == a_target;
             if (self && baseEffect && IsPresentedElsewhere(*casterActor, *baseEffect, a_data.magicItem))
             {
-                static std::atomic_uint32_t presentedCount{ 0 };
-                if (const auto count = ++presentedCount; ShouldLogOccurrence(count))
-                {
-                    logs::debug("Dropped remote actor effect that effect sync presents: path={} source={:08X} "
-                                "spell={:08X} effect={:08X} count={}",
-                        a_path, a_data.caster->GetFormID(), a_data.magicItem ? a_data.magicItem->GetFormID() : 0,
-                        baseEffect->GetFormID(), count);
-                }
                 return false;
             }
             const auto source = GameplayPolicy::Classify(a_data.magicItem);
@@ -345,18 +336,11 @@ namespace SpellIsolation
         // health damage is the synced hit alone. With no damage, hit processing skips
         // Actor::DoDamage (ID 38586 + 0x464 tests totalDamage, then the limb damage), as it
         // does for an ordinary spell hit.
-        void ClearPlayerHealthDamage(const RE::Actor& a_aggressor, RE::HitData& a_hitData)
+        void ClearPlayerHealthDamage(RE::HitData& a_hitData)
         {
             if (a_hitData.totalDamage == 0.0F && a_hitData.targetedLimbDamage == 0.0F)
             {
                 return;
-            }
-            static std::atomic_uint32_t clearedCount{ 0 };
-            if (const auto count = ++clearedCount; ShouldLogOccurrence(count))
-            {
-                logs::debug("Cleared remote party member hit damage on the player: source={:08X} damage={:.2f} "
-                            "limbDamage={:.2f} count={}",
-                    a_aggressor.GetFormID(), a_hitData.totalDamage, a_hitData.targetedLimbDamage, count);
             }
             a_hitData.totalDamage = 0.0F;
             a_hitData.physicalDamage = 0.0F;
@@ -394,7 +378,7 @@ namespace SpellIsolation
                     // A shared enemy's shout deals its damage here, not by a synced hit.
                     if (a_target && a_target->IsPlayerRef() && !ActorRegistry::IsEnemy(aggressor.get()))
                     {
-                        ClearPlayerHealthDamage(*aggressor, a_hitData);
+                        ClearPlayerHealthDamage(a_hitData);
                     }
                 }
                 if (ActorRegistry::IsRegistered(a_target))
@@ -424,16 +408,7 @@ namespace SpellIsolation
                     {
                         if (DestructionStages::IsDamageIgnored(*a_ref, *actor))
                         {
-                            logs::debug("Ignored replayed object damage: actor={:08X} object={:08X} damage={:.2f}",
-                                actor->GetFormID(), a_ref->GetFormID(), a_damage);
                             return;
-                        }
-                        static std::atomic_uint32_t damagedCount{ 0 };
-                        if (const auto count = ++damagedCount; ShouldLogOccurrence(count))
-                        {
-                            logs::debug("Remote party member damaged object: cause={:08X} actor={:08X} "
-                                        "object={:08X} damage={:.2f} count={}",
-                                a_cause->GetFormID(), actor->GetFormID(), a_ref->GetFormID(), a_damage, count);
                         }
                     }
                     else if (!MayAffectWorld(*a_cause))
@@ -619,10 +594,6 @@ namespace SpellIsolation
                 {
                     return;
                 }
-                if (a_projectile && a_location)
-                {
-                    ArrowPresentation::LogLanding(*a_projectile, *a_location);
-                }
                 PROFILE_HOOK_ORIGINAL(_original(a_projectile, a_target, a_location, a_arg4, a_arg5, a_arg6));
             }
 
@@ -658,23 +629,6 @@ namespace SpellIsolation
 
             static inline REL::Relocation<decltype(Thunk)> _original;
         };
-
-        bool IsRemoteActorCaster(const RE::Actor* a_actor, std::string_view a_path)
-        {
-            if (!ActorRegistry::IsRegistered(a_actor))
-            {
-                return false;
-            }
-
-            static std::atomic_uint32_t suppressedCount{ 0 };
-            const auto count = ++suppressedCount;
-            if (ShouldLogOccurrence(count))
-            {
-                logs::debug("Suppressed remote actor release: path={} actor={:08X} count={}", a_path,
-                    a_actor->GetFormID(), count);
-            }
-            return true;
-        }
 
         struct CheckCastHook
         {
@@ -742,13 +696,6 @@ namespace SpellIsolation
                     && GameplayPolicy::ShowsNativeFire(a_caster->currentSpell, actor)
                     && !IsSuppressedShoutFire(actor, a_caster->currentSpell))
                 {
-                    static std::atomic_uint32_t nativeCount{ 0 };
-                    if (const auto count = ++nativeCount; ShouldLogOccurrence(count))
-                    {
-                        logs::debug("Remote actor native spell fire: actor={:08X} spell={:08X} state={} count={}",
-                            actor->GetFormID(), a_caster->currentSpell->GetFormID(),
-                            static_cast<std::uint32_t>(a_caster->state.get()), count);
-                    }
                     // FindTargets (ID 34410) aims a Target Actor spell at MagicCaster::desiredTarget,
                     // and without one asks the actor's combat controller (ID 34457), which a remote
                     // actor lacks, so its spell would apply to nobody.
@@ -762,7 +709,7 @@ namespace SpellIsolation
                     t_nativeSpellFireCaster = outer;
                     return result;
                 }
-                if (IsRemoteActorCaster(actor, "SpellFire"))
+                if (ActorRegistry::IsRegistered(actor))
                 {
                     const auto* spell = a_caster->currentSpell;
                     if (spell && spell->GetCastingType() != RE::MagicSystem::CastingType::kConcentration
@@ -790,7 +737,7 @@ namespace SpellIsolation
                 PROFILE_HOOK(s_spellCastProfile);
                 if (a_caster != t_nativeSpellFireCaster && !EffectPresentation::IsPresentationSpell(a_spell)
                     && !HitApplication::IsHitSpell(a_spell)
-                    && IsRemoteActorCaster(a_caster->GetCasterAsActor(), "CastSpellImmediate"))
+                    && ActorRegistry::IsRegistered(a_caster->GetCasterAsActor()))
                 {
                     return;
                 }
@@ -870,13 +817,6 @@ namespace SpellIsolation
 
             REL::Relocation<std::uintptr_t> coneProjectileVTable{ RE::VTABLE_ConeProjectile[0] };
             ConeHitsHook::_original = coneProjectileVTable.write_vfunc(0xBE, ConeHitsHook::Thunk);
-
-            logs::debug(
-                "Remote spell vtable hooks: castSpellImmediate={} checkCast={} characterMagicTarget={} "
-                "playerMagicTarget={} objectMagicTarget={} coneHits={}",
-                CastSpellImmediateHook::_original.address() != 0, CheckCastHook::_original.address() != 0,
-                ActorMagicTargetHook<0>::_original.address() != 0, ActorMagicTargetHook<1>::_original.address() != 0,
-                NonActorMagicTargetHook::_original.address() != 0, ConeHitsHook::_original.address() != 0);
         }
     }
 
@@ -906,11 +846,6 @@ namespace SpellIsolation
             kImpactEffectsCallers, RELOCATION_ID(43022, 44213), "projectile impact effects");
         const bool projectileExplosion = DetourCallers<ProjectileExplosionHook>(
             kProjectileUpdateCallers, RELOCATION_ID(42657, 43829), "projectile explosion");
-        logs::debug(
-            "Remote spell isolation hooks: spellFire={} hitData={} spellImpact={} destructible={} impactImpulse={} "
-            "explosionTargets={} explosionForces={} spellLaunch={} impactEffects={} projectileExplosion={}",
-            SpellFireHook::_original.address() != 0, HitDataHook::_original.address() != 0, spellImpact, destructible,
-            impactImpulse, explosionTargets, explosionForces, spellLaunch, impactEffects, projectileExplosion);
 
         s_isolatesNativeCasts = SpellFireHook::_original.address() != 0 && HitDataHook::_original.address() != 0
             && spellImpact && destructible && impactImpulse && explosionTargets && explosionForces && spellLaunch

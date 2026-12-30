@@ -1,26 +1,17 @@
 #include "actor/ReactionSuppression.h"
-#include "actor/ActorConstants.h"
 #include "actor/ActorRegistry.h"
 #include "runtime/CodeDetour.h"
 #include "runtime/Profiling.h"
 
 #include <array>
-#include <atomic>
 #include <utility>
 
 namespace ReactionSuppression
 {
     namespace
     {
-        using ActorConstants::ShouldLogOccurrence;
         using CodeDetour::EntryDetourTrampolineSize;
         using CodeDetour::WriteEntryDetour;
-
-        std::uint32_t CountSuppression(std::atomic_uint32_t& a_count)
-        {
-            const auto count = ++a_count;
-            return ShouldLogOccurrence(count) ? count : 0;
-        }
 
         constexpr std::array<std::uint8_t, 7> kProcessResponsePrologue{
             0x48, 0x8B, 0xC4, // mov rax, rsp
@@ -94,18 +85,6 @@ namespace ReactionSuppression
                 PROFILE_HOOK(s_dialogueProfile);
                 if (ActorRegistry::IsRegistered(a_speaker) && !IsShoutTopic(a_item ? *a_item : nullptr))
                 {
-                    static std::atomic_uint32_t suppressedCount{ 0 };
-                    if (const auto count = CountSuppression(suppressedCount))
-                    {
-                        const auto* item = a_item ? *a_item : nullptr;
-                        const auto* info = item ? item->info : nullptr;
-                        const auto* topic = item ? item->topic : nullptr;
-                        logs::debug(
-                            "Suppressed remote actor dialogue response: speaker={:08X} listener={:08X} "
-                            "topic={:08X} info={:08X} count={}",
-                            a_speaker->GetFormID(), a_listener ? a_listener->GetFormID() : 0,
-                            topic ? topic->GetFormID() : 0, info ? info->GetFormID() : 0, count);
-                    }
                     ReleaseDialogueItem(a_item ? std::exchange(*a_item, nullptr) : nullptr);
                     return;
                 }
@@ -124,12 +103,6 @@ namespace ReactionSuppression
                 const bool fleeing = PROFILE_HOOK_ORIGINAL(_original(a_actor));
                 if (fleeing && ActorRegistry::IsRegistered(a_actor))
                 {
-                    static std::atomic_uint32_t suppressedCount{ 0 };
-                    if (const auto count = CountSuppression(suppressedCount))
-                    {
-                        logs::debug(
-                            "Suppressed remote actor fleeing: actor={:08X} count={}", a_actor->GetFormID(), count);
-                    }
                     return false;
                 }
                 return fleeing;
@@ -149,12 +122,6 @@ namespace ReactionSuppression
                 PROFILE_HOOK(s_detectionProfile);
                 if (a_knowledge && ActorRegistry::IsRegistered(a_knowledge->owner))
                 {
-                    static std::atomic_uint32_t suppressedCount{ 0 };
-                    if (const auto count = CountSuppression(suppressedCount))
-                    {
-                        logs::debug("Suppressed remote actor detection: owner={:08X} target={:08X} count={}",
-                            a_knowledge->owner.native_handle(), a_knowledge->target.native_handle(), count);
-                    }
                     return;
                 }
                 PROFILE_HOOK_ORIGINAL(_original(a_knowledge, a_state));
@@ -174,12 +141,6 @@ namespace ReactionSuppression
                 PROFILE_HOOK(s_hitStandUpProfile);
                 if (ActorRegistry::IsRegistered(a_actor))
                 {
-                    static std::atomic_uint32_t suppressedCount{ 0 };
-                    if (const auto count = CountSuppression(suppressedCount))
-                    {
-                        logs::debug("Suppressed remote actor stand-up on a hit: actor={:08X} count={}",
-                            a_actor->GetFormID(), count);
-                    }
                     return;
                 }
                 PROFILE_HOOK_ORIGINAL(_original(a_actor, a_instant));
@@ -202,9 +163,5 @@ namespace ReactionSuppression
         HitStandUpHook::_original = CodeDetour::WriteCalleeDetour(REL::ID(RELOCATION_ID(37672, 38626)),
             REL::ID(RELOCATION_ID(37752, 38697)), reinterpret_cast<std::uintptr_t>(&HitStandUpHook::Thunk),
             "hit stand-up");
-        logs::debug("Remote actor reaction suppression hooks: dialogueResponse={} isFleeing={} detectionState={} "
-                    "hitStandUp={}",
-            ProcessResponseHook::_original.address() != 0, IsFleeingHook::_original.address() != 0,
-            SetDetectionStateHook::_original.address() != 0, HitStandUpHook::_original.address() != 0);
     }
 }

@@ -284,7 +284,7 @@ namespace RaceMenuSliderCatalog
             {
                 s_catalog.all.push_back(Slider{ .name = name, .key = SKEEInterfaces::SKEEString{ name } });
             }
-            logs::info("RaceMenu slider catalog built: raceFiles={} sliderFiles={} races={} sliders={} names={}",
+            logs::debug("RaceMenu slider catalog built: raceFiles={} sliderFiles={} races={} sliders={} names={}",
                 raceFiles, files.size(), s_catalog.races.size(), sliderCount, s_catalog.all.size());
         }
     }

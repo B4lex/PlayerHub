@@ -43,11 +43,7 @@ namespace ShapeshiftSync
     Shapeshift ObserveLocalForm(const LocalFrame& a_local)
     {
         const auto form = Forms::GetShapeshift(a_local.player.GetRace());
-        if (const auto previous = s_localForm.exchange(form, std::memory_order_acq_rel); previous != form)
-        {
-            logs::debug("Shapeshift sync local form changed: {} -> {}", Multiplayer::GetShapeshiftName(previous),
-                Multiplayer::GetShapeshiftName(form));
-        }
+        s_localForm.store(form, std::memory_order_release);
         return form;
     }
 
@@ -118,8 +114,6 @@ namespace ShapeshiftSync
         }
         for (const auto action : captured)
         {
-            logs::debug("Shapeshift sync captured local beast action: action={} event={} form={}",
-                static_cast<unsigned>(action), GetEventName(action), Multiplayer::GetShapeshiftName(GetLocalForm()));
             if (s_pending.size() < kMaximumQueuedActions)
             {
                 s_pending.push_back(action);
@@ -180,8 +174,8 @@ namespace ShapeshiftSync
         }
         if (a_state->pendingActions.size() >= kMaximumQueuedActions)
         {
-            logs::warn("Shapeshift sync rejected beast action because the bounded queue is full: player={} "
-                       "actionSequence={}",
+            logs::debug("Shapeshift sync rejected beast action because the bounded queue is full: player={} "
+                        "actionSequence={}",
                 a_action.playerID, static_cast<unsigned long long>(a_action.actionSequence));
             return;
         }
@@ -208,8 +202,8 @@ namespace ShapeshiftSync
         while (!queue.empty() && queue.front().age >= kActionTimeoutSeconds)
         {
             const auto& action = queue.front().action;
-            logs::warn("Shapeshift sync timed out queued beast action: player={} action={} event={} "
-                       "actionSequence={} form={}",
+            logs::debug("Shapeshift sync timed out queued beast action: player={} action={} event={} "
+                        "actionSequence={} form={}",
                 a_remote.playerID, static_cast<unsigned>(action.beast), GetEventName(action.beast),
                 static_cast<unsigned long long>(action.actionSequence),
                 Multiplayer::GetShapeshiftName(a_remote.checkpoint.shapeshift));
@@ -271,8 +265,8 @@ namespace ShapeshiftSync
         }
         else if (pending.dispatchAttempts >= kMaximumActionAttempts)
         {
-            logs::warn("Shapeshift sync rejected beast action after bounded retries: player={} actor={:08X} "
-                       "action={} event={} actionSequence={} attempts={}",
+            logs::debug("Shapeshift sync rejected beast action after bounded retries: player={} actor={:08X} "
+                        "action={} event={} actionSequence={} attempts={}",
                 a_remote.playerID, a_actor.handle.native_handle(), static_cast<unsigned>(action.beast),
                 GetEventName(action.beast), static_cast<unsigned long long>(action.actionSequence),
                 pending.dispatchAttempts);

@@ -164,7 +164,7 @@ namespace WeaponTransition
                                                        : (moving ? weaponUnequipOutMovingEvent : weaponUnequipOutEvent);
             const bool exitAccepted = ActorAnimation::SendNetworkAnimationEvent(a_remote, exitEvent);
             state.exitForced = true;
-            logs::warn(
+            logs::debug(
                 "Animation sync weapon transition completion timed out; sent bounded exit: actor={:08X} weaponDrawn={} "
                 "weaponState={} waitedSeconds={:.3f} event={} accepted={}",
                 actorHandle, target.weaponDrawn, ToLogValue(weaponState), state.waitElapsed, exitEvent.c_str(),
@@ -182,13 +182,8 @@ namespace WeaponTransition
             // direct moveStart can report success while being ignored. Once ActorState
             // is also sheathed, force the graph's matching default state first and
             // replay authoritative locomotion on the next update.
-            const bool defaultStateAccepted = AnimationFirewall::ForceDefaultGraphState(a_actor);
+            (void)AnimationFirewall::ForceDefaultGraphState(a_actor);
             state.defaultStateDispatched = true;
-            logs::debug(
-                "Animation sync reset graph to default after weapon transition: actor={:08X} weaponDrawn={} "
-                "weaponState={} completionMarkerObserved={} eventAccepted={}",
-                actorHandle, target.weaponDrawn, ToLogValue(weaponState), state.completionObserved,
-                defaultStateAccepted);
             return { .completed = completed, .settling = true };
         }
         return { .completed = completed };
@@ -230,25 +225,17 @@ namespace WeaponTransition
         return replay;
     }
 
-    bool OnReplayLatched(RE::Actor& a_actor, RemoteActor& a_remote, const Replay& a_replay, bool a_eventTimedOut)
+    void OnReplayLatched(RE::Actor& a_actor, RemoteActor& a_remote, const Replay& a_replay, bool a_eventTimedOut)
     {
         if (!a_replay.active)
         {
-            return false;
+            return;
         }
         auto& state = a_remote.animation.weapon;
-        const auto& target = a_remote.animation.targetAnimationState;
         if (a_replay.needsFollowup)
         {
             state.replayBaseDispatched = true;
-            logs::debug(
-                "Animation sync staged weapon locomotion replay: actor={:08X} step={}/{} target={}/{} weaponDrawn={} "
-                "eventTimedOut={}",
-                a_remote.handle.native_handle(), Multiplayer::GetMovementStateName(a_replay.state.movementState),
-                a_replay.state.jumping ? "jumping" : "grounded",
-                Multiplayer::GetMovementStateName(target.movementState), target.jumping ? "jumping" : "grounded",
-                target.weaponDrawn, a_eventTimedOut);
-            return false;
+            return;
         }
 
         const bool completionObserved = state.completionObserved;
@@ -260,7 +247,6 @@ namespace WeaponTransition
             a_remote.handle.native_handle(), Multiplayer::GetMovementStateName(a_replay.state.movementState),
             a_replay.state.jumping, a_replay.state.weaponDrawn, completionObserved, ToLogValue(GetWeaponState(a_actor)),
             waitElapsed, a_eventTimedOut);
-        return true;
     }
 
     bool IsPlaying(const RemoteActor& a_remote)

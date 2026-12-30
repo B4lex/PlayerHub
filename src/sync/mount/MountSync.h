@@ -37,7 +37,7 @@ namespace MountSync
         Multiplayer::WingState wingState{ Multiplayer::WingState::kNone };
     };
 
-    [[nodiscard]] LocalMount SampleLocalMount(const LocalFrame& a_local, std::uint64_t a_sequence, float a_elapsed);
+    [[nodiscard]] LocalMount SampleLocalMount(const LocalFrame& a_local, std::uint64_t a_sequence);
 
     [[nodiscard]] bool SyncMount(const RemoteFrame& a_remote, PeerState& a_peer, float a_delta);
     [[nodiscard]] bool UpdateRider(

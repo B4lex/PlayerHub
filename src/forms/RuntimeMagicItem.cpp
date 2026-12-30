@@ -81,8 +81,6 @@ namespace RuntimeMagicItem
             }
             item->avEffectSetting = a_effects.front().first;
             item->fullName = a_effects.front().first->GetFullName();
-            logs::debug("Runtime magic item created: item={:08X} poison={} effects={}", item->GetFormID(),
-                a_kind == Kind::kPoison, a_effects.size());
             return item;
         }
     }

@@ -16,7 +16,6 @@ namespace GraphRecovery
         // Main-loop passes: the reverted graph and controller stay available across consecutive passes.
         constexpr std::uint32_t kStableFrames = 2;
         constexpr float kFallbackSeconds = 2.0F;
-        constexpr std::uint32_t kWaitLogInterval = 120;
 
         bool RevertAnimationGraphManager(RE::Actor& a_actor)
         {
@@ -66,7 +65,6 @@ namespace GraphRecovery
             state.localInterruptionLatched = true;
             state.inProgress = true;
             state.graphBeforeRecovery = graphBeforeRecovery;
-            state.waitFrames = 0;
             state.waitElapsed = 0.0F;
             state.stableFrames = 0;
             ActorAnimation::InvalidateAnimationDispatch(a_remote.animation);
@@ -155,7 +153,6 @@ namespace GraphRecovery
             return false;
         }
 
-        ++state.waitFrames;
         state.waitElapsed += deltaTime;
         RE::BSTSmartPointer<RE::BSAnimationGraphManager> graphManager;
         const bool graphReady = a_actor.Is3DLoaded() && a_actor.GetCharController()
@@ -166,20 +163,11 @@ namespace GraphRecovery
             if (!state.used3DReset && state.waitElapsed >= kFallbackSeconds)
             {
                 state.used3DReset = true;
-                state.waitFrames = 0;
                 state.waitElapsed = 0.0F;
                 a_actor.DoReset3D(false);
-                logs::warn("Actor graph revert did not become ready; escalating to 3D reset: actor={:08X} recovery={}",
+                logs::debug("Actor graph revert did not become ready; escalating to 3D reset: actor={:08X} recovery={}",
                     a_remote.handle.native_handle(), state.count);
                 return true;
-            }
-            if (state.waitFrames == 1 || state.waitFrames % kWaitLogInterval == 0)
-            {
-                logs::debug(
-                    "Waiting for recovered actor animation graph: actor={:08X} loaded3D={} controller={} graph={} "
-                    "waitedFrames={} recovery={}",
-                    a_remote.handle.native_handle(), a_actor.Is3DLoaded(), a_actor.GetCharController() != nullptr,
-                    graphManager != nullptr, state.waitFrames, state.count);
             }
             return true;
         }

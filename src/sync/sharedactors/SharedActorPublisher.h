@@ -28,7 +28,6 @@ namespace SharedActorPublisher
         bool equipmentChanged{ false };
         // The furniture it is getting out of, empty once it is out.
         Multiplayer::FormReference leavingFurniture;
-        bool leavingHeldLogged{ false };
     };
 
     struct SharedActor
@@ -117,7 +116,6 @@ namespace SharedActorPublisher
         bool _paused{ false };
         std::chrono::steady_clock::time_point _pausedSentAt{};
         std::size_t _overLimit{ 0 };
-        std::size_t _droppedEvents{ 0 };
         Multiplayer::SharedActorStates _states;
         Multiplayer::SharedActorActions _actions;
         // Drained from the capture and not sent yet: past an actor's events per message, in order.

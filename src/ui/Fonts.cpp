@@ -268,7 +268,6 @@ namespace UI::Fonts
             {
                 AddSource(a_atlas, a_sizePixels, fallback, true);
             }
-            logs::debug("UI overlay: font {}", a_path.filename().string());
             return font;
         }
 
@@ -293,10 +292,8 @@ namespace UI::Fonts
                 {
                     AddSource(a_atlas, a_sizePixels, fallback, true);
                 }
-                logs::debug("UI overlay: bold font {}", path.filename().string());
                 return font;
             }
-            logs::debug("UI overlay: no bold system font; the status panel uses the regular one");
             return nullptr;
         }
 
@@ -317,7 +314,6 @@ namespace UI::Fonts
                 s_views.pop_back();
                 return nullptr;
             }
-            logs::debug("UI overlay: logo {}", a_path.filename().string());
             return font;
         }
 

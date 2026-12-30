@@ -39,6 +39,7 @@ feature's rules to its own system, the transport to [Network](network.md).
 | `sync/voicechat/VoiceChatSync` | [Voice chat](voice-chat.md)'s game-thread state: devices, the microphone key, speakers' parameters, occlusion, lip sync |
 | `sync/customanimation/GraphEventSurvey` | Debug builds: logs each distinct graph event the local player accepts ([Graph event survey](#graph-event-survey)) |
 | `sync/customanimation/GraphTrace` | Debug builds: logs the local player's modded graph behavior ([Graph trace](#graph-trace)) |
+| `actor/GraphProbe` | Debug builds: reads the active clips, states, and variables the survey and the trace log |
 
 `sync/` holds features seen on the wire and their game-thread state; `actor/`
 holds Skyrim actor mechanisms. For example, `CombatSync` decides when a network
@@ -249,6 +250,10 @@ modded event or variable change opens a 3 s window, extended by each later one,
 whose accepted events, state machine changes, and variable changes are logged
 as `Graph trace:`, with the 1.5 s before it.
 
+`GraphProbe` reads `hkbBehaviorGraph::activeNodes` and `variableValueSet` for
+both under the manager's `updateLock`. CommonLib leaves the value set's word
+array unnamed; it follows `hkReferencedObject` in the Havok 2010 layout.
+
 ## World presence
 
 `PresenceSync` tells the server when the local player is in the world:
@@ -360,8 +365,8 @@ pass:
 3. `PeerLeave` with `DISCONNECTED` removes the actor and all state.
 4. Checkpoints, each already merged with the peer's context and stamped with
    its arrival time on the transport thread, go into the peer's playout with a
-   rising sequence. A stale one is logged and ignored. A `PeerEnter` delivers
-   its stored checkpoint the same way.
+   rising sequence. A stale one is ignored. A `PeerEnter` delivers its stored
+   checkpoint the same way.
 5. Appearance, equipment, and effects are latest-wins by revision and may
    arrive before any checkpoint. None alone spawns an actor.
 6. Actions are ordered and bounded by the combat, shapeshift, or idle system,

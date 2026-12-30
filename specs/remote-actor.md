@@ -423,7 +423,7 @@ bytes when the caller gives them, and chained; otherwise the hook is skipped
 with an error.
 
 Every chained or failed hook names the other plugin's code as `module+offset`.
-Startup logs the game runtime version and which hooks were installed;
+Startup logs the game runtime version and that the hooks are installed;
 suppressions are logged with form IDs and a count, throttled.
 
 ## Reaction suppression
@@ -453,9 +453,8 @@ the reaction is decided:
 A hit makes the engine select `DefaultMasterPackage` (`0003EAB9`), which wants
 a sheathed weapon while the network holds it drawn, so the two would fight
 every update. `SanitizeRemoteCombatState` therefore restores the do-nothing
-package whenever a ready actor runs any other, furniture included
-(`Took back local actor package`). A package the engine reselects every pass
-would never converge, so:
+package whenever a ready actor runs any other, furniture included. A package the
+engine reselects every pass would never converge, so:
 
 - `Actor::CheckForCurrentAliasPackage` (vfunc `0x49`) returns null for a
   registered actor: a remote actor is never a participant in a local quest;
@@ -469,8 +468,6 @@ weapon is out, and once sheathed, with an `AIProcess::target`, faces it and
 requests an idle whose event the firewall blocks, so it never completes, and
 the weapon transition loops the equip clip. `SanitizeRemoteCombatState` clears
 `AIProcess::target` whenever the current package is the do-nothing type.
-`Remote actor weapon state opposes the network` logs an `ActorState` heading
-away from the network's.
 
 ### Scene packages
 

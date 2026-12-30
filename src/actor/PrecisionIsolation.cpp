@@ -131,7 +131,6 @@ namespace PrecisionIsolation
         const auto module = REX::W32::GetModuleHandleW(L"Precision.dll");
         if (!module)
         {
-            logs::debug("Precision is not loaded");
             return;
         }
 
@@ -206,8 +205,6 @@ namespace PrecisionIsolation
         {
             s_playerWorld = world;
             s_reassertRemaining = kWorldChangeReassertSeconds;
-            logs::debug("Player Havok world changed; reasserting Precision exclusion for {} remote actors",
-                std::ranges::count_if(s_excluded, [](RE::ActorHandle a_handle) { return !IsHittable(a_handle); }));
         }
         if (s_reassertRemaining <= 0.0F)
         {

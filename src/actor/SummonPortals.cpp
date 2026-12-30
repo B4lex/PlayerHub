@@ -3,8 +3,6 @@
 #include "protocol/FormReference.h"
 #include "runtime/GameThread.h"
 
-#include <string_view>
-
 namespace SummonPortals
 {
     namespace
@@ -14,26 +12,26 @@ namespace SummonPortals
         const Multiplayer::FormReference kArrival{ "Skyrim.esm", 0x0007CD55 };
         const Multiplayer::FormReference kDeparture{ "Skyrim.esm", 0x000C9ED4 };
 
-        void Place(RE::Actor& a_actor, const Multiplayer::FormReference& a_portal, std::string_view a_name)
+        void Place(RE::Actor& a_actor, const Multiplayer::FormReference& a_portal)
         {
             if (!GameThread::Require("SummonPortals::Place"))
             {
                 return;
             }
-            auto* portal = FormLookup::ResolveForm<RE::TESBoundObject>(a_portal);
-            const auto placed = portal ? a_actor.PlaceObjectAtMe(portal, false) : nullptr;
-            logs::debug("Summon portal: kind={} actor={:08X} placed={:08X}", a_name, a_actor.GetFormID(),
-                placed ? placed->GetFormID() : 0);
+            if (auto* portal = FormLookup::ResolveForm<RE::TESBoundObject>(a_portal))
+            {
+                (void)a_actor.PlaceObjectAtMe(portal, false);
+            }
         }
     }
 
     void PlayArrival(RE::Actor& a_actor)
     {
-        Place(a_actor, kArrival, "arrival");
+        Place(a_actor, kArrival);
     }
 
     void PlayDeparture(RE::Actor& a_actor)
     {
-        Place(a_actor, kDeparture, "departure");
+        Place(a_actor, kDeparture);
     }
 }

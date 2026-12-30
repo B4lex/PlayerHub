@@ -321,18 +321,6 @@ namespace CombatSync
             {
                 return;
             }
-            if (a_state.attackSpeedScale == 1.0F)
-            {
-                logs::debug("Animation sync attack catch-up started: player={} actor={:08X} queued={}",
-                    a_remote.playerID, a_actor.handle.native_handle(), queue.size());
-                a_state.attackCatchUpPeakScale = 1.0F;
-            }
-            a_state.attackCatchUpPeakScale = (std::max)(a_state.attackCatchUpPeakScale, scale);
-            if (scale == 1.0F)
-            {
-                logs::debug("Animation sync attack catch-up ended: player={} actor={:08X} peakSpeed={:.2f} queued={}",
-                    a_remote.playerID, a_actor.handle.native_handle(), a_state.attackCatchUpPeakScale, queue.size());
-            }
             a_state.attackSpeedScale = scale;
             ActorRegistry::SetAttackSpeedScale(a_actor, scale);
         }
@@ -381,7 +369,6 @@ namespace CombatSync
         // about 0.75 s later), so that swing belongs to the attack captured from kDraw.
         const bool chainedEdge = (drawEntered || swingRestarted) && !startAwaitingSwing;
         const bool attackStarted = attackActive && (!attackWindowActive || chainedEdge || bashStarted);
-        const auto priorAttackState = previousAttackState;
 
         attackWindowActive = attackActive;
         previousAttackState = attackState;
@@ -401,7 +388,6 @@ namespace CombatSync
             return std::nullopt;
         }
 
-        const auto* attackEvent = attackData ? attackData->event.c_str() : nullptr;
         if (!attackStarted)
         {
             // A held attack button starts the plain swing, and the engine replaces its
@@ -414,27 +400,12 @@ namespace CombatSync
             }
             attackPowerResolved = true;
             playingPowerAttack = true;
-            const auto attack = ClassifyAttack(attackData, attackState);
-            logs::debug(
-                "Animation sync observed local power attack of the playing swing: state={} "
-                "normalizedAction=attack/{} direction={} attackEvent={}",
-                static_cast<std::underlying_type_t<RE::ATTACK_STATE_ENUM>>(attackState),
-                Network::GetAttackActionName(attack.action), Network::GetPowerAttackDirectionName(attack.direction),
-                attackEvent ? attackEvent : "<none>");
-            return attack;
+            return ClassifyAttack(attackData, attackState);
         }
 
         const auto attack = ClassifyAttack(attackData, attackState);
         attackPowerResolved = attack.power || attack.action == Network::AttackAction::kBash;
         playingPowerAttack = attack.power;
-        logs::debug(
-            "Animation sync observed local attack state edge: state={} previousState={} normalizedAction=attack/{} "
-            "power={} direction={} attackEvent={} powerAttacking={}",
-            static_cast<std::underlying_type_t<RE::ATTACK_STATE_ENUM>>(attackState),
-            static_cast<std::underlying_type_t<RE::ATTACK_STATE_ENUM>>(priorAttackState),
-            Network::GetAttackActionName(attack.action), attack.power,
-            Network::GetPowerAttackDirectionName(attack.direction), attackEvent ? attackEvent : "<none>",
-            a_local.player.IsPowerAttacking());
         return attack;
     }
 
@@ -614,7 +585,7 @@ namespace CombatSync
         }
         if (a_state->pendingAnimationActions.size() >= kMaximumQueuedAnimationActions)
         {
-            logs::warn("Animation sync rejected action because the bounded queue is full: player={} actionSequence={}",
+            logs::debug("Animation sync rejected action because the bounded queue is full: player={} actionSequence={}",
                 a_action.playerID, static_cast<unsigned long long>(a_action.actionSequence));
             return;
         }
@@ -638,7 +609,7 @@ namespace CombatSync
         while (!a_state.pendingAnimationActions.empty()
             && a_state.pendingAnimationActions.front().age >= kAnimationActionTimeoutSeconds)
         {
-            logs::warn("Animation sync timed out queued attack: player={} actionSequence={} graphEpoch={}",
+            logs::debug("Animation sync timed out queued attack: player={} actionSequence={} graphEpoch={}",
                 a_remote.playerID,
                 static_cast<unsigned long long>(a_state.pendingAnimationActions.front().action.actionSequence),
                 static_cast<unsigned long long>(a_state.pendingAnimationActions.front().action.graphEpoch));
@@ -739,7 +710,7 @@ namespace CombatSync
         else if (pending.dispatchAttempts >= kMaximumAnimationActionAttempts
             && pending.retryElapsed >= kMinimumAnimationActionRetrySeconds)
         {
-            logs::warn(
+            logs::debug(
                 "Animation sync rejected attack after bounded retries: player={} actor={:08X} action={} power={} "
                 "actionSequence={} attempts={} retrySeconds={:.3f}",
                 a_remote.playerID, a_actor.handle.native_handle(), Network::GetAttackActionName(action.attack.action),

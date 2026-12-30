@@ -107,7 +107,6 @@ namespace ShotCapture
         WeaponLaunchHook::_original = CodeDetour::WriteCalleeDetour(REL::ID(RELOCATION_ID(17693, 18102)),
             REL::ID(RELOCATION_ID(42928, 44108)), reinterpret_cast<std::uintptr_t>(&WeaponLaunchHook::Thunk),
             "weapon projectile launch", REL::Module::IsAE() ? kLaunchSetupAE : kLaunchSetupSE);
-        logs::debug("Shot capture hook: weaponLaunch={}", WeaponLaunchHook::_original.address() != 0);
     }
 
     void TakePlayerShots(std::vector<Multiplayer::Shot>& a_shots, float a_delta)

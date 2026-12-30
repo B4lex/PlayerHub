@@ -13,8 +13,8 @@ namespace UI::PartyShadow
         // Per portrait radius: dark out to kSolidShare, then a smoothstep out to kSoftShare.
         constexpr float kSolidShare = 0.8F;
         constexpr float kSoftShare = 1.3F;
-        // Between a shape per row (0) and one column with straight sides (1): the gaps between the
-        // rows fill, with a slight waist left.
+        // Between a shape per row (0) and one column with straight sides (1), which fills the gaps
+        // between the rows.
         constexpr float kJoin = 0.0F;
         // How far apart, per radius, two rows' distances blend instead of the nearer one taking
         // over; a sharp switch halfway between rows shows as a light seam along the gap.

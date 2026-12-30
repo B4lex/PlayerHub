@@ -77,7 +77,6 @@ namespace AimPresentation
     {
         REL::Relocation<std::uintptr_t> directAtVTable{ RE::VTABLE_BSDirectAtModifierInterface[0] };
         DirectAtTargetHook::_original = directAtVTable.write_vfunc(0x1, DirectAtTargetHook::Thunk);
-        logs::debug("Installed remote actor aim target hook");
     }
 
     void SetLookPitch(RemoteActor& a_remote, float a_pitch)

@@ -66,7 +66,6 @@ namespace RemoteActorActivation
     {
         REL::Relocation<std::uintptr_t> npcVTable{ RE::VTABLE_TESNPC[0] };
         ActivateTextHook::_original = npcVTable.write_vfunc(0x4C, ActivateTextHook::Thunk);
-        logs::debug("Installed remote actor activate text hook");
     }
 
     void RegisterEventSink()
@@ -86,6 +85,5 @@ namespace RemoteActorActivation
 
         eventSources->AddEventSink(ActivateEventSink::GetSingleton());
         registered = true;
-        logs::debug("Registered remote actor activation event sink");
     }
 }

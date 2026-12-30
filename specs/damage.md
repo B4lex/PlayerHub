@@ -91,8 +91,7 @@ melee templates `EncBandit01TemplateMelee` through `EncBandit06TemplateMelee`
 overhaul that edits them moves the yardstick with the modlist. The value is
 linear between tiers, continues with the last slope, and holds below the first.
 With fewer than two usable records it is the Nord race's `startingHealth` plus
-(level − 1) × `fNPCHealthLevelBonus`. Each tier is logged
-(`Damage yardstick tier`).
+(level − 1) × `fNPCHealthLevelBonus`.
 
 Rejected yardsticks: the player's own maximum health, since putting level-ups
 into health would lower the damage it deals; a running average over real

@@ -118,10 +118,6 @@ namespace UI
         {
             return;
         }
-        const auto horizontal = ui.partyPositionHorizontal;
-        const auto vertical = ui.partyPositionVertical;
-        const bool saved = Config::Apply(std::move(config));
-        logs::debug(
-            "Party panel moved to {:.2f}% across and {:.2f}% up{}", horizontal, vertical, saved ? "" : "; not saved");
+        (void)Config::Apply(std::move(config));
     }
 }

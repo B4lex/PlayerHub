@@ -56,20 +56,4 @@ namespace Multiplayer
     };
 
     inline constexpr WingState kMaximumWingState = WingState::kFeathering;
-
-    [[nodiscard]] constexpr const char* GetWingStateName(WingState a_state) noexcept
-    {
-        switch (a_state)
-        {
-            case WingState::kNone:
-                return "none";
-            case WingState::kFlapping:
-                return "flapping";
-            case WingState::kGliding:
-                return "gliding";
-            case WingState::kFeathering:
-                return "feathering";
-        }
-        return "unknown";
-    }
 }

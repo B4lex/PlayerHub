@@ -324,8 +324,7 @@ arrival order, at most 48 waiting (the oldest dropped).
 - Staggers and recoils play out;
   [graph recovery](remote-actor.md#graph-recovery) does not revert them.
 
-Refused and late-taken events are logged, and `EnemyMirror`'s 5 s summary
-counts replayed, skipped, dropped, and stale ones.
+Events the graph refused are logged.
 
 ### Arrival and departure
 

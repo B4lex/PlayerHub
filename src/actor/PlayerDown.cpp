@@ -109,7 +109,6 @@ namespace PlayerDown
             if (camera && camera->IsCurrentState(RE::CameraState::kAutoVanity, RE::CameraState::kAutoVanity))
             {
                 camera->ForceThirdPerson();
-                logs::debug("Party down left the auto-vanity camera");
             }
         }
 
@@ -140,9 +139,7 @@ namespace PlayerDown
                 return true;
             }
             process->KnockParalyze(&a_player);
-            const bool knocked = state->GetKnockState() != Knock::kNormal;
-            logs::debug("Party down fell back to the paralysis knock-out: knocked={}", knocked);
-            return knocked;
+            return state->GetKnockState() != Knock::kNormal;
         }
 
         // A direct write: the player stays alive while down, so the engine regenerates health each
@@ -286,10 +283,7 @@ namespace PlayerDown
         // the get-up; a knock meanwhile starts the count again, and its fall is cleared too.
         void HoldGettingUp(RE::PlayerCharacter& a_player, float a_seconds, bool a_killCaught)
         {
-            if (a_killCaught && ++s_getUpKillsDropped == 1)
-            {
-                logs::debug("Party down kill dropped while getting up: standingSeconds={:.1f}", s_standingSeconds);
-            }
+            s_getUpKillsDropped += a_killCaught ? 1 : 0;
             HoldHealthAtLeast(a_player, s_getUpHealth);
             const auto* state = a_player.AsActorState();
             if (state && state->GetKnockState() != Knock::kNormal)
@@ -327,7 +321,6 @@ namespace PlayerDown
             reinterpret_cast<std::uintptr_t>(&EssentialFlagUpdateHook::Thunk), "essential flag update");
         REL::Relocation<std::uintptr_t> playerVTable{ RE::VTABLE_PlayerCharacter[0] };
         KillHook::_original = playerVTable.write_vfunc(0x10E, KillHook::Thunk);
-        logs::debug("Party down hooks: essentialFlagUpdate={}", EssentialFlagUpdateHook::_original.address() != 0);
     }
 
     void Update(RE::PlayerCharacter& a_player, bool a_inParty, float a_seconds)
@@ -393,10 +386,7 @@ namespace PlayerDown
 
     void ForgetProtection()
     {
-        if (s_protected.exchange(false, std::memory_order_relaxed))
-        {
-            logs::debug("Party death protection forgotten: a game is loading");
-        }
+        s_protected.store(false, std::memory_order_relaxed);
         s_killCaught.store(false, std::memory_order_relaxed);
         s_down = false;
         s_gettingUp = false;

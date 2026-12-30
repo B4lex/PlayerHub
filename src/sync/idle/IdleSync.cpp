@@ -130,7 +130,6 @@ namespace IdleSync
         float s_rateTokens = kLocalIdleBurst;
         // Only throttle the log.
         std::uint32_t s_droppedOverRate = 0;
-        std::uint32_t s_ignoredExits = 0;
 
         const char* FindLocalBlock(RE::PlayerCharacter& a_player)
         {
@@ -176,14 +175,14 @@ namespace IdleSync
             s_held = {};
         }
 
-        void QueueLocalIdle(std::string_view a_event, bool a_exit)
+        void QueueLocalIdle(std::string_view a_event)
         {
             if (s_rateTokens < 1.0F)
             {
                 ++s_droppedOverRate;
                 if (ActorConstants::ShouldLogOccurrence(s_droppedOverRate))
                 {
-                    logs::warn("Idle sync dropped local idle event over the rate limit: event={} count={}", a_event,
+                    logs::debug("Idle sync dropped local idle event over the rate limit: event={} count={}", a_event,
                         s_droppedOverRate);
                 }
                 return;
@@ -193,7 +192,6 @@ namespace IdleSync
                 return;
             }
             s_rateTokens -= 1.0F;
-            logs::debug("Idle sync captured local idle event: event={} exit={}", a_event, a_exit);
             s_pending.push_back(std::make_shared<const std::string>(a_event));
         }
 
@@ -226,8 +224,8 @@ namespace IdleSync
             ++a_state.rejectedEvents;
             if (ActorConstants::ShouldLogOccurrence(a_state.rejectedEvents))
             {
-                logs::warn("Idle sync remote graph rejected idle event: player={} actor={:08X} event={} source={} "
-                           "attempts={} count={}",
+                logs::debug("Idle sync remote graph rejected idle event: player={} actor={:08X} event={} source={} "
+                            "attempts={} count={}",
                     a_remote.playerID, a_actor.handle.native_handle(), a_event.c_str(), a_source, a_attempts,
                     a_state.rejectedEvents);
             }
@@ -377,26 +375,20 @@ namespace IdleSync
             }
             if (!IsExitEvent(name))
             {
-                QueueLocalIdle(name, false);
+                QueueLocalIdle(name);
                 s_held = LocalHeld{ .event = std::make_shared<const std::string>(name) };
-                logs::debug("Idle sync holding local idle: event={}", name);
                 continue;
             }
             if (!s_held.event)
             {
                 // The engine and scripts also stop idles that peers never received.
-                if (ActorConstants::ShouldLogOccurrence(++s_ignoredExits))
-                {
-                    logs::debug("Idle sync ignored local idle exit without a held idle: event={} count={}", name,
-                        s_ignoredExits);
-                }
                 continue;
             }
             if (ASCIICase::Equals(name, Multiplayer::kOffsetStopEvent))
             {
                 name = Multiplayer::kOffsetStopEvent;
             }
-            QueueLocalIdle(name, true);
+            QueueLocalIdle(name);
             EndLocalHeld("exit");
         }
         if (blocked)
@@ -524,7 +516,7 @@ namespace IdleSync
         }
         if (a_state->pendingIdles.size() >= kMaximumQueuedIdles)
         {
-            logs::warn("Idle sync rejected idle action because the bounded queue is full: player={} actionSequence={}",
+            logs::debug("Idle sync rejected idle action because the bounded queue is full: player={} actionSequence={}",
                 a_action.playerID, static_cast<unsigned long long>(a_action.actionSequence));
             return;
         }
@@ -558,7 +550,7 @@ namespace IdleSync
         while (!queue.empty() && queue.front().age >= kIdleActionTimeoutSeconds)
         {
             const auto& pending = queue.front();
-            logs::warn("Idle sync timed out queued idle action: player={} event={} actionSequence={}",
+            logs::debug("Idle sync timed out queued idle action: player={} event={} actionSequence={}",
                 a_remote.playerID, pending.event.c_str(),
                 static_cast<unsigned long long>(pending.action.actionSequence));
             queue.pop_front();

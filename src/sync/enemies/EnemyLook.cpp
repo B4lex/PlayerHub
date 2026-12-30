@@ -186,10 +186,6 @@ namespace EnemyLook
                 AddWeapon(look, object);
             }
         }
-        logs::debug("Enemy stand-in takes its copy's look: enemy={:08X} copy={:08X} base={:08X} leveled={} "
-                    "otherRace={} scale={:.2f} armor={} weapons={} ammo={} skipped={}",
-            a_info.id, copy->GetFormID(), base->GetFormID(), copyBase != base, race != leaderRace, source.scale,
-            look.armor.size(), look.weapons.size(), !look.ammo.IsEmpty(), skipped);
         return source;
     }
 

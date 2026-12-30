@@ -1564,8 +1564,7 @@ IDs are 1.7.104's, read from its disassembly, with SE IDs matched against
     as with any other, and stops at the first sink that returns `kStop`.
 13. No menu that stays open during play has `kUsesMenuContext` or
     `kUsesCursor`, and every menu an unpaused-menu mod keeps running has one of
-    them. `Game view hidden by unpaused menus` in the log names a menu that
-    hides the layers.
+    them.
 
 ## Acceptance criteria
 

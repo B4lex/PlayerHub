@@ -46,6 +46,5 @@ namespace PlayerGraphEventHook
         // IAnimationGraphManagerHolder subobject, whose vfunc 1 is NotifyAnimationGraph.
         REL::Relocation<std::uintptr_t> playerAnimationGraphVTable{ RE::VTABLE_PlayerCharacter[3] };
         GraphInputHook::_original = playerAnimationGraphVTable.write_vfunc(0x1, GraphInputHook::Thunk);
-        logs::debug("Installed local player graph input hook");
     }
 }

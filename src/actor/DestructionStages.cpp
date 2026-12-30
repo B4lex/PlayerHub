@@ -109,7 +109,6 @@ namespace DestructionStages
             {
                 return;
             }
-            logs::debug("Local side moved object {:08X} from destruction stage {} to {}", id, a_oldStage, a_newStage);
             if (s_changed.size() < kMaximumChanged && !std::ranges::contains(s_changed, id))
             {
                 s_changed.push_back(id);

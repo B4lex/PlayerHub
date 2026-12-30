@@ -99,7 +99,7 @@ namespace RaceMenuBodyMorphs
 
         // ClearMorphs drops every key of the reference, so morphs other mods wrote go
         // with the previous ones.
-        void Replace(IBodyMorphInterface& a_interface, RE::Actor& a_actor, Entry& a_entry, std::string_view a_reason)
+        void Replace(IBodyMorphInterface& a_interface, RE::Actor& a_actor, Entry& a_entry)
         {
             PROFILE_FUNCTION();
             auto* reference = std::addressof(a_actor);
@@ -128,8 +128,6 @@ namespace RaceMenuBodyMorphs
                 logs::debug("Body morphs from other mods found on a remote actor: actor={:08X} keys={}",
                     a_actor.GetHandle().native_handle(), JoinKeys(foreign.keys));
             }
-            logs::debug("Applied body morphs: actor={:08X} reason={} applied={} clearedForeign={}",
-                a_actor.GetHandle().native_handle(), a_reason, a_entry.morphs.size(), !foreign.keys.empty());
         }
 
         bool HasForeignMorphs(IBodyMorphInterface& a_interface, RE::Actor& a_actor)
@@ -205,7 +203,7 @@ namespace RaceMenuBodyMorphs
         entry.morphs.assign(a_morphs.begin(), a_morphs.end());
         entry.root.reset(a_actor.Get3D(false));
         entry.checkRemaining = kForeignCheckSeconds;
-        Replace(*bodyMorphs, a_actor, entry, "revision");
+        Replace(*bodyMorphs, a_actor, entry);
     }
 
     void Maintain(RE::Actor& a_actor, float a_delta)
@@ -223,7 +221,7 @@ namespace RaceMenuBodyMorphs
             if (root)
             {
                 entry.checkRemaining = kForeignCheckSeconds;
-                Replace(*bodyMorphs, a_actor, entry, "3D rebuilt");
+                Replace(*bodyMorphs, a_actor, entry);
             }
             return;
         }
@@ -234,7 +232,7 @@ namespace RaceMenuBodyMorphs
         entry.checkRemaining -= FrameTime::Clamp(a_delta);
         if (entry.checkRemaining <= 0.0F && HasForeignMorphs(*bodyMorphs, a_actor))
         {
-            Replace(*bodyMorphs, a_actor, entry, "foreign morphs");
+            Replace(*bodyMorphs, a_actor, entry);
         }
     }
 

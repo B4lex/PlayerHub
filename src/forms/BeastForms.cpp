@@ -67,12 +67,7 @@ namespace Forms
         {
             const auto& entry = kBeastRaces[i];
             s_races[i] = dataHandler->LookupForm<RE::TESRace>(entry.localFormID, entry.plugin);
-            if (s_races[i])
-            {
-                logs::debug("Beast race {}: {}|{:06X} resolved", Multiplayer::GetShapeshiftName(entry.form),
-                    entry.plugin, entry.localFormID);
-            }
-            else
+            if (!s_races[i])
             {
                 logs::warn("Beast race {}: {}|{:06X} missing", Multiplayer::GetShapeshiftName(entry.form), entry.plugin,
                     entry.localFormID);
@@ -89,12 +84,8 @@ namespace Forms
             }
             forms.art = Lookup<RE::BGSArtObject>(*dataHandler, ids.art);
             forms.alpha = ids.alpha;
-            logs::debug("Vampire lord power {}: effect={:08X} shaders={:08X},{:08X} art={:08X}", i,
-                forms.effect ? forms.effect->GetFormID() : 0, forms.shaders[0] ? forms.shaders[0]->GetFormID() : 0,
-                forms.shaders[1] ? forms.shaders[1]->GetFormID() : 0, forms.art ? forms.art->GetFormID() : 0);
         }
         s_vampireLordArmor = Lookup<RE::TESObjectARMO>(*dataHandler, kVampireLordArmor);
-        logs::debug("Vampire lord armor: {:08X}", s_vampireLordArmor ? s_vampireLordArmor->GetFormID() : 0);
     }
 
     RE::TESRace* GetBeastRace(Multiplayer::Shapeshift a_form)

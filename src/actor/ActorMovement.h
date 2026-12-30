@@ -19,7 +19,6 @@ namespace ActorMovement
         RE::NiPoint3 probePosition{};
         bool probed{ false };
         bool hit{ false };
-        float loggedTarget{ 0.0F };
         // The last target a center ray or a miss gave, and how long edge rings have given
         // it since.
         float plainTarget{ 0.0F };

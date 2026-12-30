@@ -230,14 +230,6 @@ namespace SpellStandIn
             }
             spell->avEffectSetting = nullptr;
 
-            const auto id = [](const RE::TESForm* a_form) { return a_form ? a_form->GetFormID() : 0; };
-            logs::debug(
-                "Spell stand-in created: spell={:08X} effect={:08X} castingArt={:08X} castingLight={:08X} "
-                "sounds={:08X},{:08X},{:08X},{:08X} castingType={} delivery={} chargeTime={:.3f} keywords={}",
-                spell->GetFormID(), effect->GetFormID(), id(a_look.castingArt), id(a_look.castingLight),
-                id(a_look.sounds[0]), id(a_look.sounds[1]), id(a_look.sounds[2]), id(a_look.sounds[3]),
-                static_cast<std::uint32_t>(a_shape.castingType), static_cast<std::uint32_t>(a_shape.delivery),
-                a_shape.chargeTime, a_shape.keywords.size());
             return spell;
         }
 

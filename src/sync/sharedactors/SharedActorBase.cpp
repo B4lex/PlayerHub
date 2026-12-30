@@ -41,7 +41,6 @@ namespace SharedActorBase
             {
                 return bases;
             }
-            std::uint32_t count = 0;
             for (auto* base : dataHandler->GetFormArray<RE::TESNPC>())
             {
                 const auto* race = base ? base->GetRace() : nullptr;
@@ -60,10 +59,7 @@ namespace SharedActorBase
                     .special = base->IsUnique() || base->IsEssential() || base->IsProtected(),
                     .aggressive = base->GetAggressionLevel() != RE::ACTOR_AGGRESSION::kUnaggressive,
                     .respawns = base->Respawns() });
-                ++count;
             }
-            logs::debug(
-                "Indexed actor bases by race for shared actor stand-ins: races={} bases={}", bases.size(), count);
             return bases;
         }
 

@@ -50,7 +50,7 @@ namespace EffectSync
         float checkElapsed{ 0.0F };
     };
 
-    void AcceptRemoteEffects(RemoteState& a_remote, Multiplayer::PeerSlot a_playerID, Multiplayer::PlayerEffects&& a_effects);
+    void AcceptRemoteEffects(RemoteState& a_remote, Multiplayer::PlayerEffects&& a_effects);
 
     // Every pass, with or without an actor.
     void AgeRemoteEffects(RemoteState& a_remote, double a_holdSeconds, float a_delta);
@@ -60,8 +60,7 @@ namespace EffectSync
     void SyncEffects(RemoteState& a_remote, Multiplayer::PeerSlot a_playerID, RemoteActor& a_remoteActor, float a_delta);
 
     // A shared actor's effects are in force at once, without a hold.
-    void AcceptSharedActorEffects(
-        RemoteState& a_remote, Multiplayer::SharedActorID a_id, const std::vector<Multiplayer::ActiveEffect>& a_effects);
+    void AcceptSharedActorEffects(RemoteState& a_remote, const std::vector<Multiplayer::ActiveEffect>& a_effects);
     void SyncSharedActorEffects(
         RemoteState& a_remote, Multiplayer::SharedActorID a_id, RemoteActor& a_remoteActor, float a_delta);
 }

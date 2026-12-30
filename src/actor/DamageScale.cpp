@@ -65,7 +65,6 @@ namespace DamageScale
             }
             const auto level = npc->GetLevel();
             s_tiers.push_back(Tier{ .level = static_cast<float>(level), .health = static_cast<float>(health) });
-            logs::debug("Damage yardstick tier: npc={:08X} level={} health={}", id, level, health);
         }
         std::ranges::sort(s_tiers, {}, &Tier::level);
         const auto repeated = std::ranges::unique(s_tiers, {}, &Tier::level);

@@ -22,7 +22,6 @@ namespace PlayerActivation
     void Activate(Multiplayer::PeerSlot a_playerID)
     {
         auto player = ChatRoster::Find(a_playerID);
-        logs::debug("Local player activated a remote player: player={} listed={}", a_playerID, player.has_value());
         if (!player)
         {
             return;

@@ -87,12 +87,7 @@ namespace PluginStartup
             ActorMount::InstallHooks();
             VoicePresentation::InstallHooks();
 
-            logs::info(
-                "Installed remote-replica actor policy, damage/kill firewall, party hits, shot capture, remote "
-                "arrows, party spell health, enemy health scale, party bleedout, magic firewall, spell world "
-                "isolation, animation firewall, aim targets, alias and scene package suppression, reaction "
-                "suppression, detection movement, pass-through collision, jump sound attenuation, skeleton pose and "
-                "face replacement, and dragon seating");
+            logs::info("Installed the engine hooks");
         }
 
         void OnDataLoaded()

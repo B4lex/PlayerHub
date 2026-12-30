@@ -2,7 +2,6 @@
 
 #include "actor/ActorMovement.h"
 #include "actor/AttackDispatch.h"
-#include "actor/GraphProbe.h"
 #include "actor/GraphRecovery.h"
 #include "actor/HandPresentation.h"
 #include "actor/IdlePresentation.h"
@@ -89,7 +88,6 @@ namespace ActorAnimation
         // Mirrors the registry's flag and outlives a dispatch reset, so the next
         // ApplySpellCast clears both together.
         bool castAnimationOwned{ false };
-        std::uint32_t turnStateOverrides{ 0 };
         TranslationHold translationHold;
         VoicePresentation::State voice;
         GraphRecovery::State recovery;
@@ -104,14 +102,6 @@ namespace ActorAnimation
         HandPresentation::State hands;
         IdlePresentation::State idle;
         DirectionBlend direction;
-
-#ifndef NDEBUG
-        // Diagnostic: a set reason arms a graph probe for when the dispatch settles.
-        const char* graphProbeReason{ nullptr };
-        float graphProbeElapsed{ 0.0F };
-        Multiplayer::AnimationState graphProbeState{};
-        GraphProbe::Snapshot graphProbeSnapshot{};
-#endif
     };
 
     [[nodiscard]] Multiplayer::AnimationState GetTargetState(const RemoteActor& a_remote);

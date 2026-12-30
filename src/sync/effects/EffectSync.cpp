@@ -268,7 +268,7 @@ namespace EffectSync
         published = std::move(pending);
     }
 
-    void AcceptRemoteEffects(RemoteState& a_remote, Multiplayer::PeerSlot a_playerID, Multiplayer::PlayerEffects&& a_effects)
+    void AcceptRemoteEffects(RemoteState& a_remote, Multiplayer::PlayerEffects&& a_effects)
     {
         const auto newest = !a_remote.held.empty() ? a_remote.held.back().effects.revision
             : a_remote.latest                     ? a_remote.latest->revision
@@ -277,8 +277,6 @@ namespace EffectSync
         {
             return;
         }
-        logs::debug("Effect sync accepted remote effects: player={} revision={} effects={}", a_playerID,
-            static_cast<unsigned long long>(a_effects.revision), FormatEffects(a_effects));
         // The first effects of a peer are in force at once, as its actor appears
         // without a playout delay.
         if (!a_remote.latest)
@@ -334,8 +332,7 @@ namespace EffectSync
             GameplayPolicy::ShowsSpellEffects(a_remoteActor.partyMember), a_delta);
     }
 
-    void AcceptSharedActorEffects(
-        RemoteState& a_remote, Multiplayer::SharedActorID a_id, const std::vector<Multiplayer::ActiveEffect>& a_effects)
+    void AcceptSharedActorEffects(RemoteState& a_remote, const std::vector<Multiplayer::ActiveEffect>& a_effects)
     {
         if (a_remote.latest ? a_remote.latest->effects == a_effects : a_effects.empty())
         {
@@ -344,8 +341,6 @@ namespace EffectSync
         // The revision only tells Resolve that the list changed.
         Multiplayer::PlayerEffects effects{ .revision = a_remote.latest ? a_remote.latest->revision + 1 : 1,
             .effects = a_effects };
-        logs::debug("Effect sync accepted shared actor effects: id={:08X} revision={} effects={}", a_id,
-            static_cast<unsigned long long>(effects.revision), FormatEffects(effects));
         a_remote.latest = std::move(effects);
     }
 

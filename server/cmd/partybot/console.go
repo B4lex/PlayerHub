@@ -19,6 +19,15 @@ const help = `Party:
   say <text>                  write to the party chat
 Combat:
   ff on|off                   turn the party's friendly fire on or off; only the leader may
+  hit [name] <share> [melee|bash|arrow|spell|heal] [power] [poison]
+                              hit the target, or the named member, for a share of a reference
+                              enemy's health (0.2 is a fifth; a spell's is fire damage, a heal's
+                              health restored); power is for weapon hits, and poison, which
+                              paralyzes and damages stamina, for melee and arrows; received hits
+                              are printed
+  hit enemy <share> [melee|bash|arrow|spell] [power] [poison]
+                              as a member, hit the leader's nearest live enemy for a share of
+                              its health
 Weather and time:
   share time|weather on|off   turn the party's shared time of day or weather on or off; only the
                               leader may
@@ -27,13 +36,6 @@ Weather and time:
                               and while outdoors a Skyrim.esm weather (hex form ID) and its class
                               (pleasant|cloudy|rainy|snow); the leader's received weather is printed
   sky off                     stop sending
-  hit [name] <share> [melee|bash|arrow|spell] [power]
-                              hit the target, or the named member, for a share of a reference
-                              enemy's health (0.2 is a fifth; a spell's is fire damage);
-                              received hits are printed
-  hit enemy <share> [melee|bash|arrow|spell] [power]
-                              as a member, hit the leader's nearest live enemy for a share of
-                              its health
 Enemies:
   share enemies on|off        turn the party's shared enemies on or off, on for a new party; only
                               the leader may

@@ -230,11 +230,6 @@ namespace PlayerFilters
             }
             return;
         }
-        if (a_save)
-        {
-            logs::debug("Player filters: voice volume {}% for session {} on {}", volume,
-                static_cast<unsigned long long>(a_player.session), Network::DescribeServer(server));
-        }
     }
 
     void SaveVolume()
@@ -249,8 +244,6 @@ namespace PlayerFilters
             return;
         }
         Save(unsaved->server, unsaved->entry);
-        logs::debug("Player filters: voice volume {}% for session {} on {}", unsaved->entry.volume,
-            static_cast<unsigned long long>(unsaved->entry.session), Network::DescribeServer(unsaved->server));
     }
 
     std::uint64_t GetRevision()

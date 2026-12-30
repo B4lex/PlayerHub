@@ -1072,7 +1072,7 @@ Server messages:
 - Received messages of every roster wait for the game thread in one queue of
   1024 that merges a states batch into the newest waiting message of its epoch
   if that is a states batch too; graph event batches past 256 waiting are
-  dropped. A full queue is cleared and reported once (`sharedActorEventsLost`).
+  dropped. A full queue is cleared with a warning.
 - `[enemies]` in the server's configuration: `share_distance` (12288, positive
   game units), for both kinds.
 

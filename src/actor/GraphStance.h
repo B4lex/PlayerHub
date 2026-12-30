@@ -3,7 +3,6 @@
 #include <RE/Skyrim.h>
 
 #include <cstdint>
-#include <string>
 
 namespace GraphStance
 {
@@ -31,7 +30,6 @@ namespace GraphStance
     };
 
     [[nodiscard]] StanceSelectors ReadStanceSelectors(RE::Actor& a_actor);
-    [[nodiscard]] std::string DescribeStanceSelectors(RE::Actor& a_actor);
     [[nodiscard]] const char* GetMovingName(SelectorState a_selectors) noexcept;
 
     enum class Sneak

@@ -59,7 +59,7 @@ namespace CheckpointPublisher
         }
         const auto sequence = ++a_state.sequence;
 
-        const auto mount = MountSync::SampleLocalMount(a_local, sequence, snapshotElapsed);
+        const auto mount = MountSync::SampleLocalMount(a_local, sequence);
         const auto movement = MovementSync::SampleLocalMovement(
             a_state.movement, a_local, mount.actor ? *mount.actor : a_local.player, *cell, snapshotElapsed);
         const auto animationState = AnimationSync::SampleLocalAnimation(a_animation, a_local, sequence, movement);

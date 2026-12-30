@@ -145,12 +145,6 @@ namespace VoicePresentation
             }
             voice.fireSuppressed = a_suppressed;
             ActorRegistry::SetVoiceFireSuppressed(a_remote, a_suppressed);
-            if (a_suppressed)
-            {
-                logs::debug("Voice sync suppresses the fire of a shout that failed on its source: actor={:08X} "
-                            "shout={:08X}",
-                    a_remote.handle.native_handle(), voice.shout ? voice.shout->GetFormID() : 0);
-            }
         }
 
         // The voice reset (ID 39524, SE 38514) on the actor's process: with a_clear, it
@@ -188,7 +182,7 @@ namespace VoicePresentation
         // actor or the player is in combat, among cases a remote actor is never in (ID 39632, SE 38601).
         // So a release within the start word's sound would stay unheard. Calls what those updates call
         // (ID 39338), which says the first queued word once the actor is not speaking (ID 37266).
-        void SayQueuedWord(const RemoteActor& a_remote, RE::Actor& a_actor, const RE::HighProcessData& a_high)
+        void SayQueuedWord(RE::Actor& a_actor, const RE::HighProcessData& a_high)
         {
             using IsSpeaking = bool(const RE::Actor*);
             using SayQueued = void(RE::AIProcess*, RE::Actor*);
@@ -200,9 +194,6 @@ namespace VoicePresentation
                 return;
             }
             sayQueued(process, std::addressof(a_actor));
-            const auto& voice = a_remote.animation.voice;
-            logs::debug("Voice sync said a queued shout word: actor={:08X} shout={:08X} heldSeconds={:.3f}",
-                a_remote.handle.native_handle(), voice.shout ? voice.shout->GetFormID() : 0, voice.heldElapsed);
         }
 
         bool CanStart(const RemoteActor& a_remote, const RE::Actor& a_actor, bool a_ignoresWeapon)
@@ -251,24 +242,12 @@ namespace VoicePresentation
         // The voice update (ID 38805) ends kPostcast once the actor is not speaking
         // (HighProcessData::unk467, else no queueofGreetings) and kSoundFileDone, the
         // voice caster holds no spell, and the graph's IsShouting is false; kRequest and
-        // kPrecast, and kPostcast otherwise, end at fShoutTimeout. Logs which condition
-        // held the voice.
-        void EndLingeringShout(RemoteActor& a_remote, RE::Actor& a_actor, const RE::HighProcessData& a_high,
-            VoiceState a_voiceState, const char* a_reason)
+        // kPrecast, and kPostcast otherwise, end at fShoutTimeout.
+        void EndLingeringShout(
+            RemoteActor& a_remote, RE::Actor& a_actor, VoiceState a_voiceState, const char* a_reason)
         {
-            auto* caster = a_actor.GetMagicCaster(RE::MagicSystem::CastingSource::kOther);
-            bool isShouting = false;
-            const bool hasIsShouting = a_actor.GetGraphVariableBool("IsShouting", isShouting);
-            logs::debug("Voice sync ending lingering shout: actor={:08X} reason={} voiceState={} unk467={} "
-                        "queuedGreetings={} soundFileDone={} casterSpell={:08X} casterState={} isShouting={}",
-                a_remote.handle.native_handle(), a_reason, static_cast<std::uint32_t>(a_voiceState), a_high.unk467,
-                a_high.queueofGreetings.size(),
-                a_actor.GetActorRuntimeData().boolBits.all(RE::Actor::BOOL_BITS::kSoundFileDone),
-                caster && caster->currentSpell ? caster->currentSpell->GetFormID() : 0,
-                caster ? static_cast<std::uint32_t>(caster->state.get()) : 0,
-                hasIsShouting ? (isShouting ? "true" : "false") : "missing");
             // As the voice update's own timeout: the caster finishes, then the voice resets.
-            if (caster)
+            if (auto* caster = a_actor.GetMagicCaster(RE::MagicSystem::CastingSource::kOther))
             {
                 caster->FinishCast();
             }
@@ -289,7 +268,6 @@ namespace VoicePresentation
         }
         IsInCombatCondition::_original = command->conditionFunction;
         command->conditionFunction = IsInCombatCondition::Thunk;
-        logs::debug("Voice presentation replaced the IsInCombat condition for shared actor stand-in shouts");
     }
 
     void ApplyShout(RemoteActor& a_remote, const ShoutRequest& a_request, bool a_mayStart, float a_deltaTime)
@@ -328,7 +306,7 @@ namespace VoicePresentation
                 EndShout(a_remote, "timed-out", voiceState);
                 return;
             }
-            SayQueuedWord(a_remote, actor, *high);
+            SayQueuedWord(actor, *high);
             const bool current = a_request.shouting && a_request.shoutID == voice.shoutID;
             // The release comes with its failure, before the actor's own fire.
             if (current && a_request.failed)
@@ -347,7 +325,7 @@ namespace VoicePresentation
                 if ((voice.outlastedElapsed >= kOutlastSeconds || (superseded && voiceState != VoiceState::kPrecast))
                     && !(actor.GetGraphVariableBool("IsShouting", graphShouting) && graphShouting))
                 {
-                    EndLingeringShout(a_remote, actor, *high, voiceState, superseded ? "superseded" : "outlasted");
+                    EndLingeringShout(a_remote, actor, voiceState, superseded ? "superseded" : "outlasted");
                 }
                 return;
             }

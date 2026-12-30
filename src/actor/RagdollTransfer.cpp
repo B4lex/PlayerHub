@@ -153,7 +153,7 @@ namespace RagdollTransfer
         {
             return {};
         }
-        auto pairing = Pair(a_source, a_target);
+        const auto pairing = Pair(a_source, a_target);
         if (!pairing.match.Complete())
         {
             return pairing.match;
@@ -164,15 +164,13 @@ namespace RagdollTransfer
             RE::hkQuaternion rotation;
             source.body->GetPosition(position);
             source.body->GetRotation(rotation);
-            RE::hkVector4 linearVelocity = source.rigidBody->motion.linearVelocity;
+            const RE::hkVector4 linearVelocity = source.rigidBody->motion.linearVelocity;
             const RE::hkVector4 angularVelocity = source.rigidBody->motion.angularVelocity;
             // Each setter takes the world's write lock (IDs 77928 and 77929); the velocity setters
             // also activate the body.
             target.body->SetPositionAndRotation(position, rotation);
             target.body->SetLinearVelocity(linearVelocity);
             target.body->SetAngularVelocity(angularVelocity);
-            pairing.match.maximumSpeed = (std::max)(
-                pairing.match.maximumSpeed, linearVelocity.Length3() * RE::bhkWorld::GetWorldScaleInverse());
         }
         return pairing.match;
     }

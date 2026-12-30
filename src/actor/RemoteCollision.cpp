@@ -200,39 +200,14 @@ namespace RemoteCollision
         // physics step simulates, which collides with and pushes local bodies and
         // triggers. It needs its collision only while Skyrim moves the actor, or while
         // the remote actor is solid.
-        enum class BodyCollision
-        {
-            kIsolated,
-            kSolid,
-            kRestored,
-        };
-
-        std::string_view GetName(BodyCollision a_collision)
-        {
-            switch (a_collision)
-            {
-            case BodyCollision::kIsolated:
-                return "disabled";
-            case BodyCollision::kSolid:
-                return "solid";
-            case BodyCollision::kRestored:
-            default:
-                return "restored";
-            }
-        }
-
-        void SetCharacterBodyCollision(RE::Actor& a_actor, BodyCollision a_collision, std::string_view a_owner)
+        void SetCharacterBodyIsolated(RE::Actor& a_actor, bool a_isolated)
         {
             auto* controller = a_actor.GetCharController();
             auto* body = controller ? controller->GetRigidBody() : nullptr;
             auto* filter = body ? std::addressof(body->collidable.broadPhaseHandle.collisionFilterInfo) : nullptr;
-            const bool isolated = a_collision == BodyCollision::kIsolated;
-            if (filter && filter->QNoCollision() != isolated)
+            if (filter && filter->QNoCollision() != a_isolated)
             {
-                filter->SetNoCollision(isolated);
-                logs::debug("Remote actor character body collision {}: actor={:08X} owner={} controller={}",
-                    GetName(a_collision), a_actor.GetHandle().native_handle(), a_owner,
-                    skyrim_cast<RE::bhkCharProxyController*>(controller) ? "proxy" : "rigidBody");
+                filter->SetNoCollision(a_isolated);
             }
         }
 
@@ -245,15 +220,14 @@ namespace RemoteCollision
                 || a_layer == RE::COL_LAYER::kDeadBip;
         }
 
-        std::uint32_t SetSkeletonIsolated(RE::Actor& a_actor, bool a_isolated)
+        void SetSkeletonIsolated(RE::Actor& a_actor, bool a_isolated)
         {
             auto* root = a_actor.Get3D(false);
             if (!root)
             {
-                return 0;
+                return;
             }
-            std::uint32_t changed = 0;
-            RE::BSVisit::TraverseScenegraphCollision(root, [&](RE::bhkNiCollisionObject* a_object) {
+            RE::BSVisit::TraverseScenegraphCollision(root, [a_isolated](RE::bhkNiCollisionObject* a_object) {
                 auto* body = a_object->body.get();
                 auto* worldObject = body ? static_cast<RE::hkpWorldObject*>(body->referencedObject.get()) : nullptr;
                 if (!worldObject)
@@ -264,11 +238,9 @@ namespace RemoteCollision
                 if (IsSkeletonLayer(filter.GetCollisionLayer()) && filter.QNoCollision() != a_isolated)
                 {
                     filter.SetNoCollision(a_isolated);
-                    ++changed;
                 }
                 return RE::BSVisit::BSVisitControl::kContinue;
             });
-            return changed;
         }
 
         // Havok checks the filter of a body pair only as their bounds start to overlap, so a bare
@@ -305,8 +277,6 @@ namespace RemoteCollision
                 return;
             }
             controller->flags.set(!a_placesActor, RE::CHARACTER_FLAGS::kNoSim);
-            logs::debug("Remote actor character body {} the actor: actor={:08X}",
-                a_placesActor ? "places" : "no longer places", a_actor.GetHandle().native_handle());
         }
 
         // Havok's setLinearVelocity (0xB99710 on 1.7.104), which the controller's
@@ -344,9 +314,6 @@ namespace RemoteCollision
                 return;
             }
             controller->flags.set(supported, RE::CHARACTER_FLAGS::kSupport);
-            const auto* actorState = a_actor.AsActorState();
-            logs::debug("Remote actor controller support changed: actor={:08X} supported={} swimming={}",
-                a_remote.handle.native_handle(), supported, actorState && actorState->IsSwimming());
         }
     }
 
@@ -356,7 +323,7 @@ namespace RemoteCollision
     // and projectiles find. The collision filter (ID 78553 on 1.7.104), used for body pairs and ray
     // casts alike, skips a body with the no-collision bit for every ray layer but 44. A dead actor's
     // ragdoll is simulated and would fall through the world without collision.
-    void SetHeldBodiesIsolated(RE::Actor& a_actor, bool a_isolated, std::string_view a_owner)
+    void SetHeldBodiesIsolated(RE::Actor& a_actor, bool a_isolated)
     {
         auto* controller = a_actor.GetCharController();
         auto* body = controller ? controller->GetRigidBody() : nullptr;
@@ -366,20 +333,13 @@ namespace RemoteCollision
             if (filter.QNoCollision() != a_isolated)
             {
                 filter.SetNoCollision(a_isolated);
-                logs::debug("Character body collision {}: actor={:08X} owner={}", a_isolated ? "disabled" : "restored",
-                    a_actor.GetHandle().native_handle(), a_owner);
             }
             if (!a_isolated && !a_actor.IsDead())
             {
                 QueueFilterUpdate(*body);
             }
         }
-        const bool skeletonIsolated = a_isolated && !a_actor.IsDead();
-        if (const auto changed = SetSkeletonIsolated(a_actor, skeletonIsolated); changed > 0)
-        {
-            logs::debug("Skeleton collision {}: actor={:08X} owner={} bodies={}",
-                skeletonIsolated ? "disabled" : "restored", a_actor.GetHandle().native_handle(), a_owner, changed);
-        }
+        SetSkeletonIsolated(a_actor, a_isolated && !a_actor.IsDead());
     }
 
     void InstallHooks()
@@ -398,7 +358,6 @@ namespace RemoteCollision
         }
         UpdateMovementHook::_original
             = SKSE::GetTrampoline().write_call<5>(site, reinterpret_cast<std::uintptr_t>(&UpdateMovementHook::Thunk));
-        logs::debug("Installed remote actor movement isolation hook");
     }
 
     void SetSolid(RemoteActor& a_remote, bool a_solid)
@@ -417,8 +376,7 @@ namespace RemoteCollision
         PROFILE_FUNCTION();
         SetNetworkPlaced(a_remote, true, "network");
         SetBodyPlacesActor(a_actor, false);
-        SetCharacterBodyCollision(
-            a_actor, a_remote.collision.solid ? BodyCollision::kSolid : BodyCollision::kIsolated, "network");
+        SetCharacterBodyIsolated(a_actor, !a_remote.collision.solid);
         KeepStepTime(a_actor, a_deltaTime);
         ReportSupport(a_actor, a_remote);
     }
@@ -431,17 +389,15 @@ namespace RemoteCollision
             SetBodyPlacesActor(a_actor, true);
         }
         SetNetworkPlaced(a_remote, false, a_owner);
-        SetCharacterBodyCollision(a_actor, a_carried ? BodyCollision::kIsolated : BodyCollision::kRestored, a_owner);
+        SetCharacterBodyIsolated(a_actor, a_carried);
         if (!a_carried && a_remote.collision.skeletonIsolated)
         {
             a_remote.collision.skeletonIsolated = false;
-            const auto changed = SetSkeletonIsolated(a_actor, false);
-            logs::debug("Remote actor skeleton collision restored: actor={:08X} owner={} bodies={}",
-                a_remote.handle.native_handle(), a_owner, changed);
+            SetSkeletonIsolated(a_actor, false);
         }
     }
 
-    void SetSkeletonIsolated(RE::Actor& a_actor, RemoteActor& a_remote, bool a_isolated, std::string_view a_owner)
+    void SetSkeletonIsolated(RE::Actor& a_actor, RemoteActor& a_remote, bool a_isolated)
     {
         auto& collision = a_remote.collision;
         if (collision.skeletonIsolated == a_isolated)
@@ -450,9 +406,7 @@ namespace RemoteCollision
         }
         collision.skeletonIsolated = a_isolated;
         collision.skeletonRecheckElapsed = 0.0F;
-        const auto changed = SetSkeletonIsolated(a_actor, a_isolated);
-        logs::debug("Remote actor skeleton collision {}: actor={:08X} owner={} bodies={}",
-            a_isolated ? "disabled" : "restored", a_remote.handle.native_handle(), a_owner, changed);
+        SetSkeletonIsolated(a_actor, a_isolated);
     }
 
     void IsolateCarriedSkeleton(RE::Actor& a_actor, RemoteActor& a_remote, float a_deltaTime)
@@ -469,12 +423,7 @@ namespace RemoteCollision
         collision.skeletonRecheckElapsed = 0.0F;
 
         PROFILE_FUNCTION();
-        const auto changed = SetSkeletonIsolated(a_actor, true);
-        if (!collision.skeletonIsolated || changed > 0)
-        {
-            logs::debug("Remote actor skeleton collision {}: actor={:08X} bodies={}",
-                collision.skeletonIsolated ? "reasserted" : "disabled", a_remote.handle.native_handle(), changed);
-        }
+        SetSkeletonIsolated(a_actor, true);
         collision.skeletonIsolated = true;
     }
 }

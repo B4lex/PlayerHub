@@ -133,11 +133,6 @@ namespace EnvironmentSync
                 environment.weatherClass = SkyControl::Classify(weather);
             }
             Network::PublishPartyEnvironment(environment);
-            if (moved)
-            {
-                logs::debug("Party environment sent: hour {:.2f}, worldspace {:08X}, weather {:08X}", *hour,
-                    worldspace ? worldspace->GetFormID() : 0, weather ? weather->GetFormID() : 0);
-            }
             s_sent = Sent{ .worldspace = worldspace, .weather = weather, .hour = *hour };
             s_sinceSent = 0.0F;
             s_sendSoon = false;

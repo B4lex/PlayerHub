@@ -157,13 +157,11 @@ namespace HandPresentation
             {
                 return;
             }
-            const auto* actorState = actor.AsActorState();
-            logs::debug(
-                "Animation sync completed crossbow shot ownership: actor={:08X} reloaded={} stopped={} "
-                "elapsed={:.3f} timedOut={} attackState={}",
-                a_remote.handle.native_handle(), reloaded, stopped, bow.phaseElapsed, timedOut,
-                actorState ? static_cast<std::underlying_type_t<RE::ATTACK_STATE_ENUM>>(actorState->GetAttackState())
-                           : 0);
+            if (timedOut)
+            {
+                logs::debug("Animation sync crossbow reload timed out: actor={:08X} stopped={} elapsed={:.3f}",
+                    a_remote.handle.native_handle(), stopped, bow.phaseElapsed);
+            }
             bow.reloadPending = false;
             bow.reloadDue = false;
             bow.releasePending = false;
@@ -185,8 +183,11 @@ namespace HandPresentation
             {
                 return;
             }
-            logs::debug("Animation sync completed bow shot ownership: actor={:08X} elapsed={:.3f} timedOut={}",
-                a_remote.handle.native_handle(), bow.phaseElapsed, timedOut);
+            if (timedOut)
+            {
+                logs::debug("Animation sync bow shot timed out: actor={:08X} elapsed={:.3f}",
+                    a_remote.handle.native_handle(), bow.phaseElapsed);
+            }
             bow.releasePending = false;
             bow.phaseElapsed = 0.0F;
             state.dispatch.reassertReason = "bow-shot";
@@ -367,14 +368,8 @@ namespace HandPresentation
             // itself when the ready action is rejected.
             if (releasable && casterState == RE::MagicCaster::State::kNone)
             {
-                const bool releasedHere = cast.released[hand];
-                const float releaseSeconds = cast.releaseElapsed[hand];
                 beginStop();
                 cast.awaitingNewCast[hand] = a_request.casting;
-                logs::debug(
-                    "Animation sync finished released spell cast: actor={:08X} hand={} releasedHere={} "
-                    "releaseSeconds={:.3f}",
-                    a_remote.handle.native_handle(), handName, releasedHere, releaseSeconds);
                 return;
             }
             if (cast.released[hand])
@@ -395,8 +390,6 @@ namespace HandPresentation
                     // performs the hand's release action.
                     caster->state = RE::MagicCaster::State::kUnk04;
                     caster->StartCastImpl();
-                    logs::debug("Animation sync released spell cast: actor={:08X} hand={} waitSeconds={:.3f}",
-                        a_remote.handle.native_handle(), handName, cast.releaseElapsed[hand]);
                     cast.released[hand] = true;
                     cast.releaseElapsed[hand] = 0.0F;
                     return;
@@ -559,8 +552,6 @@ namespace HandPresentation
             block.eventCooldown = kEventRetrySeconds;
             SetBlockRequest(actor, false);
             block.stopAccepted = SendEvent(a_remote, actor, blockStopEvent);
-            logs::debug("Animation sync requested block stop: actor={:08X} accepted={}",
-                a_remote.handle.native_handle(), block.stopAccepted);
             return;
         }
 

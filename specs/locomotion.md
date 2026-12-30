@@ -30,7 +30,6 @@ miss transitions.
 | `actor/ActorAnimation` | The actor's graph state and per-pass update: observation, landing, swim, locomotion edges and variables, retries, direction cross-blend, stance reconciliation, translation mode |
 | `actor/WeaponTransition` | Draw and sheathe completion, the locomotion replay after them, the native draw or sheathe request, on foot and riding |
 | `actor/GraphStance` | Sneak, standing/moving, and sprint selector states, the idle reading ([Idle presentation](idle-presentation.md#graph-reading)), and the sneak and `iState` variable reads |
-| `actor/GraphProbe` | Debug builds: dump of active states, clips, and variables |
 | `actor/BehaviorGraphLayout` | Havok layout reads: state names, current state, active behavior |
 | `actor/JumpSound` | Distance attenuation of the actor's jump footstep sounds |
 
@@ -40,9 +39,8 @@ recovery ([Remote actor](remote-actor.md#graph-recovery)) and the translation
 hold outlive it. `ApplyAnimationUpdate` runs each pass, in order: graph
 observation, landing, idle ownership, weapon transition, swim, the locomotion
 dispatch (plan, stop edges, variables, start edges), direction cross-blend,
-native draw or sheathe request, stance reconciliation, and the debug
-[graph probe](#graph-probe). A step can end the pass early to give the graph an
-update.
+native draw or sheathe request, and stance reconciliation. A step can end the
+pass early to give the graph an update.
 
 ## Source capture
 
@@ -237,8 +235,6 @@ out again for what aims at the source's world, such as its
 - **Smoothing.** The offset eases toward its target with a 0.15 s time
   constant; the first probe sets it at once. A checkpoint more than 256 units
   from the previous one clears the offset and its probe state.
-- `Remote actor ground offset target changed` logs large changes with the hit
-  layer.
 
 ### Direction
 
@@ -343,22 +339,6 @@ locomotion inputs match the human ones, so the same dispatch drives them.
   A [shared actor's stand-in](remote-actor.md#shared-actor-stand-ins) of a race
   that is not playable (`RemoteActor::creature`) is treated the same way.
 
-### Graph probe
-
-A debug-build diagnostic (without `NDEBUG`) for telling standing from moving in
-every stance, which no variable does but the active state names below the
-stance root do. `Animation graph probe` lines carry the latched state and
-`GraphProbe::Describe`: every active state machine with its current state,
-every active clip's animation, and the root graph's variables changed since the
-previous probe. It logs once a changed state, a reassert, or a weapon
-transition's replay has stayed settled for 0.5 s, and at once when translation
-resumes unsettled. It builds several kilobytes per probe, which does not scale.
-
-It reads `hkbBehaviorGraph::activeNodes` and `variableValueSet` under the
-manager's `updateLock`, with two Havok 2010 layouts CommonLib leaves unnamed:
-the value set's word array right after `hkReferencedObject`, and a state info's
-name at 0x60 and ID at 0x68. The stance read walks the same nodes.
-
 ### Jumps
 
 - Takeoff restores `bInJumpState` and the jump sample's variables, then sends
@@ -444,8 +424,8 @@ Read from the 1.7.104 executable, `Skyrim.esm`, and the vanilla behavior files:
    is the only layer colliding with `L_STAIRHELPER` (31).
 7. A horse's rigid-body controller reports `kOnGround` on the ground as the
    player's proxy controller does, briefly leaving it on steps and slopes.
-8. The graph probe's value-set and state-info offsets come from the Havok 2010
-   class layouts, unchecked against the executable.
+8. A state info's name at 0x60 and ID at 0x68, which `GraphStance` reads, come
+   from the Havok 2010 class layouts, unchecked against the executable.
 
 ## Acceptance criteria
 

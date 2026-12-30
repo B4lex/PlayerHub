@@ -371,9 +371,6 @@ namespace AnimationSync
         if (a_state.hasPublished && IsMoving(published.movementState) && !sampledMoving
             && a_state.notMovingElapsed < kLocalStopHoldSeconds)
         {
-            logs::debug("Animation sync held local stop: sequence={} notMovingSeconds={:.3f} held={}",
-                static_cast<unsigned long long>(a_sequence), a_state.notMovingElapsed,
-                Multiplayer::GetMovementStateName(published.movementState));
             animationState.movementState = published.movementState;
         }
         if (a_movement.relocated)
@@ -473,14 +470,6 @@ namespace AnimationSync
         {
             return;
         }
-        logs::debug(
-            "Animation sync advancing animation state: player={} actor={:08X} sequence={} current={}/{} step={}/{} "
-            "target={}/{}",
-            a_remote.playerID, a_actor.handle.native_handle(),
-            static_cast<unsigned long long>(a_remote.checkpoint.sequence),
-            Multiplayer::GetMovementStateName(current.movementState), current.jumping ? "jumping" : "grounded",
-            Multiplayer::GetMovementStateName(next.movementState), next.jumping ? "jumping" : "grounded",
-            Multiplayer::GetMovementStateName(target.movementState), target.jumping ? "jumping" : "grounded");
         ActorAnimation::SetAnimationState(a_actor, next);
     }
 

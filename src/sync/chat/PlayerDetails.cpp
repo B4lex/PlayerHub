@@ -95,8 +95,6 @@ namespace PlayerDetails
             const auto& appearance = *a_peer->appearance.latest;
             const auto* newest = a_peer->playout.GetNewest();
             const auto& checkpoint = newest ? *newest : a_peer->playout.GetPlayed();
-            logs::debug("Player details from the remote actor: player={} level={} location={}|{:06X}", a_playerID,
-                appearance.level, checkpoint.location.plugin, checkpoint.location.localFormID);
             // A player with an actor is in the world.
             auto location = Forms::GetLocationName(checkpoint.interiorCell, checkpoint.worldspace, checkpoint.location);
             Publish(a_playerID,
@@ -106,9 +104,7 @@ namespace PlayerDetails
                     .answered = true });
             return;
         }
-        const bool requested = Network::RequestInspection(a_playerID);
-        logs::debug("Player details requested from the server: player={} sent={}", a_playerID, requested);
-        if (!requested)
+        if (!Network::RequestInspection(a_playerID))
         {
             Publish(a_playerID, {});
         }
@@ -122,8 +118,6 @@ namespace PlayerDetails
         }
         for (const auto& inspection : a_inspections)
         {
-            logs::debug("Player details from the server: player={} level={} location={}|{:06X}", inspection.playerID,
-                inspection.level, inspection.location.plugin, inspection.location.localFormID);
             Publish(inspection.playerID,
                 Details{ .level = inspection.level,
                     .location

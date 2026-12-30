@@ -609,8 +609,8 @@ namespace EquipmentSync
             {
                 if (std::ranges::find(a_remote.armor, armor) == a_remote.armor.end())
                 {
-                    logs::warn("Equipment sync left out resolved armor overlapping a higher slot: player={} "
-                               "revision={} armor={:08X}",
+                    logs::debug("Equipment sync left out resolved armor overlapping a higher slot: player={} "
+                                "revision={} armor={:08X}",
                         a_playerID, static_cast<unsigned long long>(revision), armor->GetFormID());
                 }
             }
@@ -628,7 +628,7 @@ namespace EquipmentSync
                 a_playerID, revision, "leftHand", equipment.leftHand, equipment.defaultOutfit, nativeSpells);
             if (a_remote.rightHand.twoHanded && a_remote.leftHand.object)
             {
-                logs::warn(
+                logs::debug(
                     "Equipment sync dropped left hand under a local two-handed weapon: player={} revision={} "
                     "rightHand={:08X} leftHand={:08X}",
                     a_playerID, static_cast<unsigned long long>(revision), a_remote.rightHand.object->GetFormID(),
@@ -930,7 +930,6 @@ namespace EquipmentSync
         }
         eventSources->AddEventSink<RE::TESEquipEvent>(EquipEventSink::GetSingleton());
         registered = true;
-        logs::debug("Registered local equipment event sink");
     }
 
     Multiplayer::PlayerEquipment CaptureActorEquipment(RE::Actor& a_actor, std::uint32_t& a_skipped)
@@ -973,8 +972,6 @@ namespace EquipmentSync
             publishedConnectionGeneration = generation;
             if (published)
             {
-                logs::debug("Equipment sync republishing after connect: revision={} connectionGeneration={}",
-                    static_cast<unsigned long long>(published->revision), static_cast<unsigned long long>(generation));
                 Network::PublishLocalEquipment(*published);
                 publishElapsed = 0.0F;
             }
@@ -1040,17 +1037,13 @@ namespace EquipmentSync
         publishElapsed = 0.0F;
     }
 
-    void AcceptRemoteEquipment(
-        RemoteState& a_remote, Multiplayer::PeerSlot a_playerID, Multiplayer::PlayerEquipment&& a_equipment)
+    void AcceptRemoteEquipment(RemoteState& a_remote, Multiplayer::PlayerEquipment&& a_equipment)
     {
         if (a_remote.latest && a_equipment.revision <= a_remote.latest->revision)
         {
             return;
         }
 
-        logs::debug("Equipment sync accepted remote equipment: player={} revision={} armor={} rightHand={} leftHand={}",
-            a_playerID, static_cast<unsigned long long>(a_equipment.revision), a_equipment.armor.size(),
-            a_equipment.rightHand.has_value(), a_equipment.leftHand.has_value());
         a_remote.latest = std::move(a_equipment);
     }
 
@@ -1242,12 +1235,6 @@ namespace EquipmentSync
         // Waits without spending an attempt: the queue drains in the actor's next updates.
         if (HasQueuedEquips(*actor))
         {
-            static std::uint32_t waits = 0;
-            if (const auto count = ++waits; ActorConstants::ShouldLogOccurrence(count))
-            {
-                logs::debug("Equipment sync waiting for queued equips: player={} actor={:08X} count={}", a_playerID,
-                    a_remoteActor.handle.native_handle(), count);
-            }
             return;
         }
 
@@ -1372,14 +1359,8 @@ namespace EquipmentSync
                 const auto& hand = leftHand ? a_remote.leftHand : a_remote.rightHand;
                 if (!AsSpell(GetEquippedHandObject(*actor, leftHand)) && !IsStaffSpellMatched(*actor, hand, leftHand))
                 {
-                    const auto id = [](const RE::TESForm* a_form) { return a_form ? a_form->GetFormID() : 0; };
-                    const auto previous = id(StaffSpell::GetSelected(*actor, leftHand));
                     StaffSpell::Select(*actor, leftHand, hand.staffSpell);
                     swappedHands = true;
-                    logs::debug("Equipment sync selected staff spell: player={} actor={:08X} hand={} spell={:08X} "
-                                "previous={:08X} selected={:08X}",
-                        a_playerID, a_remoteActor.handle.native_handle(), leftHand ? "left" : "right",
-                        id(hand.staffSpell), previous, id(StaffSpell::GetSelected(*actor, leftHand)));
                 }
             }
         }

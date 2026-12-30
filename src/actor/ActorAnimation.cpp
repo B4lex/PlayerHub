@@ -1,5 +1,4 @@
 #include "actor/ActorAnimation.h"
-#include "actor/ActorConstants.h"
 #include "actor/ActorRegistry.h"
 #include "actor/AnimationFirewall.h"
 #include "actor/GraphStance.h"
@@ -47,9 +46,6 @@ namespace ActorAnimation
         // wait out; two samples rule out a single update between edge and switch.
         constexpr float kGraphStandingMismatchSeconds = 0.2F;
         constexpr std::uint32_t kMaximumGraphStanceCorrections = 3;
-#ifndef NDEBUG
-        constexpr float kGraphProbeSettleSeconds = 0.5F;
-#endif
 
         // Counting passes rather than seconds is intended: this only throttles the log.
         constexpr bool ShouldReportEventRetry(std::uint32_t a_attempt) noexcept
@@ -216,58 +212,6 @@ namespace ActorAnimation
             return std::isfinite(graphSpeed) && graphSpeed > 0.0F ? graphSpeed : 1.0F;
         }
 
-        // The graph probe dumps every active node and variable, so release builds
-        // compile it out.
-#ifndef NDEBUG
-        void LogGraphProbe(RE::Actor& a_actor, RemoteActor& a_remote, const char* a_reason)
-        {
-            auto& state = a_remote.animation;
-            logs::debug("Animation graph probe: actor={:08X} reason={} latched={}/{} weaponDrawn={} iState={} {}",
-                a_remote.handle.native_handle(), a_reason,
-                Multiplayer::GetMovementStateName(state.dispatch.latched.movementState),
-                GetJumpName(state.dispatch.latched.jumping), state.dispatch.latched.weaponDrawn,
-                GraphStance::ReadStateTag(a_actor), GraphProbe::Describe(a_actor, state.graphProbeSnapshot));
-        }
-
-        void ArmGraphProbe(State& a_state, const char* a_reason)
-        {
-            a_state.graphProbeReason = a_reason;
-            a_state.graphProbeElapsed = 0.0F;
-        }
-
-        void AdvanceGraphProbe(RE::Actor& a_actor, RemoteActor& a_remote, float a_deltaTime)
-        {
-            auto& state = a_remote.animation;
-            if (state.dispatch.hasLatched && state.dispatch.latched != state.graphProbeState)
-            {
-                state.graphProbeState = state.dispatch.latched;
-                ArmGraphProbe(state, "state");
-            }
-            if (!state.graphProbeReason)
-            {
-                return;
-            }
-            if (!IsAnimationStateSettled(a_remote) || state.attack.pending || state.dispatch.reassertReason
-                || HandPresentation::IsPlaying(a_remote) || WeaponTransition::IsUnsettled(a_remote)
-                || IdlePresentation::IsPlaying(a_remote) || state.recovery.inProgress)
-            {
-                state.graphProbeElapsed = 0.0F;
-                return;
-            }
-            state.graphProbeElapsed += FrameTime::Clamp(a_deltaTime);
-            if (state.graphProbeElapsed < kGraphProbeSettleSeconds)
-            {
-                return;
-            }
-            LogGraphProbe(a_actor, a_remote, state.graphProbeReason);
-            state.graphProbeReason = nullptr;
-        }
-#else
-        void LogGraphProbe(RE::Actor&, RemoteActor&, const char*) {}
-        void ArmGraphProbe(State&, const char*) {}
-        void AdvanceGraphProbe(RE::Actor&, RemoteActor&, float) {}
-#endif
-
         void ResetGraphDispatch(RE::Actor& a_actor, RemoteActor& a_remote)
         {
             AnimationFirewall::Disable(a_remote);
@@ -317,7 +261,6 @@ namespace ActorAnimation
                 return false;
             }
             dispatch.landingSinkGraph = graphManager.get();
-            logs::debug("Registered actor animation output-event sink: actor={:08X}", a_remote.handle.native_handle());
             return true;
         }
 
@@ -523,25 +466,15 @@ namespace ActorAnimation
             bool read{ false };
         };
 
-        StanceReading ReadStanceForEdges(RE::Actor& a_actor, RemoteActor& a_remote, const DispatchPlan& a_plan)
+        StanceReading ReadStanceForEdges(RE::Actor& a_actor, const DispatchPlan& a_plan)
         {
-            using GraphStance::SelectorState;
             if (!a_plan.moveRequired && !a_plan.sneakRequired && !a_plan.sprintRequired)
             {
                 return {};
             }
             // Skyrim rejects an edge into the state a selector already holds, which would
             // hold the dispatch for the whole retry window.
-            const auto selectors = GraphStance::ReadStanceSelectors(a_actor);
-            if ((selectors.moving == SelectorState::kMixed || selectors.sneak == SelectorState::kMixed
-                    || selectors.sprinting == SelectorState::kMixed)
-                && ShouldReportEventRetry(a_remote.animation.dispatch.eventAttempts + 1))
-            {
-                logs::debug("Animation sync stance selectors disagree: actor={:08X} desired={} selectors=[{}]",
-                    a_remote.handle.native_handle(), Multiplayer::GetMovementStateName(a_plan.state.movementState),
-                    GraphStance::DescribeStanceSelectors(a_actor));
-            }
-            return { .selectors = selectors, .read = true };
+            return { .selectors = GraphStance::ReadStanceSelectors(a_actor), .read = true };
         }
 
         Edge SendEdge(RemoteActor& a_remote, const RE::BSFixedString& a_event, bool a_alreadyThere)
@@ -626,22 +559,12 @@ namespace ActorAnimation
 
         void AlignLanding(RE::Actor& a_actor, RemoteActor& a_remote)
         {
-            const auto positionBeforeLanding = a_actor.GetPosition();
             // Clear the interpolation backlog before changing the persistent graph state, or
             // the landing branch can begin while the actor is aloft. The placement target
             // still includes the pending landing position.
             const auto landingPosition = ActorMovement::GetPlacementTarget(a_remote);
             a_remote.movement.landingPosition.reset();
             a_actor.SetPosition(landingPosition, true);
-            if (a_remote.animation.dispatch.eventAttempts == 0)
-            {
-                logs::debug(
-                    "Animation sync aligned landing transform: actor={:08X} current=({:.3f},{:.3f},{:.3f}) "
-                    "target=({:.3f},{:.3f},{:.3f}) distance={:.1f} zError={:.3f}",
-                    a_remote.handle.native_handle(), positionBeforeLanding.x, positionBeforeLanding.y,
-                    positionBeforeLanding.z, landingPosition.x, landingPosition.y, landingPosition.z,
-                    positionBeforeLanding.GetDistance(landingPosition), landingPosition.z - positionBeforeLanding.z);
-            }
         }
 
         // Returns the variables the graph could not take, as VariableBit flags.
@@ -778,17 +701,13 @@ namespace ActorAnimation
             const auto actorHandle = a_remote.handle.native_handle();
             dispatch.latched = a_plan.state;
             dispatch.hasLatched = true;
-            if (WeaponTransition::OnReplayLatched(a_actor, a_remote, a_plan.weaponReplay, a_eventAttemptsExhausted))
-            {
-                ArmGraphProbe(state, "weapon-replay");
-            }
+            WeaponTransition::OnReplayLatched(a_actor, a_remote, a_plan.weaponReplay, a_eventAttemptsExhausted);
             if (a_plan.reassert)
             {
                 logs::debug("Animation sync reasserted locomotion: actor={:08X} reason={} state={}", actorHandle,
                     dispatch.reassertReason, Multiplayer::GetMovementStateName(a_plan.state.movementState));
                 dispatch.reassertReason = nullptr;
                 dispatch.moveStopWithheld = false;
-                ArmGraphProbe(state, "reassert");
             }
             dispatch.variableAttempts = 0;
             dispatch.eventAttempts = 0;
@@ -796,13 +715,6 @@ namespace ActorAnimation
             if (a_plan.jumpLandRequired)
             {
                 state.landing = Landing{ .completionPending = true };
-                logs::debug("Animation sync waiting for landing completion marker: actor={:08X} revision={}",
-                    actorHandle, static_cast<unsigned long long>(a_plan.revision));
-            }
-            else if (a_plan.landingInWater)
-            {
-                logs::debug("Animation sync skipped landing branch while swimming: actor={:08X} revision={}",
-                    actorHandle, static_cast<unsigned long long>(a_plan.revision));
             }
             state.processedRevision = a_plan.revision;
         }
@@ -1019,10 +931,6 @@ namespace ActorAnimation
                     a_remote.handle.native_handle(),
                     Multiplayer::GetMovementStateName(state.dispatch.latched.movementState), hold.elapsed,
                     state.dispatch.eventAttempts);
-                if (auto actor = a_remote.handle.get())
-                {
-                    LogGraphProbe(*actor, a_remote, "unsettled-translation");
-                }
             }
             return false;
         }
@@ -1051,12 +959,6 @@ namespace ActorAnimation
         {
             state.stance.sneakCorrections = 0;
             state.stance.standingCorrections = 0;
-            logs::debug("Animation sync updated actor request: actor={:08X} revision={} previous={}/{} desired={}/{}",
-                a_remote.handle.native_handle(), static_cast<unsigned long long>(state.requestedRevision),
-                Multiplayer::GetMovementStateName(previousAnimationState.movementState),
-                GetJumpName(previousAnimationState.jumping),
-                Multiplayer::GetMovementStateName(a_animationState.movementState),
-                GetJumpName(a_animationState.jumping));
         }
     }
 
@@ -1170,20 +1072,12 @@ namespace ActorAnimation
             return;
         }
 
-        const bool accepted = a_actor.SetGraphVariableInt(syncTurnStateVariable, kStandingTurnState);
+        (void)a_actor.SetGraphVariableInt(syncTurnStateVariable, kStandingTurnState);
         // The AI may have written the variable after the previous pass, just as a
         // machine reactivated. turnStop returns any turn state to standing, and a
         // standing state has no turnStop transition.
         static const RE::BSFixedString turnStopEvent{ "turnStop" };
-        const bool turnStopAccepted = SendNetworkAnimationEvent(a_remote, turnStopEvent);
-        auto& state = a_remote.animation;
-        ++state.turnStateOverrides;
-        if (ActorConstants::ShouldLogOccurrence(state.turnStateOverrides))
-        {
-            logs::debug(
-                "Animation sync held idle turn state: actor={:08X} localTurnState={} accepted={} turnStop={} count={}",
-                a_remote.handle.native_handle(), syncTurnState, accepted, turnStopAccepted, state.turnStateOverrides);
-        }
+        (void)SendNetworkAnimationEvent(a_remote, turnStopEvent);
     }
 
     void ApplyAnimationUpdate(RE::Actor& a_actor, RemoteActor& a_remote, float a_deltaTime)
@@ -1225,7 +1119,7 @@ namespace ActorAnimation
             // output only while the network-authoritative state is grounded.
             ActorRegistry::SetLandingCompletionObservation(a_actor, plan->jumpLandRequired);
         }
-        const auto stance = ReadStanceForEdges(a_actor, a_remote, *plan);
+        const auto stance = ReadStanceForEdges(a_actor, *plan);
         EdgeResults edges;
         if (!SendStopEdges(a_actor, a_remote, *plan, stance, edges, a_deltaTime))
         {
@@ -1254,7 +1148,6 @@ namespace ActorAnimation
             WeaponTransition::RequestNativeTransition(a_actor, state.targetAnimationState.weaponDrawn);
         }
         ReconcileGraphStance(a_actor, a_remote, swimming, a_deltaTime);
-        AdvanceGraphProbe(a_actor, a_remote, a_deltaTime);
     }
 
     std::optional<ActorMovement::TranslationMode> GetTranslationMode(

@@ -63,8 +63,6 @@ namespace RaceMenuFaceSliders
             {
                 a_faceMorphs.SetMorphValue(holder, slider.key.Get(), 0.0F);
             }
-            logs::debug("Face slider names held in SKEE's string table: base={:08X} names={}", holder->GetFormID(),
-                sliders.size());
         }
     }
 
@@ -131,6 +129,5 @@ namespace RaceMenuFaceSliders
             faceMorphs->SetMorphValue(
                 std::addressof(a_base), name.Get(), static_cast<float>(slider.value) / AppearanceFaceSlider::kScale);
         }
-        logs::debug("Applied face sliders: base={:08X} sliders={}", a_base.GetFormID(), a_sliders.size());
     }
 }

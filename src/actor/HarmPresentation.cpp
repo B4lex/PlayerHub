@@ -86,8 +86,6 @@ namespace HarmPresentation
         s_skillHookInstalled = CodeDetour::WriteIndirectCallDetour(REL::ID(RELOCATION_ID(33742, 34526)),
             REL::Relocate(0x25C, 0x27F), SkillUse::kCall, reinterpret_cast<std::uintptr_t>(&CasterSkillHook::Thunk),
             "party effect caster skill");
-        logs::debug("Party harm presentation hooks: skill={} valueCut={}", s_skillHookInstalled,
-            PartySpellHealth::IsInstalled());
     }
 
     bool IsPresentable(const RE::EffectSetting& a_effect)

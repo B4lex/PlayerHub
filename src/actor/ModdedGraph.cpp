@@ -11,7 +11,6 @@ namespace ModdedGraph
     namespace
     {
         using namespace BehaviorGraphLayout;
-        using GraphVocabulary::kVanillaEventCount;
 
         // BSAnimationGraphManager keeps the third-person graph first.
         constexpr std::uint32_t kThirdPersonGraph = 0;
@@ -96,10 +95,6 @@ namespace ModdedGraph
             layout.behavior = a_view.behavior;
             layout.activeGraph = a_view.activeGraph;
             layout.vanillaPrefix = GraphVocabulary::HasVanillaPrefix(*a_view.strings);
-            if (layout.vanillaPrefix)
-            {
-                layout.appendedEvents = a_view.strings->eventNames.size() - kVanillaEventCount;
-            }
         });
         return layout;
     }

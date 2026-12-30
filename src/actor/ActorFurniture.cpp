@@ -14,7 +14,6 @@
 #include <array>
 #include <cmath>
 #include <limits>
-#include <optional>
 
 namespace ActorFurniture
 {
@@ -130,27 +129,6 @@ namespace ActorFurniture
             return releasedCount;
         }
 
-        void LogFurnitureMarkerReservations(std::uint32_t a_actorHandle, const RE::TESObjectREFR& a_furniture)
-        {
-            const auto* usedMarkers = a_furniture.extraList.GetByType<RE::ExtraUsedMarkers>();
-            if (!usedMarkers || usedMarkers->usedMarkers.empty())
-            {
-                logs::debug("Animation sync furniture marker reservations: actor={:08X} furniture={:08X} reservations=0",
-                    a_actorHandle, a_furniture.GetFormID());
-                return;
-            }
-
-            for (const auto& marker : usedMarkers->usedMarkers)
-            {
-                const auto reservedBy = marker.actorinMarker.get();
-                logs::debug(
-                    "Animation sync furniture marker reservation: actor={:08X} furniture={:08X} marker={} "
-                    "reservedBy={:08X} reservedByForm={:08X} reservedByResolved={}",
-                    a_actorHandle, a_furniture.GetFormID(), marker.markerID, marker.actorinMarker.native_handle(),
-                    reservedBy ? reservedBy->GetFormID() : 0, reservedBy != nullptr);
-            }
-        }
-
         bool IsReservedByOtherActor(RE::Actor& a_actor, const RE::TESObjectREFR& a_furniture)
         {
             const auto* usedMarkers = a_furniture.extraList.GetByType<RE::ExtraUsedMarkers>();
@@ -190,18 +168,6 @@ namespace ActorFurniture
             return func(std::addressof(a_furniture), std::addressof(a_actor), true);
         }
 
-        std::optional<RE::NiPoint3> GetFurnitureMarkerPosition(
-            const RE::TESObjectREFR& a_furniture, std::int32_t a_marker)
-        {
-            auto* root = a_furniture.Get3D2();
-            const auto* markerNode = root ? RE::BSFurnitureMarkerNode::FindBSFurnitureMarkerNode(root) : nullptr;
-            if (!markerNode || a_marker < 0 || static_cast<std::uint32_t>(a_marker) >= markerNode->markers.size())
-            {
-                return std::nullopt;
-            }
-            return root->world * markerNode->markers[a_marker].offset;
-        }
-
         struct FurnitureMarkerDistance
         {
             std::int32_t marker{ -1 };
@@ -234,14 +200,40 @@ namespace ActorFurniture
             return nearest;
         }
 
-        bool EnterEntryGate(RemoteActor& a_remote, EntryGate a_gate)
+        const char* GetEntryGateName(EntryGate a_gate) noexcept
+        {
+            switch (a_gate)
+            {
+                case EntryGate::kReferenceUnavailable:
+                    return "reference-unavailable";
+                case EntryGate::kSpawnSettling:
+                    return "spawn-settling";
+                case EntryGate::kAnimationUnsettled:
+                    return "locomotion-unsettled";
+                case EntryGate::kAnimationBlocked:
+                    return "attack-weapon-or-graph-transition";
+                case EntryGate::kAlignment:
+                    return "away-from-checkpoint";
+                case EntryGate::kNoFreeMarker:
+                    return "no-free-marker";
+                case EntryGate::kMarkerDistance:
+                    return "away-from-marker";
+                default:
+                    return "none";
+            }
+        }
+
+        // Once per gate in a row, however long the entry waits there.
+        void LogEntryGate(RemoteActor& a_remote, EntryGate a_gate, float a_distance = 0.0F)
         {
             if (a_remote.furniture.loggedEntryGate == a_gate)
             {
-                return false;
+                return;
             }
             a_remote.furniture.loggedEntryGate = a_gate;
-            return true;
+            logs::debug("Animation sync furniture entry waiting: actor={:08X} furniture={:08X} reason={} distance={:.1f}",
+                a_remote.handle.native_handle(), a_remote.furniture.targetFurnitureRefID, GetEntryGateName(a_gate),
+                a_distance);
         }
 
         bool UseNativeFurniture(RE::Actor& a_actor, RE::TESObjectREFR& a_furniture)
@@ -350,7 +342,7 @@ namespace ActorFurniture
                     const auto releasedMarkerCount = ReleaseFurnitureMarkerReservations(a_actor, a_furniture);
                     process->ClearFurniture(std::addressof(a_actor));
                     (void)SetActorSitSleepState(a_actor, RE::SIT_SLEEP_STATE::kNormal);
-                    logs::warn(
+                    logs::debug(
                         "Animation sync instant furniture entry refused; using the entry idle: actor={:08X} "
                         "furniture={:08X} releasedMarkers={}",
                         a_remote.handle.native_handle(), a_furniture.GetFormID(), releasedMarkerCount);
@@ -375,10 +367,6 @@ namespace ActorFurniture
                 static_cast<std::underlying_type_t<RE::SIT_SLEEP_STATE>>(GetActorSitSleepState(a_actor)),
                 actorState ? static_cast<std::underlying_type_t<RE::WEAPON_STATE>>(actorState->GetWeaponState()) : 0,
                 a_actor.IsInCombat());
-            if (!started)
-            {
-                LogFurnitureMarkerReservations(a_remote.handle.native_handle(), a_furniture);
-            }
             return started;
         }
 
@@ -504,7 +492,7 @@ namespace ActorFurniture
                 return true;
             }
 
-            logs::warn(
+            logs::debug(
                 "Animation sync abandoned deferred furniture entry for retry: actor={:08X} furniture={:08X} "
                 "sitSleepState={} weaponState={} elapsed={:.3f}",
                 a_remote.handle.native_handle(), a_remote.furniture.targetFurnitureRefID,
@@ -528,7 +516,6 @@ namespace ActorFurniture
             return;
         }
 
-        const auto previousFurnitureRefID = a_remote.furniture.targetFurnitureRefID;
         a_remote.furniture.targetFurnitureRefID = a_furnitureRefID;
         a_remote.furniture.furnitureRetryRemaining = 0.0F;
         // Occupancy of the previous target says nothing about the new one.
@@ -548,9 +535,6 @@ namespace ActorFurniture
             a_remote.furniture.furnitureTransitionElapsed = 0.0F;
             a_remote.furniture.furnitureExitGraphForced = false;
         }
-        logs::debug(
-            "Animation sync updated furniture request: actor={:08X} previous={:08X} desired={:08X} readyElapsed={:.3f}",
-            a_remote.handle.native_handle(), previousFurnitureRefID, a_furnitureRefID, a_remote.readyElapsed);
     }
 
     void ResumeFurniture(RemoteActor& a_remote, RE::FormID a_furnitureRefID)
@@ -655,7 +639,6 @@ namespace ActorFurniture
         {
             return false;
         }
-        const auto sitSleepState = GetActorSitSleepState(a_actor);
         // The state change the exit handlers end a furniture exit with. Entering furniture (ID 40063)
         // moves the bone bodies to the kBipedNoCC layer and links the character body's group; for a
         // living actor this resets the ragdoll and queues the way back, which ReleaseFurniture's plain
@@ -665,12 +648,6 @@ namespace ActorFurniture
         static REL::Relocation<ChangeSitSleepState> changeState{ RELOCATION_ID(38871, 39912) };
         const RE::ObjectRefHandle noFurniture;
         changeState(process, std::addressof(a_actor), RE::SIT_SLEEP_STATE::kNormal, noFurniture, -1);
-        logs::debug("Ended remote actor furniture occupancy: actor={:08X} furniture={:08X} previousSitSleepState={} "
-                    "sitSleepState={} occupied={:08X}",
-            a_remote.handle.native_handle(), furnitureRefID,
-            static_cast<std::underlying_type_t<RE::SIT_SLEEP_STATE>>(sitSleepState),
-            static_cast<std::underlying_type_t<RE::SIT_SLEEP_STATE>>(GetActorSitSleepState(a_actor)),
-            GetOccupiedFurnitureRefID(a_actor));
         ReleaseFurniture(a_actor, a_remote);
         return true;
     }
@@ -703,7 +680,6 @@ namespace ActorFurniture
         ResetFurnitureRequest(a_remote);
         a_remote.furniture.targetFurnitureRefID = 0;
         a_remote.furniture.loggedSitSleepState = RE::SIT_SLEEP_STATE::kNormal;
-        a_remote.furniture.entrySettleLogged = false;
         a_remote.furniture.loggedEntryGate = EntryGate::kNone;
         if (furniture || releasedMarkerCount != 0)
         {
@@ -790,19 +766,8 @@ namespace ActorFurniture
             SetFurnitureAnimationOwnership(a_remote, true);
             a_remote.furniture.requestedFurnitureRefID = targetFurnitureRefID;
             auto* process = a_actor.GetActorRuntimeData().currentProcess;
-            if (!a_remote.furniture.occupancyObserved)
-            {
-                // The pass after the native call is the first one that can see what it recorded.
-                a_remote.furniture.occupancyObserved = true;
-                logs::debug(
-                    "Animation sync confirmed furniture occupancy: actor={:08X} furniture={:08X} marker={} "
-                    "sitSleepState={} elapsed={:.3f}",
-                    a_remote.handle.native_handle(), targetFurnitureRefID,
-                    process && process->middleHigh ? process->middleHigh->currentFurnitureMarkerID
-                                                   : static_cast<std::uint32_t>(-1),
-                    static_cast<std::underlying_type_t<RE::SIT_SLEEP_STATE>>(sitSleepState),
-                    a_remote.furniture.furnitureTransitionElapsed);
-            }
+            // The pass after the native call is the first one that can see what it recorded.
+            a_remote.furniture.occupancyObserved = true;
             if (process && !IsFurnitureEntryPointChosen(*process) && !IsFurnitureEntryComplete(sitSleepState))
             {
                 return AdvanceDeferredFurnitureEntry(a_actor, a_remote, *process, sitSleepState, deltaTime);
@@ -827,7 +792,7 @@ namespace ActorFurniture
                 return true;
             }
 
-            logs::warn(
+            logs::debug(
                 "Animation sync abandoned stuck furniture entry for retry: actor={:08X} furniture={:08X} "
                 "sitSleepState={} occupancyObserved={} elapsed={:.3f}",
                 a_remote.handle.native_handle(), targetFurnitureRefID,
@@ -840,12 +805,6 @@ namespace ActorFurniture
             {
                 // Retrying on the next pass restarts the entry idle from its first frame.
                 a_remote.furniture.furnitureRetryRemaining = kFurnitureRetryIntervalSeconds;
-                // The native entry can record occupancy that the engine takes back
-                // before the next pass, and still report success.
-                if (auto* furniture = RE::TESForm::LookupByID<RE::TESObjectREFR>(targetFurnitureRefID))
-                {
-                    LogFurnitureMarkerReservations(a_remote.handle.native_handle(), *furniture);
-                }
             }
             return false;
         }
@@ -865,7 +824,7 @@ namespace ActorFurniture
             if (residualSitSleepState && occupiedFurnitureRefID == 0 && a_remote.furniture.requestedFurnitureRefID == 0
                 && !furnitureAnimationOwned && a_remote.furniture.furnitureRetryRemaining <= 0.0F)
             {
-                logs::warn(
+                logs::debug(
                     "Animation sync recovering furniture pose without occupancy: actor={:08X} target={:08X} "
                     "sitSleepState={}",
                     a_remote.handle.native_handle(), targetFurnitureRefID,
@@ -903,7 +862,7 @@ namespace ActorFurniture
                 }
                 if (nativeExit && !cutExitSettle && a_remote.furniture.exitReleaseElapsed >= kNativeExitClipTailSeconds)
                 {
-                    logs::warn(
+                    logs::debug(
                         "Animation sync furniture exit clip still animation-driven after release: actor={:08X} "
                         "furniture={:08X} releaseElapsed={:.3f}",
                         a_remote.handle.native_handle(), a_remote.furniture.requestedFurnitureRefID,
@@ -1029,7 +988,7 @@ namespace ActorFurniture
                 {
                     return true;
                 }
-                logs::warn(
+                logs::debug(
                     "Animation sync native furniture exit never released the furniture: actor={:08X} "
                     "occupied={:08X} sitSleepState={} furnitureIdle={:08X} elapsed={:.3f}",
                     a_remote.handle.native_handle(), occupiedFurnitureRefID,
@@ -1045,7 +1004,6 @@ namespace ActorFurniture
                 || sitSleepState == RE::SIT_SLEEP_STATE::kWantToWake;
             if (a_remote.furniture.furnitureRetryRemaining <= 0.0F)
             {
-                bool stateAccepted = standingUp;
                 if (!standingUp)
                 {
                     // No get-up package: ID 39861 ignores WantToStand entirely, so it
@@ -1055,16 +1013,10 @@ namespace ActorFurniture
                     // sanitization retakes it every pass for the rest of the session
                     // while the engine keeps moving the actor off its marker.
                     const bool sleeping = sitSleepState == RE::SIT_SLEEP_STATE::kIsSleeping;
-                    stateAccepted = SetActorSitSleepState(
+                    (void)SetActorSitSleepState(
                         a_actor, sleeping ? RE::SIT_SLEEP_STATE::kWantToWake : RE::SIT_SLEEP_STATE::kWantToStand);
                 }
                 a_remote.furniture.furnitureRetryRemaining = kFurnitureRetryIntervalSeconds;
-                logs::debug(
-                    "Animation sync requested furniture exit: actor={:08X} occupied={:08X} target={:08X} "
-                    "sitSleepState={} stateAccepted={} furnitureIdle={:08X} elapsed={:.3f}",
-                    a_remote.handle.native_handle(), occupiedFurnitureRefID, targetFurnitureRefID,
-                    static_cast<std::underlying_type_t<RE::SIT_SLEEP_STATE>>(sitSleepState), stateAccepted,
-                    GetFurnitureIdleFormID(a_actor), a_remote.furniture.furnitureTransitionElapsed);
             }
 
             if (!a_remote.furniture.furnitureExitGraphForced)
@@ -1113,26 +1065,15 @@ namespace ActorFurniture
             if (a_remote.furniture.furnitureRetryRemaining <= 0.0F)
             {
                 a_remote.furniture.furnitureRetryRemaining = kFurnitureRetryIntervalSeconds;
-                logs::warn(
-                    "Animation sync waiting for furniture reference: actor={:08X} furniture={:08X} resolved={} "
-                    "furnitureBase={} loaded3D={} sameSpace={}",
-                    a_remote.handle.native_handle(), targetFurnitureRefID, furniture != nullptr, isFurniture, loaded3D,
-                    sameCoordinateSpace);
             }
+            LogEntryGate(a_remote, EntryGate::kReferenceUnavailable);
             return false;
         }
         const bool resuming = a_remote.furniture.resumeFurnitureRefID == targetFurnitureRefID;
         if (a_remote.ready
             && (resuming ? a_remote.readyElapsed <= 0.0F : a_remote.readyElapsed < kFurnitureEntrySpawnSettleSeconds))
         {
-            if (!a_remote.furniture.entrySettleLogged)
-            {
-                a_remote.furniture.entrySettleLogged = true;
-                logs::debug(
-                    "Animation sync deferring furniture entry until the spawn settles: actor={:08X} furniture={:08X} "
-                    "resuming={} readyElapsed={:.3f}",
-                    a_remote.handle.native_handle(), targetFurnitureRefID, resuming, a_remote.readyElapsed);
-            }
+            LogEntryGate(a_remote, EntryGate::kSpawnSettling);
             // The transform stays authoritative meanwhile, so the actor follows the source to the furniture.
             return false;
         }
@@ -1142,23 +1083,12 @@ namespace ActorFurniture
         }
         if (!ActorAnimation::IsAnimationStateSettled(a_remote))
         {
-            if (EnterEntryGate(a_remote, EntryGate::kAnimationUnsettled))
-            {
-                logs::debug(
-                    "Animation sync furniture entry waiting for settled locomotion: actor={:08X} furniture={:08X}",
-                    a_remote.handle.native_handle(), targetFurnitureRefID);
-            }
+            LogEntryGate(a_remote, EntryGate::kAnimationUnsettled);
             return false;
         }
         if (ActorAnimation::IsFurnitureEntryBlocked(a_remote))
         {
-            if (EnterEntryGate(a_remote, EntryGate::kAnimationBlocked))
-            {
-                logs::debug(
-                    "Animation sync furniture entry waiting for an attack, weapon, or graph transition: actor={:08X} "
-                    "furniture={:08X}",
-                    a_remote.handle.native_handle(), targetFurnitureRefID);
-            }
+            LogEntryGate(a_remote, EntryGate::kAnimationBlocked);
             return false;
         }
 
@@ -1169,15 +1099,7 @@ namespace ActorFurniture
         const float alignmentDistance = (targetPosition - actorPosition).Length();
         if (alignmentDistance > kFurnitureEntryAlignmentDistance)
         {
-            if (EnterEntryGate(a_remote, EntryGate::kAlignment))
-            {
-                logs::debug(
-                    "Animation sync furniture entry waiting for the actor to reach the checkpoint: actor={:08X} "
-                    "furniture={:08X} actorPosition=({:.1f},{:.1f},{:.1f}) target=({:.1f},{:.1f},{:.1f}) "
-                    "distance={:.1f}",
-                    a_remote.handle.native_handle(), targetFurnitureRefID, actorPosition.x, actorPosition.y,
-                    actorPosition.z, targetPosition.x, targetPosition.y, targetPosition.z, alignmentDistance);
-            }
+            LogEntryGate(a_remote, EntryGate::kAlignment, alignmentDistance);
             return false;
         }
         const auto marker = FindAvailableFurnitureMarker(a_actor, *furniture);
@@ -1191,13 +1113,7 @@ namespace ActorFurniture
         if (marker < 0 && !seatsOverCopy)
         {
             a_remote.furniture.furnitureRetryRemaining = kFurnitureRetryIntervalSeconds;
-            logs::debug(
-                "Animation sync found no available furniture marker: actor={:08X} furniture={:08X} heldByOther={}",
-                a_remote.handle.native_handle(), targetFurnitureRefID, a_remote.furniture.targetHeldByOtherActor);
-            if (a_remote.furniture.targetHeldByOtherActor)
-            {
-                LogFurnitureMarkerReservations(a_remote.handle.native_handle(), *furniture);
-            }
+            LogEntryGate(a_remote, EntryGate::kNoFreeMarker);
             return false;
         }
         // The probe answers whether any marker is free, with the first free index.
@@ -1207,16 +1123,7 @@ namespace ActorFurniture
         const float markerDistance = nearestMarker.distance;
         if (markerDistance > kFurnitureEntryMarkerDistance)
         {
-            if (EnterEntryGate(a_remote, EntryGate::kMarkerDistance))
-            {
-                const auto probePosition
-                    = GetFurnitureMarkerPosition(*furniture, marker).value_or(furniture->GetPosition());
-                logs::debug(
-                    "Animation sync furniture entry waiting for the actor to approach a marker: actor={:08X} "
-                    "furniture={:08X} nearestMarker={} nearestDistance={:.1f} freeMarker={} freeDistance={:.1f}",
-                    a_remote.handle.native_handle(), targetFurnitureRefID, nearestMarker.marker, markerDistance, marker,
-                    std::hypot(probePosition.x - actorPosition.x, probePosition.y - actorPosition.y));
-            }
+            LogEntryGate(a_remote, EntryGate::kMarkerDistance, markerDistance);
             return false;
         }
         a_remote.furniture.loggedEntryGate = EntryGate::kNone;

@@ -38,7 +38,6 @@ namespace CombatSync
         // A party member's shots, apart from its attacks: a shot waits only for its checkpoint.
         std::deque<PendingShot> pendingShots;
         float attackSpeedScale{ 1.0F };
-        float attackCatchUpPeakScale{ 1.0F };
     };
 
     struct HandCast

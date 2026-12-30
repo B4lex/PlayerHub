@@ -131,19 +131,18 @@ namespace ProjectileAim
         };
 
         template <class T>
-        bool InstallRotation(REL::ID a_update, REL::VariantID a_vtable, std::string_view a_name)
+        void InstallRotation(REL::ID a_update, REL::VariantID a_vtable, std::string_view a_name)
         {
             const auto rotation = CodeDetour::WriteCalleeDetour(a_update, REL::ID(RELOCATION_ID(43021, 44212)),
                 reinterpret_cast<std::uintptr_t>(&RotationHook<T>::Thunk), a_name);
             if (rotation == 0)
             {
                 // Without the rotation, the target hook would hold the projectile to its fire node.
-                return false;
+                return;
             }
             RotationHook<T>::_original = rotation;
             REL::Relocation<std::uintptr_t> vtable{ a_vtable };
             TargetHook<T>::_original = vtable.write_vfunc(0xC1, TargetHook<T>::Thunk);
-            return true;
         }
     }
 
@@ -161,11 +160,10 @@ namespace ProjectileAim
 
     void InstallHooks()
     {
-        const bool flame = InstallRotation<RE::FlameProjectile>(
+        InstallRotation<RE::FlameProjectile>(
             REL::ID(RELOCATION_ID(42727, 43894)), RE::VTABLE_FlameProjectile[0], "flame rotation");
-        const bool beam = InstallRotation<RE::BeamProjectile>(
+        InstallRotation<RE::BeamProjectile>(
             REL::ID(RELOCATION_ID(42586, 43749)), RE::VTABLE_BeamProjectile[0], "beam rotation");
-        logs::debug("Projectile aim hooks: flame={} beam={}", flame, beam);
     }
 
     void SetPoint(RemoteActor& a_remote, const std::optional<RE::NiPoint3>& a_point, float a_delta)

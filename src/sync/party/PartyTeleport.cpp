@@ -108,13 +108,7 @@ namespace PartyTeleport
         {
             if (PlayerTeleport::HasArrived(a_player, s_arrival->place))
             {
-                const auto settled = a_player.GetPosition();
-                const bool stepped = PlayerTeleport::StepAside(a_player);
-                const auto position = a_player.GetPosition();
-                logs::debug(
-                    "Party teleport arrived: settled=({:.1f}, {:.1f}, {:.1f}) steppedAside={} "
-                    "position=({:.1f}, {:.1f}, {:.1f})",
-                    settled.x, settled.y, settled.z, stepped, position.x, position.y, position.z);
+                PlayerTeleport::StepAside(a_player);
                 s_arrival.reset();
                 return;
             }
@@ -168,7 +162,6 @@ namespace PartyTeleport
         {
             return;
         }
-        logs::debug("Party teleport requested to {}", a_member.name);
         Network::PublishPartyTeleport(a_member.session);
         s_request = Pending{ .member = a_member };
     }

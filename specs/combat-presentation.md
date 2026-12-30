@@ -324,8 +324,6 @@ of `bowDrawn`, which a cancelled draw ends too.
 - **Pickup:** activating a landed arrow reads its ammo source without a check,
   so `BGSProjectile`'s `Activate` and `GetActivateText` refuse an
   `ArrowProjectile` without one, also after a save and load.
-- `Arrow landed` logs where the player's arrows and the stand-ins' strike, so
-  the logs of two peers show how far apart one shot landed.
 
 ### Spells
 
@@ -428,7 +426,7 @@ in either hand and nothing an archetype does on fire applies.
   which would cast natively. The hands are resolved again when whether the
   player's spells show changes.
 - Stand-ins are cached by their look and shape, shared by every hand and peer,
-  and never deleted (`Spell stand-in created`). Their light is the look's
+  and never deleted. Their light is the look's
   [fake light](appearance-and-equipment.md#fake-lights) version.
 
 ### Aim

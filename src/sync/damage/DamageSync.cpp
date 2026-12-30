@@ -111,8 +111,6 @@ namespace DamageSync
                 s_sharingHittable = sharing;
                 HitCapture::SetTargets(s_targets);
                 PrecisionIsolation::SetHittable(s_nextTargetHandles);
-                logs::debug("Party hit targets: {} friendlyFire={} sharingEnemies={}", s_targets.size(),
-                    a_friendlyFire, sharing);
             }
             // Changes with every enemy that enters or leaves combat.
             else if (!std::ranges::equal(s_nextTargets, s_targets, {}, &HitCapture::Target::engaged,

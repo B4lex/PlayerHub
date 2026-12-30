@@ -49,20 +49,20 @@ namespace DragonEffects
         constexpr std::string_view kFlybyEvent = "DragonPassByEffect";
         constexpr std::uint32_t kFlybyBit = 1U << kImpactEffects.size();
 
-        bool PlayImpact(RE::Actor& a_actor, const ImpactEffect& a_effect)
+        void PlayImpact(RE::Actor& a_actor, const ImpactEffect& a_effect)
         {
             auto* manager = RE::BGSImpactManager::GetSingleton();
             auto* impacts = FormLookup::ResolveForm<RE::BGSImpactDataSet>(
                 Multiplayer::FormReference{ kPlugin, a_effect.impacts });
             if (!manager || !impacts)
             {
-                return false;
+                return;
             }
             RE::NiPoint3 down{ 0.0F, 0.0F, -1.0F };
-            return manager->PlayImpactEffect(&a_actor, impacts, a_effect.node, down, a_effect.pickLength, false, false);
+            (void)manager->PlayImpactEffect(&a_actor, impacts, a_effect.node, down, a_effect.pickLength, false, false);
         }
 
-        bool PlayFlyby(RE::Actor& a_actor)
+        void PlayFlyby(RE::Actor& a_actor)
         {
             auto* audio = RE::BSAudioManager::GetSingleton();
             const auto* form
@@ -71,11 +71,11 @@ namespace DragonEffects
             RE::BSSoundHandle handle;
             if (!audio || !sound || !audio->GetSoundHandle(handle, sound))
             {
-                return false;
+                return;
             }
             handle.SetPosition(a_actor.GetPosition());
             handle.SetObjectToFollow(a_actor.Get3D());
-            return handle.Play();
+            (void)handle.Play();
         }
     }
 
@@ -109,20 +109,16 @@ namespace DragonEffects
             return;
         }
         PROFILE_FUNCTION();
-        const auto log = [&a_remote](std::string_view a_event, bool a_played) {
-            logs::debug("Dragon stand-in effect: actor={:08X} event={} played={}", a_remote.handle.native_handle(),
-                a_event, a_played);
-        };
         for (std::size_t index = 0; index < kImpactEffects.size(); ++index)
         {
             if ((events & (1U << index)) != 0)
             {
-                log(kImpactEffects[index].event, PlayImpact(*actor, kImpactEffects[index]));
+                PlayImpact(*actor, kImpactEffects[index]);
             }
         }
         if ((events & kFlybyBit) != 0)
         {
-            log(kFlybyEvent, PlayFlyby(*actor));
+            PlayFlyby(*actor);
         }
     }
 }

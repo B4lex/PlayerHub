@@ -207,8 +207,7 @@ loading screen. A leader's disconnect with its seat kept does not release them.
   a pair's filter only as the bodies' bounds start to overlap, so a body whose
   ground contact ended during the hold, as a furniture exit's does, would sink
   into the ground.
-- `Restoring held local actor` logs how far each strayed from its place, and
-  `Released local actor settled` its height over the ground 1 s later.
+- `Released held local actor` logs how far each strayed from its place.
 
 ### Look
 

@@ -31,8 +31,6 @@ namespace MovementSync
                 ? FormLookup::MakeFormReference(RE::TESForm::LookupByID(a_locationID))
                       .value_or(Multiplayer::FormReference{})
                 : Multiplayer::FormReference{};
-            logs::debug("Publishing local location: location={:08X} reference={}|{:06X}", a_locationID,
-                a_state.space.location.plugin, a_state.space.location.localFormID);
         }
     }
 
@@ -170,11 +168,6 @@ namespace MovementSync
             logs::warn("Local space has no form reference: cell={:08X} worldspace={:08X}; peers will not place the "
                        "player in it",
                 cellID, a_sample.worldspaceID);
-        }
-        else
-        {
-            logs::debug("Publishing local space: cell={:08X} worldspace={:08X} reference={}|{:06X}", cellID,
-                a_sample.worldspaceID, reference.plugin, reference.localFormID);
         }
         a_state.space.interiorCell = cellID != 0 ? std::move(reference) : Multiplayer::FormReference{};
         a_state.space.worldspace = cellID != 0 ? Multiplayer::FormReference{} : std::move(reference);

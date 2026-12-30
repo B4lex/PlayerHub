@@ -122,9 +122,6 @@ namespace ActorSpawner
             .initializationWaitFrames = 0,
             .ready = false };
         ActorAnimation::RequestAnimationUpdate(remoteActor.animation);
-        logs::debug("Created remote actor reference: actor={:08X} base={:08X} revision={}",
-            actor->GetHandle().native_handle(), actor->GetActorBase() ? actor->GetActorBase()->GetFormID() : 0,
-            static_cast<unsigned long long>(remoteActor.animation.requestedRevision));
         ActorRegistry::Register(remoteActor, *actor);
         PrecisionIsolation::Exclude(remoteActor.handle);
         SurvivalPolicy::ApplyRemoteReplicaPolicy(*actor, remoteActor.health);

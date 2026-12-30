@@ -30,7 +30,6 @@ namespace ActorFlight
         bool hasPreviousTargetPitch{ false };
         float pitchRate{ 0.0F };
         bool moving{ false };
-        std::uint32_t rejectedEvents{ 0 };
         std::uint32_t corrections{ 0 };
         // The source's own flight events are replayed to the graph (SharedActorCopy), so a state change
         // sends none, except the first, which finds the graph on the ground.
@@ -39,7 +38,6 @@ namespace ActorFlight
         float sourceEventElapsed{ std::numeric_limits<float>::infinity() };
         // The graph reads its flight channels.
         bool driven{ false };
-        float diagnosticElapsed{ 0.0F };
     };
 
     // What a remote flying actor shows, but a mount, which its rider's checkpoint gives.

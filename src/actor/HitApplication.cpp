@@ -219,8 +219,6 @@ namespace HitApplication
                 const std::scoped_lock lock{ s_castSpellsLock };
                 s_castSpells.push_back(spell);
             }
-            logs::debug("Party hit spell created: spell={:08X} effect={:08X} hostile={} seconds={}", spell->GetFormID(),
-                a_effect.GetFormID(), a_hostile, a_seconds);
             return spell;
         }
 
@@ -336,8 +334,6 @@ namespace HitApplication
                 auto* item = ResolveItem(entry);
                 const bool landed = item && CastItem(a_standIn, a_victim, *item, entry.poison, leftHand, weapon);
                 (entry.poison ? cast.poison : cast.enchantment) |= landed;
-                logs::debug("Party hit item: poison={} item={:08X} cast={}", entry.poison,
-                    item ? item->GetFormID() : 0, landed);
             }
             return cast;
         }
@@ -489,22 +485,17 @@ namespace HitApplication
             "party hit damage");
         const REL::ID actorHit{ RELOCATION_ID(37673, 38627) };
         const auto thunk = reinterpret_cast<std::uintptr_t>(&VictimSkillHook::Thunk);
-        bool skill = false;
         if (REL::Module::IsAE())
         {
-            skill = CodeDetour::WriteIndirectCallDetour(
+            (void)CodeDetour::WriteIndirectCallDetour(
                 actorHit, 0x460, SkillUse::kCall, thunk, "party hit victim skill");
         }
-        else
+        else if (CodeDetour::WriteIndirectCallDetour(
+                     actorHit, 0x349, SkillUse::kCall, thunk, "party hit block skill"))
         {
-            skill = CodeDetour::WriteIndirectCallDetour(
-                        actorHit, 0x349, SkillUse::kCall, thunk, "party hit block skill")
-                && CodeDetour::WriteIndirectCallDetour(
-                    actorHit, 0x376, kSEUseSkillCallR8, thunk, "party hit armor skill");
+            (void)CodeDetour::WriteIndirectCallDetour(
+                actorHit, 0x376, kSEUseSkillCallR8, thunk, "party hit armor skill");
         }
-        logs::debug("Party hit application hooks: armorAndBlock={} blockDecision={} damage={} skill={}",
-            ArmorAndBlockHook::_original.address() != 0, BlockDecisionHook::_original.address() != 0,
-            DoDamageHook::_original.address() != 0, skill);
     }
 
     void Update(RE::PlayerCharacter& a_player)

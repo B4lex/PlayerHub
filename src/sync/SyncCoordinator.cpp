@@ -153,10 +153,7 @@ namespace SyncCoordinator
                     continue;
                 }
 
-                const bool hadActor = peer->second.lifecycle.actor.has_value();
                 ForgetWorldState(peer->second);
-                logs::debug("Removed remote player {} from the world after PeerLeave: hadActor={}", playerID,
-                    hadActor);
             }
 
             for (const auto& playerID : changes.disconnectedPlayerIDs)
@@ -169,38 +166,29 @@ namespace SyncCoordinator
 
                 ActorLifecycle::RemoveActor(peer->second);
                 a_peers.erase(peer);
-                logs::debug("Removed remote player actor {} after its disconnect", playerID);
             }
 
             for (auto& update : changes.transforms)
             {
-                auto& playout = a_peers[update.playerID].playout;
-                const auto sequence = update.transform.sequence;
-                if (!playout.Push(std::move(update.transform), update.received))
-                {
-                    const auto* newest = playout.GetNewest();
-                    logs::debug("Checkpoint playout ignored stale checkpoint: player={} sequence={} newestSequence={}",
-                        update.playerID, static_cast<unsigned long long>(sequence),
-                        static_cast<unsigned long long>(newest ? newest->sequence : 0));
-                }
+                (void)a_peers[update.playerID].playout.Push(std::move(update.transform), update.received);
             }
 
             for (auto& update : changes.appearances)
             {
                 auto& state = a_peers[update.playerID];
-                AppearanceSync::AcceptRemoteAppearance(state.appearance, update.playerID, std::move(update.appearance));
+                AppearanceSync::AcceptRemoteAppearance(state.appearance, std::move(update.appearance));
             }
 
             for (auto& update : changes.equipment)
             {
                 auto& state = a_peers[update.playerID];
-                EquipmentSync::AcceptRemoteEquipment(state.equipment, update.playerID, std::move(update.equipment));
+                EquipmentSync::AcceptRemoteEquipment(state.equipment, std::move(update.equipment));
             }
 
             for (auto& update : changes.effects)
             {
                 auto& state = a_peers[update.playerID];
-                EffectSync::AcceptRemoteEffects(state.effects, update.playerID, std::move(update.effects));
+                EffectSync::AcceptRemoteEffects(state.effects, std::move(update.effects));
             }
 
             for (auto& action : changes.animationActions)
@@ -273,8 +261,6 @@ namespace SyncCoordinator
             {
                 auto* furniture = RE::TESForm::LookupByID<RE::TESObjectREFR>(activation.furnitureRefID);
                 const bool held = furniture && FurnitureSync::IsHeldByLocalPlayer(local, *furniture);
-                logs::debug("Observed local furniture activation: furniture={:08X} resolved={} deferred={} held={}",
-                    activation.furnitureRefID, furniture != nullptr, activation.deferred, held);
                 if (!furniture || held)
                 {
                     continue;
@@ -723,19 +709,16 @@ namespace SyncCoordinator
             return;
         }
 
-        std::size_t excluded = 0;
         for (auto& [playerID, peer] : s_peers)
         {
             if (peer.lifecycle.actor)
             {
                 ActorLifecycle::SetExcludedFromSaves(peer, true);
-                ++excluded;
             }
         }
         // Every peer is restored, so an actor spawned after this is unaffected.
         s_actorsExcludedFromSaves = true;
         EnemyMirror::OnGameSave();
         CompanionMirror::OnGameSave();
-        logs::debug("Excluded {} remote player actors from game save", excluded);
     }
 }
