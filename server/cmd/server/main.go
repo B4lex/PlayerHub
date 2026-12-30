@@ -152,7 +152,7 @@ func run(ctx context.Context, c config.Config, log *slog.Logger, profile bool) e
 			SpellHitsPerSecond: c.Combat.SpellHitsPerSecond,
 			SpellHitBurst:      c.Combat.SpellHitBurst,
 		},
-		Sharing:          hub.SharingOptions{Enemies: c.Enemies.Enabled, Distance: c.Enemies.ShareDistance},
+		Sharing:          hub.SharingOptions{Distance: c.Enemies.ShareDistance},
 		OnHitRejected:    recorder.HitRejected,
 		ActionsPerSecond: c.Limits.ActionsPerSecond,
 		ActionBurst:      c.Limits.ActionBurst,

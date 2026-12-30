@@ -274,11 +274,7 @@ func (h *Hub) partyState(p *party, change pb.PartyChange, subject uint64) []byte
 	state := &pb.PartyState{PartyId: p.id, Leader: p.leader, Change: change, Subject: subject,
 		Members: make([]*pb.PartyMember, 0, len(p.seats)), FriendlyFire: h.friendlyFire(p),
 		SharedTime: p.sharedTime, SharedWeather: p.sharedWeather, SharedEnemies: p.sharedEnemies,
-		SharedMechanisms: p.sharedMechanisms}
-	// A client does not know whether the server shares enemies, and would scale ones nobody helps with.
-	if h.opts.Sharing.Enemies {
-		state.EnemyHealth = p.enemyHealth
-	}
+		EnemyHealth: p.enemyHealth, SharedMechanisms: p.sharedMechanisms}
 	for _, s := range p.seats {
 		listed := &pb.PartyMember{
 			Player: &pb.PlayerIdentity{Slot: s.slot, Name: s.name, SessionId: s.session, Role: s.role},

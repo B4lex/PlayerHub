@@ -94,7 +94,6 @@ type Combat struct {
 // Enemies is a party leader's enemies shared with the members near it (specs/shared-enemies.md). Its
 // distance also bounds who sees a member's companions (specs/companions.md).
 type Enemies struct {
-	Enabled bool `toml:"enabled"`
 	// Game units between two members in one worldspace; any distance in one interior.
 	ShareDistance float64 `toml:"share_distance"`
 }
@@ -176,7 +175,7 @@ func Default() Config {
 		Combat: Combat{PartyDamage: true, PvPScale: 1, PvPExponent: 1, PvPPivot: 0.1, PvPHitCap: 1,
 			MeleeReach: 400, ArrowReach: 10000, SpellReach: 10000, ReachSpeed: 800, MeleeHitsPerSecond: 4,
 			MeleeHitBurst: 6, ArrowHitsPerSecond: 2, ArrowHitBurst: 3, SpellHitsPerSecond: 6, SpellHitBurst: 10},
-		Enemies: Enemies{Enabled: true, ShareDistance: 12288},
+		Enemies: Enemies{ShareDistance: 12288},
 	}
 }
 

@@ -1026,7 +1026,7 @@ Server messages:
 | --- | --- |
 | `PartyInvite` | `invite_id`, `sender` and `recipient` as `PlayerIdentity`s; to both players |
 | `PartyInviteClose` | `invite_id`, 0 for a refused request; `reason`: `ACCEPTED`, `DECLINED`, `EXPIRED`, `BUSY`, `FULL`, `UNAVAILABLE`, `CANCELLED`, `DISCONNECTED`; to the sender and, while it was told, the invited player |
-| `PartyState` | `party_id`, 0 without a party; `leader`, a session; `members`, at most 5 `PartyMember{player, health, maximum_health, level, race, interior_cell, worldspace, location}` in joining order with the leader first, `player.slot` 0 while disconnected, `level` and `race` (`FormRef`) those of the member's latest `Appearance`, 0 and unset before one, `interior_cell`, `worldspace`, and `location` those of its latest `Context`, unset while it is out of the world or disconnected ([Location](party.md#location)), and refreshed with `NONE` when any of these changes; `change`: `NONE`, `JOINED`, `LEFT`, `KICKED`, `DISCONNECTED`, `RECONNECTED`, `TIMED_OUT`, `DISBANDED`; `subject`, the session the change is about; `friendly_fire`: `UNAVAILABLE` (0, also without a party) while `combat.party_damage` is false, otherwise `OFF` or `ON`; `shared_time`; `shared_weather`; `shared_enemies`; `enemy_health`, the extra health of the leader's enemies for each other connected member in percent ([Health scaling](shared-enemies.md#health-scaling)), 0 while `enemies.enabled` is off, which a client is not told otherwise; `shared_mechanisms`. A new party has the settings of the `PartyRequest` that formed it. To every connected member after each change, and to each new connection after its roster |
+| `PartyState` | `party_id`, 0 without a party; `leader`, a session; `members`, at most 5 `PartyMember{player, health, maximum_health, level, race, interior_cell, worldspace, location}` in joining order with the leader first, `player.slot` 0 while disconnected, `level` and `race` (`FormRef`) those of the member's latest `Appearance`, 0 and unset before one, `interior_cell`, `worldspace`, and `location` those of its latest `Context`, unset while it is out of the world or disconnected ([Location](party.md#location)), and refreshed with `NONE` when any of these changes; `change`: `NONE`, `JOINED`, `LEFT`, `KICKED`, `DISCONNECTED`, `RECONNECTED`, `TIMED_OUT`, `DISBANDED`; `subject`, the session the change is about; `friendly_fire`: `UNAVAILABLE` (0, also without a party) while `combat.party_damage` is false, otherwise `OFF` or `ON`; `shared_time`; `shared_weather`; `shared_enemies`; `enemy_health`, the extra health of the leader's enemies for each other connected member in percent ([Health scaling](shared-enemies.md#health-scaling)); `shared_mechanisms`. A new party has the settings of the `PartyRequest` that formed it. To every connected member after each change, and to each new connection after its roster |
 | `PartyVitals` | `session_id` of the member, its `health`, and its `maximum_health` |
 | `PartyEnvironment` | The leader's, as it sent it; to the other connected members while the party shares time or weather |
 | `ObjectDestruction` | The member's `object` and `health` with its `session_id`; to the other connected members placed in its space |
@@ -1224,9 +1224,8 @@ Server messages:
   since the rosters' batches alternate; graph event batches past 256 waiting are
   dropped. A full queue is cleared and reported once (`sharedActorEventsLost`),
   which the member logs as a possibly incomplete enemy roster.
-- `[enemies]` in the server's configuration: `enabled` (true), for the
-  leaders' enemies alone, and `share_distance` (12288, positive game units), for
-  both kinds.
+- `[enemies]` in the server's configuration: `share_distance` (12288, positive
+  game units), for both kinds.
 
 ### Voice
 

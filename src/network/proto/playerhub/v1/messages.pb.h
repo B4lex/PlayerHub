@@ -830,8 +830,7 @@ typedef struct _playerhub_v1_PartyState {
     bool shared_weather;
     /* Members near the leader see and fight its enemies; a new party starts with it on. */
     bool shared_enemies;
-    /* Extra health of the leader's enemies for each other connected member, 0..100 percent; 0 while
- the server shares no enemies. */
+    /* Extra health of the leader's enemies for each other connected member, 0..100 percent. */
     uint32_t enemy_health;
     /* The doors, levers, gates, and puzzle pieces a member uses move for every member; a new party
  starts with it on. */

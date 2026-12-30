@@ -106,12 +106,13 @@ The leader turns sharing on or off with the shared enemies switch in the
 [party preferences window](ui-overlay.md#party-preferences), on by default:
 `PartySync::SetSharedEnemies` sends it in `PartySettings` with the other party
 settings ([Party](party.md#party-settings)), and every member gets it in
-`PartyState.shared_enemies` ([Network](network.md#party)).
+`PartyState.shared_enemies` ([Network](network.md#party)). No server option turns
+it off.
 
-While the setting and the server's `enemies.enabled` are on, the members near
-the leader receive its enemies ([Audience and
-scope](shared-actors.md#audience-and-scope)). Either off, the leader has no
-audience and no member a scope; turned on again, sharing starts a new epoch.
+While the setting is on, the members near the leader receive its enemies
+([Audience and scope](shared-actors.md#audience-and-scope)). While it is off, the
+leader has no audience and no member a scope; turned on again, sharing starts a
+new epoch.
 
 ## Leader
 
@@ -1160,8 +1161,7 @@ companions.
   for more players, who miss and go down too. Every connected member counts,
   wherever it is, so the leader's enemies are as tough with nobody near it; a
   member keeping its seat while disconnected does not. The factor is 1 while the
-  party does not share enemies, when each member fights its own, and the server
-  sends 0 percent while `enemies.enabled` is off ([Network](network.md#party)).
+  party does not share enemies, when each member fights its own.
 - **How:** the damage an enemy takes is divided by the factor in the leader's
   world, where all of it lands: the leader's, its companions', and the members'
   and their companions' hits, spells, enchantments, and poisons, and falls.

@@ -5915,8 +5915,7 @@ type PartyState struct {
 	SharedWeather bool `protobuf:"varint,8,opt,name=shared_weather,json=sharedWeather,proto3" json:"shared_weather,omitempty"`
 	// Members near the leader see and fight its enemies; a new party starts with it on.
 	SharedEnemies bool `protobuf:"varint,9,opt,name=shared_enemies,json=sharedEnemies,proto3" json:"shared_enemies,omitempty"`
-	// Extra health of the leader's enemies for each other connected member, 0..100 percent; 0 while
-	// the server shares no enemies.
+	// Extra health of the leader's enemies for each other connected member, 0..100 percent.
 	EnemyHealth uint32 `protobuf:"varint,10,opt,name=enemy_health,json=enemyHealth,proto3" json:"enemy_health,omitempty"`
 	// The doors, levers, gates, and puzzle pieces a member uses move for every member; a new party
 	// starts with it on.

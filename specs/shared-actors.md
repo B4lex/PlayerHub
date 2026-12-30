@@ -8,7 +8,7 @@ members near it, who see it as a stand-in. There are two kinds of roster
 
 | Kind | Owner | Actors | At most |
 | --- | --- | --- | --- |
-| `ENEMIES` | The party leader, while the party shares enemies and `enemies.enabled` holds | [Shared enemies](shared-enemies.md) | 64 (`kMaximumSharedActors`) |
+| `ENEMIES` | The party leader, while the party shares enemies | [Shared enemies](shared-enemies.md) | 64 (`kMaximumSharedActors`) |
 | `COMPANIONS` | Every member, always | [Companions](companions.md): its summons and followers | 16 (`kMaximumCompanions`) |
 
 This system owns what both kinds share: who receives a roster, its epochs, how

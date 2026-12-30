@@ -215,24 +215,10 @@ func TestTheLeaderSetsEnemyHealth(t *testing.T) {
 }
 
 func TestANewPartysEnemyHealth(t *testing.T) {
-	for name, test := range map[string]struct {
-		sharing SharingOptions
-		want    uint32
-	}{
-		"sharing":    {DefaultSharing(), defaultEnemyHealth},
-		"no sharing": {SharingOptions{Distance: DefaultSharing().Distance}, 0},
-	} {
-		t.Run(name, func(t *testing.T) {
-			c := clock.NewFake()
-			f := &fixture{t: t, clock: c, boxes: make(map[uint32]*delivery.Outbox),
-				hub: New(Options{Clock: c, Sharing: test.sharing})}
-			a, b := f.connectAs("Lydia"), f.connectAs("Serana")
-			f.drain(a, b)
-			f.join(1, a, b)
-			if got := f.enemyHealths(b); !slices.Equal(got, []uint32{test.want}) {
-				t.Fatalf("a new party has enemy health %v, want %d", got, test.want)
-			}
-		})
+	f, p := players(t, 2)
+	f.join(1, p[0], p[1])
+	if got := f.enemyHealths(p[1]); !slices.Equal(got, []uint32{defaultEnemyHealth}) {
+		t.Fatalf("a new party has enemy health %v, want %d", got, defaultEnemyHealth)
 	}
 }
 
@@ -530,7 +516,8 @@ func TestEveryMemberSharesItsCompanionsWithThoseNearIt(t *testing.T) {
 }
 
 func TestCompanionsAreSharedWithoutEnemySharing(t *testing.T) {
-	f, p, _ := enemyParty(t, SharingOptions{Distance: 12288}, 0, 100)
+	f, p, _ := enemyParty(t, DefaultSharing(), 0, 100)
+	f.send(p[0], sharingEnemies(false))
 	f.hub.UpdateInterest()
 	expect(t, f.sharedLines(p[0]), "shared companions audience 1", "shared companions of 2 epoch 2")
 	expect(t, f.sharedLines(p[1]), "shared companions of 1 epoch 1", "shared companions audience 2")
@@ -627,7 +614,7 @@ func TestCompanionsWithoutEnemySharingTradeNoHits(t *testing.T) {
 }
 
 func TestADisconnectedMembersCompanionsLeaveTheOthersScopes(t *testing.T) {
-	f, p, _ := enemyParty(t, SharingOptions{Distance: 12288}, 0, 100, 200)
+	f, p, _ := enemyParty(t, DefaultSharing(), 0, 100, 200)
 	f.hub.UpdateInterest()
 	f.drain(p...)
 	f.hub.Disconnect(p[2])

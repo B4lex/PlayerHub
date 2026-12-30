@@ -44,8 +44,6 @@ const (
 )
 
 type SharingOptions struct {
-	// Whether party leaders may share their enemies.
-	Enemies bool
 	// Game units between two members in one worldspace within which one receives the other's
 	// companions and, from its leader, the enemies; 0 turns all sharing off. Members in one interior
 	// cell receive them whatever the distance.
@@ -53,7 +51,7 @@ type SharingOptions struct {
 }
 
 func DefaultSharing() SharingOptions {
-	return SharingOptions{Enemies: true, Distance: 12288}
+	return SharingOptions{Distance: 12288}
 }
 
 const (
@@ -137,7 +135,7 @@ func (h *Hub) updateRosters(p *party) {
 		}
 	}
 	for _, owner := range members {
-		h.updateRoster(members, owner, enemies, p.sharedEnemies && h.opts.Sharing.Enemies && p.leader == owner.Session)
+		h.updateRoster(members, owner, enemies, p.sharedEnemies && p.leader == owner.Session)
 		h.updateRoster(members, owner, companions, true)
 	}
 }
