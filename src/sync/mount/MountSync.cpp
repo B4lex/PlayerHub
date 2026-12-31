@@ -9,7 +9,6 @@
 #include "sync/combat/CombatSync.h"
 #include "sync/movement/MovementSync.h"
 
-#include <algorithm>
 #include <cstdint>
 
 namespace MountSync

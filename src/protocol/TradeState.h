@@ -232,36 +232,6 @@ namespace Multiplayer
         kTransformed
     };
 
-    [[nodiscard]] constexpr const char* GetTradeCloseReasonName(TradeCloseReason a_reason) noexcept
-    {
-        switch (a_reason)
-        {
-            case TradeCloseReason::kDeclined:
-                return "declined";
-            case TradeCloseReason::kExpired:
-                return "expired";
-            case TradeCloseReason::kCancelled:
-                return "cancelled";
-            case TradeCloseReason::kBusy:
-                return "busy";
-            case TradeCloseReason::kOutOfRange:
-                return "out of range";
-            case TradeCloseReason::kCombat:
-                return "combat";
-            case TradeCloseReason::kMenu:
-                return "menu";
-            case TradeCloseReason::kDisconnected:
-                return "disconnected";
-            case TradeCloseReason::kFailed:
-                return "failed";
-            case TradeCloseReason::kUnavailable:
-                return "unavailable";
-            case TradeCloseReason::kTransformed:
-                return "transformed";
-        }
-        return "unknown";
-    }
-
     struct TradeInvite
     {
         TradeID id{ 0 };

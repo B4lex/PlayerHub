@@ -11,7 +11,6 @@
 
 #include <algorithm>
 #include <cfloat>
-#include <format>
 
 namespace UI
 {

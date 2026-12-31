@@ -8,7 +8,6 @@
 #include "runtime/GameThread.h"
 #include "runtime/Profiling.h"
 
-#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>

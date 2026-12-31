@@ -11,7 +11,6 @@
 #include "actor/SelfEffects.h"
 #include "runtime/Profiling.h"
 
-#include <algorithm>
 #include <array>
 #include <atomic>
 #include <optional>

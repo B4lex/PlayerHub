@@ -9,7 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import { connectAdminFeed, type ConnectionStatus } from "../api/feed";
-import type { AdminState, Ban, Batch, ChatLine, Exclusion, Player, Playback, Recording, Role, ServerInfo } from "../api/types";
+import type { AdminState, Ban, Batch, ChatLine, Player, Playback, Recording, Role, ServerInfo } from "../api/types";
 import { newerPlayback } from "../lib/playbackClock";
 import { useLogin } from "./Login";
 import { awaited, predicted, type HeldPrediction, type LiveState, type PlaybackView, type Prediction } from "../lib/predictions";
@@ -34,7 +34,6 @@ interface ServerStateValue {
   playbacks: PlaybackView[];
   /** Load-test batches. Their bots are not in `players`. */
   batches: Batch[];
-  exclusions: Exclusion[];
   bans: Ban[];
   roles: Role[];
   /**
@@ -179,7 +178,6 @@ export function ServerStateProvider({ children }: { children: ReactNode }) {
       recordings: shown.recordings,
       playbacks: shown.playbacks,
       batches: shown.batches,
-      exclusions: snapshot?.state.exclusions ?? [],
       bans: snapshot?.state.bans ?? [],
       roles: shown.roles,
       adoptPlayback,

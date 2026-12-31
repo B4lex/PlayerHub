@@ -14,7 +14,6 @@
 #include <limits>
 #include <memory>
 #include <mutex>
-#include <format>
 #include <span>
 #include <string_view>
 #include <utility>

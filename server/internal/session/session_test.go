@@ -26,7 +26,6 @@ import (
 
 type testServer struct {
 	url    string
-	stop   func()
 	server *Server
 	store  *auth.Store
 }

@@ -68,8 +68,3 @@ func Position(c *pb.Checkpoint) (x, y, z float64) {
 func MovementState(c *pb.Checkpoint) pb.MovementState {
 	return pb.MovementState(c.GetFlags() & 0x7)
 }
-
-func Moving(c *pb.Checkpoint) bool {
-	state := MovementState(c)
-	return state != pb.MovementState_MOVEMENT_STATE_IDLE && state != pb.MovementState_MOVEMENT_STATE_SNEAKING_IDLE
-}

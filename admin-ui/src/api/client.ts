@@ -2,7 +2,6 @@ import type {
   Ban,
   Batch,
   CreateBatchRequest,
-  Exclusion,
   OpenPlaybackRequest,
   Playback,
   PlaybackSettings,
@@ -126,11 +125,6 @@ export const api = {
   },
   bans: {
     lift: (id: string) => request<void>("DELETE", `/api/bans/${enc(id)}`),
-  },
-  exclusions: {
-    /** The viewer stops receiving the target. */
-    add: (exclusion: Exclusion) => request<Exclusion>("POST", "/api/exclusions", exclusion),
-    remove: (exclusion: Exclusion) => request<Exclusion>("DELETE", "/api/exclusions", exclusion),
   },
   recordings: {
     get: (id: string) => request<RecordingDetail>("GET", `/api/recordings/${enc(id)}`),

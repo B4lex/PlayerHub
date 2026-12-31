@@ -13,7 +13,6 @@
 #include "ui/chat/ChatPlayers.h"
 #include "ui/chat/ChatPosition.h"
 #include "ui/chat/ChatSize.h"
-#include "ui/chat/ChatStyle.h"
 #include "ui/party/PartyPanel.h"
 #include "ui/party/PartyPreferences.h"
 #include "ui/render/WindowFade.h"

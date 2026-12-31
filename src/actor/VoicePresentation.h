@@ -49,5 +49,4 @@ namespace VoicePresentation
     // loaded destroys: interrupting its shout would run engine work on it right before the load.
     void Forget(RemoteActor& a_remote);
     [[nodiscard]] bool CastPower(RemoteActor& a_remote, RE::SpellItem& a_power);
-    [[nodiscard]] bool IsShouting(const RemoteActor& a_remote);
 }

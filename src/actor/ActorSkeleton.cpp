@@ -28,17 +28,6 @@ namespace ActorSkeleton
 
         static_assert(2 * kCallDetourTrampolineSize == kTrampolineSize);
 
-        // BShkbAnimationGraph's per-graph step (ID 63589, SE 62644) that copies the
-        // generated pose into boneNodes' local transforms (ID 63856, SE 62933). The
-        // graph manager's update (ID 63358, SE 62416) calls it for every graph while
-        // holding the manager's updateLock, and so does ID 63359 (SE 62417). Skyrim
-        // derives world transforms from the locals later in the frame.
-        struct PoseCallSite
-        {
-            REL::ID function;
-            std::ptrdiff_t offset;
-        };
-
         using BoneIndices = std::array<std::int16_t, kSkeletonBoneCount>;
 
         struct Entry
@@ -264,6 +253,11 @@ namespace ActorSkeleton
 
         PROFILE_HOOK_COUNTER(s_poseCopyProfile, "pose copy");
 
+        // BShkbAnimationGraph's per-graph step (ID 63589, SE 62644) that copies the
+        // generated pose into boneNodes' local transforms (ID 63856, SE 62933). The
+        // graph manager's update (ID 63358, SE 62416) calls it for every graph while
+        // holding the manager's updateLock, and so does ID 63359 (SE 62417). Skyrim
+        // derives world transforms from the locals later in the frame.
         template <int Site>
         struct PoseCopyHook
         {

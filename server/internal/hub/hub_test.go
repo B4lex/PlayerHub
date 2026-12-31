@@ -1467,11 +1467,8 @@ func TestEntersAreSpreadNearestFirst(t *testing.T) {
 	c := clock.NewFake()
 	f := &fixture{t: t, clock: c, boxes: make(map[uint32]*delivery.Outbox),
 		hub: New(Options{Clock: c, EntersPerSecond: 2})}
-	var peers []uint32
 	for i := range 4 {
-		p := f.connect()
-		f.placeAt(p, 1, int32(1000*(4-i)))
-		peers = append(peers, p)
+		f.placeAt(f.connect(), 1, int32(1000*(4-i)))
 	}
 	viewer := f.connect()
 	f.placeAt(viewer, 1, 0)

@@ -84,7 +84,6 @@ public:
     [[nodiscard]] bool IsActive() const noexcept { return phase != Phase::kIdle; }
 
     [[nodiscard]] const std::vector<Multiplayer::TradeItem>& GetPeerItems() const noexcept { return peerItems; }
-    [[nodiscard]] std::uint64_t GetPeerRevision() const noexcept { return peerRevision; }
     // The peer's report on the shown own offer, once it covers it.
     [[nodiscard]] const std::vector<Multiplayer::TradeSkip>* FindOwnSkips() const;
     // The own revision the peer's latest report covers, or null before one.

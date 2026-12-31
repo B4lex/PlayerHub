@@ -450,9 +450,4 @@ namespace VoicePresentation
         }
         return cast;
     }
-
-    bool IsShouting(const RemoteActor& a_remote)
-    {
-        return a_remote.animation.voice.held;
-    }
 }

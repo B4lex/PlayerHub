@@ -9,7 +9,6 @@
 #include <deque>
 #include <mutex>
 #include <string>
-#include <utility>
 
 namespace ChatRoster
 {

@@ -52,9 +52,8 @@ namespace Audio
     [[nodiscard]] bool IsTransmitting();
     // The level of the voice being sent, 0 to 1, on the scale of SpeakerLevel.
     [[nodiscard]] float GetSentLevel();
-    // Whether the active devices opened; false while inactive.
+    // Whether the active input device opened; false while inactive.
     [[nodiscard]] bool IsInputOpen();
-    [[nodiscard]] bool IsOutputOpen();
 
     // The names last listed by the system; RefreshDevices lists them again on the worker.
     void CopyDeviceNames(bool a_capture, std::vector<std::string>& a_names);

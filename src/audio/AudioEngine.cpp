@@ -8,7 +8,6 @@
 
 #include <atomic>
 #include <condition_variable>
-#include <cstring>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -397,11 +396,6 @@ namespace Audio
     bool IsInputOpen()
     {
         return GetEngine().inputOpen.load(std::memory_order_acquire);
-    }
-
-    bool IsOutputOpen()
-    {
-        return GetEngine().outputOpen.load(std::memory_order_acquire);
     }
 
     void CopyDeviceNames(bool a_capture, std::vector<std::string>& a_names)

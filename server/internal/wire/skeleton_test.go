@@ -130,7 +130,7 @@ func TestInvalidChangesAreRejected(t *testing.T) {
 		"too many golomb zeros":    {oneBone(0, 0, 0, 0), reference},
 		"oversized":                {append(oneBone(), make([]byte, validate.MaximumSkeletonPoseSize)...), reference},
 		"translation out of range": {translationChange(reference, 40000), reference},
-		"component out of range":   {componentChange(reference, 600), reference},
+		"component out of range":   {componentChange(600), reference},
 	}
 	for name, c := range cases {
 		if _, ok := ResolveSkeletonPose(c.b, c.reference); ok {
@@ -155,7 +155,7 @@ func translationChange(reference *SkeletonPose, change int32) []byte {
 }
 
 // componentChange is a one-bone change moving bone 0's first component by change.
-func componentChange(reference *SkeletonPose, change int32) []byte {
+func componentChange(change int32) []byte {
 	w := bitWriter{b: binary.AppendUvarint([]byte{validate.SkeletonLayoutHumanChange}, allSkeletonBones&^1)}
 	w.write(0, golombOrderBits)
 	for range 3 {

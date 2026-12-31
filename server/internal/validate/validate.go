@@ -59,7 +59,6 @@ const (
 	MaximumRoleNameRunes    = 24
 	MaximumRoleNameBytes    = MaximumRoleNameRunes * utf8.UTFMax
 	MaximumRoles            = 32
-	MaximumRoleColor        = 0xFFFFFF
 	MaximumLevel            = 0xFFFF
 	MaximumHeadParts        = 32
 	FaceMorphCount          = 19

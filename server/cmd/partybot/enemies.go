@@ -273,7 +273,7 @@ func (b *bot) tickEnemies(now time.Time, dt float64) {
 	if !e.paused {
 		e.clock += dt
 		for _, enemy := range e.list {
-			b.advanceEnemy(enemy, now, dt)
+			b.advanceEnemy(enemy, dt)
 		}
 	}
 	if e.epoch == 0 || !b.leadsParty() {
@@ -367,7 +367,7 @@ func (b *bot) attackTarget() (uint64, bool) {
 	return p.GetSessionId(), true
 }
 
-func (b *bot) advanceEnemy(enemy *scriptedEnemy, now time.Time, dt float64) {
+func (b *bot) advanceEnemy(enemy *scriptedEnemy, dt float64) {
 	e := &b.enemies
 	k := enemy.kind
 	if k.flies && enemy.phase != enemyDead {

@@ -25,7 +25,6 @@
 #include <cfloat>
 #include <cmath>
 #include <cstdint>
-#include <format>
 #include <memory>
 #include <optional>
 #include <span>

@@ -75,8 +75,6 @@ type Batch struct {
 	done    chan struct{}
 }
 
-func (b *Batch) Settings() Settings { return b.settings }
-
 func (b *Batch) State() State {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -104,18 +102,6 @@ func (b *Batch) State() State {
 		state.Bots = append(state.Bots, s)
 	}
 	return state
-}
-
-func (b *Batch) Slots() []uint32 {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	var slots []uint32
-	for _, bot := range b.bots {
-		if bot.session != nil {
-			slots = append(slots, bot.slot)
-		}
-	}
-	return slots
 }
 
 func (b *Batch) statusLocked() string {
@@ -283,16 +269,6 @@ func (m *Manager) Batches() []*Batch {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return slices.Clone(m.batches)
-}
-
-func (m *Manager) Slots() map[uint32]bool {
-	slots := make(map[uint32]bool)
-	for _, b := range m.Batches() {
-		for _, slot := range b.Slots() {
-			slots[slot] = true
-		}
-	}
-	return slots
 }
 
 func (m *Manager) Close(id string) error {

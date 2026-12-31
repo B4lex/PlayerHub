@@ -5,7 +5,6 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <span>
 #include <string>
 #include <string_view>
 
@@ -39,8 +38,6 @@ namespace Multiplayer
         bool end{ false };
         std::uint16_t size{ 0 };
         std::array<std::uint8_t, kMaximumVoiceFrameBytes> opus{};
-
-        [[nodiscard]] std::span<const std::uint8_t> GetOpus() const noexcept { return { opus.data(), size }; }
     };
 
     [[nodiscard]] constexpr bool IsValidVoiceFrameSize(std::size_t a_size) noexcept
