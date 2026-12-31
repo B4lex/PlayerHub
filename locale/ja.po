@@ -312,12 +312,8 @@ msgid "Nameplates"
 msgstr "ネームプレート"
 
 msgctxt "UINameplatesComment"
-msgid ""
-"Shows other players' names above their heads while they are in sight. Party\n"
-"members out of sight or farther away are shown with their distance."
-msgstr ""
-"他のプレイヤーが見えている間、頭上に名前を表示します。見えない、または遠くに"
-"いるパーティーメンバーは距離とともに表示されます。"
+msgid "Shows other players' names above their heads."
+msgstr "他のプレイヤーの頭上に名前を表示します。"
 
 msgctxt "UINameplateDistance"
 msgid "Nameplate distance"
@@ -401,23 +397,23 @@ msgid ""
 msgstr ""
 "フレンドと、ミュートまたは非表示にしたプレイヤーの一覧ウィンドウを開きます。"
 
-msgctxt "ControlsAcceptTrade"
+msgctxt "ControlsAcceptInvitation"
 msgid "Accept invitation"
 msgstr "招待を承諾"
 
-msgctxt "ControlsAcceptTradeComment"
+msgctxt "ControlsAcceptInvitationComment"
 msgid "Accepts another player's trade or party invitation while it waits for an answer."
 msgstr "返答を待っている他のプレイヤーからの取引やパーティーへの招待を承諾します。"
 
-msgctxt "ControlsDeclineTrade"
+msgctxt "ControlsDeclineInvitation"
 msgid "Decline invitation"
 msgstr "招待を断る"
 
-msgctxt "ControlsDeclineTradeComment"
+msgctxt "ControlsDeclineInvitationComment"
 msgid ""
-"Declines another player's trade or party invitation, or withdraws your own\n"
+"Declines another player's trade or party invitation, or cancels your own\n"
 "trade offer, while it waits for an answer."
-msgstr "返答を待っている他のプレイヤーからの取引やパーティーへの招待を断るか、自分の取引の申し出を取り消します。"
+msgstr "返答を待っている他のプレイヤーからの取引やパーティーへの招待を断るか、自分の取引の申し出をキャンセルします。"
 
 msgctxt "GameplayGroupEffects"
 msgid "Effects"
@@ -430,8 +426,8 @@ msgstr "呪文のエフェクトを表示"
 msgctxt "GameplayShowSpellEffectsComment"
 msgid ""
 "Shows what the spells of players outside your party do: projectiles, beams,\n"
-"and effects on the caster. Your party members' spells always show."
-msgstr "パーティー外のプレイヤーの呪文の効果（投射物、光線、術者へのエフェクト）を表示します。パーティーメンバーの呪文は常に表示されます。"
+"and effects on the caster."
+msgstr "パーティー外のプレイヤーの呪文の効果（投射物、光線、術者へのエフェクト）を表示します。"
 
 msgctxt "GameplayShowShoutEffects"
 msgid "Show shout effects"
@@ -440,9 +436,8 @@ msgstr "シャウトのエフェクトを表示"
 msgctxt "GameplayShowShoutEffectsComment"
 msgid ""
 "Shows the breath, wave, or projectile of shouts by players outside your party,\n"
-"and what their shouts and powers do to them. Your party members' shouts\n"
-"always show."
-msgstr "パーティー外のプレイヤーのシャウトのブレス、衝撃波、投射物と、シャウトやパワーが本人に与える効果を表示します。パーティーメンバーのシャウトは常に表示されます。"
+"and what their shouts and powers do to them."
+msgstr "パーティー外のプレイヤーのシャウトのブレス、衝撃波、投射物と、シャウトやパワーが本人に与える効果を表示します。"
 
 msgctxt "GameplayGroupParty"
 msgid "Party"
@@ -453,15 +448,8 @@ msgid "Questing mode"
 msgstr "クエストモード"
 
 msgctxt "GameplayQuestingModeComment"
-msgid ""
-"Counts your party's kills as your own, for your quests and cleared\n"
-"locations. Your own copies of your party leader's enemies lose health as\n"
-"they do, and die where they fall."
-msgstr "パーティーの撃破を自分の撃破として、クエストや制圧済みの場所に反映します。自分の世界の同じ敵も、パーティーリーダーの敵に合わせて体力が減り、同じ場所で倒れます。"
-
-msgctxt "GameplayGroupIsolation"
-msgid "Isolation"
-msgstr "隔離"
+msgid "Counts your party's kills as your own, for your quests and cleared locations."
+msgstr "パーティーの撃破を自分の撃破として、クエストや制圧済みの場所に反映します。"
 
 msgctxt "GameplayUnsyncedLocationsComment"
 msgid "Interiors where you see and hear no other players. They still see you there."
@@ -904,21 +892,21 @@ msgctxt "TradePromptInvited"
 msgid "{} wants to trade with you"
 msgstr "{} が取引を申し込んでいます"
 
-msgctxt "TradePromptWithdraw"
-msgid "Withdraw"
-msgstr "取り下げる"
+msgctxt "TradePromptCancel"
+msgid "Cancel"
+msgstr "キャンセル"
 
-msgctxt "TradePromptAccept"
+msgctxt "PromptAccept"
 msgid "Accept"
 msgstr "承諾"
 
-msgctxt "TradePromptDecline"
+msgctxt "PromptDecline"
 msgid "Decline"
 msgstr "断る"
 
 #. {} is the number of seconds left
 #, c++-format
-msgctxt "TradePromptSeconds"
+msgctxt "PromptSeconds"
 msgid "{} s"
 msgstr "{}秒"
 
@@ -1450,9 +1438,9 @@ msgstr "{} からの取引の申し出は期限切れになりました"
 
 #. {} is the other player's name
 #, c++-format
-msgctxt "TradeClosedWithdrawn"
-msgid "{} withdrew the trade offer"
-msgstr "{} が取引の申し出を取り下げました"
+msgctxt "TradeClosedOfferCancelled"
+msgid "{} cancelled the trade offer"
+msgstr "{} が取引の申し出をキャンセルしました"
 
 #. {} is the other player's name
 #, c++-format
@@ -1761,9 +1749,9 @@ msgctxt "PlayerMenuInvitePartyFull"
 msgid "Your party has no free place."
 msgstr "パーティーに空きがありません。"
 
-msgctxt "PlayerMenuWithdrawParty"
-msgid "Withdraw party invitation"
-msgstr "パーティーへの招待を取り消す"
+msgctxt "PlayerMenuInvitePartyWaiting"
+msgid "Your invitation is waiting for their answer."
+msgstr "招待への返答を待っています。"
 
 msgctxt "PlayerMenuAcceptParty"
 msgid "Accept party invitation"
@@ -1784,18 +1772,6 @@ msgstr "ダウン中"
 msgctxt "PartyTeleport"
 msgid "Teleport"
 msgstr "テレポート"
-
-msgctxt "PartyTeleportDown"
-msgid "You cannot teleport while downed"
-msgstr "ダウン中はテレポートできません"
-
-msgctxt "PartyTeleportCombat"
-msgid "You cannot teleport in combat"
-msgstr "戦闘中はテレポートできません"
-
-msgctxt "PartyTeleportMounted"
-msgid "You cannot teleport while riding"
-msgstr "騎乗中はテレポートできません"
 
 msgctxt "PartyTeleportControls"
 msgid "You cannot teleport right now"
@@ -1930,12 +1906,6 @@ msgstr "{} が切断したため、パーティーへの招待は終了しまし
 msgctxt "PartyInvitationExpired"
 msgid "The party invitation from {} expired"
 msgstr "{} からのパーティーへの招待は期限切れになりました"
-
-#. {} is the other player's name
-#, c++-format
-msgctxt "PartyInvitationWithdrawn"
-msgid "{} withdrew the party invitation"
-msgstr "{} がパーティーへの招待を取り消しました"
 
 #. {} is the other player's name
 #, c++-format

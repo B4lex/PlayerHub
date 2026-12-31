@@ -73,7 +73,6 @@ namespace PartySync
     // Overlay thread.
     void Invite(const Multiplayer::PlayerIdentity& a_player);
     void AnswerInvitation(bool a_accept);
-    void Withdraw(Multiplayer::PeerSlot a_player);
     void Leave();
     void Kick(const Multiplayer::PlayerIdentity& a_player);
     void Teleport(const Multiplayer::PlayerIdentity& a_member);

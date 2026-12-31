@@ -5,6 +5,7 @@
 #include "network/ServerClient.h"
 #include "sync/enemies/EnemyMirror.h"
 #include "sync/notices/Notices.h"
+#include "text/Text.h"
 
 #include <optional>
 #include <string>
@@ -61,7 +62,7 @@ namespace PartyTeleport
                 return false;
             }
             logs::debug("Party teleport to {} refused: {}", a_member.name, GetBlockName(block));
-            Notices::Post(std::string{ Text::Get(GetBlockText(block)) });
+            Notices::Post(std::string{ Text::Get(Text::ID::kPartyTeleportControls) });
             return true;
         }
 
@@ -119,21 +120,6 @@ namespace PartyTeleport
                     a_player.GetParentCell() ? a_player.GetParentCell()->GetFormID() : 0);
                 s_arrival.reset();
             }
-        }
-    }
-
-    Text::ID GetBlockText(Block a_block)
-    {
-        switch (a_block)
-        {
-            case Block::kDown:
-                return Text::ID::kPartyTeleportDown;
-            case Block::kCombat:
-                return Text::ID::kPartyTeleportCombat;
-            case Block::kMounted:
-                return Text::ID::kPartyTeleportMounted;
-            default:
-                return Text::ID::kPartyTeleportControls;
         }
     }
 

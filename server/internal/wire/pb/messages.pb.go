@@ -2075,7 +2075,7 @@ func (x *PartyRequest) GetSettings() *PartySettings {
 	return nil
 }
 
-// From the invited player: accepts or declines. From the sender, accept false: withdraws.
+// From the invited player: accepts or declines.
 type PartyAnswer struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	InviteId      uint32                 `protobuf:"varint,1,opt,name=invite_id,json=inviteId,proto3" json:"invite_id,omitempty"`

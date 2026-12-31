@@ -697,7 +697,7 @@ namespace TradeSync
                 case TradeCloseReason::kMenu:
                 case TradeCloseReason::kCancelled:
                     Notices::Post(Text::Format(
-                        invited ? Text::ID::kTradeClosedWithdrawn : Text::ID::kTradeClosedCancelled, a_peer));
+                        invited ? Text::ID::kTradeClosedOfferCancelled : Text::ID::kTradeClosedCancelled, a_peer));
                     break;
                 case TradeCloseReason::kFailed:
                     Notices::Post(Text::Format(Text::ID::kTradeClosedFailed, a_peer));

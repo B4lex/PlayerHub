@@ -322,13 +322,8 @@ msgid "Nameplates"
 msgstr "Nazwy nad graczami"
 
 msgctxt "UINameplatesComment"
-msgid ""
-"Shows other players' names above their heads while they are in sight. Party\n"
-"members out of sight or farther away are shown with their distance."
-msgstr ""
-"Pokazuje nazwy innych graczy nad ich głowami, gdy są w zasięgu wzroku. "
-"Zasłonięci lub bardziej oddaleni członkowie drużyny są pokazywani wraz z "
-"odległością."
+msgid "Shows other players' names above their heads."
+msgstr "Pokazuje nazwy innych graczy nad ich głowami."
 
 msgctxt "UINameplateDistance"
 msgid "Nameplate distance"
@@ -413,23 +408,23 @@ msgid ""
 msgstr ""
 "Otwiera okno z listą twoich znajomych oraz graczy wyciszonych i ukrytych."
 
-msgctxt "ControlsAcceptTrade"
+msgctxt "ControlsAcceptInvitation"
 msgid "Accept invitation"
 msgstr "Przyjmij zaproszenie"
 
-msgctxt "ControlsAcceptTradeComment"
+msgctxt "ControlsAcceptInvitationComment"
 msgid "Accepts another player's trade or party invitation while it waits for an answer."
 msgstr "Przyjmuje zaproszenie innego gracza do wymiany lub drużyny, dopóki czeka ono na odpowiedź."
 
-msgctxt "ControlsDeclineTrade"
+msgctxt "ControlsDeclineInvitation"
 msgid "Decline invitation"
 msgstr "Odrzuć zaproszenie"
 
-msgctxt "ControlsDeclineTradeComment"
+msgctxt "ControlsDeclineInvitationComment"
 msgid ""
-"Declines another player's trade or party invitation, or withdraws your own\n"
+"Declines another player's trade or party invitation, or cancels your own\n"
 "trade offer, while it waits for an answer."
-msgstr "Odrzuca zaproszenie innego gracza do wymiany lub drużyny albo wycofuje twoją ofertę wymiany, dopóki czeka ona na odpowiedź."
+msgstr "Odrzuca zaproszenie innego gracza do wymiany lub drużyny albo anuluje twoją ofertę wymiany, dopóki czeka ona na odpowiedź."
 
 msgctxt "GameplayGroupEffects"
 msgid "Effects"
@@ -442,8 +437,8 @@ msgstr "Pokazuj efekty zaklęć"
 msgctxt "GameplayShowSpellEffectsComment"
 msgid ""
 "Shows what the spells of players outside your party do: projectiles, beams,\n"
-"and effects on the caster. Your party members' spells always show."
-msgstr "Pokazuje działanie zaklęć graczy spoza twojej drużyny: pociski, promienie i efekty na rzucającym. Zaklęcia członków twojej drużyny są zawsze widoczne."
+"and effects on the caster."
+msgstr "Pokazuje działanie zaklęć graczy spoza twojej drużyny: pociski, promienie i efekty na rzucającym."
 
 msgctxt "GameplayShowShoutEffects"
 msgid "Show shout effects"
@@ -452,9 +447,8 @@ msgstr "Pokazuj efekty krzyków"
 msgctxt "GameplayShowShoutEffectsComment"
 msgid ""
 "Shows the breath, wave, or projectile of shouts by players outside your party,\n"
-"and what their shouts and powers do to them. Your party members' shouts\n"
-"always show."
-msgstr "Pokazuje oddech, falę lub pocisk krzyków graczy spoza twojej drużyny oraz działanie ich krzyków i mocy na nich samych. Krzyki członków twojej drużyny są zawsze widoczne."
+"and what their shouts and powers do to them."
+msgstr "Pokazuje oddech, falę lub pocisk krzyków graczy spoza twojej drużyny oraz działanie ich krzyków i mocy na nich samych."
 
 msgctxt "GameplayGroupParty"
 msgid "Party"
@@ -465,15 +459,8 @@ msgid "Questing mode"
 msgstr "Tryb zadań"
 
 msgctxt "GameplayQuestingModeComment"
-msgid ""
-"Counts your party's kills as your own, for your quests and cleared\n"
-"locations. Your own copies of your party leader's enemies lose health as\n"
-"they do, and die where they fall."
-msgstr "Zalicza zabójstwa drużyny jako twoje własne, na potrzeby twoich zadań i oczyszczonych lokacji. Twoje własne kopie wrogów lidera twojej drużyny tracą zdrowie razem z nimi i giną tam, gdzie tamci padną."
-
-msgctxt "GameplayGroupIsolation"
-msgid "Isolation"
-msgstr "Izolacja"
+msgid "Counts your party's kills as your own, for your quests and cleared locations."
+msgstr "Zalicza zabójstwa drużyny jako twoje własne, na potrzeby twoich zadań i oczyszczonych lokacji."
 
 msgctxt "GameplayUnsyncedLocationsComment"
 msgid "Interiors where you see and hear no other players. They still see you there."
@@ -920,21 +907,21 @@ msgctxt "TradePromptInvited"
 msgid "{} wants to trade with you"
 msgstr "{} chce się z tobą wymienić"
 
-msgctxt "TradePromptWithdraw"
-msgid "Withdraw"
-msgstr "Wycofaj"
+msgctxt "TradePromptCancel"
+msgid "Cancel"
+msgstr "Anuluj"
 
-msgctxt "TradePromptAccept"
+msgctxt "PromptAccept"
 msgid "Accept"
 msgstr "Przyjmij"
 
-msgctxt "TradePromptDecline"
+msgctxt "PromptDecline"
 msgid "Decline"
 msgstr "Odrzuć"
 
 #. {} is the number of seconds left
 #, c++-format
-msgctxt "TradePromptSeconds"
+msgctxt "PromptSeconds"
 msgid "{} s"
 msgstr "{} s"
 
@@ -1468,9 +1455,9 @@ msgstr "Oferta wymiany od gracza {} wygasła"
 
 #. {} is the other player's name
 #, c++-format
-msgctxt "TradeClosedWithdrawn"
-msgid "{} withdrew the trade offer"
-msgstr "{} wycofał ofertę wymiany"
+msgctxt "TradeClosedOfferCancelled"
+msgid "{} cancelled the trade offer"
+msgstr "{} anulował ofertę wymiany"
 
 #. {} is the other player's name
 #, c++-format
@@ -1783,9 +1770,9 @@ msgctxt "PlayerMenuInvitePartyFull"
 msgid "Your party has no free place."
 msgstr "W twojej drużynie nie ma wolnego miejsca."
 
-msgctxt "PlayerMenuWithdrawParty"
-msgid "Withdraw party invitation"
-msgstr "Wycofaj zaproszenie do drużyny"
+msgctxt "PlayerMenuInvitePartyWaiting"
+msgid "Your invitation is waiting for their answer."
+msgstr "Twoje zaproszenie czeka jeszcze na odpowiedź."
 
 msgctxt "PlayerMenuAcceptParty"
 msgid "Accept party invitation"
@@ -1806,18 +1793,6 @@ msgstr "Powalony"
 msgctxt "PartyTeleport"
 msgid "Teleport"
 msgstr "Teleportuj się"
-
-msgctxt "PartyTeleportDown"
-msgid "You cannot teleport while downed"
-msgstr "Nie możesz się teleportować, gdy leżysz powalony"
-
-msgctxt "PartyTeleportCombat"
-msgid "You cannot teleport in combat"
-msgstr "Nie możesz się teleportować podczas walki"
-
-msgctxt "PartyTeleportMounted"
-msgid "You cannot teleport while riding"
-msgstr "Nie możesz się teleportować podczas jazdy"
 
 msgctxt "PartyTeleportControls"
 msgid "You cannot teleport right now"
@@ -1952,12 +1927,6 @@ msgstr "Zaproszenie do drużyny wygasło, bo {} się rozłączył"
 msgctxt "PartyInvitationExpired"
 msgid "The party invitation from {} expired"
 msgstr "Zaproszenie do drużyny od {} wygasło"
-
-#. {} is the other player's name
-#, c++-format
-msgctxt "PartyInvitationWithdrawn"
-msgid "{} withdrew the party invitation"
-msgstr "{} wycofał zaproszenie do drużyny"
 
 #. {} is the other player's name
 #, c++-format

@@ -152,8 +152,8 @@ namespace Config
         std::uint32_t settingsKey{ 0 };
         std::uint32_t chatKey{ 0 };
         std::uint32_t playersKey{ 0 };
-        std::uint32_t tradeAcceptKey{ 0 };
-        std::uint32_t tradeDeclineKey{ 0 };
+        std::uint32_t acceptInvitationKey{ 0 };
+        std::uint32_t declineInvitationKey{ 0 };
         // Held to talk with push-to-talk, pressed to turn the microphone off and on with voice activation.
         std::uint32_t microphoneKey{ 0 };
 

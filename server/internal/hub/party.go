@@ -170,17 +170,7 @@ func (h *Hub) requestParty(m *member, request *pb.PartyRequest) error {
 
 func (h *Hub) answerParty(m *member, answer *pb.PartyAnswer) error {
 	invite := h.partyInvites[answer.GetInviteId()]
-	if invite == nil {
-		return ErrUnknownPartyInvite
-	}
-	if invite.sender == m.Slot {
-		if answer.GetAccept() {
-			return ErrUnknownPartyInvite
-		}
-		h.closePartyInvite(invite, pb.PartyInviteCloseReason_PARTY_INVITE_CLOSE_REASON_CANCELLED)
-		return nil
-	}
-	if m.partyInvite != invite {
+	if invite == nil || m.partyInvite != invite {
 		return ErrUnknownPartyInvite
 	}
 	if !answer.GetAccept() {

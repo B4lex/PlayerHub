@@ -77,9 +77,9 @@ after 10 s, as for a lost message.
   inventory: the server refuses a request when either context has a
   shapeshift, and the local request is refused locally while transformed.
 - Both players get the [prompt](ui-overlay.md#trade-window) and no notice. The
-  invited one answers without losing input: `[Controls] AcceptTrade` (`Y`) and
-  `DeclineTrade` (`N`), unless unbound, or the inviting player's menu. The
-  inviting player's decline key withdraws it.
+  invited one answers without losing input: `[Controls] AcceptInvitation`
+  (`Y`) and `DeclineInvitation` (`N`), unless unbound, or the inviting player's
+  menu. The inviting player's decline key cancels it.
 - Accepting is refused locally in combat, out of the world, or in a beast form.
 - An invitation from a muted player is ignored without an answer, and the
   server never shows one from a player the invited player vanished: both

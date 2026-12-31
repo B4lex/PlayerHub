@@ -379,10 +379,10 @@ namespace Config
                 "OpenChat", ID::kControlsOpenChat, a_settings.chatKey, ID::kControlsOpenChatComment, kDefaultChatKey);
             a_visitor.Key("ManagePlayers", ID::kControlsManagePlayers, a_settings.playersKey,
                 ID::kControlsManagePlayersComment, 0);
-            a_visitor.Key("AcceptTrade", ID::kControlsAcceptTrade, a_settings.tradeAcceptKey,
-                ID::kControlsAcceptTradeComment, 0);
-            a_visitor.Key("DeclineTrade", ID::kControlsDeclineTrade, a_settings.tradeDeclineKey,
-                ID::kControlsDeclineTradeComment, 0);
+            a_visitor.Key("AcceptInvitation", ID::kControlsAcceptInvitation, a_settings.acceptInvitationKey,
+                ID::kControlsAcceptInvitationComment, 0);
+            a_visitor.Key("DeclineInvitation", ID::kControlsDeclineInvitation, a_settings.declineInvitationKey,
+                ID::kControlsDeclineInvitationComment, 0);
             a_visitor.Key("Microphone", ID::kControlsMicrophone, a_settings.microphoneKey,
                 ID::kControlsMicrophoneComment, 0);
         }
@@ -441,8 +441,6 @@ namespace Config
             a_visitor.Bool("QuestingMode", ID::kGameplayQuestingMode, a_settings.questingMode,
                 ID::kGameplayQuestingModeComment);
 
-            a_visitor.Comment(ID::kGameplayGroupIsolation);
-
             a_visitor.UnsyncedLocations(ID::kGameplayUnsyncedLocationsManage, ID::kGameplayUnsyncedLocationsComment);
         }
 
@@ -491,8 +489,8 @@ namespace Config
             config.controls.settingsKey = kDefaultSettingsKey;
             config.controls.chatKey = kDefaultChatKey;
             config.controls.playersKey = KeyboardKey::kO;
-            config.controls.tradeAcceptKey = KeyboardKey::kY;
-            config.controls.tradeDeclineKey = KeyboardKey::kN;
+            config.controls.acceptInvitationKey = KeyboardKey::kY;
+            config.controls.declineInvitationKey = KeyboardKey::kN;
             config.controls.microphoneKey = kDefaultMicrophoneKey;
 
             auto& look = config.defaultLook;

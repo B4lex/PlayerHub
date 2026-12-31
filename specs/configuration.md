@@ -267,8 +267,8 @@ buttons in the game's language.
 | `OpenSettings` | Opens and closes the settings window | `F4` |
 | `OpenChat` | Opens the chat ([UI overlay](ui-overlay.md#window-and-input)) | `Enter` |
 | `ManagePlayers` | Opens the [player manager](ui-overlay.md#player-manager) alone, without the chat | `O` |
-| `AcceptTrade` | Accepts another player's trade invitation ([Trade](trade.md#invitation)) or party invitation ([Party](party.md#invitation)) while it waits for an answer, the trade's first. It is the game's only while no invitation waits | `Y` |
-| `DeclineTrade` | Declines another player's trade or party invitation, or withdraws the player's own trade invitation, while it waits | `N` |
+| `AcceptInvitation` | Accepts another player's trade invitation ([Trade](trade.md#invitation)) or party invitation ([Party](party.md#invitation)) while it waits for an answer, the trade's first. It is the game's only while no invitation waits | `Y` |
+| `DeclineInvitation` | Declines another player's trade or party invitation, or cancels the player's own trade invitation, while it waits | `N` |
 | `Microphone` | Held to be heard with push-to-talk; unused with voice activation ([Voice chat](voice-chat.md#activation)). The game keeps the key's own action | `V` |
 
 - A key is `F1`–`F12`, a letter `A`–`Z`, a digit `0`–`9`, `Minus`,
@@ -286,10 +286,11 @@ buttons in the game's language.
   Escape, Tab, the console key left of `1`, Backspace and the modifiers, the
   Windows, context-menu, and Print Screen keys, the left and right mouse
   buttons, and the wheel, which has no held state.
-- An empty value leaves `ManagePlayers`, `AcceptTrade`, `DeclineTrade`, or
-  `Microphone` unbound (scan code 0, stored as `AcceptTrade =`); the prompt
-  leaves an unbound key out. An empty `OpenSettings` is `F4` and an empty
-  `OpenChat` is `Enter`, since each is the only way to open its window.
+- An empty value leaves `ManagePlayers`, `AcceptInvitation`,
+  `DeclineInvitation`, or `Microphone` unbound (scan code 0, stored as
+  `AcceptInvitation =`); the prompt leaves an unbound key out. An empty
+  `OpenSettings` is `F4` and an empty `OpenChat` is `Enter`, since each is the
+  only way to open its window.
   Backspace in the window sets the same values.
 - Two settings may hold the same key in the file; the window does not let the
   player bind one key twice. Unbound actions do not conflict.

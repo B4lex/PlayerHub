@@ -11,7 +11,6 @@ import (
 
 const help = `Party:
   invite [name]               invite the target, or the named player (another bot too)
-  withdraw [name]             withdraw the bot's invitations, or the one to name
   accept | decline            answer the invitation the bot holds
   auto on|off                 accept invitations on their own
   leave                       leave the party
@@ -135,8 +134,6 @@ func (b *bot) command(name string, args []string) {
 		b.status()
 	case "invite":
 		b.invite(strings.Join(args, " "))
-	case "withdraw":
-		b.withdraw(strings.Join(args, " "))
 	case "accept", "decline":
 		b.answer(name == "accept")
 	case "auto":

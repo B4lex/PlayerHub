@@ -2,7 +2,6 @@
 
 #include "protocol/ChatMessage.h"
 #include "protocol/PartyState.h"
-#include "text/Text.h"
 
 #include <RE/Skyrim.h>
 
@@ -20,9 +19,6 @@ namespace PartyTeleport
         kMounted,
         kControls
     };
-
-    // Any thread: tells the player about a_block, which is not kNone.
-    [[nodiscard]] Text::ID GetBlockText(Block a_block);
 
     // Game thread.
     [[nodiscard]] Block FindBlock(const RE::PlayerCharacter& a_player);

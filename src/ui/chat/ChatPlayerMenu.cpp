@@ -222,20 +222,17 @@ namespace UI
         {
             return;
         }
-        if (party.IsInvited(player.playerID))
-        {
-            if (ImGui::MenuItem(Text::GetCString(ID::kPlayerMenuWithdrawParty)))
-            {
-                PartySync::Withdraw(player.playerID);
-            }
-            return;
-        }
+        const bool waiting = party.IsInvited(player.playerID);
         const bool full = party.IsFull();
-        if (ImGui::MenuItem(Text::GetCString(ID::kPlayerMenuInviteParty), nullptr, false, player.playerID != 0 && !full))
+        if (ImGui::MenuItem(Text::GetCString(ID::kPlayerMenuInviteParty), nullptr, false,
+                player.playerID != 0 && !waiting && !full))
         {
             PartySync::Invite(player);
         }
-        ImGui::SetItemTooltip("%s", Text::GetCString(full ? ID::kPlayerMenuInvitePartyFull : ID::kPlayerMenuInvitePartyHint));
+        const auto tooltip = waiting ? ID::kPlayerMenuInvitePartyWaiting
+            : full                   ? ID::kPlayerMenuInvitePartyFull
+                                     : ID::kPlayerMenuInvitePartyHint;
+        ImGui::SetItemTooltip("%s", Text::GetCString(tooltip));
     }
 
     void ChatPlayerMenu::DrawFilterItems() const

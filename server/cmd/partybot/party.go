@@ -176,19 +176,6 @@ func (b *bot) invite(name string) {
 		Slot: p.GetSlot(), Settings: newPartySettings()}}})
 }
 
-func (b *bot) withdraw(name string) {
-	withdrawn := 0
-	for id, recipient := range b.sent {
-		if name == "" || strings.EqualFold(recipient, name) {
-			b.post(&pb.ClientMessage{Message: &pb.ClientMessage_PartyAnswer{PartyAnswer: &pb.PartyAnswer{InviteId: id}}})
-			withdrawn++
-		}
-	}
-	if withdrawn == 0 {
-		b.say("no invitation to withdraw")
-	}
-}
-
 func (b *bot) leave() {
 	if b.party.id == 0 {
 		b.say("not in a party")

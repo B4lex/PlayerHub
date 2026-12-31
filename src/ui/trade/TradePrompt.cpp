@@ -27,9 +27,9 @@ namespace UI
             {
                 const auto phase = TradeSync::GetPhase();
                 const auto& controls = Config::Get()->controls;
-                return (phase == Phase::kInvited && a_key == controls.tradeAcceptKey)
+                return (phase == Phase::kInvited && a_key == controls.acceptInvitationKey)
                     || ((phase == Phase::kInvited || phase == Phase::kInviting)
-                        && a_key == controls.tradeDeclineKey);
+                        && a_key == controls.declineInvitationKey);
             }
 
             void OnFocusKey(std::uint32_t a_key) override { pressedKey.store(a_key, std::memory_order_release); }
@@ -59,15 +59,15 @@ namespace UI
                     return;
                 }
                 const auto& controls = Config::Get()->controls;
-                if (view.phase == Phase::kInvited && key == controls.tradeAcceptKey)
+                if (view.phase == Phase::kInvited && key == controls.acceptInvitationKey)
                 {
                     TradeSync::AnswerInvitation(true);
                 }
-                else if (view.phase == Phase::kInvited && key == controls.tradeDeclineKey)
+                else if (view.phase == Phase::kInvited && key == controls.declineInvitationKey)
                 {
                     TradeSync::AnswerInvitation(false);
                 }
-                else if (view.phase == Phase::kInviting && key == controls.tradeDeclineKey)
+                else if (view.phase == Phase::kInviting && key == controls.declineInvitationKey)
                 {
                     TradeSync::Cancel(Multiplayer::TradeCloseReason::kCancelled);
                 }
@@ -97,21 +97,21 @@ namespace UI
                     case Phase::kRequesting:
                     case Phase::kInviting:
                         message.AddMessage(Text::Get(ID::kTradePromptWaiting), view.peer.name);
-                        hints.AddKey(controls.tradeDeclineKey, Text::Get(ID::kTradePromptWithdraw));
+                        hints.AddKey(controls.declineInvitationKey, Text::Get(ID::kTradePromptCancel));
                         break;
                     case Phase::kInvited:
                         message.AddMessage(Text::Get(ID::kTradePromptInvited), view.peer.name);
-                        hints.AddKey(controls.tradeAcceptKey, Text::Get(ID::kTradePromptAccept));
-                        hints.AddKey(controls.tradeDeclineKey, Text::Get(ID::kTradePromptDecline));
+                        hints.AddKey(controls.acceptInvitationKey, Text::Get(ID::kPromptAccept));
+                        hints.AddKey(controls.declineInvitationKey, Text::Get(ID::kPromptDecline));
                         break;
                     default:
                         return;
                 }
 
                 // Short enough for the small-string buffer, so no allocation per frame.
-                const auto seconds = Text::Format(ID::kTradePromptSeconds, view.secondsLeft);
+                const auto seconds = Text::Format(ID::kPromptSeconds, view.secondsLeft);
                 const auto longest = Text::Format(
-                    ID::kTradePromptSeconds, static_cast<std::uint32_t>(std::ceil(TradeSession::kInviteSeconds)));
+                    ID::kPromptSeconds, static_cast<std::uint32_t>(std::ceil(TradeSession::kInviteSeconds)));
                 // Laid out at the width of the longest count, so the centered line does not shift
                 // as the count loses a digit.
                 hints.Add(seconds, Tone::kDisabled, hints.IsEmpty() ? 0.0F : ImGui::GetStyle().ItemSpacing.x,

@@ -900,8 +900,7 @@ revision changes, for any other player with a session:
 | --- | --- |
 | Its invitation waits for the local player's answer | Accept and decline, as the [prompt](#party-prompt)'s keys do |
 | A member of the local player's party | None: the leader removes members from the [party panel](#party-panel), and leaving is on it |
-| Invited by the local player, unanswered | Withdraw the invitation |
-| Anyone else | Invite, disabled for a player without a slot and while the party's members and invitations out fill it |
+| Anyone else | Invite, disabled for a player without a slot, while the local player's invitation to that player is unanswered (`View::IsInvited`), and while the party's members and invitations out fill it |
 
 ## Player menu in the world
 
@@ -951,10 +950,10 @@ engine object.
 - Requesting and inviting look the same, so the prompt keeps its size when the
   server's invitation arrives. An unbound action's hint is left out; the
   invited player then answers from the player menu.
-- `IsFocusKey` takes `AcceptTrade` while invited and `DeclineTrade` while
-  invited or inviting, and nothing otherwise, so the keys stay the game's. The
-  key that gave focus answers, and the prompt gives focus back in the same
-  frame.
+- `IsFocusKey` takes `AcceptInvitation` while invited and `DeclineInvitation`
+  while invited or inviting, and nothing otherwise, so the keys stay the
+  game's. The key that gave focus answers, and the prompt gives focus back in
+  the same frame.
 
 ### Window
 
@@ -1055,8 +1054,8 @@ the rest.
 `PartyPrompt` draws while another player's party invitation waits for an answer
 and no trade is under way: both use the place under the compass and the answer
 keys, so a party invitation waits behind a trade. It works as the
-[trade prompt](#prompt) does, with `[Controls] AcceptTrade` and `DeclineTrade`
-taken only while it is shown (`PartySync::HasInvitation`).
+[trade prompt](#prompt) does, with `[Controls] AcceptInvitation` and
+`DeclineInvitation` taken only while it is shown (`PartySync::HasInvitation`).
 
 ### Party panel
 
@@ -1106,7 +1105,7 @@ taken only while it is shown (`PartySync::HasInvitation`).
   - a portal button (`PortalButton::Draw`) before each location shown, which
     calls `PartySync::Teleport` ([Party](party.md#teleport)); while
     `PartySync::View::teleportBlock` keeps the player from teleporting it is
-    disabled with the reason as its tooltip;
+    disabled, and its tooltip says so;
   - a click on a connected member's name that whispers it, and a right click
     that opens its [player menu](#player-menu), offline too. The panel draws
     after the chat, so a whisper waits until the chat's next open pass takes it

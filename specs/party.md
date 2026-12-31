@@ -82,9 +82,8 @@ Non-goals:
 - A player holds one received invitation and answers it with
   `PartyAnswer{invite_id, accept}`. It closes for both with `ACCEPTED`,
   `DECLINED`, or, when it cannot be joined any more, `BUSY` or `FULL`. The
-  sender withdraws one with the same message, which closes it with `CANCELLED`,
-  as does the sender leaving its party, the party ending, or the sender joining
-  another.
+  sender cannot withdraw one: it closes with `CANCELLED` only when the sender
+  leaves its party, the party ends, or the sender joins another.
 - It expires after `party.invite_seconds` (30) with `EXPIRED`; a disconnect of
   either player closes it with `DISCONNECTED`.
 - A player who vanished the sender is never told: the invitation waits until it
@@ -183,8 +182,7 @@ has no party.
 for members joining, leaving, being removed, disconnecting, or returning, for
 the local player's own such changes, and for the party ending, also when it
 ended while the player was disconnected. A refusal does not say whether the
-player was busy or unavailable. Answering an invitation and withdrawing one
-post nothing.
+player was busy or unavailable. Answering an invitation posts nothing.
 
 ## Party settings
 
@@ -314,7 +312,8 @@ that.
   controls. A fight with the leader's enemies counts as combat
   (`EnemyMirror::IsFighting`), since stand-ins leave the member's own combat
   state alone. The other member's state does not matter, so a player can join a
-  fight under way. The block is checked again when the answer comes.
+  fight under way. The block is checked again when the answer comes. One text
+  covers every block; the debug log names the reason.
 - The client does not know where a distant member is, so it sends
   `PartyTeleport` and waits at most 10 s for a `PartyDestination`. The server
   names no space when the two are nearby or either is out of the world. A place
@@ -380,8 +379,8 @@ commands, for every bot or for one by name or number.
    A member who does not lead can invite too. With five members and invitations
    counted, another invitation is refused.
 2. An unanswered invitation expires after 30 s for both players; a declined one
-   tells the inviter; a withdrawn one closes the prompt. A player who vanished
-   the inviter never sees it.
+   tells the inviter; one whose inviter left its party closes the prompt. A
+   player who vanished the inviter never sees it.
 3. A member who loses health shows a shorter bar on every nearby member's panel
    within about half a second. One that joins or reconnects wounded shows its
    health without a lost part. Its level and race show at any distance, and a

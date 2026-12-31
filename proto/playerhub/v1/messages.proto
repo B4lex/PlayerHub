@@ -157,7 +157,7 @@ message PartyRequest {
   PartySettings settings = 2;
 }
 
-// From the invited player: accepts or declines. From the sender, accept false: withdraws.
+// From the invited player: accepts or declines.
 message PartyAnswer {
   uint32 invite_id = 1;
   bool accept = 2;

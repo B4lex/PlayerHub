@@ -47,7 +47,6 @@ namespace PartySync
             {
                 kInvite,
                 kAnswer,
-                kWithdraw,
                 kLeave,
                 kKick,
                 kTeleport,
@@ -296,8 +295,8 @@ namespace PartySync
                 case PartyInviteCloseReason::kUnavailable:
                     Post(ID::kPartyInviteUnavailable, name);
                     break;
-                // Accepting is told by the party's state; a cancel follows the local player's own
-                // withdrawal or its leaving the party.
+                // Accepting is told by the party's state; a cancel follows the local player's leaving
+                // its party or joining another.
                 case PartyInviteCloseReason::kAccepted:
                 case PartyInviteCloseReason::kCancelled:
                     break;
@@ -312,15 +311,13 @@ namespace PartySync
                 case PartyInviteCloseReason::kExpired:
                     Post(ID::kPartyInvitationExpired, name);
                     break;
-                case PartyInviteCloseReason::kCancelled:
-                    Post(ID::kPartyInvitationWithdrawn, name);
-                    break;
                 case PartyInviteCloseReason::kDisconnected:
                     Post(ID::kPartyInviteDisconnected, name);
                     break;
                 case PartyInviteCloseReason::kBusy:
                 case PartyInviteCloseReason::kFull:
                 case PartyInviteCloseReason::kUnavailable:
+                case PartyInviteCloseReason::kCancelled:
                     Post(ID::kPartyInvitationUnavailable, name);
                     break;
                 case PartyInviteCloseReason::kAccepted:
@@ -563,16 +560,6 @@ namespace PartySync
                         s_viewDirty = true;
                     }
                     break;
-                case Command::Kind::kWithdraw:
-                {
-                    const auto sent = std::ranges::find(
-                        s_sent, a_command.player.playerID, [](const Sent& a_sent) { return a_sent.recipient.playerID; });
-                    if (sent != s_sent.end())
-                    {
-                        Network::PublishPartyAnswer(sent->id, false);
-                    }
-                    break;
-                }
                 case Command::Kind::kLeave:
                     if (s_party.id != 0)
                     {
@@ -758,11 +745,6 @@ namespace PartySync
     void AnswerInvitation(bool a_accept)
     {
         PushCommand(Command{ .kind = Command::Kind::kAnswer, .accept = a_accept });
-    }
-
-    void Withdraw(Multiplayer::PeerSlot a_player)
-    {
-        PushCommand(Command{ .kind = Command::Kind::kWithdraw, .player = PlayerIdentity{ .playerID = a_player } });
     }
 
     void Leave()

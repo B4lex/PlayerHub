@@ -43,7 +43,7 @@ namespace UI::PortalButton
                 ImGui::GetColorU32(blocked ? Theme::kOnState : Theme::GetOnAccent()), kEnterGlyph);
         }
         ImGui::SetItemTooltip(
-            "%s", Text::GetCString(blocked ? PartyTeleport::GetBlockText(a_block) : Text::ID::kPartyTeleport));
+            "%s", Text::GetCString(blocked ? Text::ID::kPartyTeleportControls : Text::ID::kPartyTeleport));
         return pressed && !blocked;
     }
 }

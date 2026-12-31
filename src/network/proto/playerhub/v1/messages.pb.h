@@ -299,7 +299,7 @@ typedef struct _playerhub_v1_TradePluginReply {
     uint32_t missing[256];
 } playerhub_v1_TradePluginReply;
 
-/* From the invited player: accepts or declines. From the sender, accept false: withdraws. */
+/* From the invited player: accepts or declines. */
 typedef struct _playerhub_v1_PartyAnswer {
     uint32_t invite_id;
     bool accept;

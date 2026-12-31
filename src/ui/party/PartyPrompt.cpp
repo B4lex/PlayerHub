@@ -31,7 +31,7 @@ namespace UI
             [[nodiscard]] bool IsFocusKey(std::uint32_t a_key) const override
             {
                 const auto& controls = Config::Get()->controls;
-                return IsShown() && (a_key == controls.tradeAcceptKey || a_key == controls.tradeDeclineKey);
+                return IsShown() && (a_key == controls.acceptInvitationKey || a_key == controls.declineInvitationKey);
             }
 
             void OnFocusKey(std::uint32_t a_key) override { pressedKey.store(a_key, std::memory_order_release); }
@@ -66,11 +66,11 @@ namespace UI
                     return;
                 }
                 const auto& controls = Config::Get()->controls;
-                if (key == controls.tradeAcceptKey)
+                if (key == controls.acceptInvitationKey)
                 {
                     PartySync::AnswerInvitation(true);
                 }
-                else if (key == controls.tradeDeclineKey)
+                else if (key == controls.declineInvitationKey)
                 {
                     PartySync::AnswerInvitation(false);
                 }
@@ -84,12 +84,12 @@ namespace UI
                 PromptLine message;
                 PromptLine hints;
                 message.AddMessage(Text::Get(ID::kPartyPromptInvited), view.invitation->sender.name);
-                hints.AddKey(controls.tradeAcceptKey, Text::Get(ID::kTradePromptAccept));
-                hints.AddKey(controls.tradeDeclineKey, Text::Get(ID::kTradePromptDecline));
+                hints.AddKey(controls.acceptInvitationKey, Text::Get(ID::kPromptAccept));
+                hints.AddKey(controls.declineInvitationKey, Text::Get(ID::kPromptDecline));
                 // Short enough for the small-string buffer, so no allocation per frame.
-                const auto seconds = Text::Format(ID::kTradePromptSeconds, view.invitation->secondsLeft);
+                const auto seconds = Text::Format(ID::kPromptSeconds, view.invitation->secondsLeft);
                 const auto longest = Text::Format(
-                    ID::kTradePromptSeconds, static_cast<std::uint32_t>(std::ceil(PartySync::kInviteSeconds)));
+                    ID::kPromptSeconds, static_cast<std::uint32_t>(std::ceil(PartySync::kInviteSeconds)));
                 hints.Add(seconds, Tone::kDisabled, hints.IsEmpty() ? 0.0F : ImGui::GetStyle().ItemSpacing.x,
                     ImGui::CalcTextSize(longest.c_str()).x);
                 DrawPromptLines(message, hints);

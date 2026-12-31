@@ -216,7 +216,7 @@ func TestPartyRequestRateLimit(t *testing.T) {
 	expect(t, f.received(p[0]), "party close 0 UNAVAILABLE")
 }
 
-func TestPartyInvitationDeclinedWithdrawnAndExpired(t *testing.T) {
+func TestPartyInvitationDeclinedAndExpired(t *testing.T) {
 	f, p := players(t, 2)
 	f.send(p[0], partyRequest(p[1]))
 	f.drain(p...)
@@ -226,18 +226,15 @@ func TestPartyInvitationDeclinedWithdrawnAndExpired(t *testing.T) {
 
 	f.send(p[0], partyRequest(p[1]))
 	f.drain(p...)
+	// The sender can neither accept nor withdraw its own.
 	f.reject(p[0], partyAnswer(2, true), ErrUnknownPartyInvite)
-	f.send(p[0], partyAnswer(2, false))
-	expect(t, f.received(p[0]), "party close 2 CANCELLED")
-	expect(t, f.received(p[1]), "party close 2 CANCELLED")
-
-	f.send(p[0], partyRequest(p[1]))
-	f.drain(p...)
+	f.reject(p[0], partyAnswer(2, false), ErrUnknownPartyInvite)
+	expect(t, f.received(p[1]))
 	f.clock.Advance(30.1)
 	f.hub.UpdateInterest()
-	expect(t, f.received(p[0]), "party close 3 EXPIRED")
-	expect(t, f.received(p[1]), "party close 3 EXPIRED")
-	f.reject(p[1], partyAnswer(3, true), ErrUnknownPartyInvite)
+	expect(t, f.received(p[0]), "party close 2 EXPIRED")
+	expect(t, f.received(p[1]), "party close 2 EXPIRED")
+	f.reject(p[1], partyAnswer(2, true), ErrUnknownPartyInvite)
 }
 
 func TestPartyInvitationFromAVanishedSenderIsNeverShown(t *testing.T) {
