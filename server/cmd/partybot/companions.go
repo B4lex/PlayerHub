@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"playerhub/server/internal/testbot"
 	"playerhub/server/internal/validate"
 	"playerhub/server/internal/wire"
 	"playerhub/server/internal/wire/pb"
@@ -55,7 +56,7 @@ type scriptedCompanion struct {
 	id      uint32
 	kind    *companionKind
 	slot    int
-	pos     vec
+	pos     testbot.Vec
 	heading float64
 	// As its graph's Speed; it always faces where it walks.
 	speed float64
@@ -98,13 +99,13 @@ func (b *bot) companionsCommand(args []string) {
 		return
 	}
 	if args[0] == "attack" {
-		on, ok := parseSwitch(args[1:])
+		on, ok := testbot.ParseSwitch(args[1:], 0)
 		if !ok {
 			b.say("usage: companions attack on|off")
 			return
 		}
 		c.attack = on
-		b.say("companions attack %s", onOff(on))
+		b.say("companions attack %s", testbot.OnOff(on))
 		return
 	}
 	n, err := strconv.Atoi(args[0])
@@ -135,9 +136,9 @@ func (b *bot) spawnCompanion(slot int) *scriptedCompanion {
 }
 
 // companionPlace is a companion's place in the ring around the bot.
-func (b *bot) companionPlace(slot int) vec {
+func (b *bot) companionPlace(slot int) testbot.Vec {
 	angle := b.heading + math.Pi + (float64(slot)-float64(len(b.companions.list)-1)/2)*math.Pi/8
-	return vec{b.pos.x + math.Sin(angle)*companionRingRadius, b.pos.y + math.Cos(angle)*companionRingRadius, b.pos.z}
+	return testbot.Vec{X: b.pos.X + math.Sin(angle)*companionRingRadius, Y: b.pos.Y + math.Cos(angle)*companionRingRadius, Z: b.pos.Z}
 }
 
 func (b *bot) companionName(c *scriptedCompanion) string {
@@ -169,8 +170,8 @@ func (c *scriptedCompanion) event(name string) {
 }
 
 // moveTo steps toward a point at a speed that catches up, and returns the distance left.
-func (c *scriptedCompanion) moveTo(p vec, stop, dt float64) float64 {
-	dx, dy := p.x-c.pos.x, p.y-c.pos.y
+func (c *scriptedCompanion) moveTo(p testbot.Vec, stop, dt float64) float64 {
+	dx, dy := p.X-c.pos.X, p.Y-c.pos.Y
 	d := math.Hypot(dx, dy)
 	moving := d > stop
 	if moving != c.moving {
@@ -178,7 +179,7 @@ func (c *scriptedCompanion) moveTo(p vec, stop, dt float64) float64 {
 		c.event(map[bool]string{true: "moveStart", false: "moveStop"}[moving])
 	}
 	if !moving {
-		c.pos.z = p.z
+		c.pos.Z = p.Z
 		return d
 	}
 	speed := c.kind.walk
@@ -189,7 +190,7 @@ func (c *scriptedCompanion) moveTo(p vec, stop, dt float64) float64 {
 	if d > companionJumpDistance {
 		step = d - stop
 	}
-	c.pos = vec{c.pos.x + dx/d*step, c.pos.y + dy/d*step, p.z}
+	c.pos = testbot.Vec{X: c.pos.X + dx/d*step, Y: c.pos.Y + dy/d*step, Z: p.Z}
 	c.heading, c.speed = math.Atan2(dx, dy), min(speed, step/dt)
 	return d - step
 }
@@ -225,10 +226,10 @@ func (b *bot) advanceCompanion(c *scriptedCompanion, dt float64) {
 		}
 		return
 	}
-	c.heading = math.Atan2(at.x-c.pos.x, at.y-c.pos.y)
+	c.heading = math.Atan2(at.X-c.pos.X, at.Y-c.pos.Y)
 	if !c.hitSent && c.elapsed >= companionHitDelay {
 		c.hitSent = true
-		if !w.dead[c.enemy] && math.Hypot(at.x-c.pos.x, at.y-c.pos.y) <= c.kind.reach+60 {
+		if !w.dead[c.enemy] && math.Hypot(at.X-c.pos.X, at.Y-c.pos.Y) <= c.kind.reach+60 {
 			b.companionHits(c)
 		}
 	}
@@ -268,7 +269,7 @@ func (b *bot) sendCompanions(now time.Time) {
 			b.post(&pb.ClientMessage{Message: &pb.ClientMessage_SharedActorInfo{SharedActorInfo: info}})
 			companion.infoDue = false
 		}
-		at := wire.Quantize(wire.Sample{X: companion.pos.x, Y: companion.pos.y, Z: companion.pos.z,
+		at := wire.Quantize(wire.Sample{X: companion.pos.X, Y: companion.pos.Y, Z: companion.pos.Z,
 			Heading: companion.heading, Speed: companion.speed}, 0)
 		state := &pb.SharedActorState{Id: companion.id, X: at.GetX(), Y: at.GetY(), Z: at.GetZ(),
 			Heading: at.GetHeading(), Health: uint32(math.Ceil(companion.health)), Speed: at.GetSpeed()}
@@ -395,5 +396,5 @@ func (b *bot) describeCompanions() {
 	if c.epoch != 0 {
 		sending = fmt.Sprintf("sent, epoch %d", c.epoch)
 	}
-	b.say("companions: %s; attack %s; %s", strings.Join(names, ", "), onOff(c.attack), sending)
+	b.say("companions: %s; attack %s; %s", strings.Join(names, ", "), testbot.OnOff(c.attack), sending)
 }

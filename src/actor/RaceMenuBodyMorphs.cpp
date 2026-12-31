@@ -1,4 +1,5 @@
 #include "actor/RaceMenuBodyMorphs.h"
+#include "actor/ReportedNames.h"
 #include "actor/SKEEInterfaces.h"
 #include "runtime/FrameTime.h"
 #include "runtime/GameThread.h"
@@ -29,7 +30,6 @@ namespace RaceMenuBodyMorphs
         // OBody NG assigns its preset from a Character::Load3D hook, which may apply
         // it later than the load itself, so a rebuilt actor is checked once more.
         constexpr float kForeignCheckSeconds = 2.0F;
-        constexpr std::size_t kMaximumReportedNames = 32;
 
         struct Entry
         {
@@ -75,12 +75,11 @@ namespace RaceMenuBodyMorphs
 
         void ReportSkippedName(std::string_view a_name, std::string_view a_reason, double a_sum)
         {
-            static std::vector<std::string> reported;
-            if (reported.size() >= kMaximumReportedNames || std::ranges::find(reported, a_name) != reported.end())
+            static ReportedNames reported;
+            if (!reported.Add(a_name))
             {
                 return;
             }
-            reported.emplace_back(a_name);
             logs::warn("Body morph capture skipped a morph peers would reject: name=\"{}\" reason={} value={}", a_name,
                 a_reason, a_sum);
         }

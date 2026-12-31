@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"playerhub/server/internal/testbot"
 	"playerhub/server/internal/validate"
 	"playerhub/server/internal/wire/pb"
 )
@@ -78,7 +79,7 @@ func (b *bot) skyCommand(args []string) {
 		return
 	}
 	usage := "usage: sky off | sky <hour> [weather form ID in hex] [pleasant|cloudy|rainy|snow]"
-	hour, err := strconv.ParseFloat(argAt(args, 0), 64)
+	hour, err := strconv.ParseFloat(testbot.ArgAt(args, 0), 64)
 	if err != nil || len(args) < 1 || len(args) > 3 || hour < 0 || hour >= 24 {
 		b.say("%s", usage)
 		return
@@ -120,7 +121,7 @@ func (b *bot) advanceSky(now time.Time, dt float64) {
 	if environment.Hour >= 24 {
 		environment.Hour = 0
 	}
-	if worldspace := b.space.worldspace.ref(); b.party.sharedWeather && worldspace != nil && b.space.cell.plugin == "" {
+	if worldspace := b.space.Worldspace.Ref(); b.party.sharedWeather && worldspace != nil && b.space.Cell.Plugin == "" {
 		environment.Worldspace = worldspace
 		if b.sky.weather != 0 {
 			environment.Weather = &pb.FormRef{Plugin: "Skyrim.esm", FormId: b.sky.weather}

@@ -2,6 +2,7 @@
 #include "actor/EnemyRules.h"
 #include "actor/SpellIsolation.h"
 #include "protocol/DestructionState.h"
+#include "runtime/EventSinks.h"
 
 #include <algorithm>
 #include <atomic>
@@ -152,20 +153,8 @@ namespace DestructionStages
 
     void RegisterEventSinks()
     {
-        static bool registered = false;
-        if (registered)
-        {
-            return;
-        }
-        auto* eventSources = RE::ScriptEventSourceHolder::GetSingleton();
-        if (!eventSources)
-        {
-            logs::critical("Unable to register the destruction stage event sinks");
-            return;
-        }
-        eventSources->AddEventSink<RE::TESHitEvent>(EventSink::GetSingleton());
-        eventSources->AddEventSink<RE::TESDestructionStageChangedEvent>(EventSink::GetSingleton());
-        registered = true;
+        EventSinks::Add<RE::TESHitEvent>(EventSink::GetSingleton(), "destruction damage");
+        EventSinks::Add<RE::TESDestructionStageChangedEvent>(EventSink::GetSingleton(), "destruction stage");
     }
 
     void SetWatching(bool a_watching)

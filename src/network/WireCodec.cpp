@@ -1287,13 +1287,22 @@ namespace Network::Wire
             return static_cast<Multiplayer::TradeCloseReason>(a_reason);
         }
 
-        std::expected<ServerMessage, std::string> DecodeTradeOffer(pb_istream_t& a_stream)
+        // Whether a field was read, or its error.
+        using FieldResult = std::expected<bool, std::string>;
+
+        // Walks the fields of the length-delimited message at a_stream. a_readField takes the message's
+        // stream, the field's tag, and its wire type; a field it does not read is skipped.
+        template <class ReadField>
+        std::expected<void, std::string> ReadFields(
+            pb_istream_t& a_stream, std::string_view a_name, ReadField&& a_readField)
         {
-            Multiplayer::TradeOffer offer;
+            const auto fail = [a_name](std::string_view a_part) {
+                return std::unexpected(std::format("{} {}", a_name, a_part));
+            };
             pb_istream_t message;
             if (!pb_make_string_substream(&a_stream, &message))
             {
-                return std::unexpected("trade offer framing");
+                return fail("framing");
             }
             while (message.bytes_left > 0)
             {
@@ -1302,51 +1311,70 @@ namespace Network::Wire
                 bool eof = false;
                 if (!pb_decode_tag(&message, &wireType, &tag, &eof))
                 {
-                    return std::unexpected("trade offer field tag");
+                    return fail("field tag");
                 }
-                if (tag == playerhub_v1_TradeOffer_trade_id_tag && wireType == PB_WT_VARINT)
+                const FieldResult read = a_readField(message, tag, wireType);
+                if (!read)
                 {
-                    if (!pb_decode_varint32(&message, &offer.id))
-                    {
-                        return std::unexpected("trade offer id");
-                    }
-                    continue;
+                    return std::unexpected(read.error());
                 }
-                if (tag == playerhub_v1_TradeOffer_revision_tag && wireType == PB_WT_VARINT)
+                if (!*read && !pb_skip_field(&message, wireType))
                 {
-                    if (!pb_decode_varint(&message, &offer.revision))
-                    {
-                        return std::unexpected("trade offer revision");
-                    }
-                    continue;
-                }
-                if (tag != playerhub_v1_TradeOffer_items_tag || wireType != PB_WT_STRING)
-                {
-                    if (!pb_skip_field(&message, wireType))
-                    {
-                        return std::unexpected("trade offer field");
-                    }
-                    continue;
-                }
-                if (offer.items.size() >= Multiplayer::kMaximumTradeItems)
-                {
-                    return std::unexpected("trade offer item count");
-                }
-                // About 2 KB; kept off the stack of the transport thread.
-                static thread_local playerhub_v1_TradeItem item;
-                item = playerhub_v1_TradeItem_init_zero;
-                if (!pb_decode_ex(&message, playerhub_v1_TradeItem_fields, &item, PB_DECODE_DELIMITED))
-                {
-                    return std::unexpected(std::string{ "trade offer item: " } + PB_GET_ERROR(&message));
-                }
-                if (!ReadTradeItem(item, offer.items.emplace_back()))
-                {
-                    return std::unexpected("trade offer item values");
+                    return fail("field");
                 }
             }
             if (!pb_close_string_substream(&a_stream, &message))
             {
-                return std::unexpected("trade offer framing");
+                return fail("framing");
+            }
+            return {};
+        }
+
+        std::expected<ServerMessage, std::string> DecodeTradeOffer(pb_istream_t& a_stream)
+        {
+            Multiplayer::TradeOffer offer;
+            const auto read = ReadFields(a_stream, "trade offer",
+                [&offer](pb_istream_t& a_message, std::uint32_t a_tag, pb_wire_type_t a_wireType) -> FieldResult {
+                    if (a_tag == playerhub_v1_TradeOffer_trade_id_tag && a_wireType == PB_WT_VARINT)
+                    {
+                        if (!pb_decode_varint32(&a_message, &offer.id))
+                        {
+                            return std::unexpected("trade offer id");
+                        }
+                        return true;
+                    }
+                    if (a_tag == playerhub_v1_TradeOffer_revision_tag && a_wireType == PB_WT_VARINT)
+                    {
+                        if (!pb_decode_varint(&a_message, &offer.revision))
+                        {
+                            return std::unexpected("trade offer revision");
+                        }
+                        return true;
+                    }
+                    if (a_tag != playerhub_v1_TradeOffer_items_tag || a_wireType != PB_WT_STRING)
+                    {
+                        return false;
+                    }
+                    if (offer.items.size() >= Multiplayer::kMaximumTradeItems)
+                    {
+                        return std::unexpected("trade offer item count");
+                    }
+                    // About 2 KB; kept off the stack of the transport thread.
+                    static thread_local playerhub_v1_TradeItem item;
+                    item = playerhub_v1_TradeItem_init_zero;
+                    if (!pb_decode_ex(&a_message, playerhub_v1_TradeItem_fields, &item, PB_DECODE_DELIMITED))
+                    {
+                        return std::unexpected(std::string{ "trade offer item: " } + PB_GET_ERROR(&a_message));
+                    }
+                    if (!ReadTradeItem(item, offer.items.emplace_back()))
+                    {
+                        return std::unexpected("trade offer item values");
+                    }
+                    return true;
+                });
+            if (!read)
+            {
+                return std::unexpected(read.error());
             }
             if (offer.id == 0 || offer.revision == 0)
             {
@@ -1358,53 +1386,38 @@ namespace Network::Wire
         std::expected<ServerMessage, std::string> DecodeTradePluginQuery(pb_istream_t& a_stream)
         {
             Multiplayer::TradePluginQuery query;
-            pb_istream_t message;
-            if (!pb_make_string_substream(&a_stream, &message))
-            {
-                return std::unexpected("trade plugin query framing");
-            }
-            while (message.bytes_left > 0)
-            {
-                pb_wire_type_t wireType;
-                std::uint32_t tag = 0;
-                bool eof = false;
-                if (!pb_decode_tag(&message, &wireType, &tag, &eof))
-                {
-                    return std::unexpected("trade plugin query field tag");
-                }
-                if (tag == playerhub_v1_TradePluginQuery_trade_id_tag && wireType == PB_WT_VARINT)
-                {
-                    if (!pb_decode_varint32(&message, &query.id))
+            const auto read = ReadFields(a_stream, "trade plugin query",
+                [&query](pb_istream_t& a_message, std::uint32_t a_tag, pb_wire_type_t a_wireType) -> FieldResult {
+                    if (a_tag == playerhub_v1_TradePluginQuery_trade_id_tag && a_wireType == PB_WT_VARINT)
                     {
-                        return std::unexpected("trade plugin query id");
+                        if (!pb_decode_varint32(&a_message, &query.id))
+                        {
+                            return std::unexpected("trade plugin query id");
+                        }
+                        return true;
                     }
-                    continue;
-                }
-                if (tag != playerhub_v1_TradePluginQuery_plugins_tag || wireType != PB_WT_STRING)
-                {
-                    if (!pb_skip_field(&message, wireType))
+                    if (a_tag != playerhub_v1_TradePluginQuery_plugins_tag || a_wireType != PB_WT_STRING)
                     {
-                        return std::unexpected("trade plugin query field");
+                        return false;
                     }
-                    continue;
-                }
-                pb_istream_t plugin;
-                if (query.plugins.size() >= Multiplayer::kMaximumTradePlugins
-                    || !pb_make_string_substream(&message, &plugin)
-                    || plugin.bytes_left > Multiplayer::FormReference::kMaximumPluginNameLength)
-                {
-                    return std::unexpected("trade plugin query plugin");
-                }
-                auto& name = query.plugins.emplace_back(plugin.bytes_left, '\0');
-                if (!pb_read(&plugin, reinterpret_cast<pb_byte_t*>(name.data()), name.size())
-                    || !pb_close_string_substream(&message, &plugin))
-                {
-                    return std::unexpected("trade plugin query plugin");
-                }
-            }
-            if (!pb_close_string_substream(&a_stream, &message))
+                    pb_istream_t plugin;
+                    if (query.plugins.size() >= Multiplayer::kMaximumTradePlugins
+                        || !pb_make_string_substream(&a_message, &plugin)
+                        || plugin.bytes_left > Multiplayer::FormReference::kMaximumPluginNameLength)
+                    {
+                        return std::unexpected("trade plugin query plugin");
+                    }
+                    auto& name = query.plugins.emplace_back(plugin.bytes_left, '\0');
+                    if (!pb_read(&plugin, reinterpret_cast<pb_byte_t*>(name.data()), name.size())
+                        || !pb_close_string_substream(&a_message, &plugin))
+                    {
+                        return std::unexpected("trade plugin query plugin");
+                    }
+                    return true;
+                });
+            if (!read)
             {
-                return std::unexpected("trade plugin query framing");
+                return std::unexpected(read.error());
             }
             if (query.id == 0 || !Multiplayer::IsValidTradePlugins(query.plugins))
             {
@@ -1416,47 +1429,32 @@ namespace Network::Wire
         std::expected<ServerMessage, std::string> DecodePeerStates(pb_istream_t& a_stream)
         {
             PeerStates states;
-            pb_istream_t batch;
-            if (!pb_make_string_substream(&a_stream, &batch))
-            {
-                return std::unexpected("peer states framing");
-            }
-            while (batch.bytes_left > 0)
-            {
-                pb_wire_type_t wireType;
-                std::uint32_t tag = 0;
-                bool eof = false;
-                if (!pb_decode_tag(&batch, &wireType, &tag, &eof))
-                {
-                    return std::unexpected("peer states entry tag");
-                }
-                if (tag != playerhub_v1_PeerStates_states_tag || wireType != PB_WT_STRING)
-                {
-                    if (!pb_skip_field(&batch, wireType))
+            const auto read = ReadFields(a_stream, "peer states",
+                [&states](pb_istream_t& a_batch, std::uint32_t a_tag, pb_wire_type_t a_wireType) -> FieldResult {
+                    if (a_tag != playerhub_v1_PeerStates_states_tag || a_wireType != PB_WT_STRING)
                     {
-                        return std::unexpected("peer states field");
+                        return false;
                     }
-                    continue;
-                }
-                if (states.entries.size() >= kMaximumPeerStatesEntries)
-                {
-                    return std::unexpected("peer states entry count");
-                }
-                playerhub_v1_Checkpoint entry = playerhub_v1_Checkpoint_init_zero;
-                if (!pb_decode_ex(&batch, playerhub_v1_Checkpoint_fields, &entry, PB_DECODE_DELIMITED))
-                {
-                    return std::unexpected(std::string{ "peer states entry: " } + PB_GET_ERROR(&batch));
-                }
-                const auto checkpoint = ReadCheckpoint(entry);
-                if (entry.player == 0 || !IsValidQuantizedCheckpoint(checkpoint))
-                {
-                    return std::unexpected("peer states entry values");
-                }
-                states.entries.push_back(PeerEntry{ .slot = entry.player, .checkpoint = checkpoint });
-            }
-            if (!pb_close_string_substream(&a_stream, &batch))
+                    if (states.entries.size() >= kMaximumPeerStatesEntries)
+                    {
+                        return std::unexpected("peer states entry count");
+                    }
+                    playerhub_v1_Checkpoint entry = playerhub_v1_Checkpoint_init_zero;
+                    if (!pb_decode_ex(&a_batch, playerhub_v1_Checkpoint_fields, &entry, PB_DECODE_DELIMITED))
+                    {
+                        return std::unexpected(std::string{ "peer states entry: " } + PB_GET_ERROR(&a_batch));
+                    }
+                    const auto checkpoint = ReadCheckpoint(entry);
+                    if (entry.player == 0 || !IsValidQuantizedCheckpoint(checkpoint))
+                    {
+                        return std::unexpected("peer states entry values");
+                    }
+                    states.entries.push_back(PeerEntry{ .slot = entry.player, .checkpoint = checkpoint });
+                    return true;
+                });
+            if (!read)
             {
-                return std::unexpected("peer states framing");
+                return std::unexpected(read.error());
             }
             return states;
         }
@@ -1464,53 +1462,38 @@ namespace Network::Wire
         std::expected<ServerMessage, std::string> DecodeRoster(pb_istream_t& a_stream)
         {
             RosterChange change;
-            pb_istream_t roster;
-            if (!pb_make_string_substream(&a_stream, &roster))
-            {
-                return std::unexpected("roster framing");
-            }
-            while (roster.bytes_left > 0)
-            {
-                pb_wire_type_t wireType;
-                std::uint32_t tag = 0;
-                bool eof = false;
-                if (!pb_decode_tag(&roster, &wireType, &tag, &eof))
-                {
-                    return std::unexpected("roster field tag");
-                }
-                if (tag == playerhub_v1_Roster_left_tag && wireType == PB_WT_VARINT)
-                {
-                    if (!pb_decode_varint32(&roster, &change.left))
+            const auto read = ReadFields(a_stream, "roster",
+                [&change](pb_istream_t& a_roster, std::uint32_t a_tag, pb_wire_type_t a_wireType) -> FieldResult {
+                    if (a_tag == playerhub_v1_Roster_left_tag && a_wireType == PB_WT_VARINT)
                     {
-                        return std::unexpected("roster left");
+                        if (!pb_decode_varint32(&a_roster, &change.left))
+                        {
+                            return std::unexpected("roster left");
+                        }
+                        return true;
                     }
-                    continue;
-                }
-                if (tag != playerhub_v1_Roster_joined_tag || wireType != PB_WT_STRING)
-                {
-                    if (!pb_skip_field(&roster, wireType))
+                    if (a_tag != playerhub_v1_Roster_joined_tag || a_wireType != PB_WT_STRING)
                     {
-                        return std::unexpected("roster field");
+                        return false;
                     }
-                    continue;
-                }
-                if (change.joined.size() >= kMaximumRosterEntries)
-                {
-                    return std::unexpected("roster entry count");
-                }
-                playerhub_v1_PlayerIdentity entry = playerhub_v1_PlayerIdentity_init_zero;
-                if (!pb_decode_ex(&roster, playerhub_v1_PlayerIdentity_fields, &entry, PB_DECODE_DELIMITED))
-                {
-                    return std::unexpected(std::string{ "roster entry: " } + PB_GET_ERROR(&roster));
-                }
-                if (!ReadPlayerIdentity(entry, change.joined.emplace_back()))
-                {
-                    return std::unexpected("roster entry values");
-                }
-            }
-            if (!pb_close_string_substream(&a_stream, &roster))
+                    if (change.joined.size() >= kMaximumRosterEntries)
+                    {
+                        return std::unexpected("roster entry count");
+                    }
+                    playerhub_v1_PlayerIdentity entry = playerhub_v1_PlayerIdentity_init_zero;
+                    if (!pb_decode_ex(&a_roster, playerhub_v1_PlayerIdentity_fields, &entry, PB_DECODE_DELIMITED))
+                    {
+                        return std::unexpected(std::string{ "roster entry: " } + PB_GET_ERROR(&a_roster));
+                    }
+                    if (!ReadPlayerIdentity(entry, change.joined.emplace_back()))
+                    {
+                        return std::unexpected("roster entry values");
+                    }
+                    return true;
+                });
+            if (!read)
             {
-                return std::unexpected("roster framing");
+                return std::unexpected(read.error());
             }
             return change;
         }
@@ -1518,48 +1501,33 @@ namespace Network::Wire
         std::expected<ServerMessage, std::string> DecodeRoles(pb_istream_t& a_stream)
         {
             RoleList list;
-            pb_istream_t roles;
-            if (!pb_make_string_substream(&a_stream, &roles))
-            {
-                return std::unexpected("roles framing");
-            }
-            while (roles.bytes_left > 0)
-            {
-                pb_wire_type_t wireType;
-                std::uint32_t tag = 0;
-                bool eof = false;
-                if (!pb_decode_tag(&roles, &wireType, &tag, &eof))
-                {
-                    return std::unexpected("roles field tag");
-                }
-                if (tag != playerhub_v1_Roles_roles_tag || wireType != PB_WT_STRING)
-                {
-                    if (!pb_skip_field(&roles, wireType))
+            const auto read = ReadFields(a_stream, "roles",
+                [&list](pb_istream_t& a_roles, std::uint32_t a_tag, pb_wire_type_t a_wireType) -> FieldResult {
+                    if (a_tag != playerhub_v1_Roles_roles_tag || a_wireType != PB_WT_STRING)
                     {
-                        return std::unexpected("roles field");
+                        return false;
                     }
-                    continue;
-                }
-                if (list.roles.size() >= Multiplayer::kMaximumRoles)
-                {
-                    return std::unexpected("role count");
-                }
-                playerhub_v1_Role entry = playerhub_v1_Role_init_zero;
-                if (!pb_decode_ex(&roles, playerhub_v1_Role_fields, &entry, PB_DECODE_DELIMITED))
-                {
-                    return std::unexpected(std::string{ "role: " } + PB_GET_ERROR(&roles));
-                }
-                Multiplayer::Role role{ .id = entry.id, .name = entry.name, .color = entry.color };
-                if (!Multiplayer::IsValidRole(role)
-                    || std::ranges::find(list.roles, role.id, &Multiplayer::Role::id) != list.roles.end())
-                {
-                    return std::unexpected("role values");
-                }
-                list.roles.push_back(std::move(role));
-            }
-            if (!pb_close_string_substream(&a_stream, &roles))
+                    if (list.roles.size() >= Multiplayer::kMaximumRoles)
+                    {
+                        return std::unexpected("role count");
+                    }
+                    playerhub_v1_Role entry = playerhub_v1_Role_init_zero;
+                    if (!pb_decode_ex(&a_roles, playerhub_v1_Role_fields, &entry, PB_DECODE_DELIMITED))
+                    {
+                        return std::unexpected(std::string{ "role: " } + PB_GET_ERROR(&a_roles));
+                    }
+                    Multiplayer::Role role{ .id = entry.id, .name = entry.name, .color = entry.color };
+                    if (!Multiplayer::IsValidRole(role)
+                        || std::ranges::find(list.roles, role.id, &Multiplayer::Role::id) != list.roles.end())
+                    {
+                        return std::unexpected("role values");
+                    }
+                    list.roles.push_back(std::move(role));
+                    return true;
+                });
+            if (!read)
             {
-                return std::unexpected("roles framing");
+                return std::unexpected(read.error());
             }
             return list;
         }
@@ -1567,12 +1535,7 @@ namespace Network::Wire
         std::expected<ServerMessage, std::string> DecodeNearbyPlayers(pb_istream_t& a_stream)
         {
             NearbyPlayersChange change;
-            pb_istream_t nearby;
-            if (!pb_make_string_substream(&a_stream, &nearby))
-            {
-                return std::unexpected("nearby players framing");
-            }
-            const auto read = [](pb_istream_t& a_values, std::vector<Multiplayer::PeerSlot>& a_slots) {
+            const auto readSlot = [](pb_istream_t& a_values, std::vector<Multiplayer::PeerSlot>& a_slots) {
                 Multiplayer::PeerSlot slot = 0;
                 if (a_slots.size() >= kMaximumRosterEntries || !pb_decode_varint32(&a_values, &slot) || slot == 0)
                 {
@@ -1581,56 +1544,71 @@ namespace Network::Wire
                 a_slots.push_back(slot);
                 return true;
             };
-            while (nearby.bytes_left > 0)
+            const auto read = ReadFields(a_stream, "nearby players",
+                [&](pb_istream_t& a_nearby, std::uint32_t a_tag, pb_wire_type_t a_wireType) -> FieldResult {
+                    auto* slots = a_tag == playerhub_v1_NearbyPlayers_joined_tag ? &change.joined
+                        : a_tag == playerhub_v1_NearbyPlayers_left_tag           ? &change.left
+                                                                                 : nullptr;
+                    if (!slots)
+                    {
+                        return false;
+                    }
+                    if (a_wireType == PB_WT_VARINT)
+                    {
+                        if (!readSlot(a_nearby, *slots))
+                        {
+                            return std::unexpected("nearby players slot");
+                        }
+                        return true;
+                    }
+                    pb_istream_t packed;
+                    if (a_wireType != PB_WT_STRING || !pb_make_string_substream(&a_nearby, &packed))
+                    {
+                        return std::unexpected("nearby players framing");
+                    }
+                    while (packed.bytes_left > 0)
+                    {
+                        if (!readSlot(packed, *slots))
+                        {
+                            return std::unexpected("nearby players slot");
+                        }
+                    }
+                    if (!pb_close_string_substream(&a_nearby, &packed))
+                    {
+                        return std::unexpected("nearby players framing");
+                    }
+                    return true;
+                });
+            if (!read)
             {
-                pb_wire_type_t wireType;
-                std::uint32_t tag = 0;
-                bool eof = false;
-                if (!pb_decode_tag(&nearby, &wireType, &tag, &eof))
-                {
-                    return std::unexpected("nearby players field tag");
-                }
-                auto* slots = tag == playerhub_v1_NearbyPlayers_joined_tag ? &change.joined
-                    : tag == playerhub_v1_NearbyPlayers_left_tag           ? &change.left
-                                                                          : nullptr;
-                if (!slots)
-                {
-                    if (!pb_skip_field(&nearby, wireType))
-                    {
-                        return std::unexpected("nearby players field");
-                    }
-                    continue;
-                }
-                if (wireType == PB_WT_VARINT)
-                {
-                    if (!read(nearby, *slots))
-                    {
-                        return std::unexpected("nearby players slot");
-                    }
-                    continue;
-                }
-                pb_istream_t packed;
-                if (wireType != PB_WT_STRING || !pb_make_string_substream(&nearby, &packed))
-                {
-                    return std::unexpected("nearby players framing");
-                }
-                while (packed.bytes_left > 0)
-                {
-                    if (!read(packed, *slots))
-                    {
-                        return std::unexpected("nearby players slot");
-                    }
-                }
-                if (!pb_close_string_substream(&nearby, &packed))
-                {
-                    return std::unexpected("nearby players framing");
-                }
-            }
-            if (!pb_close_string_substream(&a_stream, &nearby))
-            {
-                return std::unexpected("nearby players framing");
+                return std::unexpected(read.error());
             }
             return change;
+        }
+
+        using MessageDecoder = std::expected<ServerMessage, std::string>(pb_istream_t&);
+
+        // For the messages of repeated entries, which the generated decoder would need a callback set
+        // per oneof member for.
+        MessageDecoder* FindMessageDecoder(std::uint32_t a_tag)
+        {
+            switch (a_tag)
+            {
+                case playerhub_v1_ServerMessage_peer_states_tag:
+                    return DecodePeerStates;
+                case playerhub_v1_ServerMessage_roster_tag:
+                    return DecodeRoster;
+                case playerhub_v1_ServerMessage_roles_tag:
+                    return DecodeRoles;
+                case playerhub_v1_ServerMessage_nearby_players_tag:
+                    return DecodeNearbyPlayers;
+                case playerhub_v1_ServerMessage_trade_offer_tag:
+                    return DecodeTradeOffer;
+                case playerhub_v1_ServerMessage_trade_plugin_query_tag:
+                    return DecodeTradePluginQuery;
+                default:
+                    return nullptr;
+            }
         }
     }
 
@@ -2544,7 +2522,6 @@ namespace Network::Wire
     {
         const auto* bytes = reinterpret_cast<const pb_byte_t*>(a_data.data());
 
-        // The generated decoder would need a callback set per oneof member.
         {
             pb_istream_t stream = pb_istream_from_buffer(bytes, a_data.size());
             pb_wire_type_t wireType;
@@ -2554,59 +2531,14 @@ namespace Network::Wire
             {
                 return std::unexpected("envelope");
             }
-            if (tag == playerhub_v1_ServerMessage_peer_states_tag && wireType == PB_WT_STRING)
+            if (auto* const decode = FindMessageDecoder(tag); decode && wireType == PB_WT_STRING)
             {
-                auto states = DecodePeerStates(stream);
-                if (states && stream.bytes_left != 0)
+                auto message = decode(stream);
+                if (message && stream.bytes_left != 0)
                 {
                     return std::unexpected("trailing envelope fields");
                 }
-                return states;
-            }
-            if (tag == playerhub_v1_ServerMessage_roster_tag && wireType == PB_WT_STRING)
-            {
-                auto roster = DecodeRoster(stream);
-                if (roster && stream.bytes_left != 0)
-                {
-                    return std::unexpected("trailing envelope fields");
-                }
-                return roster;
-            }
-            if (tag == playerhub_v1_ServerMessage_roles_tag && wireType == PB_WT_STRING)
-            {
-                auto roles = DecodeRoles(stream);
-                if (roles && stream.bytes_left != 0)
-                {
-                    return std::unexpected("trailing envelope fields");
-                }
-                return roles;
-            }
-            if (tag == playerhub_v1_ServerMessage_nearby_players_tag && wireType == PB_WT_STRING)
-            {
-                auto nearby = DecodeNearbyPlayers(stream);
-                if (nearby && stream.bytes_left != 0)
-                {
-                    return std::unexpected("trailing envelope fields");
-                }
-                return nearby;
-            }
-            if (tag == playerhub_v1_ServerMessage_trade_offer_tag && wireType == PB_WT_STRING)
-            {
-                auto offer = DecodeTradeOffer(stream);
-                if (offer && stream.bytes_left != 0)
-                {
-                    return std::unexpected("trailing envelope fields");
-                }
-                return offer;
-            }
-            if (tag == playerhub_v1_ServerMessage_trade_plugin_query_tag && wireType == PB_WT_STRING)
-            {
-                auto query = DecodeTradePluginQuery(stream);
-                if (query && stream.bytes_left != 0)
-                {
-                    return std::unexpected("trailing envelope fields");
-                }
-                return query;
+                return message;
             }
         }
 

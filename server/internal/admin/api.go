@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"playerhub/server/internal/auth"
+	"playerhub/server/internal/httpjson"
 	"playerhub/server/internal/hub"
 	"playerhub/server/internal/loadtest"
 	"playerhub/server/internal/playback"
@@ -24,29 +25,29 @@ import (
 )
 
 func (c *Context) Routes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/state", func(w http.ResponseWriter, _ *http.Request) { reply(w, http.StatusOK, c.State()) })
+	mux.HandleFunc("GET /api/state", func(w http.ResponseWriter, _ *http.Request) { httpjson.Reply(w, http.StatusOK, c.State()) })
 
 	mux.HandleFunc("GET /api/recordings", func(w http.ResponseWriter, _ *http.Request) {
-		reply(w, http.StatusOK, c.recordings())
+		httpjson.Reply(w, http.StatusOK, c.recordings())
 	})
 	mux.HandleFunc("GET /api/recordings/{id}", c.getRecording)
 	mux.HandleFunc("POST /api/recordings", c.startRecording)
 	mux.HandleFunc("POST /api/recordings/{id}/stop", func(w http.ResponseWriter, r *http.Request) {
 		info, err := c.Captures.StopRecording(r.PathValue("id"), "stopped")
 		if err != nil {
-			fail(w, http.StatusNotFound, fmt.Sprintf("recording %s is not being captured", r.PathValue("id")))
+			httpjson.Fail(w, http.StatusNotFound, fmt.Sprintf("recording %s is not being captured", r.PathValue("id")))
 			return
 		}
-		reply(w, http.StatusOK, info)
+		httpjson.Reply(w, http.StatusOK, info)
 	})
 	mux.HandleFunc("DELETE /api/recordings/{id}", func(w http.ResponseWriter, r *http.Request) {
 		id := r.PathValue("id")
 		if c.Captures.IsActive(id) {
-			fail(w, http.StatusConflict, "stop the capture before deleting its recording")
+			httpjson.Fail(w, http.StatusConflict, "stop the capture before deleting its recording")
 			return
 		}
 		if err := c.Store.Delete(id); err != nil {
-			fail(w, http.StatusNotFound, "no recording "+id)
+			httpjson.Fail(w, http.StatusNotFound, "no recording "+id)
 			return
 		}
 		c.OnChange()
@@ -58,66 +59,25 @@ func (c *Context) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/sessions", c.issueSession)
 	mux.HandleFunc("PATCH /api/sessions/{id}", c.renameSession)
 	mux.HandleFunc("PUT /api/sessions/{id}/role", c.setSessionRole)
-	mux.HandleFunc("DELETE /api/sessions/{id}", func(w http.ResponseWriter, r *http.Request) {
-		id, err := strconv.ParseUint(r.PathValue("id"), 10, 64)
-		deleted := false
-		if err == nil {
-			if deleted, err = c.Connections.DeleteSession(id); err != nil {
-				fail(w, http.StatusInternalServerError, "session store failed: "+err.Error())
-				return
-			}
-		}
-		if !deleted {
-			fail(w, http.StatusNotFound, "no session "+r.PathValue("id"))
-			return
-		}
-		c.OnChange()
-		w.WriteHeader(http.StatusNoContent)
-	})
+	mux.HandleFunc("DELETE /api/sessions/{id}", c.deleteStored("session", 64, c.Connections.DeleteSession))
 	mux.HandleFunc("PUT /api/players/{id}/hidden", c.setHidden)
 	mux.HandleFunc("POST /api/players/{id}/kick", func(w http.ResponseWriter, r *http.Request) {
 		slot, err := strconv.ParseUint(r.PathValue("id"), 10, 32)
 		if err != nil || !c.Connections.Kick(uint32(slot)) {
-			fail(w, http.StatusNotFound, "player is not connected")
+			httpjson.Fail(w, http.StatusNotFound, "player is not connected")
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
 	})
 	mux.HandleFunc("POST /api/players/{id}/ban", c.ban)
-	mux.HandleFunc("DELETE /api/bans/{id}", func(w http.ResponseWriter, r *http.Request) {
-		id, err := strconv.ParseUint(r.PathValue("id"), 10, 64)
-		lifted := false
-		if err == nil {
-			if lifted, err = c.Sessions.Lift(id, time.Now()); err != nil {
-				fail(w, http.StatusInternalServerError, "session store failed: "+err.Error())
-				return
-			}
-		}
-		if !lifted {
-			fail(w, http.StatusNotFound, "no ban "+r.PathValue("id"))
-			return
-		}
-		c.OnChange()
-		w.WriteHeader(http.StatusNoContent)
-	})
+	mux.HandleFunc("DELETE /api/bans/{id}", c.deleteStored("ban", 64, func(id uint64) (bool, error) {
+		return c.Sessions.Lift(id, time.Now())
+	}))
 	mux.HandleFunc("POST /api/roles", c.createRole)
 	mux.HandleFunc("PATCH /api/roles/{id}", c.updateRole)
-	mux.HandleFunc("DELETE /api/roles/{id}", func(w http.ResponseWriter, r *http.Request) {
-		id, err := strconv.ParseUint(r.PathValue("id"), 10, 32)
-		deleted := false
-		if err == nil {
-			if deleted, err = c.Connections.DeleteRole(uint32(id)); err != nil {
-				fail(w, http.StatusInternalServerError, "session store failed: "+err.Error())
-				return
-			}
-		}
-		if !deleted {
-			fail(w, http.StatusNotFound, "no role "+r.PathValue("id"))
-			return
-		}
-		c.OnChange()
-		w.WriteHeader(http.StatusNoContent)
-	})
+	mux.HandleFunc("DELETE /api/roles/{id}", c.deleteStored("role", 32, func(id uint64) (bool, error) {
+		return c.Connections.DeleteRole(uint32(id))
+	}))
 	mux.HandleFunc("POST /api/exclusions", func(w http.ResponseWriter, r *http.Request) { c.setExcluded(w, r, true) })
 	mux.HandleFunc("DELETE /api/exclusions", func(w http.ResponseWriter, r *http.Request) { c.setExcluded(w, r, false) })
 
@@ -158,7 +118,7 @@ func (c *Context) Routes(mux *http.ServeMux) {
 	}))
 	mux.HandleFunc("DELETE /api/playbacks/{id}", func(w http.ResponseWriter, r *http.Request) {
 		if err := c.Playbacks.Close(r.PathValue("id")); err != nil {
-			fail(w, http.StatusNotFound, "no playback "+r.PathValue("id"))
+			httpjson.Fail(w, http.StatusNotFound, "no playback "+r.PathValue("id"))
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
@@ -169,11 +129,32 @@ func (c *Context) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/batches/{id}/resume", c.withBatch((*loadtest.Batch).Resume))
 	mux.HandleFunc("DELETE /api/batches/{id}", func(w http.ResponseWriter, r *http.Request) {
 		if err := c.Batches.Close(r.PathValue("id")); err != nil {
-			fail(w, http.StatusNotFound, "no load batch "+r.PathValue("id"))
+			httpjson.Fail(w, http.StatusNotFound, "no load batch "+r.PathValue("id"))
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
 	})
+}
+
+// deleteStored removes an entry of the session store by its ID, of at most the given bits; remove
+// reports whether there was one.
+func (c *Context) deleteStored(what string, bits int, remove func(id uint64) (bool, error)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id, err := strconv.ParseUint(r.PathValue("id"), 10, bits)
+		removed := false
+		if err == nil {
+			if removed, err = remove(id); err != nil {
+				httpjson.Fail(w, http.StatusInternalServerError, "session store failed: "+err.Error())
+				return
+			}
+		}
+		if !removed {
+			httpjson.Fail(w, http.StatusNotFound, "no "+what+" "+r.PathValue("id"))
+			return
+		}
+		c.OnChange()
+		w.WriteHeader(http.StatusNoContent)
+	}
 }
 
 func (c *Context) getRecording(w http.ResponseWriter, r *http.Request) {
@@ -188,7 +169,7 @@ func (c *Context) getRecording(w http.ResponseWriter, r *http.Request) {
 	if !found {
 		var err error
 		if info, err = c.Store.Info(id); err != nil {
-			fail(w, http.StatusNotFound, "no recording "+id)
+			httpjson.Fail(w, http.StatusNotFound, "no recording "+id)
 			return
 		}
 	}
@@ -197,7 +178,7 @@ func (c *Context) getRecording(w http.ResponseWriter, r *http.Request) {
 		recordingFailure(w, id, err)
 		return
 	}
-	reply(w, http.StatusOK, struct {
+	httpjson.Reply(w, http.StatusOK, struct {
 		recording.Info
 		Markers []recording.Marker `json:"markers"`
 	}{info, recording.Markers(loaded)})
@@ -213,7 +194,7 @@ func (c *Context) startRecording(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if len(request.Label) > recording.MaximumLabelLength {
-		fail(w, http.StatusUnprocessableEntity, fmt.Sprintf("label is longer than %d characters", recording.MaximumLabelLength))
+		httpjson.Fail(w, http.StatusUnprocessableEntity, fmt.Sprintf("label is longer than %d characters", recording.MaximumLabelLength))
 		return
 	}
 	slot, err := strconv.ParseUint(request.PlayerID, 10, 32)
@@ -230,17 +211,17 @@ func (c *Context) startRecording(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	if !connected {
-		fail(w, http.StatusNotFound, "player is not connected")
+		httpjson.Fail(w, http.StatusNotFound, "player is not connected")
 		return
 	}
 	info, err := c.Captures.Start(uint32(slot), name, request.Label, initial, time.Now())
 	switch {
 	case errors.Is(err, recording.ErrAlreadyCapturing):
-		fail(w, http.StatusConflict, err.Error())
+		httpjson.Fail(w, http.StatusConflict, err.Error())
 	case err != nil:
-		fail(w, http.StatusInternalServerError, "cannot write recording: "+err.Error())
+		httpjson.Fail(w, http.StatusInternalServerError, "cannot write recording: "+err.Error())
 	default:
-		reply(w, http.StatusCreated, info)
+		httpjson.Reply(w, http.StatusCreated, info)
 	}
 }
 
@@ -254,31 +235,31 @@ func (c *Context) issueSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if validate.DisplayName(request.DisplayName) != nil {
-		fail(w, http.StatusUnprocessableEntity, fmt.Sprintf("displayName must be %d to %d letters, digits, or underscores",
+		httpjson.Fail(w, http.StatusUnprocessableEntity, fmt.Sprintf("displayName must be %d to %d letters, digits, or underscores",
 			validate.MinimumDisplayNameBytes, validate.MaximumDisplayNameBytes))
 		return
 	}
 	if len(request.Token) != 0 && len(request.Token) != validate.SessionTokenBytes {
-		fail(w, http.StatusUnprocessableEntity, fmt.Sprintf("token must be empty or %d bytes", validate.SessionTokenBytes))
+		httpjson.Fail(w, http.StatusUnprocessableEntity, fmt.Sprintf("token must be empty or %d bytes", validate.SessionTokenBytes))
 		return
 	}
 	session, issued, err := c.Sessions.Authenticate(request.Token, request.DisplayName, time.Now(), nil)
 	switch {
 	case errors.Is(err, auth.ErrDisplayNameTaken):
-		fail(w, http.StatusConflict, "display name taken")
+		httpjson.Fail(w, http.StatusConflict, "display name taken")
 		return
 	case errors.Is(err, auth.ErrBanned):
-		fail(w, http.StatusForbidden, "session is banned")
+		httpjson.Fail(w, http.StatusForbidden, "session is banned")
 		return
 	case err != nil:
-		fail(w, http.StatusInternalServerError, "session store failed: "+err.Error())
+		httpjson.Fail(w, http.StatusInternalServerError, "session store failed: "+err.Error())
 		return
 	}
 	status, token := http.StatusOK, request.Token
 	if issued != nil {
 		status, token = http.StatusCreated, issued
 	}
-	reply(w, status, struct {
+	httpjson.Reply(w, status, struct {
 		SessionID   string `json:"sessionId"`
 		DisplayName string `json:"displayName"`
 		Token       []byte `json:"token"`
@@ -296,26 +277,26 @@ func (c *Context) listSessions(w http.ResponseWriter, r *http.Request) {
 	var err error
 	if value := query.Get("offset"); value != "" {
 		if offset, err = strconv.Atoi(value); err != nil || offset < 0 {
-			fail(w, http.StatusUnprocessableEntity, "offset must be a whole number >= 0")
+			httpjson.Fail(w, http.StatusUnprocessableEntity, "offset must be a whole number >= 0")
 			return
 		}
 	}
 	if value := query.Get("limit"); value != "" {
 		if limit, err = strconv.Atoi(value); err != nil || limit < 1 || limit > maximumSessionPage {
-			fail(w, http.StatusUnprocessableEntity, fmt.Sprintf("limit must be within 1..%d", maximumSessionPage))
+			httpjson.Fail(w, http.StatusUnprocessableEntity, fmt.Sprintf("limit must be within 1..%d", maximumSessionPage))
 			return
 		}
 	}
 	var role uint64
 	if value := query.Get("role"); value != "" {
 		if role, err = strconv.ParseUint(value, 10, 32); err != nil || role == 0 {
-			fail(w, http.StatusUnprocessableEntity, "role must be a role's ID")
+			httpjson.Fail(w, http.StatusUnprocessableEntity, "role must be a role's ID")
 			return
 		}
 	}
 	records, total, err := c.Sessions.Sessions(strings.TrimSpace(query.Get("search")), uint32(role), offset, limit, time.Now())
 	if err != nil {
-		fail(w, http.StatusInternalServerError, "session store failed: "+err.Error())
+		httpjson.Fail(w, http.StatusInternalServerError, "session store failed: "+err.Error())
 		return
 	}
 	connected := c.Connections.ConnectedSessions()
@@ -327,7 +308,7 @@ func (c *Context) listSessions(w http.ResponseWriter, r *http.Request) {
 		}
 		page.Sessions = append(page.Sessions, view)
 	}
-	reply(w, http.StatusOK, page)
+	httpjson.Reply(w, http.StatusOK, page)
 }
 
 func (c *Context) renameSession(w http.ResponseWriter, r *http.Request) {
@@ -339,7 +320,7 @@ func (c *Context) renameSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if validate.DisplayName(request.DisplayName) != nil {
-		fail(w, http.StatusUnprocessableEntity, fmt.Sprintf("displayName must be %d to %d letters, digits, or underscores",
+		httpjson.Fail(w, http.StatusUnprocessableEntity, fmt.Sprintf("displayName must be %d to %d letters, digits, or underscores",
 			validate.MinimumDisplayNameBytes, validate.MaximumDisplayNameBytes))
 		return
 	}
@@ -349,15 +330,15 @@ func (c *Context) renameSession(w http.ResponseWriter, r *http.Request) {
 	}
 	switch {
 	case errors.Is(err, strconv.ErrSyntax), errors.Is(err, strconv.ErrRange), errors.Is(err, auth.ErrNoSession):
-		fail(w, http.StatusNotFound, "no session "+r.PathValue("id"))
+		httpjson.Fail(w, http.StatusNotFound, "no session "+r.PathValue("id"))
 	case errors.Is(err, auth.ErrDisplayNameTaken):
-		fail(w, http.StatusConflict, "display name taken")
+		httpjson.Fail(w, http.StatusConflict, "display name taken")
 	case errors.Is(err, session.ErrConnected):
-		fail(w, http.StatusConflict, err.Error())
+		httpjson.Fail(w, http.StatusConflict, err.Error())
 	case err != nil:
-		fail(w, http.StatusInternalServerError, "session store failed: "+err.Error())
+		httpjson.Fail(w, http.StatusInternalServerError, "session store failed: "+err.Error())
 	default:
-		reply(w, http.StatusOK, map[string]string{"displayName": request.DisplayName})
+		httpjson.Reply(w, http.StatusOK, map[string]string{"displayName": request.DisplayName})
 	}
 }
 
@@ -385,14 +366,14 @@ func (c *Context) setSessionRole(w http.ResponseWriter, r *http.Request) {
 	}
 	switch {
 	case errors.Is(err, strconv.ErrSyntax), errors.Is(err, strconv.ErrRange), errors.Is(err, auth.ErrNoSession):
-		fail(w, http.StatusNotFound, "no session "+r.PathValue("id"))
+		httpjson.Fail(w, http.StatusNotFound, "no session "+r.PathValue("id"))
 	case errors.Is(err, auth.ErrNoRole):
-		fail(w, http.StatusUnprocessableEntity, "no role "+*value)
+		httpjson.Fail(w, http.StatusUnprocessableEntity, "no role "+*value)
 	case err != nil:
-		fail(w, http.StatusInternalServerError, "session store failed: "+err.Error())
+		httpjson.Fail(w, http.StatusInternalServerError, "session store failed: "+err.Error())
 	default:
 		c.OnChange()
-		reply(w, http.StatusOK, map[string]*string{"roleId": value})
+		httpjson.Reply(w, http.StatusOK, map[string]*string{"roleId": value})
 	}
 }
 
@@ -407,13 +388,13 @@ func readRole(w http.ResponseWriter, r *http.Request) (auth.Role, bool) {
 		return auth.Role{}, false
 	}
 	if validate.RoleName(request.Name) != nil {
-		fail(w, http.StatusUnprocessableEntity, fmt.Sprintf(
+		httpjson.Fail(w, http.StatusUnprocessableEntity, fmt.Sprintf(
 			"name must be 1 to %d characters without a space at either end", validate.MaximumRoleNameRunes))
 		return auth.Role{}, false
 	}
 	color, err := strconv.ParseUint(strings.TrimPrefix(request.Color, "#"), 16, 32)
 	if err != nil || len(request.Color) != 7 || request.Color[0] != '#' {
-		fail(w, http.StatusUnprocessableEntity, "color must be #rrggbb")
+		httpjson.Fail(w, http.StatusUnprocessableEntity, "color must be #rrggbb")
 		return auth.Role{}, false
 	}
 	return auth.Role{Name: request.Name, Color: uint32(color)}, true
@@ -427,14 +408,14 @@ func (c *Context) createRole(w http.ResponseWriter, r *http.Request) {
 	role, err := c.Connections.CreateRole(role.Name, role.Color)
 	switch {
 	case errors.Is(err, auth.ErrRoleNameTaken):
-		fail(w, http.StatusConflict, "role name taken")
+		httpjson.Fail(w, http.StatusConflict, "role name taken")
 	case errors.Is(err, auth.ErrTooManyRoles):
-		fail(w, http.StatusConflict, fmt.Sprintf("the server keeps at most %d roles", validate.MaximumRoles))
+		httpjson.Fail(w, http.StatusConflict, fmt.Sprintf("the server keeps at most %d roles", validate.MaximumRoles))
 	case err != nil:
-		fail(w, http.StatusInternalServerError, "session store failed: "+err.Error())
+		httpjson.Fail(w, http.StatusInternalServerError, "session store failed: "+err.Error())
 	default:
 		c.OnChange()
-		reply(w, http.StatusCreated, roleView(role, 0))
+		httpjson.Reply(w, http.StatusCreated, roleView(role, 0))
 	}
 }
 
@@ -450,14 +431,14 @@ func (c *Context) updateRole(w http.ResponseWriter, r *http.Request) {
 	}
 	switch {
 	case errors.Is(err, strconv.ErrSyntax), errors.Is(err, strconv.ErrRange), errors.Is(err, auth.ErrNoRole):
-		fail(w, http.StatusNotFound, "no role "+r.PathValue("id"))
+		httpjson.Fail(w, http.StatusNotFound, "no role "+r.PathValue("id"))
 	case errors.Is(err, auth.ErrRoleNameTaken):
-		fail(w, http.StatusConflict, "role name taken")
+		httpjson.Fail(w, http.StatusConflict, "role name taken")
 	case err != nil:
-		fail(w, http.StatusInternalServerError, "session store failed: "+err.Error())
+		httpjson.Fail(w, http.StatusInternalServerError, "session store failed: "+err.Error())
 	default:
 		c.OnChange()
-		reply(w, http.StatusOK, map[string]string{"name": role.Name, "color": fmt.Sprintf("#%06x", role.Color)})
+		httpjson.Reply(w, http.StatusOK, map[string]string{"name": role.Name, "color": fmt.Sprintf("#%06x", role.Color)})
 	}
 }
 
@@ -475,20 +456,20 @@ func (c *Context) ban(w http.ResponseWriter, r *http.Request) {
 	}
 	slot, err := strconv.ParseUint(r.PathValue("id"), 10, 32)
 	if err != nil {
-		fail(w, http.StatusNotFound, "player is not connected")
+		httpjson.Fail(w, http.StatusNotFound, "player is not connected")
 		return
 	}
 	ban, err := c.Connections.Ban(uint32(slot), *request.Address, time.Now())
 	switch {
 	case errors.Is(err, session.ErrNotConnected):
-		fail(w, http.StatusNotFound, err.Error())
+		httpjson.Fail(w, http.StatusNotFound, err.Error())
 	case errors.Is(err, session.ErrAddressNotBannable):
-		fail(w, http.StatusUnprocessableEntity, err.Error())
+		httpjson.Fail(w, http.StatusUnprocessableEntity, err.Error())
 	case err != nil:
-		fail(w, http.StatusInternalServerError, "session store failed: "+err.Error())
+		httpjson.Fail(w, http.StatusInternalServerError, "session store failed: "+err.Error())
 	default:
 		c.OnChange()
-		reply(w, http.StatusCreated, banView(ban))
+		httpjson.Reply(w, http.StatusCreated, banView(ban))
 	}
 }
 
@@ -510,10 +491,10 @@ func (c *Context) setHidden(w http.ResponseWriter, r *http.Request) {
 		c.Loop.Call(func(h *hub.Hub) { found = h.SetHidden(uint32(slot), *request.Hidden) })
 	}
 	if !found {
-		fail(w, http.StatusNotFound, "no player "+r.PathValue("id"))
+		httpjson.Fail(w, http.StatusNotFound, "no player "+r.PathValue("id"))
 		return
 	}
-	reply(w, http.StatusOK, map[string]bool{"hidden": *request.Hidden})
+	httpjson.Reply(w, http.StatusOK, map[string]bool{"hidden": *request.Hidden})
 }
 
 func (c *Context) setExcluded(w http.ResponseWriter, r *http.Request, excluded bool) {
@@ -529,10 +510,10 @@ func (c *Context) setExcluded(w http.ResponseWriter, r *http.Request, excluded b
 		c.Loop.Call(func(h *hub.Hub) { found = h.SetExcluded(uint32(viewer), uint32(target), excluded) })
 	}
 	if !found {
-		fail(w, http.StatusNotFound, "both players must be connected and different")
+		httpjson.Fail(w, http.StatusNotFound, "both players must be connected and different")
 		return
 	}
-	reply(w, http.StatusOK, request)
+	httpjson.Reply(w, http.StatusOK, request)
 }
 
 func (c *Context) openPlayback(w http.ResponseWriter, r *http.Request) {
@@ -563,21 +544,21 @@ func (c *Context) openPlayback(w http.ResponseWriter, r *http.Request) {
 		recordingFailure(w, request.RecordingID, err)
 		return
 	}
-	reply(w, http.StatusCreated, session.State())
+	httpjson.Reply(w, http.StatusCreated, session.State())
 }
 
 func (c *Context) withPlayback(apply func(*playback.Session, *http.Request) error) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		session, err := c.Playbacks.Get(r.PathValue("id"))
 		if err != nil {
-			fail(w, http.StatusNotFound, "no playback "+r.PathValue("id"))
+			httpjson.Fail(w, http.StatusNotFound, "no playback "+r.PathValue("id"))
 			return
 		}
 		if err := apply(session, r); err != nil {
 			invalid(w, err)
 			return
 		}
-		reply(w, http.StatusOK, session.State())
+		httpjson.Reply(w, http.StatusOK, session.State())
 	}
 }
 
@@ -611,7 +592,7 @@ func (c *Context) createBatch(w http.ResponseWriter, r *http.Request) {
 		problem = fmt.Sprintf("rampUpSeconds must be within 0..%g", loadtest.MaximumRampUpSeconds)
 	}
 	if problem != "" {
-		fail(w, http.StatusUnprocessableEntity, problem)
+		httpjson.Fail(w, http.StatusUnprocessableEntity, problem)
 		return
 	}
 	var seed uint64
@@ -630,18 +611,18 @@ func (c *Context) createBatch(w http.ResponseWriter, r *http.Request) {
 		recordingFailure(w, request.RecordingID, err)
 		return
 	}
-	reply(w, http.StatusCreated, batch.State())
+	httpjson.Reply(w, http.StatusCreated, batch.State())
 }
 
 func (c *Context) withBatch(apply func(*loadtest.Batch)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		batch, err := c.Batches.Get(r.PathValue("id"))
 		if err != nil {
-			fail(w, http.StatusNotFound, "no load batch "+r.PathValue("id"))
+			httpjson.Fail(w, http.StatusNotFound, "no load batch "+r.PathValue("id"))
 			return
 		}
 		apply(batch)
-		reply(w, http.StatusOK, batch.State())
+		httpjson.Reply(w, http.StatusOK, batch.State())
 	}
 }
 
@@ -669,34 +650,24 @@ func decode(r *http.Request, into any) error {
 
 func invalid(w http.ResponseWriter, err error) {
 	if errors.Is(err, errContentType) {
-		fail(w, http.StatusUnsupportedMediaType, err.Error())
+		httpjson.Fail(w, http.StatusUnsupportedMediaType, err.Error())
 		return
 	}
-	fail(w, http.StatusUnprocessableEntity, err.Error())
+	httpjson.Fail(w, http.StatusUnprocessableEntity, err.Error())
 }
 
 func recordingFailure(w http.ResponseWriter, id string, err error) {
 	var recordingError *recording.Error
 	switch {
 	case errors.Is(err, recording.ErrNotFound):
-		fail(w, http.StatusNotFound, "no recording "+id)
+		httpjson.Fail(w, http.StatusNotFound, "no recording "+id)
 	case errors.As(err, &recordingError), errors.Is(err, playback.ErrNoCheckpoints):
-		fail(w, http.StatusUnprocessableEntity, err.Error())
+		httpjson.Fail(w, http.StatusUnprocessableEntity, err.Error())
 	default:
-		fail(w, http.StatusInternalServerError, err.Error())
+		httpjson.Fail(w, http.StatusInternalServerError, err.Error())
 	}
 }
 
 func finite(v float64) bool {
 	return !math.IsNaN(v) && !math.IsInf(v, 0)
-}
-
-func reply(w http.ResponseWriter, status int, body any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	json.NewEncoder(w).Encode(body)
-}
-
-func fail(w http.ResponseWriter, status int, message string) {
-	reply(w, status, map[string]string{"detail": message})
 }

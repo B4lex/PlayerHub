@@ -1,5 +1,6 @@
 #include "sync/trade/TradeSync.h"
 #include "forms/FormLookup.h"
+#include "runtime/EventSinks.h"
 #include "runtime/GameThread.h"
 #include "runtime/PluginTime.h"
 #include "runtime/Profiling.h"
@@ -902,19 +903,7 @@ namespace TradeSync
 
     void RegisterEventSinks()
     {
-        static bool registered = false;
-        if (registered)
-        {
-            return;
-        }
-        auto* eventSources = RE::ScriptEventSourceHolder::GetSingleton();
-        if (!eventSources)
-        {
-            logs::critical("Unable to register the trade hit event sink");
-            return;
-        }
-        eventSources->AddEventSink(HitEventSink::GetSingleton());
-        registered = true;
+        EventSinks::Add(HitEventSink::GetSingleton(), "trade hit");
     }
 
     void QueueNetworkChanges(Network::RemotePlayerChanges& a_changes)

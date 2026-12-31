@@ -359,6 +359,13 @@ func (m *member) listed() bool {
 	return m.outbox != nil && m.Session != 0
 }
 
+// send does nothing for a nil or disconnected member.
+func (m *member) send(message *pb.ServerMessage) {
+	if m != nil && m.outbox != nil {
+		m.outbox.AppendGlobal(wire.Marshal(message))
+	}
+}
+
 func rosterMessage(roster *pb.Roster) []byte {
 	return wire.Marshal(&pb.ServerMessage{Message: &pb.ServerMessage_Roster{Roster: roster}})
 }

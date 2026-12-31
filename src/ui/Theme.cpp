@@ -96,12 +96,6 @@ namespace UI::Theme
             ImVec4 raisedBackground;
         };
 
-        ImVec4 Mix(const ImVec4& a_from, const ImVec4& a_to, float a_amount)
-        {
-            return ImVec4{ a_from.x + (a_to.x - a_from.x) * a_amount, a_from.y + (a_to.y - a_from.y) * a_amount,
-                a_from.z + (a_to.z - a_from.z) * a_amount, a_from.w + (a_to.w - a_from.w) * a_amount };
-        }
-
         float GetLuminance(const ImVec4& a_color)
         {
             const auto linear = [](float a_channel) {

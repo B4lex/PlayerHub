@@ -10,6 +10,7 @@
 #include "forms/FormLookup.h"
 #include "forms/RaceForms.h"
 #include "network/ServerClient.h"
+#include "runtime/EventSinks.h"
 #include "runtime/FrameTime.h"
 #include "runtime/PluginTime.h"
 #include "runtime/Profiling.h"
@@ -915,20 +916,7 @@ namespace EquipmentSync
 
     void RegisterEventSinks()
     {
-        static bool registered = false;
-        if (registered)
-        {
-            return;
-        }
-
-        auto* eventSources = RE::ScriptEventSourceHolder::GetSingleton();
-        if (!eventSources)
-        {
-            logs::critical("Equipment sync could not register the equip event sink");
-            return;
-        }
-        eventSources->AddEventSink<RE::TESEquipEvent>(EquipEventSink::GetSingleton());
-        registered = true;
+        EventSinks::Add(EquipEventSink::GetSingleton(), "equipment");
     }
 
     Multiplayer::PlayerEquipment CaptureActorEquipment(RE::Actor& a_actor, std::uint32_t& a_skipped)

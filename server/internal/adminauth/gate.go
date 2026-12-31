@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"playerhub/server/internal/admission"
+	"playerhub/server/internal/httpjson"
 	"playerhub/server/internal/limit"
 )
 
@@ -78,7 +79,7 @@ func (g *Gate) require(next http.Handler) http.Handler {
 		}
 		current := g.current(r)
 		if current == nil {
-			fail(w, http.StatusUnauthorized, "log in to the admin panel first")
+			httpjson.Fail(w, http.StatusUnauthorized, "log in to the admin panel first")
 			return
 		}
 		ctx, cancel := context.WithCancel(r.Context())
@@ -89,7 +90,7 @@ func (g *Gate) require(next http.Handler) http.Handler {
 }
 
 func (g *Gate) status(w http.ResponseWriter, r *http.Request) {
-	reply(w, http.StatusOK, struct {
+	httpjson.Reply(w, http.StatusOK, struct {
 		Required bool `json:"required"`
 		SignedIn bool `json:"signedIn"`
 	}{g.password.Set(), g.password.Set() && g.current(r) != nil})
@@ -101,26 +102,26 @@ func (g *Gate) logIn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if media, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type")); media != "application/json" {
-		fail(w, http.StatusUnsupportedMediaType, "send the request body as Content-Type: application/json")
+		httpjson.Fail(w, http.StatusUnsupportedMediaType, "send the request body as Content-Type: application/json")
 		return
 	}
 	var request struct {
 		Password string `json:"password"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxLoginBody)).Decode(&request); err != nil {
-		fail(w, http.StatusBadRequest, "invalid JSON body")
+		httpjson.Fail(w, http.StatusBadRequest, "invalid JSON body")
 		return
 	}
 	address := admission.ClientAddress(r, g.trusted)
 	if wait, ok := g.attempt(address); !ok {
 		g.log.Debug("admin login limited", "address", address)
 		w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(wait.Seconds()))))
-		fail(w, http.StatusTooManyRequests, "too many login attempts; try again later")
+		httpjson.Fail(w, http.StatusTooManyRequests, "too many login attempts; try again later")
 		return
 	}
 	if !g.password.Matches(request.Password) {
 		g.log.Warn("admin login refused", "address", address, "reason", "wrong password")
-		fail(w, http.StatusUnauthorized, "wrong password")
+		httpjson.Fail(w, http.StatusUnauthorized, "wrong password")
 		return
 	}
 	token := g.begin()
@@ -231,16 +232,4 @@ func (g *Gate) attempt(address netip.Addr) (time.Duration, bool) {
 // cookie from being sent over plain HTTP.
 func secure(r *http.Request) bool {
 	return r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
-}
-
-func reply(w http.ResponseWriter, status int, body any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	json.NewEncoder(w).Encode(body)
-}
-
-func fail(w http.ResponseWriter, status int, detail string) {
-	reply(w, status, struct {
-		Detail string `json:"detail"`
-	}{detail})
 }

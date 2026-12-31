@@ -22,6 +22,7 @@ feature's rules to its own system, the transport to [Network](network.md).
 | `runtime/PluginStartup` | Sizes the trampoline that `SKSE::Init` allocates, loads the configuration, installs every hook, and handles SKSE messages |
 | `runtime/MainLoopHook` | The one main-loop detour; binds the game thread and runs a pass |
 | `runtime/GameThread` | `Bind`, `IsAuthoritative`, `Require`: the engine-mutation thread guard |
+| `runtime/EventSinks.h` | Adds a feature's sink to the engine's script or menu event source, once at `kDataLoaded` |
 | `runtime/GameSession` | Whether a game is loaded, set by `PresenceSync`, and whether the game is writing a save |
 | `runtime/VanillaIntro` | Whether the vanilla Helgen intro holds the connection ([Vanilla intro](#vanilla-intro)) |
 | `runtime/RemoteActorActivation` | The local player's activation of a remote actor or mount, on its worker thread ([UI overlay](ui-overlay.md#player-menu-in-the-world)) |
@@ -33,6 +34,7 @@ feature's rules to its own system, the transport to [Network](network.md).
 | `sync/SyncFrame` | `LocalFrame`, `RemoteFrame`, `RemotePose`, and `CheckpointUpdate` views for one pass |
 | `sync/CheckpointPlayout` | A peer's received checkpoints, its playback clock, the played checkpoint, and the interpolated pose |
 | `sync/CheckpointPublisher` | Checkpoint cadence and sequence; calls every feature's local sampler |
+| `sync/SampleClock.h` | The sample time checkpoints and shared actors' states are stamped with |
 | `sync/ActorLifecycle` | Spawn, retirement, stranded and lost actors, spawn throttling, save exclusion, the mount beside its rider |
 | `sync/presence/PresenceSync` | `Enter` and `Exit`, and the game session |
 | `sync/unsynced/UnsyncedCells` | The [unsynced locations](#unsynced-locations): the saved list, the local interior, and whether it is on the list |

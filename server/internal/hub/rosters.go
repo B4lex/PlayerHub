@@ -188,7 +188,7 @@ func (h *Hub) setAudience(owner *member, kind pb.RosterKind, epoch uint32) {
 	}
 	r.epoch = epoch
 	clear(r.actors)
-	h.sendParty(owner, &pb.ServerMessage{Message: &pb.ServerMessage_SharedActorAudience{
+	owner.send(&pb.ServerMessage{Message: &pb.ServerMessage_SharedActorAudience{
 		SharedActorAudience: &pb.SharedActorAudience{Epoch: epoch, Kind: kind}}})
 }
 
@@ -201,7 +201,7 @@ func (h *Hub) setScope(m *member, key scopeKey, epoch uint32) {
 	} else {
 		m.scopes[key] = epoch
 	}
-	h.sendParty(m, &pb.ServerMessage{Message: &pb.ServerMessage_SharedActorScope{
+	m.send(&pb.ServerMessage{Message: &pb.ServerMessage_SharedActorScope{
 		SharedActorScope: &pb.SharedActorScope{Owner: key.owner, Epoch: epoch, Kind: key.kind}}})
 	if epoch == 0 || m.outbox == nil {
 		return
@@ -449,5 +449,5 @@ func (h *Hub) enemyHit(m *member, hit *pb.Hit, now, received time.Time) {
 func (h *Hub) sendHit(recipient, sender *member, hit *pb.Hit, now, received time.Time) {
 	age := sender.oneWay() + max(0, now.Sub(received))
 	hit.AgeMs = uint32(min(age.Milliseconds(), math.MaxUint32))
-	h.sendParty(recipient, &pb.ServerMessage{Message: &pb.ServerMessage_Hit{Hit: hit}})
+	recipient.send(&pb.ServerMessage{Message: &pb.ServerMessage_Hit{Hit: hit}})
 }

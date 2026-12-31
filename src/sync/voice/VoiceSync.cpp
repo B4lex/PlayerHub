@@ -3,6 +3,7 @@
 #include "actor/VoicePresentation.h"
 #include "forms/FormLookup.h"
 #include "network/ServerClient.h"
+#include "runtime/EventSinks.h"
 #include "runtime/FrameTime.h"
 #include "runtime/Profiling.h"
 
@@ -124,19 +125,7 @@ namespace VoiceSync
 
     void RegisterEventSinks()
     {
-        static bool registered = false;
-        if (registered)
-        {
-            return;
-        }
-        auto* eventSources = RE::ScriptEventSourceHolder::GetSingleton();
-        if (!eventSources)
-        {
-            logs::critical("Voice sync could not register the spell cast event sink");
-            return;
-        }
-        eventSources->AddEventSink<RE::TESSpellCastEvent>(SpellCastEventSink::GetSingleton());
-        registered = true;
+        EventSinks::Add(SpellCastEventSink::GetSingleton(), "spell cast");
     }
 
     bool CaptureLocalVoice(const LocalFrame& a_local, bool a_transformed)

@@ -48,6 +48,17 @@ namespace UI
         Add(a_action, Tone::kNormal, ImGui::CalcTextSize(" ").x);
     }
 
+    void PromptLine::AddCountdown(std::uint32_t a_seconds, float a_total)
+    {
+        // Short enough for the small-string buffer, so no allocation per frame.
+        countdown = Text::Format(Text::ID::kPromptSeconds, a_seconds);
+        const auto longest = Text::Format(Text::ID::kPromptSeconds, static_cast<std::uint32_t>(std::ceil(a_total)));
+        // Laid out at the width of the longest count, so the centered line does not shift
+        // as the count loses a digit.
+        Add(countdown, Tone::kDisabled, count == 0 ? 0.0F : ImGui::GetStyle().ItemSpacing.x,
+            ImGui::CalcTextSize(longest.c_str()).x);
+    }
+
     float PromptLine::GetWidth() const
     {
         float width = 0.0F;

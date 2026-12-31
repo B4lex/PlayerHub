@@ -1,9 +1,9 @@
 #pragma once
 
-#include "protocol/AppearanceState.h"
 #include "protocol/ChatMessage.h"
 #include "sync/chat/ChatRoster.h"
 #include "ui/chat/ChatPlayerMenu.h"
+#include "ui/widgets/NameSearch.h"
 
 #include <imgui.h>
 
@@ -11,7 +11,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
-#include <string>
 #include <vector>
 
 namespace UI
@@ -56,8 +55,7 @@ namespace UI
         std::vector<Multiplayer::SessionID> muted;
         std::vector<Multiplayer::SessionID> vanished;
 
-        std::array<char, Multiplayer::PlayerAppearance::kMaximumNameLength + 1> search{};
-        std::string foldedSearch;
+        NameSearch search;
 
         std::size_t labelCount{ SIZE_MAX };
         std::array<char, 16> label{};

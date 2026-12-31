@@ -1,8 +1,6 @@
 package loadtest
 
 import (
-	"crypto/rand"
-	"encoding/hex"
 	"errors"
 	"log/slog"
 	"math"
@@ -238,7 +236,7 @@ func (m *Manager) Create(recordingID string, settings Settings) (*Batch, error) 
 		base = "Bot"
 	}
 	b := &Batch{
-		ID: randomID(), settings: settings, r: r, loop: m.loop, log: m.log, onChange: m.onChange,
+		ID: playback.NewID(), settings: settings, r: r, loop: m.loop, log: m.log, onChange: m.onChange,
 		created: time.Now(), playing: true, stop: make(chan struct{}), done: make(chan struct{}),
 	}
 	for _, plan := range PlanBots(settings.Players, r.DurationMs(), settings.Seed, settings.Jitter,
@@ -293,10 +291,4 @@ func (m *Manager) CloseAll() {
 	for _, b := range m.Batches() {
 		m.Close(b.ID)
 	}
-}
-
-func randomID() string {
-	var b [4]byte
-	rand.Read(b[:])
-	return hex.EncodeToString(b[:])
 }

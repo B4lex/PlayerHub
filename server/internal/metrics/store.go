@@ -1,12 +1,11 @@
 package metrics
 
 import (
-	"context"
 	"database/sql"
 	"fmt"
 	"time"
 
-	_ "modernc.org/sqlite"
+	"playerhub/server/internal/sqlite"
 )
 
 const schemaVersion = 2
@@ -77,22 +76,17 @@ CREATE TABLE hit_rejections (
 const sampleRetention = 14 * 24 * time.Hour
 
 type Store struct {
-	db        *sql.DB
+	db        sqlite.DB
 	retention time.Duration
 	fresh     bool
 	createdAt time.Time
 }
 
 func Open(path string, retention time.Duration) (*Store, error) {
-	if path == "" {
-		path = ":memory:"
-	}
-	db, err := sql.Open("sqlite", path+"?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)")
+	db, err := sqlite.Open(path)
 	if err != nil {
 		return nil, err
 	}
-	// A second connection to an in-memory database would open another one.
-	db.SetMaxOpenConns(1)
 	s := &Store{db: db, retention: retention}
 	if err := s.migrate(time.Now()); err != nil {
 		db.Close()
@@ -118,7 +112,7 @@ func (s *Store) migrate(now time.Time) error {
 	switch version {
 	case schemaVersion:
 	case 1:
-		err := s.transact(func(tx *sql.Tx) error {
+		err := s.db.Transact(func(tx *sql.Tx) error {
 			if _, err := tx.Exec(hitRejectionsSchema); err != nil {
 				return err
 			}
@@ -129,7 +123,7 @@ func (s *Store) migrate(now time.Time) error {
 			return err
 		}
 	case 0:
-		err := s.transact(func(tx *sql.Tx) error {
+		err := s.db.Transact(func(tx *sql.Tx) error {
 			if _, err := tx.Exec(schema); err != nil {
 				return err
 			}
@@ -156,7 +150,7 @@ func (s *Store) migrate(now time.Time) error {
 
 // AddPlayers records sessions first seen before the database existed.
 func (s *Store) AddPlayers(firstSeen map[uint64]time.Time) error {
-	return s.transact(func(tx *sql.Tx) error {
+	return s.db.Transact(func(tx *sql.Tx) error {
 		for session, at := range firstSeen {
 			if _, err := tx.Exec(`INSERT OR IGNORE INTO players (session_id, first_seen_at) VALUES (?, ?)`,
 				session, at.UnixMilli()); err != nil {
@@ -193,7 +187,7 @@ func (s *Store) closeOpen(at time.Time, reason string) error {
 }
 
 func (s *Store) writeEvents(events []event) error {
-	return s.transact(func(tx *sql.Tx) error {
+	return s.db.Transact(func(tx *sql.Tx) error {
 		for _, e := range events {
 			var err error
 			if e.reason == "" {
@@ -238,7 +232,7 @@ func (t tallies) insert(tx *sql.Tx, hour int64) error {
 // writeSample stores a minute and folds it into its hour, and adds the tallies to their hour.
 func (s *Store) writeSample(v sample, t tallies) error {
 	hour := v.at.Truncate(time.Hour).UnixMilli()
-	return s.transact(func(tx *sql.Tx) error {
+	return s.db.Transact(func(tx *sql.Tx) error {
 		if _, err := tx.Exec(`INSERT OR REPLACE INTO samples (at, seconds, players, in_world, bytes_in, bytes_out, busy_ms, worst_ms)
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, v.at.UnixMilli(), v.seconds, v.players, v.inWorld, v.bytesIn, v.bytesOut,
 			v.busyMs, v.worstMs); err != nil {
@@ -264,7 +258,7 @@ func (s *Store) addTallies(at time.Time, t tallies) error {
 	if len(t.refusals) == 0 && len(t.hitRejections) == 0 {
 		return nil
 	}
-	return s.transact(func(tx *sql.Tx) error {
+	return s.db.Transact(func(tx *sql.Tx) error {
 		return t.insert(tx, at.Truncate(time.Hour).UnixMilli())
 	})
 }
@@ -282,7 +276,7 @@ func insertCounts(tx *sql.Tx, table string, hour int64, counts map[string]int) e
 
 func (s *Store) purge(now time.Time) error {
 	cutoff := now.Add(-s.retention).UnixMilli()
-	return s.transact(func(tx *sql.Tx) error {
+	return s.db.Transact(func(tx *sql.Tx) error {
 		statements := []struct {
 			query  string
 			cutoff int64
@@ -300,16 +294,4 @@ func (s *Store) purge(now time.Time) error {
 		}
 		return nil
 	})
-}
-
-func (s *Store) transact(f func(*sql.Tx) error) error {
-	tx, err := s.db.BeginTx(context.Background(), nil)
-	if err != nil {
-		return err
-	}
-	if err := f(tx); err != nil {
-		tx.Rollback()
-		return err
-	}
-	return tx.Commit()
 }

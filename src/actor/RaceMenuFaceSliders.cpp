@@ -1,5 +1,6 @@
 #include "actor/RaceMenuFaceSliders.h"
 #include "actor/RaceMenuSliderCatalog.h"
+#include "actor/ReportedNames.h"
 #include "actor/SKEEInterfaces.h"
 #include "forms/DynamicForm.h"
 #include "runtime/GameThread.h"
@@ -22,16 +23,13 @@ namespace RaceMenuFaceSliders
         using Multiplayer::AppearanceFaceSlider;
         using Multiplayer::PlayerAppearance;
 
-        constexpr std::size_t kMaximumReportedNames = 32;
-
         void ReportOutOfRange(std::string_view a_name, float a_value)
         {
-            static std::vector<std::string> reported;
-            if (reported.size() >= kMaximumReportedNames || std::ranges::find(reported, a_name) != reported.end())
+            static ReportedNames reported;
+            if (!reported.Add(a_name))
             {
                 return;
             }
-            reported.emplace_back(a_name);
             logs::warn("Face slider capture skipped a value peers would reject: name=\"{}\" value={}", a_name, a_value);
         }
 

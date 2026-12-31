@@ -4,13 +4,13 @@ import (
 	"context"
 	"math"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/coder/websocket"
 	"google.golang.org/protobuf/proto"
 
 	"playerhub/server/internal/adminclient"
+	"playerhub/server/internal/testbot"
 	"playerhub/server/internal/wire"
 	"playerhub/server/internal/wire/pb"
 )
@@ -18,14 +18,8 @@ import (
 const (
 	tickInterval       = 50 * time.Millisecond
 	maximumStepSeconds = 0.25
-	// Farther than this, or in another space, the bot jumps next to the target instead of running.
-	teleportDistance = 2500.0
-	// The bot starts running once the target is this much farther than --distance.
-	followSlack = 150.0
 	// Past the server's default trade.keep_radius (1000).
 	leaveDistance = 1500.0
-	// Admin state lags the relay, so it only places the target while the relay is quiet.
-	peerQuietSeconds = 1.5
 )
 
 type mode int
@@ -36,39 +30,6 @@ const (
 	modeLeave
 )
 
-type formKey struct {
-	plugin string
-	id     uint32
-}
-
-func (k formKey) ref() *pb.FormRef {
-	if k.plugin == "" {
-		return nil
-	}
-	return &pb.FormRef{Plugin: k.plugin, FormId: k.id}
-}
-
-type space struct {
-	cell, worldspace formKey
-}
-
-type vec struct {
-	x, y, z float64
-}
-
-type target struct {
-	slot     uint32
-	name     string
-	located  bool
-	space    space
-	pos      vec
-	heading  float64
-	speed    float64
-	peerSeen time.Time
-	// Names already listed while waiting for a choice between several players.
-	listed string
-}
-
 type bot struct {
 	o    options
 	ctx  context.Context
@@ -76,11 +37,11 @@ type bot struct {
 	slot uint32
 	err  error
 
-	target   target
+	target   testbot.Target
 	mode     mode
 	placed   bool
-	space    space
-	pos      vec
+	space    testbot.Space
+	pos      testbot.Vec
 	heading  float64
 	chasing  bool
 	sequence uint64
@@ -116,133 +77,18 @@ func (b *bot) post(m *pb.ClientMessage) {
 	}
 }
 
-func (b *bot) enter() error {
-	for _, m := range []*pb.ClientMessage{
-		{Message: &pb.ClientMessage_Appearance{Appearance: &pb.Appearance{
-			Revision: 1, Name: b.o.name, Level: 10, Race: &pb.FormRef{Plugin: "Skyrim.esm", FormId: 0x13746},
-			Weight: 50, Height: 1, BodyTint: &pb.Color{R: 200, G: 170, B: 150},
-			FaceMorphs: make([]float32, 19), FaceParts: make([]int32, 4)}}},
-		{Message: &pb.ClientMessage_Enter{Enter: &pb.Enter{}}},
-	} {
-		if err := b.send(m); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
 func (b *bot) locate(players []adminclient.Player) {
-	t := &b.target
-	var found *adminclient.Player
-	var candidates []*adminclient.Player
-	for i := range players {
-		p := &players[i]
-		if p.Virtual || p.ID == strconv.FormatUint(uint64(b.slot), 10) {
-			continue
-		}
-		if t.slot != 0 && p.ID == strconv.FormatUint(uint64(t.slot), 10) {
-			found = p
-			break
-		}
-		if t.slot == 0 && p.InWorld && p.Position != nil &&
-			(b.o.target == "" || strings.EqualFold(p.Name, b.o.target)) {
-			candidates = append(candidates, p)
-		}
+	own := strconv.FormatUint(uint64(b.slot), 10)
+	skip := func(p *adminclient.Player) bool { return p.ID == own }
+	if lost := b.target.Locate(players, b.o.target, skip, say); lost != "" {
+		say("%s disconnected; standing still until a target joins", lost)
 	}
-	if t.slot == 0 {
-		switch {
-		case len(candidates) == 1:
-			found = candidates[0]
-			slot, _ := strconv.ParseUint(found.ID, 10, 32)
-			*t = target{slot: uint32(slot), name: found.Name}
-			say("following %s (slot %d)", t.name, t.slot)
-		case len(candidates) > 1:
-			names := make([]string, len(candidates))
-			for i, c := range candidates {
-				names[i] = c.Name
-			}
-			if listed := strings.Join(names, ", "); listed != t.listed {
-				t.listed = listed
-				say("several players are in the world (%s); choose one with target <name>", listed)
-			}
-		}
-	}
-	if found == nil {
-		if t.slot != 0 {
-			say("%s disconnected; standing still until a target joins", t.name)
-			*t = target{}
-		}
-		return
-	}
-	if !found.InWorld || found.Position == nil {
-		t.located = false
-		return
-	}
-	if time.Since(t.peerSeen).Seconds() < peerQuietSeconds {
-		return
-	}
-	t.located = true
-	t.space = space{}
-	if c := found.InteriorCell; c != nil {
-		t.space.cell = formKey{c.Plugin, c.FormID}
-	}
-	if w := found.Worldspace; w != nil {
-		t.space.worldspace = formKey{w.Plugin, w.FormID}
-	}
-	t.pos = vec{found.Position.X, found.Position.Y, found.Position.Z}
 }
 
 func (b *bot) chooseTarget(name string) {
 	b.o.target = name
-	b.target = target{}
+	b.target = testbot.Target{}
 	b.placed = false
-}
-
-func (b *bot) observe(c *pb.Checkpoint) {
-	t := &b.target
-	x, y, z := wire.Position(c)
-	t.pos = vec{x, y, z}
-	t.heading = float64(c.GetHeading()) / wire.HeadingSteps * 2 * math.Pi
-	t.speed = float64(c.GetSpeed())
-	t.peerSeen = time.Now()
-	t.located = true
-}
-
-func (b *bot) observeContext(c *pb.Context) {
-	b.target.space = space{formKey{c.GetInteriorCell().GetPlugin(), c.GetInteriorCell().GetFormId()},
-		formKey{c.GetWorldspace().GetPlugin(), c.GetWorldspace().GetFormId()}}
-}
-
-func (b *bot) handlePeer(m *pb.ServerMessage) bool {
-	t := &b.target
-	switch body := m.Message.(type) {
-	case *pb.ServerMessage_PeerEnter:
-		if body.PeerEnter.GetSlot() == t.slot && t.slot != 0 {
-			if c := body.PeerEnter.GetContext(); c != nil {
-				b.observeContext(c)
-			}
-			if s := body.PeerEnter.GetState(); s != nil {
-				b.observe(s)
-			}
-		}
-	case *pb.ServerMessage_PeerContext:
-		if body.PeerContext.GetSlot() == t.slot && t.slot != 0 {
-			b.observeContext(body.PeerContext.GetContext())
-		}
-	case *pb.ServerMessage_PeerStates:
-		for _, s := range body.PeerStates.GetStates() {
-			if s.GetPlayer() == t.slot && t.slot != 0 {
-				b.observe(s)
-			}
-		}
-	case *pb.ServerMessage_PeerLeave:
-		if body.PeerLeave.GetSlot() == t.slot {
-			t.peerSeen = time.Time{}
-		}
-	default:
-		return false
-	}
-	return true
 }
 
 func (b *bot) tick(dt float64) error {
@@ -250,10 +96,10 @@ func (b *bot) tick(dt float64) error {
 	if !b.placed {
 		return b.err
 	}
-	sample := wire.Sample{X: b.pos.x, Y: b.pos.y, Z: b.pos.z, Heading: b.heading,
+	sample := wire.Sample{X: b.pos.X, Y: b.pos.Y, Z: b.pos.Z, Heading: b.heading,
 		MovementState: pb.MovementState_MOVEMENT_STATE_IDLE}
 	if b.chasing || b.mode == modeLeave {
-		sample.Speed = max(b.o.speed, b.target.speed)
+		sample.Speed = max(b.o.speed, b.target.Speed)
 		sample.MovementState = pb.MovementState_MOVEMENT_STATE_RUNNING
 	}
 	c := wire.Quantize(sample, 0)
@@ -266,30 +112,30 @@ func (b *bot) tick(dt float64) error {
 
 func (b *bot) move(dt float64) {
 	t := &b.target
-	if !t.located {
+	if !t.Located {
 		b.chasing = false
 		return
 	}
-	if !b.placed || b.space != t.space {
+	if !b.placed || b.space != t.Space {
 		b.teleport()
 		return
 	}
-	dx, dy := t.pos.x-b.pos.x, t.pos.y-b.pos.y
+	dx, dy := t.Pos.X-b.pos.X, t.Pos.Y-b.pos.Y
 	d := math.Hypot(dx, dy)
 	if d < 1 {
 		dx, dy, d = 0, 1, 1
 	}
-	step := max(b.o.speed, t.speed) * dt
+	step := max(b.o.speed, t.Speed) * dt
 	switch b.mode {
 	case modeFollow:
-		if d > teleportDistance {
+		if d > testbot.TeleportDistance {
 			b.teleport()
 			return
 		}
-		b.chasing = d > b.o.distance+followSlack || b.chasing && d > b.o.distance
+		b.chasing = d > b.o.distance+testbot.FollowSlack || b.chasing && d > b.o.distance
 		if b.chasing {
 			step = min(step, d-b.o.distance)
-			b.pos = vec{b.pos.x + dx/d*step, b.pos.y + dy/d*step, t.pos.z}
+			b.pos = testbot.Vec{X: b.pos.X + dx/d*step, Y: b.pos.Y + dy/d*step, Z: t.Pos.Z}
 		}
 	case modeLeave:
 		if d >= leaveDistance {
@@ -297,7 +143,7 @@ func (b *bot) move(dt float64) {
 			say("stopped %.0f units away", d)
 			break
 		}
-		b.pos = vec{b.pos.x - dx/d*step, b.pos.y - dy/d*step, t.pos.z}
+		b.pos = testbot.Vec{X: b.pos.X - dx/d*step, Y: b.pos.Y - dy/d*step, Z: t.Pos.Z}
 		b.heading = math.Atan2(-dx, -dy)
 		return
 	case modeStay:
@@ -308,16 +154,15 @@ func (b *bot) move(dt float64) {
 
 func (b *bot) teleport() {
 	t := &b.target
-	b.pos = vec{t.pos.x + math.Sin(t.heading)*b.o.distance, t.pos.y + math.Cos(t.heading)*b.o.distance, t.pos.z}
-	b.heading = t.heading + math.Pi
+	b.pos = testbot.Vec{X: t.Pos.X + math.Sin(t.Heading)*b.o.distance, Y: t.Pos.Y + math.Cos(t.Heading)*b.o.distance, Z: t.Pos.Z}
+	b.heading = t.Heading + math.Pi
 	b.chasing = false
-	if !b.placed || b.space != t.space {
-		b.space = t.space
-		b.post(&pb.ClientMessage{Message: &pb.ClientMessage_Context{Context: &pb.Context{
-			InteriorCell: b.space.cell.ref(), Worldspace: b.space.worldspace.ref(), GraphEpoch: 1}}})
+	if !b.placed || b.space != t.Space {
+		b.space = t.Space
+		b.post(b.space.Context())
 	}
 	if !b.placed {
-		say("standing in front of %s", t.name)
+		say("standing in front of %s", t.Name)
 	}
 	b.placed = true
 	if b.mode == modeLeave {
@@ -326,5 +171,5 @@ func (b *bot) teleport() {
 }
 
 func (b *bot) distanceToTarget() float64 {
-	return math.Hypot(b.target.pos.x-b.pos.x, b.target.pos.y-b.pos.y)
+	return b.pos.Distance(b.target.Pos)
 }

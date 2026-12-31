@@ -26,7 +26,8 @@ miss transitions.
 | `sync/movement/MovementSync` | Source transform sample; receiver transform target and coordinate-space checks |
 | `sync/animation/AnimationSync` | Source movement state, jump, stance, graph epoch; receiver staging and the presentable state |
 | `actor/ActorMovement` | Direct translation and heading, and the ground offset |
-| `actor/GroundProbe` | The Havok rays that find walkable ground below a point, and whether a way is clear for a [teleport](party.md#teleport) |
+| `actor/GroundProbe` | The rays that find walkable ground below a point, and whether a way is clear for a [teleport](party.md#teleport) |
+| `actor/WorldRay` | A Havok ray on the character controller layer that stops at the layers its caller accepts, for `GroundProbe` and [voice occlusion](voice-chat.md) |
 | `actor/ActorAnimation` | The actor's graph state and per-pass update: observation, landing, swim, locomotion edges and variables, retries, direction cross-blend, stance reconciliation, translation mode |
 | `actor/WeaponTransition` | Draw and sheathe completion, the locomotion replay after them, the native draw or sheathe request, on foot and riding |
 | `actor/GraphStance` | Sneak, standing/moving, and sprint selector states, the idle reading ([Idle presentation](idle-presentation.md#graph-reading)), and the sneak and `iState` variable reads |

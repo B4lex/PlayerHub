@@ -3,6 +3,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <string>
 #include <string_view>
 
 namespace UI
@@ -12,6 +13,10 @@ namespace UI
     class PromptLine
     {
     public:
+        PromptLine() = default;
+        PromptLine(const PromptLine&) = delete;
+        PromptLine& operator=(const PromptLine&) = delete;
+
         enum class Tone
         {
             kNormal,
@@ -27,6 +32,9 @@ namespace UI
 
         // The key's label in the accent color and the action's text; nothing for an unbound key.
         void AddKey(std::uint32_t a_key, std::string_view a_action);
+
+        // The seconds left of a_total, once per line.
+        void AddCountdown(std::uint32_t a_seconds, float a_total);
 
         [[nodiscard]] float GetWidth() const;
         [[nodiscard]] bool IsEmpty() const { return count == 0; }
@@ -44,6 +52,7 @@ namespace UI
             float width{ 0.0F };
         };
 
+        std::string countdown;
         std::array<Piece, 8> pieces{};
         std::size_t count{ 0 };
     };

@@ -47,7 +47,7 @@ type trade struct {
 }
 
 func (b *bot) handle(m *pb.ServerMessage) {
-	if b.handlePeer(m) {
+	if b.target.HandlePeer(m) {
 		return
 	}
 	t := &b.trade
@@ -269,7 +269,7 @@ func (b *bot) commit(c *pb.TradeCommit) {
 }
 
 func (b *bot) request() {
-	if !b.target.located || b.target.slot == 0 {
+	if !b.target.Located || b.target.Slot == 0 {
 		say("no target to invite yet")
 		return
 	}
@@ -277,9 +277,9 @@ func (b *bot) request() {
 		say("a trade is already %s", phaseNames[b.trade.phase])
 		return
 	}
-	b.trade = trade{phase: phaseRequesting, peer: b.target.name}
-	b.post(&pb.ClientMessage{Message: &pb.ClientMessage_TradeRequest{TradeRequest: &pb.TradeRequest{Slot: b.target.slot}}})
-	say("asked to trade with %s (%.0f units away)", b.target.name, b.distanceToTarget())
+	b.trade = trade{phase: phaseRequesting, peer: b.target.Name}
+	b.post(&pb.ClientMessage{Message: &pb.ClientMessage_TradeRequest{TradeRequest: &pb.TradeRequest{Slot: b.target.Slot}}})
+	say("asked to trade with %s (%.0f units away)", b.target.Name, b.distanceToTarget())
 }
 
 func (b *bot) answer(accept bool) {

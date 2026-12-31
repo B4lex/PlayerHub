@@ -4,6 +4,7 @@
 #include "runtime/KeyState.h"
 #include "text/ASCIICase.h"
 #include "text/Text.h"
+#include "text/Trim.h"
 
 #include <algorithm>
 #include <array>
@@ -249,18 +250,6 @@ namespace Config
                 return result;
             }();
             return addresses;
-        }
-
-        constexpr std::string_view kWhitespace = " \t\r\n";
-
-        std::string_view Trim(std::string_view a_text)
-        {
-            const auto first = a_text.find_first_not_of(kWhitespace);
-            if (first == std::string_view::npos)
-            {
-                return {};
-            }
-            return a_text.substr(first, a_text.find_last_not_of(kWhitespace) - first + 1);
         }
 
         bool IsValidServerAddress(std::string_view a_value)
@@ -638,8 +627,8 @@ namespace Config
             return std::nullopt;
         }
 
-        const auto plugin = Trim(a_value.substr(0, separator));
-        auto formID = Trim(a_value.substr(separator + 1));
+        const auto plugin = Text::Trim(a_value.substr(0, separator));
+        auto formID = Text::Trim(a_value.substr(separator + 1));
         if (formID.starts_with("0x") || formID.starts_with("0X"))
         {
             formID.remove_prefix(2);

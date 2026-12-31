@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 var ErrDisplayNameTaken = errors.New("display name taken")
@@ -191,6 +192,40 @@ func LoadSessions(path string) (SessionFile, error) {
 		file.Tokens = make(map[string][]byte)
 	}
 	return file, nil
+}
+
+// IssueSessions returns a session token for each name, resuming those file holds, and saves the
+// file at path when it has changed. remedy tells what to do about a name another session took.
+func IssueSessions(ctx context.Context, client *http.Client, admin, path string, file SessionFile, names []string,
+	remedy string) ([][]byte, error) {
+	tokens := make([][]byte, len(names))
+	changed := false
+	var issueErr error
+	for i, name := range names {
+		issueCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		token, err := IssueSession(issueCtx, client, admin, name, file.Tokens[name])
+		cancel()
+		if errors.Is(err, ErrDisplayNameTaken) {
+			issueErr = fmt.Errorf("%s is taken by a session %s does not hold; %s", name, path, remedy)
+			break
+		}
+		if err != nil {
+			issueErr = fmt.Errorf("cannot get a session for %s from %s: %w", name, admin, err)
+			break
+		}
+		changed = changed || !bytes.Equal(token, file.Tokens[name])
+		file.Tokens[name], tokens[i] = token, token
+	}
+	// Sessions issued before a failure are kept too, or their names would stay taken.
+	if changed {
+		if err := SaveSessions(path, file); err != nil {
+			return nil, errors.Join(issueErr, err)
+		}
+	}
+	if issueErr != nil {
+		return nil, issueErr
+	}
+	return tokens, nil
 }
 
 func SaveSessions(path string, file SessionFile) error {

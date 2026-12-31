@@ -17,6 +17,12 @@ namespace UI::Theme
 
     [[nodiscard]] ImVec4 FromRGB(std::uint32_t a_rgb);
 
+    constexpr ImVec4 Mix(const ImVec4& a_from, const ImVec4& a_to, float a_amount)
+    {
+        return ImVec4{ a_from.x + (a_to.x - a_from.x) * a_amount, a_from.y + (a_to.y - a_from.y) * a_amount,
+            a_from.z + (a_to.z - a_from.z) * a_amount, a_from.w + (a_to.w - a_from.w) * a_amount };
+    }
+
     constexpr ImVec4 Tint(float a_alpha)
     {
         return ImVec4{ 1.0F, 1.0F, 1.0F, a_alpha };

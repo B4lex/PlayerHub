@@ -1,5 +1,7 @@
 #include "config/PluginFiles.h"
+#include "text/ASCIICase.h"
 
+#include <algorithm>
 #include <fstream>
 #include <iterator>
 #include <system_error>
@@ -15,6 +17,27 @@ namespace PluginFiles
     {
         const auto text = a_path.u8string();
         return { text.begin(), text.end() };
+    }
+
+    std::vector<std::filesystem::path> FindFiles(
+        const std::filesystem::path& a_directory, std::string_view a_extension)
+    {
+        std::vector<std::filesystem::path> files;
+        std::error_code error;
+        for (std::filesystem::directory_iterator entry{ a_directory, error }, end; !error && entry != end;
+             entry.increment(error))
+        {
+            if (entry->is_regular_file(error) && ASCIICase::Equals(ToUTF8(entry->path().extension()), a_extension))
+            {
+                files.push_back(entry->path());
+            }
+        }
+        if (error)
+        {
+            logs::warn("Could not list {}: {}", ToUTF8(a_directory), error.message());
+        }
+        std::ranges::sort(files);
+        return files;
     }
 
     std::optional<std::string> ReadFile(const std::filesystem::path& a_path)

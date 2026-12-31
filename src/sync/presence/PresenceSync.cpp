@@ -1,5 +1,6 @@
 #include "sync/presence/PresenceSync.h"
 #include "network/ServerClient.h"
+#include "runtime/EventSinks.h"
 #include "runtime/GameSession.h"
 #include "runtime/Profiling.h"
 
@@ -79,20 +80,7 @@ namespace PresenceSync
 
     void RegisterEventSinks()
     {
-        static bool registered = false;
-        if (registered)
-        {
-            return;
-        }
-
-        auto* ui = RE::UI::GetSingleton();
-        if (!ui)
-        {
-            logs::warn("Could not register the world presence menu sink: UI is unavailable");
-            return;
-        }
-        ui->AddEventSink<RE::MenuOpenCloseEvent>(MenuEventSink::GetSingleton());
-        registered = true;
+        EventSinks::Add(MenuEventSink::GetSingleton(), "world presence menu");
     }
 
     void OnGameLoadStarted()

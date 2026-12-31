@@ -1,14 +1,13 @@
 #pragma once
 
-#include "protocol/AppearanceState.h"
 #include "protocol/Session.h"
 #include "sync/chat/ChatRoster.h"
 #include "sync/filters/PlayerFilters.h"
 #include "ui/chat/ChatPlayerMenu.h"
+#include "ui/widgets/NameSearch.h"
 
 #include <imgui.h>
 
-#include <array>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -47,7 +46,6 @@ namespace UI
         };
 
         void Refresh();
-        void Match();
         void DrawTabs();
         void DrawRows(std::optional<Multiplayer::PlayerIdentity>& a_whisper, bool a_closeMenu);
 
@@ -66,8 +64,7 @@ namespace UI
         std::vector<Row> rows;
         std::vector<std::uint32_t> matches;
 
-        std::array<char, Multiplayer::PlayerAppearance::kMaximumNameLength + 1> search{};
-        std::string foldedSearch;
+        NameSearch search;
 
         ChatPlayerMenu playerMenu;
         bool menuOpen{ false };

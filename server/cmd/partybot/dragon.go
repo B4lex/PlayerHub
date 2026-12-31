@@ -4,6 +4,7 @@ import (
 	"math"
 	"time"
 
+	"playerhub/server/internal/testbot"
 	"playerhub/server/internal/validate"
 	"playerhub/server/internal/wire/pb"
 )
@@ -28,10 +29,10 @@ const (
 
 // dragonPoint is a dragon's point on its circle the given seconds from now, which it follows at
 // cruise speed.
-func (e *botEnemies) dragonPoint(slot int, ahead float64) vec {
+func (e *botEnemies) dragonPoint(slot int, ahead float64) testbot.Vec {
 	angle := float64(slot) + (e.clock+ahead)*dragonCruiseSpeed/dragonRingRadius
-	return vec{e.anchor.x + math.Sin(angle)*dragonRingRadius, e.anchor.y + math.Cos(angle)*dragonRingRadius,
-		e.anchor.z + dragonHeight}
+	return testbot.Vec{X: e.anchor.X + math.Sin(angle)*dragonRingRadius, Y: e.anchor.Y + math.Cos(angle)*dragonRingRadius,
+		Z: e.anchor.Z + dragonHeight}
 }
 
 func (enemy *scriptedEnemy) setFly(state pb.FlyState, event string) {
@@ -40,13 +41,13 @@ func (enemy *scriptedEnemy) setFly(state pb.FlyState, event string) {
 }
 
 // glide moves a dragon along a straight path that ends in the given seconds, pitched along it.
-func (enemy *scriptedEnemy) glide(p vec, left, dt float64) {
-	dx, dy, dz := p.x-enemy.pos.x, p.y-enemy.pos.y, p.z-enemy.pos.z
+func (enemy *scriptedEnemy) glide(p testbot.Vec, left, dt float64) {
+	dx, dy, dz := p.X-enemy.pos.X, p.Y-enemy.pos.Y, p.Z-enemy.pos.Z
 	step := 1.0
 	if left > dt {
 		step = dt / left
 	}
-	enemy.pos = vec{enemy.pos.x + dx*step, enemy.pos.y + dy*step, enemy.pos.z + dz*step}
+	enemy.pos = testbot.Vec{X: enemy.pos.X + dx*step, Y: enemy.pos.Y + dy*step, Z: enemy.pos.Z + dz*step}
 	enemy.pitch = 0
 	if d := math.Hypot(dx, dy); d > 1 {
 		enemy.heading = math.Atan2(dx, dy)
@@ -67,12 +68,12 @@ func (b *bot) advanceDragon(enemy *scriptedEnemy, dt float64) {
 		if enemy.elapsed >= enemy.patrolFor {
 			center := e.anchor
 			if ok && e.attack {
-				center = b.target.pos
+				center = b.target.Pos
 				enemy.target = target
 			}
-			dx, dy := enemy.pos.x-center.x, enemy.pos.y-center.y
+			dx, dy := enemy.pos.X-center.X, enemy.pos.Y-center.Y
 			d := max(math.Hypot(dx, dy), 1)
-			enemy.landing = vec{center.x + dx/d*dragonLandingDistance, center.y + dy/d*dragonLandingDistance, center.z}
+			enemy.landing = testbot.Vec{X: center.X + dx/d*dragonLandingDistance, Y: center.Y + dy/d*dragonLandingDistance, Z: center.Z}
 			enemy.setFly(pb.FlyState_FLY_STATE_LANDING, "FlyStopDefault")
 			enemy.enter(enemyLanding)
 		}
@@ -104,7 +105,7 @@ func (b *bot) fightGrounded(enemy *scriptedEnemy, target uint64, ok bool) {
 	if enemy.target == 0 || !ok || !b.enemies.attack {
 		return
 	}
-	t := b.target.pos
+	t := b.target.Pos
 	enemy.face(t)
 	k := enemy.kind
 	since := enemy.elapsed - float64(enemy.attacks)*dragonAttackSeconds
@@ -116,7 +117,7 @@ func (b *bot) fightGrounded(enemy *scriptedEnemy, target uint64, ok bool) {
 	}
 	if enemy.attacks != 0 && !enemy.hitSent && since+dragonAttackSeconds >= dragonHitDelaySeconds {
 		enemy.hitSent = true
-		if math.Hypot(t.x-enemy.pos.x, t.y-enemy.pos.y) <= k.reach {
+		if math.Hypot(t.X-enemy.pos.X, t.Y-enemy.pos.Y) <= k.reach {
 			b.enemyHits(enemy, target, false)
 		}
 	}

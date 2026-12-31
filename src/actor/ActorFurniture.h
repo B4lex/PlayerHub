@@ -46,6 +46,10 @@ namespace ActorFurniture
         RE::FormID resumeFurnitureRefID{ 0 };
     };
 
+    [[nodiscard]] RE::SIT_SLEEP_STATE GetSitSleepState(const RE::Actor& a_actor);
+    // 0 for none.
+    [[nodiscard]] RE::FormID GetOccupiedFurnitureRefID(RE::Actor& a_actor);
+
     void SetFurnitureState(RemoteActor& a_remote, RE::FormID a_furnitureRefID);
     void ResumeFurniture(RemoteActor& a_remote, RE::FormID a_furnitureRefID);
     [[nodiscard]] RE::FormID GetTargetFurniture(const RemoteActor& a_remote);

@@ -7,6 +7,7 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
+	"playerhub/server/internal/testbot"
 	"playerhub/server/internal/wire/pb"
 )
 
@@ -88,16 +89,16 @@ func (b *bot) command(line string) bool {
 		}
 		b.cancel(reason)
 	case "auto":
-		on, ok := parseSwitch(rest, 1)
+		on, ok := testbot.ParseSwitch(rest, 1)
 		switch {
 		case !ok:
 			say("usage: auto answer|accept on|off")
 		case rest[0] == "answer":
 			b.autoAnswer = on
-			say("auto answer %s", onOff(on))
+			say("auto answer %s", testbot.OnOff(on))
 		case rest[0] == "accept":
 			b.autoAccept = on
-			say("auto accept %s", onOff(on))
+			say("auto accept %s", testbot.OnOff(on))
 		default:
 			say("usage: auto answer|accept on|off")
 		}
@@ -117,7 +118,7 @@ func (b *bot) command(line string) bool {
 		if name == "remove" {
 			items = append(items[:index], items[index+1:]...)
 		} else {
-			count, err := strconv.ParseUint(argAt(rest, 1), 10, 32)
+			count, err := strconv.ParseUint(testbot.ArgAt(rest, 1), 10, 32)
 			if err != nil {
 				say("usage: count <line> <count>")
 				return true
@@ -147,13 +148,13 @@ func (b *bot) command(line string) bool {
 		}
 		b.copyPeer(lines)
 	case "mirror":
-		on, ok := parseSwitch(rest, 0)
+		on, ok := testbot.ParseSwitch(rest, 0)
 		if !ok {
 			say("usage: mirror on|off")
 			return true
 		}
 		b.mirror = on
-		say("mirror %s", onOff(on))
+		say("mirror %s", testbot.OnOff(on))
 		if on && t.phase == phaseOpen {
 			b.copyPeer(nil)
 		}
@@ -161,13 +162,13 @@ func (b *bot) command(line string) bool {
 		b.skipCommand(rest)
 	case "follow":
 		b.mode = modeFollow
-		say("following %s", b.target.name)
+		say("following %s", b.target.Name)
 	case "stay":
 		b.mode = modeStay
 		say("standing still")
 	case "leave":
 		b.mode = modeLeave
-		say("running away from %s", b.target.name)
+		say("running away from %s", b.target.Name)
 	case "target":
 		if len(rest) != 1 {
 			say("usage: target <name>")
@@ -192,7 +193,7 @@ func (b *bot) editOffer(items []*pb.TradeItem) {
 }
 
 func (b *bot) lineArg(args []string) (int, bool) {
-	n, err := strconv.Atoi(argAt(args, 0))
+	n, err := strconv.Atoi(testbot.ArgAt(args, 0))
 	if err != nil || n < 1 || n > len(b.offer) {
 		say("the line must be 1..%d", len(b.offer))
 		return 0, false
@@ -201,7 +202,7 @@ func (b *bot) lineArg(args []string) (int, bool) {
 }
 
 func (b *bot) skipCommand(args []string) {
-	switch argAt(args, 0) {
+	switch testbot.ArgAt(args, 0) {
 	case "":
 		if len(b.skips) == 0 {
 			say("every line is reported as receivable")
@@ -244,15 +245,15 @@ func (b *bot) skipCommand(args []string) {
 func (b *bot) status() {
 	t := &b.target
 	switch {
-	case t.slot == 0:
+	case t.Slot == 0:
 		say("target: none yet")
-	case !t.located:
-		say("target: %s (slot %d), not in the world", t.name, t.slot)
+	case !t.Located:
+		say("target: %s (slot %d), not in the world", t.Name, t.Slot)
 	default:
-		say("target: %s (slot %d), %.0f units away; mode %s", t.name, t.slot, b.distanceToTarget(),
+		say("target: %s (slot %d), %.0f units away; mode %s", t.Name, t.Slot, b.distanceToTarget(),
 			[...]string{"follow", "stay", "leave"}[b.mode])
 	}
-	say("auto answer %s, auto accept %s, mirror %s", onOff(b.autoAnswer), onOff(b.autoAccept), onOff(b.mirror))
+	say("auto answer %s, auto accept %s, mirror %s", testbot.OnOff(b.autoAnswer), testbot.OnOff(b.autoAccept), testbot.OnOff(b.mirror))
 	tr := &b.trade
 	if tr.phase == phaseIdle {
 		say("no trade; the bot's offer:")
@@ -303,30 +304,6 @@ func splitArgs(line string) []string {
 		args = append(args, current.String())
 	}
 	return args
-}
-
-func argAt(args []string, i int) string {
-	if i < len(args) {
-		return args[i]
-	}
-	return ""
-}
-
-func parseSwitch(args []string, i int) (bool, bool) {
-	switch argAt(args, i) {
-	case "on":
-		return true, len(args) == i+1
-	case "off":
-		return false, len(args) == i+1
-	}
-	return false, false
-}
-
-func onOff(on bool) string {
-	if on {
-		return "on"
-	}
-	return "off"
 }
 
 func yesNo(v bool) string {

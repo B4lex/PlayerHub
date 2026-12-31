@@ -11,7 +11,6 @@
 #include <imgui.h>
 
 #include <atomic>
-#include <cmath>
 #include <cstdint>
 
 namespace UI
@@ -79,19 +78,13 @@ namespace UI
             void DrawContent() const
             {
                 using Text::ID;
-                using Tone = PromptLine::Tone;
                 const auto& controls = Config::Get()->controls;
                 PromptLine message;
                 PromptLine hints;
                 message.AddMessage(Text::Get(ID::kPartyPromptInvited), view.invitation->sender.name);
                 hints.AddKey(controls.acceptInvitationKey, Text::Get(ID::kPromptAccept));
                 hints.AddKey(controls.declineInvitationKey, Text::Get(ID::kPromptDecline));
-                // Short enough for the small-string buffer, so no allocation per frame.
-                const auto seconds = Text::Format(ID::kPromptSeconds, view.invitation->secondsLeft);
-                const auto longest = Text::Format(
-                    ID::kPromptSeconds, static_cast<std::uint32_t>(std::ceil(PartySync::kInviteSeconds)));
-                hints.Add(seconds, Tone::kDisabled, hints.IsEmpty() ? 0.0F : ImGui::GetStyle().ItemSpacing.x,
-                    ImGui::CalcTextSize(longest.c_str()).x);
+                hints.AddCountdown(view.invitation->secondsLeft, PartySync::kInviteSeconds);
                 DrawPromptLines(message, hints);
             }
 

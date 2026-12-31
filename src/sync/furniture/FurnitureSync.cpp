@@ -12,23 +12,10 @@ namespace FurnitureSync
 {
     namespace
     {
-        std::uint32_t GetOccupiedFurnitureRefID(RE::Actor& a_actor)
-        {
-            auto furniture = a_actor.GetOccupiedFurniture().get();
-            return furniture ? furniture->GetFormID() : 0;
-        }
-
         std::string FormatReference(const Multiplayer::FormReference& a_reference)
         {
             return a_reference.IsEmpty() ? std::string{ "<none>" }
                                          : std::format("{}|{:06X}", a_reference.plugin, a_reference.localFormID);
-        }
-
-        RE::SIT_SLEEP_STATE GetSitSleepState(const RE::Actor& a_actor)
-        {
-            // AsActorState relocates the ActorState base, which moved on AE.
-            const auto* actorState = a_actor.AsActorState();
-            return actorState ? actorState->GetSitSleepState() : RE::SIT_SLEEP_STATE::kNormal;
         }
     }
 
@@ -41,10 +28,10 @@ namespace FurnitureSync
 
         // The occupancy clears only when the player's exit clip ends, 1.1 s after
         // standing up from a chair and 3.3 s from a table.
-        const auto sitSleepState = GetSitSleepState(a_local.player);
+        const auto sitSleepState = ActorFurniture::GetSitSleepState(a_local.player);
         const bool exiting = sitSleepState == RE::SIT_SLEEP_STATE::kWantToStand
             || sitSleepState == RE::SIT_SLEEP_STATE::kWantToWake;
-        const auto furnitureRefID = exiting ? 0 : GetOccupiedFurnitureRefID(a_local.player);
+        const auto furnitureRefID = exiting ? 0 : ActorFurniture::GetOccupiedFurnitureRefID(a_local.player);
         const bool furnitureChanged = !hasPreviousFurnitureRefID || furnitureRefID != previousFurnitureRefID;
         if (furnitureChanged)
         {
@@ -58,7 +45,7 @@ namespace FurnitureSync
                 "Animation sync publishing local furniture state: sequence={} previous={:08X} furniture={:08X} "
                 "reference={} occupied={:08X} sitSleepState={}",
                 static_cast<unsigned long long>(a_sequence), previousFurnitureRefID, furnitureRefID,
-                FormatReference(furniture), GetOccupiedFurnitureRefID(a_local.player),
+                FormatReference(furniture), ActorFurniture::GetOccupiedFurnitureRefID(a_local.player),
                 static_cast<std::underlying_type_t<RE::SIT_SLEEP_STATE>>(sitSleepState));
             previousFurnitureRefID = furnitureRefID;
             previousSitSleepState = sitSleepState;
@@ -69,7 +56,7 @@ namespace FurnitureSync
 
     bool IsHeldByLocalPlayer(const LocalFrame& a_local, RE::TESObjectREFR& a_furniture)
     {
-        return GetOccupiedFurnitureRefID(a_local.player) == a_furniture.GetFormID()
+        return ActorFurniture::GetOccupiedFurnitureRefID(a_local.player) == a_furniture.GetFormID()
             || ActorFurniture::HasMarkerReservation(a_local.player, a_furniture);
     }
 

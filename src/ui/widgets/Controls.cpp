@@ -20,6 +20,7 @@ namespace UI::Controls
         constexpr float kToggleSeconds = 0.12F;
         constexpr float kRuleGapFonts = 0.85F;
         constexpr float kGroupScale = 0.8125F;
+        constexpr float kWindowTitleScale = 1.25F;
         // U+E009 and U+E00A of the logo font.
         constexpr const char* kCloseGlyph = "\xEE\x80\x89";
         constexpr const char* kResetGlyph = "\xEE\x80\x8A";
@@ -32,12 +33,6 @@ namespace UI::Controls
         int KeepTab(ImGuiInputTextCallbackData*)
         {
             return 0;
-        }
-
-        constexpr ImVec4 Mix(const ImVec4& a_from, const ImVec4& a_to, float a_amount)
-        {
-            return ImVec4{ a_from.x + (a_to.x - a_from.x) * a_amount, a_from.y + (a_to.y - a_from.y) * a_amount,
-                a_from.z + (a_to.z - a_from.z) * a_amount, a_from.w + (a_to.w - a_from.w) * a_amount };
         }
 
         bool FilledButton(const char* a_label, const ImVec2& a_size, const ImVec4& a_fill, const ImVec4& a_pressed,
@@ -96,17 +91,18 @@ namespace UI::Controls
         const auto offTrack = Theme::Tint(hovered ? 0.20F : 0.13F);
         const auto onTrack = hovered ? Theme::GetAccent() : Theme::Accent(0.88F);
         auto& list = *ImGui::GetWindowDrawList();
-        list.AddRectFilled(trackMin, trackMax, ImGui::GetColorU32(Mix(offTrack, onTrack, place)), radius);
+        list.AddRectFilled(trackMin, trackMax, ImGui::GetColorU32(Theme::Mix(offTrack, onTrack, place)), radius);
         list.AddCircleFilled(ImVec2{ trackMin.x + radius + (size.x - size.y) * place, trackMin.y + radius },
             radius - kToggleKnobInsetFonts * fontSize,
-            ImGui::GetColorU32(Mix(kToggleOffKnob, ImGui::GetStyleColorVec4(ImGuiCol_Text), place)));
+            ImGui::GetColorU32(Theme::Mix(kToggleOffKnob, ImGui::GetStyleColorVec4(ImGuiCol_Text), place)));
         return pressed;
     }
 
     bool PrimaryButton(const char* a_label, const ImVec2& a_size)
     {
         const auto accent = Theme::GetAccent();
-        return FilledButton(a_label, a_size, accent, Mix(accent, kBlack, kPrimaryPressedShade), Theme::GetOnAccent());
+        return FilledButton(
+            a_label, a_size, accent, Theme::Mix(accent, kBlack, kPrimaryPressedShade), Theme::GetOnAccent());
     }
 
     bool DangerButton(const char* a_label, const ImVec2& a_size)
@@ -184,11 +180,40 @@ namespace UI::Controls
         ImGui::PopFont();
     }
 
+    bool WindowTitle(const char* a_closeID, const char* a_title)
+    {
+        const auto top = ImGui::GetCursorPosY();
+        const auto right = ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x;
+        ImGui::PushFont(Fonts::GetHeading(), ImGui::GetStyle().FontSizeBase * kWindowTitleScale);
+        ImGui::TextUnformatted(a_title);
+        const auto titleHeight = ImGui::GetTextLineHeight();
+        ImGui::PopFont();
+        const auto titleBottom = ImGui::GetCursorPosY();
+        // Centered on the title, whose height alone places the rule under them.
+        ImGui::SetCursorPos(ImVec2{
+            right - ImGui::GetFrameHeight(), top + std::floor((titleHeight - ImGui::GetFrameHeight()) * 0.5F) });
+        const bool closed = IconButton(a_closeID, Icon::kClose);
+        ImGui::SetCursorPosY(titleBottom);
+        Rule();
+        return closed;
+    }
+
     void MutedTextWrapped(const char* a_text)
     {
         ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
         ImGui::TextWrapped("%s", a_text);
         ImGui::PopStyleColor();
+    }
+
+    float ItemText(std::string_view a_text)
+    {
+        const auto min = ImGui::GetItemRectMin();
+        const auto max = ImGui::GetItemRectMax();
+        const ImVec4 clip{ min.x, min.y, max.x, max.y };
+        const auto top = std::floor(min.y + (max.y - min.y - ImGui::GetTextLineHeight()) * 0.5F);
+        ImGui::GetWindowDrawList()->AddText(nullptr, 0.0F, ImVec2{ min.x, top }, ImGui::GetColorU32(ImGuiCol_Text),
+            a_text.data(), a_text.data() + a_text.size(), 0.0F, &clip);
+        return top;
     }
 
     void AccentedText(std::string_view a_format, std::span<const std::string_view> a_arguments)

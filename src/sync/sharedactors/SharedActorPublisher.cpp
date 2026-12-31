@@ -8,9 +8,11 @@
 #include "actor/HitCapture.h"
 #include "forms/FormLookup.h"
 #include "protocol/Quantization.h"
+#include "runtime/EventSinks.h"
 #include "runtime/FrameTime.h"
 #include "runtime/GameThread.h"
 #include "runtime/Profiling.h"
+#include "sync/SampleClock.h"
 #include "sync/combat/CombatSync.h"
 #include "sync/effects/EffectSync.h"
 #include "sync/equipment/EquipmentSync.h"
@@ -95,13 +97,6 @@ namespace SharedActorPublisher
             }
         };
 
-        std::uint32_t GetSampleTime()
-        {
-            const auto now = std::chrono::duration_cast<std::chrono::milliseconds>(
-                std::chrono::steady_clock::now().time_since_epoch());
-            return static_cast<std::uint32_t>(now.count() % Network::kSampleTimeModulus);
-        }
-
         // In the player's interior cell, or anywhere in its worldspace's loaded exterior.
         bool IsInPlayerSpace(RE::Actor& a_actor, RE::PlayerCharacter& a_player)
         {
@@ -125,18 +120,12 @@ namespace SharedActorPublisher
                 && IsInPlayerSpace(a_actor, a_player);
         }
 
-        RE::SIT_SLEEP_STATE GetSitSleepState(const RE::Actor& a_actor)
-        {
-            const auto* actorState = a_actor.AsActorState();
-            return actorState ? actorState->GetSitSleepState() : RE::SIT_SLEEP_STATE::kNormal;
-        }
-
         // Set from the start of the entry, and none once the actor stands up or wakes, so members start
         // their stand-ins' exits with its own. A reference created at run time has no form reference
         // and is none.
         Multiplayer::FormReference ReadFurniture(RE::Actor& a_actor)
         {
-            const auto sitSleepState = GetSitSleepState(a_actor);
+            const auto sitSleepState = ActorFurniture::GetSitSleepState(a_actor);
             if (a_actor.IsDead() || !ActorFurniture::IsInLocalFurniture(a_actor)
                 || sitSleepState == RE::SIT_SLEEP_STATE::kWantToStand
                 || sitSleepState == RE::SIT_SLEEP_STATE::kWantToWake)
@@ -439,7 +428,7 @@ namespace SharedActorPublisher
         Network::PublishSharedActorInfo(a_tracked.info);
         logs::debug("Shared actor furniture changed: id={:08X} furniture={}|{:06X} sitSleepState={}", a_tracked.info.id,
             a_tracked.info.furniture.plugin, a_tracked.info.furniture.localFormID,
-            std::to_underlying(GetSitSleepState(a_actor)));
+            std::to_underlying(ActorFurniture::GetSitSleepState(a_actor)));
     }
 
     std::optional<Multiplayer::SharedActorInfo> Roster::MakeInfo(RE::Actor& a_actor)
@@ -643,8 +632,8 @@ namespace SharedActorPublisher
                 GetName(), info->id, candidate.reason, info->reference.plugin, info->reference.localFormID,
                 info->base.plugin, info->base.localFormID, info->race.plugin, info->race.localFormID, info->level,
                 info->furniture.plugin, info->furniture.localFormID, occupied ? occupied->GetFormID() : 0,
-                std::to_underlying(GetSitSleepState(*actor)), std::sqrt(candidate.distanceSquared), actor->IsDead(),
-                commander ? commander->GetFormID() : 0, info->summoned);
+                std::to_underlying(ActorFurniture::GetSitSleepState(*actor)), std::sqrt(candidate.distanceSquared),
+                actor->IsDead(), commander ? commander->GetFormID() : 0, info->summoned);
             _trackedIDs.insert(info->id);
             _tracked.push_back(Tracked{ .handle = candidate.handle, .info = std::move(*info) });
             added = true;
@@ -664,7 +653,7 @@ namespace SharedActorPublisher
     void Roster::BeginStates(bool a_paused)
     {
         _states.epoch = _epoch;
-        _states.sampleTime = GetSampleTime();
+        _states.sampleTime = SampleClock::Now();
         _states.paused = a_paused;
         _states.actors.clear();
     }
@@ -754,19 +743,7 @@ namespace SharedActorPublisher
 
     void RegisterEventSinks()
     {
-        static bool registered = false;
-        if (registered)
-        {
-            return;
-        }
-        auto* eventSources = RE::ScriptEventSourceHolder::GetSingleton();
-        if (!eventSources)
-        {
-            logs::critical("Unable to register the shared actor equip event sink");
-            return;
-        }
-        eventSources->AddEventSink<RE::TESEquipEvent>(EquipEventSink::GetSingleton());
-        registered = true;
+        EventSinks::Add(EquipEventSink::GetSingleton(), "shared actor equipment");
     }
 
     void Roster::QueueNetworkChanges(const Network::RemotePlayerChanges& a_changes)

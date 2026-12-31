@@ -75,12 +75,6 @@ func (p *party) seat(session uint64) *partySeat {
 	return nil
 }
 
-func (h *Hub) sendParty(m *member, message *pb.ServerMessage) {
-	if m != nil && m.outbox != nil {
-		m.outbox.AppendGlobal(wire.Marshal(message))
-	}
-}
-
 // relayToParty sends bytes to p's connected members other than except, which may be nil.
 func (h *Hub) relayToParty(p *party, except *member, bytes []byte) {
 	for _, r := range h.connectedMembers(p) {
@@ -127,7 +121,7 @@ func (h *Hub) requestParty(m *member, request *pb.PartyRequest) error {
 		return nil
 	}
 	refuse := func(reason pb.PartyInviteCloseReason, err error) error {
-		h.sendParty(m, partyInviteClose(0, reason))
+		m.send(partyInviteClose(0, reason))
 		return err
 	}
 	if !m.partyRequests.Allow(h.opts.Clock.Now(), partyRequestsPerSecond, partyRequestBurst) {
@@ -160,10 +154,10 @@ func (h *Hub) requestParty(m *member, request *pb.PartyRequest) error {
 	m.partyInvites = append(m.partyInvites, invite)
 	message := &pb.ServerMessage{Message: &pb.ServerMessage_PartyInvite{PartyInvite: &pb.PartyInvite{
 		InviteId: invite.id, Sender: h.identity(m), Recipient: h.identity(target)}}}
-	h.sendParty(m, message)
+	m.send(message)
 	if !invite.hidden {
 		target.partyInvite = invite
-		h.sendParty(target, message)
+		target.send(message)
 	}
 	return nil
 }
@@ -300,7 +294,7 @@ func (h *Hub) removeSeat(p *party, session uint64, change pb.PartyChange) {
 		m.party = nil
 		h.closePartyInvitesFrom(m, p, pb.PartyInviteCloseReason_PARTY_INVITE_CLOSE_REASON_CANCELLED)
 		h.endSharing(m)
-		h.sendParty(m, noParty(change, session))
+		m.send(noParty(change, session))
 	}
 	if session == p.leader {
 		h.endParty(p, pb.PartyChange_PARTY_CHANGE_DISBANDED, session)
@@ -325,7 +319,7 @@ func (h *Hub) endParty(p *party, change pb.PartyChange, subject uint64) {
 			m.party = nil
 			h.closePartyInvitesFrom(m, p, pb.PartyInviteCloseReason_PARTY_INVITE_CLOSE_REASON_CANCELLED)
 			h.endSharing(m)
-			h.sendParty(m, message)
+			m.send(message)
 		}
 	}
 	p.seats = nil
@@ -337,11 +331,11 @@ func (h *Hub) closePartyInvite(invite *partyInvite, reason pb.PartyInviteCloseRe
 	message := partyInviteClose(invite.id, reason)
 	if sender := h.members[invite.sender]; sender != nil {
 		sender.partyInvites = slices.DeleteFunc(sender.partyInvites, func(i *partyInvite) bool { return i == invite })
-		h.sendParty(sender, message)
+		sender.send(message)
 	}
 	if target := h.members[invite.target]; target != nil && target.partyInvite == invite {
 		target.partyInvite = nil
-		h.sendParty(target, message)
+		target.send(message)
 	}
 	delete(h.partyInvites, invite.id)
 }
@@ -396,7 +390,7 @@ func (h *Hub) disconnectParty(m *member, replaced bool) {
 func (h *Hub) rejoinParty(m *member) {
 	p := h.partySessions[m.Session]
 	if p == nil {
-		h.sendParty(m, noParty(pb.PartyChange_PARTY_CHANGE_NONE, 0))
+		m.send(noParty(pb.PartyChange_PARTY_CHANGE_NONE, 0))
 		return
 	}
 	seat := p.seat(m.Session)

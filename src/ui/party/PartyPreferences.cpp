@@ -1,7 +1,6 @@
 #include "ui/party/PartyPreferences.h"
 #include "config/PluginConfig.h"
 #include "text/Text.h"
-#include "ui/Fonts.h"
 #include "ui/widgets/Controls.h"
 
 #include <cmath>
@@ -13,7 +12,6 @@ namespace UI
     namespace
     {
         constexpr ImVec2 kSizeFonts{ 26.0F, 22.0F };
-        constexpr float kTitleScale = 1.25F;
         constexpr float kSliderFonts = 7.0F;
         constexpr int kEnemyHealthStep = Config::PartyPreferences::kEnemyHealthStep;
 
@@ -188,27 +186,14 @@ namespace UI
 
     void PartyPreferences::Draw()
     {
-        const auto& style = ImGui::GetStyle();
         shownMin = ImGui::GetWindowPos();
         const auto windowSize = ImGui::GetWindowSize();
         shownMax = ImVec2{ shownMin.x + windowSize.x, shownMin.y + windowSize.y };
 
-        const auto top = ImGui::GetCursorPosY();
-        const auto right = ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x;
-        ImGui::PushFont(Fonts::GetHeading(), style.FontSizeBase * kTitleScale);
-        ImGui::TextUnformatted(Text::GetCString(Text::ID::kPartyPreferencesTitle));
-        const auto titleHeight = ImGui::GetTextLineHeight();
-        ImGui::PopFont();
-        const auto titleBottom = ImGui::GetCursorPosY();
-        // Centered on the title, whose height alone places the rule under them.
-        ImGui::SetCursorPos(ImVec2{
-            right - ImGui::GetFrameHeight(), top + std::floor((titleHeight - ImGui::GetFrameHeight()) * 0.5F) });
-        if (Controls::IconButton("##PartyPreferencesClose", Controls::Icon::kClose))
+        if (Controls::WindowTitle("##PartyPreferencesClose", Text::GetCString(Text::ID::kPartyPreferencesTitle)))
         {
             Close();
         }
-        ImGui::SetCursorPosY(titleBottom);
-        Controls::Rule();
         Controls::GroupHeading(Text::Get(Text::ID::kPartyGroupEnemies), false);
         DrawSharedEnemies();
         DrawEnemyHealth();

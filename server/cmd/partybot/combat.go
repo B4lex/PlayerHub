@@ -77,7 +77,7 @@ func (b *bot) hitCommand(args []string) {
 		return
 	}
 	var target uint64
-	if p := b.players[b.target.slot]; p != nil {
+	if p := b.players[b.target.Slot]; p != nil {
 		target = p.GetSessionId()
 	}
 	if name != "" {

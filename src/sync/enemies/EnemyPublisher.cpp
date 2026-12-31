@@ -3,6 +3,7 @@
 #include "actor/EnemyRules.h"
 #include "actor/SharedActorList.h"
 #include "protocol/SharedActorState.h"
+#include "runtime/EventSinks.h"
 #include "runtime/PluginTime.h"
 
 #include <algorithm>
@@ -171,20 +172,8 @@ namespace EnemyPublisher
 
     void RegisterEventSinks()
     {
-        static bool registered = false;
-        if (registered)
-        {
-            return;
-        }
-        auto* eventSources = RE::ScriptEventSourceHolder::GetSingleton();
-        if (!eventSources)
-        {
-            logs::critical("Unable to register the shared enemy fight event sinks");
-            return;
-        }
-        eventSources->AddEventSink<RE::TESHitEvent>(FightEventSink::GetSingleton());
-        eventSources->AddEventSink<RE::TESDeathEvent>(FightEventSink::GetSingleton());
-        registered = true;
+        EventSinks::Add<RE::TESHitEvent>(FightEventSink::GetSingleton(), "shared enemy hit");
+        EventSinks::Add<RE::TESDeathEvent>(FightEventSink::GetSingleton(), "shared enemy death");
     }
 
     void QueueNetworkChanges(const Network::RemotePlayerChanges& a_changes)

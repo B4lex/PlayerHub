@@ -1,5 +1,6 @@
 #include "actor/MechanismCapture.h"
 #include "actor/EnemyRules.h"
+#include "runtime/EventSinks.h"
 #include "runtime/Profiling.h"
 
 #include <algorithm>
@@ -145,19 +146,7 @@ namespace MechanismCapture
 
     void RegisterEventSink()
     {
-        static bool registered = false;
-        if (registered)
-        {
-            return;
-        }
-        auto* eventSources = RE::ScriptEventSourceHolder::GetSingleton();
-        if (!eventSources)
-        {
-            logs::critical("Unable to register the mechanism activation event sink");
-            return;
-        }
-        eventSources->AddEventSink(ActivateEventSink::GetSingleton());
-        registered = true;
+        EventSinks::Add(ActivateEventSink::GetSingleton(), "mechanism activation");
     }
 
     void SetWatching(bool a_watching)

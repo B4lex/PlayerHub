@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"net/netip"
 	"strings"
+
+	"playerhub/server/internal/httpjson"
 )
 
 func Guard(next http.Handler, hosts []string) http.Handler {
@@ -14,18 +16,18 @@ func Guard(next http.Handler, hosts []string) http.Handler {
 	}
 	crossOrigin := http.NewCrossOriginProtection()
 	crossOrigin.SetDenyHandler(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		fail(w, http.StatusForbidden, "cross-origin request refused")
+		httpjson.Fail(w, http.StatusForbidden, "cross-origin request refused")
 	}))
 	protected := crossOrigin.Handler(next)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !allowedHost(r.Host, names) {
-			fail(w, http.StatusForbidden, "unknown Host; add it to admin_hosts")
+			httpjson.Fail(w, http.StatusForbidden, "unknown Host; add it to admin_hosts")
 			return
 		}
 		// Browsers set Sec-Fetch-Site on every request, navigations and
 		// no-cors GETs included, and pages cannot override it.
 		if site := r.Header.Get("Sec-Fetch-Site"); site == "cross-site" || site == "same-site" {
-			fail(w, http.StatusForbidden, "request from another site refused")
+			httpjson.Fail(w, http.StatusForbidden, "request from another site refused")
 			return
 		}
 		protected.ServeHTTP(w, r)

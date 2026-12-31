@@ -245,7 +245,8 @@ go run ./cmd/partybot --bots 4
 | `cmd/server` | Entry point and wiring |
 | `cmd/loadgen`, `cmd/tradebot`, `cmd/partybot` | Networked bots: load testing, a trade partner, party members |
 | `cmd/hashpassword` | Makes an `admin_password_hash`; not shipped with the server |
-| `internal/adminclient` | The admin API for tools: logging in, issuing sessions, reading players |
+| `internal/adminclient` | The admin API for tools: logging in, issuing and keeping sessions, reading players |
+| `internal/testbot` | What `cmd/tradebot` and `cmd/partybot` share: connecting, following a target, the console |
 | `internal/config` | TOML configuration and defaults |
 | `internal/session` | WebSocket accept, hello and session authentication, reader, writer, liveness, limits |
 | `internal/auth` | Session store: tokens, unique display names, expiry |
@@ -262,6 +263,8 @@ go run ./cmd/partybot --bots 4
 | `internal/loadtest` | In-server bot batches |
 | `internal/metrics` | Connection log, refusals, minute samples, the statistics report |
 | `internal/admin` | REST API, event feed, panel files |
+| `internal/httpjson` | The JSON replies of the admin API and its login |
+| `internal/sqlite` | Opening the session and metrics databases, transactions |
 
 ## Admin panel
 

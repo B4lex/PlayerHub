@@ -1,5 +1,6 @@
 #include "actor/AimCapture.h"
 #include "actor/ProjectileAim.h"
+#include "actor/WorldRay.h"
 #include "runtime/GameThread.h"
 #include "runtime/Profiling.h"
 
@@ -121,10 +122,7 @@ namespace AimCapture
             constexpr std::uint32_t kGroupMask = 0xFFFF0000;
             RE::CFilter filter{};
             a_player.GetCollisionFilterInfo(filter);
-            const float scale = RE::bhkWorld::GetWorldScale();
-            RE::bhkPickData pick{};
-            pick.rayInput.from = RE::hkVector4(a_from.x * scale, a_from.y * scale, a_from.z * scale, 0.0F);
-            pick.rayInput.to = RE::hkVector4(to.x * scale, to.y * scale, to.z * scale, 0.0F);
+            auto pick = WorldRay::MakePick(a_from, to);
             pick.rayInput.filterInfo.filter = filter.filter & kGroupMask;
             pick.rayInput.filterInfo.SetCollisionLayer(RE::COL_LAYER::kLineOfSight);
             world->PickObject(pick);

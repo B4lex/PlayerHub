@@ -1,7 +1,6 @@
 package auth
 
 import (
-	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"database/sql"
@@ -11,8 +10,7 @@ import (
 	"strconv"
 	"time"
 
-	_ "modernc.org/sqlite"
-
+	"playerhub/server/internal/sqlite"
 	"playerhub/server/internal/validate"
 )
 
@@ -91,20 +89,15 @@ type Ban struct {
 }
 
 type Store struct {
-	db       *sql.DB
+	db       sqlite.DB
 	lifetime time.Duration
 }
 
 func Open(path string, lifetime time.Duration) (*Store, error) {
-	if path == "" {
-		path = ":memory:"
-	}
-	db, err := sql.Open("sqlite", path+"?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)")
+	db, err := sqlite.Open(path)
 	if err != nil {
 		return nil, err
 	}
-	// A second connection to an in-memory database would open another one.
-	db.SetMaxOpenConns(1)
 	s := &Store{db: db, lifetime: lifetime}
 	if err := s.migrate(); err != nil {
 		db.Close()
@@ -137,7 +130,7 @@ func (s *Store) migrate() error {
 	default:
 		return fmt.Errorf("session database has schema %d, this server knows %d", version, schemaVersion)
 	}
-	return s.transact(func(tx *sql.Tx) error {
+	return s.db.Transact(func(tx *sql.Tx) error {
 		if _, err := tx.Exec(statements); err != nil {
 			return err
 		}
@@ -149,7 +142,7 @@ func (s *Store) migrate() error {
 func (s *Store) Authenticate(token []byte, displayName string, now time.Time, mayIssue func() bool) (Session, []byte, error) {
 	var session Session
 	var issued []byte
-	err := s.transact(func(tx *sql.Tx) error {
+	err := s.db.Transact(func(tx *sql.Tx) error {
 		if err := s.purge(tx, now); err != nil {
 			return err
 		}
@@ -215,7 +208,7 @@ func (s *Store) Touch(ids []uint64, now time.Time) error {
 	if len(ids) == 0 {
 		return nil
 	}
-	return s.transact(func(tx *sql.Tx) error {
+	return s.db.Transact(func(tx *sql.Tx) error {
 		for _, id := range ids {
 			if _, err := tx.Exec(`UPDATE sessions SET last_used_at = ? WHERE id = ?`, now.Unix(), id); err != nil {
 				return err
@@ -227,7 +220,7 @@ func (s *Store) Touch(ids []uint64, now time.Time) error {
 
 func (s *Store) Purge(now time.Time) (int64, error) {
 	var purged int64
-	err := s.transact(func(tx *sql.Tx) error {
+	err := s.db.Transact(func(tx *sql.Tx) error {
 		result, err := tx.Exec(`DELETE FROM sessions WHERE last_used_at < ? AND `+unbanned, s.cutoff(now))
 		if err != nil {
 			return err
@@ -308,7 +301,7 @@ func (s *Store) CreatedTimes() (map[uint64]time.Time, error) {
 }
 
 func (s *Store) Rename(id uint64, displayName string, now time.Time) error {
-	return s.transact(func(tx *sql.Tx) error {
+	return s.db.Transact(func(tx *sql.Tx) error {
 		if err := s.purge(tx, now); err != nil {
 			return err
 		}
@@ -327,7 +320,7 @@ func (s *Store) Rename(id uint64, displayName string, now time.Time) error {
 // unknown one.
 func (s *Store) Delete(id uint64) (bool, error) {
 	deleted := false
-	err := s.transact(func(tx *sql.Tx) error {
+	err := s.db.Transact(func(tx *sql.Tx) error {
 		result, err := tx.Exec(`DELETE FROM sessions WHERE id = ?`, id)
 		if err != nil {
 			return err
@@ -388,7 +381,7 @@ func (s *Store) Bans() ([]Ban, error) {
 // than it can still resume.
 func (s *Store) Lift(id uint64, now time.Time) (bool, error) {
 	lifted := false
-	err := s.transact(func(tx *sql.Tx) error {
+	err := s.db.Transact(func(tx *sql.Tx) error {
 		var session uint64
 		err := tx.QueryRow(`DELETE FROM bans WHERE id = ? RETURNING session_id`, id).Scan(&session)
 		switch {
@@ -408,18 +401,6 @@ func (s *Store) AddressBanned(address netip.Prefix) (bool, error) {
 	var banned bool
 	err := s.db.QueryRow(`SELECT EXISTS (SELECT 1 FROM bans WHERE address = ?)`, address.String()).Scan(&banned)
 	return banned, err
-}
-
-func (s *Store) transact(f func(*sql.Tx) error) error {
-	tx, err := s.db.BeginTx(context.Background(), nil)
-	if err != nil {
-		return err
-	}
-	if err := f(tx); err != nil {
-		tx.Rollback()
-		return err
-	}
-	return tx.Commit()
 }
 
 func rename(tx *sql.Tx, id uint64, displayName string) error {

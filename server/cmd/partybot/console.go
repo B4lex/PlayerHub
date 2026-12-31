@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"playerhub/server/internal/testbot"
 	"playerhub/server/internal/validate"
 )
 
@@ -137,13 +138,13 @@ func (b *bot) command(name string, args []string) {
 	case "accept", "decline":
 		b.answer(name == "accept")
 	case "auto":
-		on, ok := parseSwitch(args)
+		on, ok := testbot.ParseSwitch(args, 0)
 		if !ok {
 			b.say("usage: auto on|off")
 			return
 		}
 		b.autoAnswer = on
-		b.say("auto answer %s", onOff(on))
+		b.say("auto answer %s", testbot.OnOff(on))
 	case "leave":
 		b.leave()
 	case "kick":
@@ -155,14 +156,14 @@ func (b *bot) command(name string, args []string) {
 	case "say":
 		b.chat(strings.Join(args, " "))
 	case "ff":
-		on, ok := parseSwitch(args)
+		on, ok := testbot.ParseSwitch(args, 0)
 		if !ok {
 			b.say("usage: ff on|off")
 			return
 		}
 		b.setFriendlyFire(on)
 	case "share":
-		on, ok := parseSwitch(args[min(1, len(args)):])
+		on, ok := testbot.ParseSwitch(args[min(1, len(args)):], 0)
 		if !ok || (args[0] != "time" && args[0] != "weather" && args[0] != "enemies" &&
 			args[0] != "doors") {
 			b.say("usage: share time|weather|enemies|doors on|off")
@@ -174,8 +175,8 @@ func (b *bot) command(name string, args []string) {
 	case "hit":
 		b.hitCommand(args)
 	case "enemies":
-		if argAt(args, 0) == "health" {
-			percent, err := strconv.ParseUint(argAt(args, 1), 10, 32)
+		if testbot.ArgAt(args, 0) == "health" {
+			percent, err := strconv.ParseUint(testbot.ArgAt(args, 1), 10, 32)
 			if err != nil || len(args) != 2 || percent > validate.MaximumEnemyHealth {
 				b.say("usage: enemies health <0..%d>", validate.MaximumEnemyHealth)
 				return
@@ -191,7 +192,7 @@ func (b *bot) command(name string, args []string) {
 	case "use":
 		b.useCommand(args)
 	case "health":
-		percent, err := strconv.ParseFloat(argAt(args, 0), 64)
+		percent, err := strconv.ParseFloat(testbot.ArgAt(args, 0), 64)
 		if err != nil || len(args) != 1 || percent < 0 || percent > 100 {
 			b.say("usage: health <0..100>")
 			return
@@ -199,13 +200,13 @@ func (b *bot) command(name string, args []string) {
 		b.setHealth(percent * 10)
 		b.say("health %.0f%%", percent)
 	case "drain":
-		on, ok := parseSwitch(args)
+		on, ok := testbot.ParseSwitch(args, 0)
 		if !ok {
 			b.say("usage: drain on|off")
 			return
 		}
 		b.drain = on
-		b.say("drain %s", onOff(on))
+		b.say("drain %s", testbot.OnOff(on))
 	case "drop":
 		seconds := 5.0
 		if len(args) > 0 {
@@ -219,7 +220,7 @@ func (b *bot) command(name string, args []string) {
 		b.reconnectAt = time.Now().Add(time.Duration(seconds * float64(time.Second)))
 		b.say("disconnected; connecting again in %.0f s", seconds)
 	case "follow":
-		m, ok := parseMode(argAt(args, 0))
+		m, ok := parseMode(testbot.ArgAt(args, 0))
 		if !ok || len(args) != 1 {
 			b.say("usage: follow party|always|never")
 			return
@@ -250,18 +251,18 @@ func (b *bot) status() {
 	}
 	t := &b.target
 	switch {
-	case t.slot == 0:
+	case t.Slot == 0:
 		b.say("target: none yet")
-	case !t.located:
-		b.say("target: %s (slot %d), not in the world", t.name, t.slot)
+	case !t.Located:
+		b.say("target: %s (slot %d), not in the world", t.Name, t.Slot)
 	default:
-		b.say("target: %s (slot %d), %.0f units away", t.name, t.slot, b.distanceToTarget())
+		b.say("target: %s (slot %d), %.0f units away", t.Name, t.Slot, b.distanceToTarget())
 	}
 	health := fmt.Sprintf("%.0f%%", b.health/10)
 	if b.drain {
 		health += ", draining"
 	}
-	b.say("follow %s, auto answer %s, health %s", modeNames[b.mode], onOff(b.autoAnswer), health)
+	b.say("follow %s, auto answer %s, health %s", modeNames[b.mode], testbot.OnOff(b.autoAnswer), health)
 	if b.party.id == 0 {
 		b.say("no party")
 	} else {
@@ -285,31 +286,4 @@ func (b *bot) status() {
 	for _, name := range b.sent {
 		b.say("invited %s, no answer yet", name)
 	}
-}
-
-func argAt(args []string, i int) string {
-	if i < len(args) {
-		return args[i]
-	}
-	return ""
-}
-
-func parseSwitch(args []string) (bool, bool) {
-	if len(args) != 1 {
-		return false, false
-	}
-	switch args[0] {
-	case "on":
-		return true, true
-	case "off":
-		return false, true
-	}
-	return false, false
-}
-
-func onOff(on bool) string {
-	if on {
-		return "on"
-	}
-	return "off"
 }

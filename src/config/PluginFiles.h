@@ -4,10 +4,15 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace PluginFiles
 {
     [[nodiscard]] std::string ToUTF8(const std::filesystem::path& a_path);
+
+    // The directory's files with the extension, in either case and sorted by path; a failure is logged.
+    [[nodiscard]] std::vector<std::filesystem::path> FindFiles(
+        const std::filesystem::path& a_directory, std::string_view a_extension);
 
     [[nodiscard]] std::optional<std::string> ReadFile(const std::filesystem::path& a_path);
 

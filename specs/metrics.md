@@ -21,6 +21,7 @@ recorder and gives the admin API the store.
 | Module | Responsibility |
 | --- | --- |
 | `internal/metrics` `Store` | `metrics.db` schema, writes, rollups, purging, `Report` |
+| `internal/sqlite` | Opens the databases of `Store` and `auth.Store` and runs their transactions |
 | `internal/metrics` `Recorder` | Queues connection events and counts refusals off the callers' goroutines, writes them and a sample a minute on its own |
 | `session.Server` | Calls the recorder, classifies how a connection ended, counts payload bytes (`Traffic`) |
 | `hub.Loop.Load` | Time the loop spent working since start, and its longest pass since the last read |

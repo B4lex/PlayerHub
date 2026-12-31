@@ -5,7 +5,6 @@ import (
 	"time"
 
 	"playerhub/server/internal/interest"
-	"playerhub/server/internal/wire"
 	"playerhub/server/internal/wire/pb"
 )
 
@@ -50,12 +49,6 @@ func (h *Hub) tradeMember(t *trade, side int) *member {
 	return nil
 }
 
-func (h *Hub) sendTrade(m *member, message *pb.ServerMessage) {
-	if m != nil && m.outbox != nil {
-		m.outbox.AppendGlobal(wire.Marshal(message))
-	}
-}
-
 func tradeClose(id uint32, reason pb.TradeCloseReason) *pb.ServerMessage {
 	return &pb.ServerMessage{Message: &pb.ServerMessage_TradeClose{TradeClose: &pb.TradeClose{TradeId: id, Reason: reason}}}
 }
@@ -69,7 +62,7 @@ func (h *Hub) requestTrade(m *member, request *pb.TradeRequest) error {
 		return nil
 	}
 	refuse := func(reason pb.TradeCloseReason, err error) error {
-		h.sendTrade(m, tradeClose(0, reason))
+		m.send(tradeClose(0, reason))
 		return err
 	}
 	if !m.tradeRequests.Allow(h.opts.Clock.Now(), tradeRequestsPerSecond, tradeRequestBurst) {
@@ -99,10 +92,10 @@ func (h *Hub) requestTrade(m *member, request *pb.TradeRequest) error {
 	m.trade = t
 	invite := &pb.ServerMessage{Message: &pb.ServerMessage_TradeInvite{TradeInvite: &pb.TradeInvite{
 		TradeId: t.id, Sender: h.identity(m), Recipient: h.identity(target)}}}
-	h.sendTrade(m, invite)
+	m.send(invite)
 	if !t.hidden {
 		target.trade = t
-		h.sendTrade(target, invite)
+		target.send(invite)
 	}
 	return nil
 }
@@ -137,8 +130,8 @@ func (h *Hub) answerTrade(m *member, answer *pb.TradeAnswer) error {
 	}
 	t.open = true
 	open := &pb.ServerMessage{Message: &pb.ServerMessage_TradeOpen{TradeOpen: &pb.TradeOpen{TradeId: t.id}}}
-	h.sendTrade(other, open)
-	h.sendTrade(m, open)
+	other.send(open)
+	m.send(open)
 	return nil
 }
 
@@ -155,7 +148,7 @@ func (h *Hub) offerTrade(m *member, offer *pb.TradeOffer) error {
 	}
 	t.revision[side], t.items[side] = offer.GetRevision(), len(offer.GetItems())
 	t.accepted = [2]bool{}
-	h.sendTrade(h.tradeMember(t, 1-side), &pb.ServerMessage{Message: &pb.ServerMessage_TradeOffer{TradeOffer: offer}})
+	h.tradeMember(t, 1-side).send(&pb.ServerMessage{Message: &pb.ServerMessage_TradeOffer{TradeOffer: offer}})
 	return nil
 }
 
@@ -174,7 +167,7 @@ func (h *Hub) reportTrade(m *member, report *pb.TradeReport) error {
 		}
 	}
 	t.reported[side] = report.GetRevision()
-	h.sendTrade(h.tradeMember(t, other), &pb.ServerMessage{Message: &pb.ServerMessage_TradeReport{TradeReport: report}})
+	h.tradeMember(t, other).send(&pb.ServerMessage{Message: &pb.ServerMessage_TradeReport{TradeReport: report}})
 	return nil
 }
 
@@ -188,8 +181,7 @@ func (h *Hub) queryTradePlugins(m *member, query *pb.TradePluginQuery) error {
 		return ErrRateLimited
 	}
 	t.queries[side] = append(t.queries[side], len(query.GetPlugins()))
-	h.sendTrade(h.tradeMember(t, 1-side),
-		&pb.ServerMessage{Message: &pb.ServerMessage_TradePluginQuery{TradePluginQuery: query}})
+	h.tradeMember(t, 1-side).send(&pb.ServerMessage{Message: &pb.ServerMessage_TradePluginQuery{TradePluginQuery: query}})
 	return nil
 }
 
@@ -208,8 +200,7 @@ func (h *Hub) replyTradePlugins(m *member, reply *pb.TradePluginReply) error {
 		}
 	}
 	t.queries[other] = t.queries[other][1:]
-	h.sendTrade(h.tradeMember(t, other),
-		&pb.ServerMessage{Message: &pb.ServerMessage_TradePluginReply{TradePluginReply: reply}})
+	h.tradeMember(t, other).send(&pb.ServerMessage{Message: &pb.ServerMessage_TradePluginReply{TradePluginReply: reply}})
 	return nil
 }
 
@@ -227,13 +218,13 @@ func (h *Hub) acceptTrade(m *member, accept *pb.TradeAccept) error {
 	t.accepted[side] = true
 	peer := h.tradeMember(t, other)
 	if !t.accepted[other] {
-		h.sendTrade(peer, &pb.ServerMessage{Message: &pb.ServerMessage_TradeAccept{TradeAccept: &pb.TradeAccept{
+		peer.send(&pb.ServerMessage{Message: &pb.ServerMessage_TradeAccept{TradeAccept: &pb.TradeAccept{
 			TradeId: t.id, OwnRevision: t.revision[other], PeerRevision: t.revision[side]}}})
 		return nil
 	}
 	h.finishTrade(t)
 	for s, party := range [2]*member{h.tradeMember(t, requester), h.tradeMember(t, invited)} {
-		h.sendTrade(party, &pb.ServerMessage{Message: &pb.ServerMessage_TradeCommit{TradeCommit: &pb.TradeCommit{
+		party.send(&pb.ServerMessage{Message: &pb.ServerMessage_TradeCommit{TradeCommit: &pb.TradeCommit{
 			TradeId: t.id, OwnRevision: t.revision[s], PeerRevision: t.revision[1-s]}}})
 	}
 	h.forgetTrade(t)
@@ -256,8 +247,8 @@ func (h *Hub) finishTrade(t *trade) {
 
 func (h *Hub) closeTrade(t *trade, reason pb.TradeCloseReason) {
 	close := tradeClose(t.id, reason)
-	h.sendTrade(h.tradeMember(t, requester), close)
-	h.sendTrade(h.tradeMember(t, invited), close)
+	h.tradeMember(t, requester).send(close)
+	h.tradeMember(t, invited).send(close)
 	h.forgetTrade(t)
 }
 

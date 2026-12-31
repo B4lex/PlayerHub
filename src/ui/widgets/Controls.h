@@ -47,7 +47,14 @@ namespace UI::Controls
     // A group's name in muted capitals, over its rows. a_gapAbove sets it apart from what is above it.
     void GroupHeading(std::string_view a_name, bool a_gapAbove);
 
+    // A window's heading with a close button at the end of its row, and a rule under them. Whether the
+    // button was pressed.
+    bool WindowTitle(const char* a_closeID, const char* a_title);
+
     void MutedTextWrapped(const char* a_text);
+
+    // The last item's text, cut off at its right edge. The top of the text on screen.
+    float ItemText(std::string_view a_text);
 
     // A text format on one line, with each field's argument in the accent color.
     void AccentedText(std::string_view a_format, std::span<const std::string_view> a_arguments);

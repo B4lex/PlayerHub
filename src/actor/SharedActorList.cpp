@@ -3,15 +3,12 @@
 #include "config/PluginFiles.h"
 #include "config/SettingsSchema.h"
 #include "forms/FormLookup.h"
-#include "text/ASCIICase.h"
 
 #include <RE/Skyrim.h>
 
-#include <algorithm>
 #include <cstddef>
 #include <filesystem>
 #include <string_view>
-#include <system_error>
 #include <unordered_set>
 #include <vector>
 
@@ -28,26 +25,6 @@ namespace SharedActorList
 
         // Written once at kDataLoaded, before the main loop reads it.
         std::unordered_set<RE::FormID> s_bases;
-
-        std::vector<std::filesystem::path> FindFiles(const std::filesystem::path& a_directory)
-        {
-            std::vector<std::filesystem::path> files;
-            std::error_code error;
-            for (std::filesystem::directory_iterator entry{ a_directory, error }, end; !error && entry != end;
-                entry.increment(error))
-            {
-                if (entry->is_regular_file(error) && ASCIICase::Equals(ToUTF8(entry->path().extension()), kExtension))
-                {
-                    files.push_back(entry->path());
-                }
-            }
-            if (error)
-            {
-                logs::warn("Shared actor list: could not list {}: {}", ToUTF8(a_directory), error.message());
-            }
-            std::ranges::sort(files);
-            return files;
-        }
 
         void LoadFile(const std::filesystem::path& a_path)
         {
@@ -95,7 +72,7 @@ namespace SharedActorList
             return;
         }
         const auto directory = base / kDirectory;
-        const auto files = FindFiles(directory);
+        const auto files = PluginFiles::FindFiles(directory, kExtension);
         for (const auto& path : files)
         {
             LoadFile(path);

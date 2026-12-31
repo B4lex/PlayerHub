@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"playerhub/server/internal/testbot"
 	"playerhub/server/internal/validate"
 	"playerhub/server/internal/wire"
 	"playerhub/server/internal/wire/pb"
@@ -125,14 +126,14 @@ type scriptedEnemy struct {
 	id      uint32
 	kind    *enemyKind
 	slot    int
-	pos     vec
+	pos     testbot.Vec
 	heading float64
 	// On the ground, as its graph's Speed; it always faces where it walks.
 	speed float64
 	// A dragon's.
 	pitch   float64
 	fly     pb.FlyState
-	landing vec
+	landing testbot.Vec
 	// Per mille of the maximum.
 	health float64
 	phase  enemyPhase
@@ -158,8 +159,8 @@ type botEnemies struct {
 	hits     bool
 	paused   bool
 	clock    float64
-	anchor   vec
-	space    space
+	anchor   testbot.Vec
+	space    testbot.Space
 	placed   bool
 	removed  []uint32
 	statesAt time.Time
@@ -175,7 +176,7 @@ type enemyWatch struct {
 	epoch          uint32
 	roster         map[uint32]*pb.SharedActorInfo
 	dead           map[uint32]bool
-	positions      map[uint32]vec
+	positions      map[uint32]testbot.Vec
 	paused         bool
 	added, removed int
 	batches        int
@@ -192,7 +193,7 @@ func (b *bot) enemiesCommand(args []string) {
 	}
 	switch args[0] {
 	case "attack", "hits", "pause":
-		on, ok := parseSwitch(args[1:])
+		on, ok := testbot.ParseSwitch(args[1:], 0)
 		if !ok {
 			b.say("usage: enemies %s on|off", args[0])
 			return
@@ -206,7 +207,7 @@ func (b *bot) enemiesCommand(args []string) {
 			e.paused = on
 			e.statesAt = time.Time{}
 		}
-		b.say("enemies %s %s", args[0], onOff(on))
+		b.say("enemies %s %s", args[0], testbot.OnOff(on))
 		return
 	case "off":
 		args[0] = "0"
@@ -249,10 +250,10 @@ func (e *botEnemies) ringRadius(slot int) float64 {
 	return enemyRingRadius + float64(slot/enemiesPerRing)*enemyRingStep
 }
 
-func (e *botEnemies) ringPoint(slot int) vec {
+func (e *botEnemies) ringPoint(slot int) testbot.Vec {
 	r := e.ringRadius(slot)
 	angle := 2*math.Pi*float64(slot%enemiesPerRing)/enemiesPerRing + e.clock*enemyPatrolSpeed/r
-	return vec{e.anchor.x + math.Sin(angle)*r, e.anchor.y + math.Cos(angle)*r, e.anchor.z}
+	return testbot.Vec{X: e.anchor.X + math.Sin(angle)*r, Y: e.anchor.Y + math.Cos(angle)*r, Z: e.anchor.Z}
 }
 
 func (b *bot) enemyName(enemy *scriptedEnemy) string {
@@ -289,16 +290,16 @@ func (b *bot) tickEnemies(now time.Time, dt float64) {
 // anchorEnemies centers the rings on the bot, and moves them with it when it jumps away.
 func (b *bot) anchorEnemies() {
 	e := &b.enemies
-	d := math.Hypot(b.pos.x-e.anchor.x, b.pos.y-e.anchor.y)
+	d := math.Hypot(b.pos.X-e.anchor.X, b.pos.Y-e.anchor.Y)
 	if e.placed && e.space == b.space && d <= enemyAnchorDistance {
-		e.anchor.z = b.pos.z
+		e.anchor.Z = b.pos.Z
 		return
 	}
-	shift := vec{b.pos.x - e.anchor.x, b.pos.y - e.anchor.y, b.pos.z - e.anchor.z}
+	shift := testbot.Vec{X: b.pos.X - e.anchor.X, Y: b.pos.Y - e.anchor.Y, Z: b.pos.Z - e.anchor.Z}
 	e.anchor, e.space = b.pos, b.space
 	for _, enemy := range e.list {
 		if e.placed {
-			enemy.pos = vec{enemy.pos.x + shift.x, enemy.pos.y + shift.y, enemy.pos.z + shift.z}
+			enemy.pos = testbot.Vec{X: enemy.pos.X + shift.X, Y: enemy.pos.Y + shift.Y, Z: enemy.pos.Z + shift.Z}
 		} else {
 			enemy.pos = e.ringPoint(enemy.slot)
 			if enemy.kind.flies {
@@ -336,23 +337,23 @@ func (enemy *scriptedEnemy) enter(phase enemyPhase) {
 }
 
 // moveTo steps toward a point and returns the distance left.
-func (enemy *scriptedEnemy) moveTo(p vec, speed, stop, dt float64) float64 {
-	dx, dy := p.x-enemy.pos.x, p.y-enemy.pos.y
+func (enemy *scriptedEnemy) moveTo(p testbot.Vec, speed, stop, dt float64) float64 {
+	dx, dy := p.X-enemy.pos.X, p.Y-enemy.pos.Y
 	d := math.Hypot(dx, dy)
 	if d <= stop {
 		enemy.setMoving(false)
-		enemy.pos.z = p.z
+		enemy.pos.Z = p.Z
 		return d
 	}
 	step := min(speed*dt, d-stop)
-	enemy.pos = vec{enemy.pos.x + dx/d*step, enemy.pos.y + dy/d*step, p.z}
+	enemy.pos = testbot.Vec{X: enemy.pos.X + dx/d*step, Y: enemy.pos.Y + dy/d*step, Z: p.Z}
 	enemy.heading, enemy.speed = math.Atan2(dx, dy), step/dt
 	enemy.setMoving(true)
 	return d - step
 }
 
-func (enemy *scriptedEnemy) face(p vec) {
-	if dx, dy := p.x-enemy.pos.x, p.y-enemy.pos.y; dx != 0 || dy != 0 {
+func (enemy *scriptedEnemy) face(p testbot.Vec) {
+	if dx, dy := p.X-enemy.pos.X, p.Y-enemy.pos.Y; dx != 0 || dy != 0 {
 		enemy.heading = math.Atan2(dx, dy)
 	}
 }
@@ -360,8 +361,8 @@ func (enemy *scriptedEnemy) face(p vec) {
 // attackTarget is the followed player the enemies fight: placed in the bot's space and in its party.
 func (b *bot) attackTarget() (uint64, bool) {
 	t := &b.target
-	p := b.players[t.slot]
-	if t.slot == 0 || !t.located || p == nil || t.space != b.space || b.party.member(p.GetSessionId()) == nil {
+	p := b.players[t.Slot]
+	if t.Slot == 0 || !t.Located || p == nil || t.Space != b.space || b.party.member(p.GetSessionId()) == nil {
 		return 0, false
 	}
 	return p.GetSessionId(), true
@@ -377,7 +378,7 @@ func (b *bot) advanceEnemy(enemy *scriptedEnemy, dt float64) {
 	enemy.elapsed += dt
 	enemy.speed = 0
 	target, ok := b.attackTarget()
-	t := b.target.pos
+	t := b.target.Pos
 	switch enemy.phase {
 	case enemyDead:
 		if enemy.elapsed >= enemyCorpseSeconds {
@@ -391,12 +392,12 @@ func (b *bot) advanceEnemy(enemy *scriptedEnemy, dt float64) {
 	case enemyPatrol:
 		p := e.ringPoint(enemy.slot)
 		speed := k.walk
-		if math.Hypot(p.x-enemy.pos.x, p.y-enemy.pos.y) > 400 {
+		if math.Hypot(p.X-enemy.pos.X, p.Y-enemy.pos.Y) > 400 {
 			speed = k.run
 		}
 		enemy.moveTo(p, speed, 0, dt)
 		if enemy.elapsed >= enemy.patrolFor && e.attack && ok &&
-			math.Hypot(t.x-enemy.pos.x, t.y-enemy.pos.y) <= enemyEngageDistance {
+			math.Hypot(t.X-enemy.pos.X, t.Y-enemy.pos.Y) <= enemyEngageDistance {
 			enemy.enter(enemyEngage)
 			enemy.attacksLeft = enemyAttacksPerEngagement
 		}
@@ -418,7 +419,7 @@ func (b *bot) advanceEnemy(enemy *scriptedEnemy, dt float64) {
 		if !enemy.hitSent && enemy.elapsed >= enemyHitDelaySeconds {
 			enemy.hitSent = true
 			a := k.attacks[(enemy.attacks-1)%len(k.attacks)]
-			if ok && math.Hypot(t.x-enemy.pos.x, t.y-enemy.pos.y) <= k.reach+60 {
+			if ok && math.Hypot(t.X-enemy.pos.X, t.Y-enemy.pos.Y) <= k.reach+60 {
 				b.enemyHits(enemy, target, a.power)
 			}
 		}
@@ -505,7 +506,7 @@ func (b *bot) sendEnemies(now time.Time) {
 		if e.paused {
 			speed = 0
 		}
-		c := wire.Quantize(wire.Sample{X: enemy.pos.x, Y: enemy.pos.y, Z: enemy.pos.z, Heading: enemy.heading,
+		c := wire.Quantize(wire.Sample{X: enemy.pos.X, Y: enemy.pos.Y, Z: enemy.pos.Z, Heading: enemy.heading,
 			Pitch: enemy.pitch, Speed: speed}, 0)
 		state := &pb.SharedActorState{Id: enemy.id, X: c.GetX(), Y: c.GetY(), Z: c.GetZ(), Heading: c.GetHeading(),
 			Health: uint32(math.Ceil(enemy.health)), Pitch: c.GetPitch(), Speed: c.GetSpeed()}
@@ -583,7 +584,7 @@ func (b *bot) enemyHitTaken(h *pb.Hit) {
 		enemy.setMoving(false)
 		enemy.target = 0
 		if enemy.kind.flies {
-			enemy.pos.z, enemy.pitch, enemy.fly = b.enemies.anchor.z, 0, pb.FlyState_FLY_STATE_NONE
+			enemy.pos.Z, enemy.pitch, enemy.fly = b.enemies.anchor.Z, 0, pb.FlyState_FLY_STATE_NONE
 		}
 		enemy.enter(enemyDead)
 		line += ", dead"
@@ -631,7 +632,7 @@ func (b *bot) handleSharedActors(m *pb.ServerMessage) bool {
 			return true
 		}
 		*w = enemyWatch{leader: s.GetOwner(), epoch: s.GetEpoch(), roster: make(map[uint32]*pb.SharedActorInfo),
-			dead: make(map[uint32]bool), positions: make(map[uint32]vec), since: time.Now()}
+			dead: make(map[uint32]bool), positions: make(map[uint32]testbot.Vec), since: time.Now()}
 		if s.GetEpoch() == 0 {
 			b.say("receives no leader's enemies")
 		} else {
@@ -661,7 +662,7 @@ func (b *bot) handleSharedActors(m *pb.ServerMessage) bool {
 			w.paused = body.SharedActorStates.GetPaused()
 			for _, s := range body.SharedActorStates.GetActors() {
 				w.dead[s.GetId()] = s.GetFlags()&uint32(pb.SharedActorFlag_SHARED_ACTOR_FLAG_DEAD) != 0
-				w.positions[s.GetId()] = vec{wire.Units(s.GetX()), wire.Units(s.GetY()), wire.Units(s.GetZ())}
+				w.positions[s.GetId()] = testbot.Vec{X: wire.Units(s.GetX()), Y: wire.Units(s.GetY()), Z: wire.Units(s.GetZ())}
 			}
 		}
 	case *pb.ServerMessage_SharedActorActions:
@@ -697,14 +698,14 @@ func (b *bot) hitEnemy(hit *pb.Hit, share float64) {
 }
 
 // nearestLive is the leader's living enemy nearest to a point and its distance, or 0.
-func (w *enemyWatch) nearestLive(from vec) (uint32, float64) {
+func (w *enemyWatch) nearestLive(from testbot.Vec) (uint32, float64) {
 	var id uint32
 	nearest := math.Inf(1)
 	for candidate, p := range w.positions {
 		if _, known := w.roster[candidate]; !known || w.dead[candidate] {
 			continue
 		}
-		if d := math.Hypot(p.x-from.x, p.y-from.y); d < nearest {
+		if d := math.Hypot(p.X-from.X, p.Y-from.Y); d < nearest {
 			id, nearest = candidate, d
 		}
 	}
@@ -779,5 +780,5 @@ func (b *bot) describeEnemies() {
 		sending = fmt.Sprintf("sent, epoch %d", e.epoch)
 	}
 	b.say("enemies: %s, %d dead; attack %s, hits %s, pause %s; %s", strings.Join(kinds, ", "), dead,
-		onOff(e.attack), onOff(e.hits), onOff(e.paused), sending)
+		testbot.OnOff(e.attack), testbot.OnOff(e.hits), testbot.OnOff(e.paused), sending)
 }

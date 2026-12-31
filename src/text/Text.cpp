@@ -409,27 +409,6 @@ namespace Text
             return translation;
         }
 
-        std::vector<std::filesystem::path> FindFiles(const std::filesystem::path& a_directory)
-        {
-            std::vector<std::filesystem::path> files;
-            std::error_code error;
-            for (std::filesystem::directory_iterator entry{ a_directory, error }, end; !error && entry != end;
-                 entry.increment(error))
-            {
-                if (entry->is_regular_file(error)
-                    && ASCIICase::Equals(PluginFiles::ToUTF8(entry->path().extension()), kExtension))
-                {
-                    files.push_back(entry->path());
-                }
-            }
-            if (error)
-            {
-                logs::warn("Localization: could not list {}: {}", PluginFiles::ToUTF8(a_directory), error.message());
-            }
-            std::ranges::sort(files);
-            return files;
-        }
-
         void LoadTranslations()
         {
             const auto base = Config::GetDirectory();
@@ -443,7 +422,7 @@ namespace Text
             {
                 keys.emplace(entry.key, static_cast<std::size_t>(entry.id));
             }
-            for (const auto& path : FindFiles(directory))
+            for (const auto& path : PluginFiles::FindFiles(directory, kExtension))
             {
                 const auto name = PluginFiles::ToUTF8(path.filename());
                 const auto code = PluginFiles::ToUTF8(path.stem());

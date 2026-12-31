@@ -42,8 +42,7 @@ namespace UI
     void ChatPlayers::Close()
     {
         open = false;
-        search[0] = '\0';
-        foldedSearch.clear();
+        search.Clear();
         Match();
     }
 
@@ -153,8 +152,7 @@ namespace UI
         for (std::uint32_t index = 0; index < players.size(); ++index)
         {
             const auto& entry = players[index];
-            if (entry.player.playerID == localPlayer ||
-                (!foldedSearch.empty() && entry.folded.find(foldedSearch) == std::string::npos))
+            if (entry.player.playerID == localPlayer || !search.Matches(entry.folded))
             {
                 continue;
             }
@@ -170,13 +168,10 @@ namespace UI
         Refresh(ImGui::GetTime());
 
         // As high as the chat's filters, so the rules under both line up.
-        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ChatStyle::GetChipPadding());
-        if (Controls::SearchField("##ChatPlayerSearch", search))
+        if (search.Draw("##ChatPlayerSearch"))
         {
-            foldedSearch = ChatRoster::FoldName(search.data());
             Match();
         }
-        ImGui::PopStyleVar();
         Controls::Rule();
 
         ListOutcome outcome;
@@ -200,7 +195,7 @@ namespace UI
             else if (matches.empty())
             {
                 Controls::MutedTextWrapped(
-                    Text::GetCString(foldedSearch.empty() ? Text::ID::kChatNoOtherPlayers : Text::ID::kChatNoPlayerNamed));
+                    Text::GetCString(search.IsEmpty() ? Text::ID::kChatNoOtherPlayers : Text::ID::kChatNoPlayerNamed));
             }
 
             // The chat's field is active while the player types, which would

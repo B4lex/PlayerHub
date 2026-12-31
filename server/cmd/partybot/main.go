@@ -1,12 +1,10 @@
 package main
 
 import (
-	"bufio"
 	"context"
 	"errors"
 	"flag"
 	"fmt"
-	"net/http"
 	"os"
 	"os/signal"
 	"strconv"
@@ -14,6 +12,7 @@ import (
 	"time"
 
 	"playerhub/server/internal/adminclient"
+	"playerhub/server/internal/testbot"
 	"playerhub/server/internal/validate"
 )
 
@@ -84,7 +83,7 @@ func run(ctx context.Context, o options) error {
 	if err != nil {
 		return err
 	}
-	tokens, err := sessions(ctx, admin, o, names)
+	tokens, err := testbot.Sessions(ctx, admin, o.admin, "partybot", o.url, o.sessions, names)
 	if err != nil {
 		return err
 	}
@@ -102,17 +101,11 @@ func run(ctx context.Context, o options) error {
 			b.disconnect()
 		}
 	}()
-	say("type help for commands")
+	testbot.Say("type help for commands")
 
-	lines := make(chan string)
-	go func() {
-		scanner := bufio.NewScanner(os.Stdin)
-		for scanner.Scan() {
-			lines <- scanner.Text()
-		}
-	}()
+	lines := testbot.Lines()
 	players := make(chan []adminclient.Player, 1)
-	go pollPlayers(ctx, admin, o.admin, players)
+	go testbot.PollPlayers(ctx, admin, o.admin, players)
 
 	ticker := time.NewTicker(tickInterval)
 	defer ticker.Stop()
@@ -142,64 +135,4 @@ func run(ctx context.Context, o options) error {
 			return errors.New("every bot has stopped")
 		}
 	}
-}
-
-func sessions(ctx context.Context, client *http.Client, o options, names []string) ([][]byte, error) {
-	path := o.sessions
-	if path == "" {
-		var err error
-		if path, err = adminclient.DefaultSessionsPath("partybot", o.url); err != nil {
-			return nil, err
-		}
-	}
-	file, err := adminclient.LoadSessions(path)
-	if err != nil {
-		return nil, err
-	}
-	tokens := make([][]byte, len(names))
-	for i, name := range names {
-		issueCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
-		token, err := adminclient.IssueSession(issueCtx, client, o.admin, name, file.Tokens[name])
-		cancel()
-		if errors.Is(err, adminclient.ErrDisplayNameTaken) {
-			return nil, fmt.Errorf("%s is taken by a session %s does not hold; pick another --name", name, path)
-		}
-		if err != nil {
-			return nil, fmt.Errorf("cannot get a session for %s from %s: %w", name, o.admin, err)
-		}
-		file.Tokens[name] = token
-		tokens[i] = token
-	}
-	return tokens, adminclient.SaveSessions(path, file)
-}
-
-func pollPlayers(ctx context.Context, client *http.Client, admin string, out chan<- []adminclient.Player) {
-	ticker := time.NewTicker(time.Second)
-	defer ticker.Stop()
-	reported := false
-	for {
-		pollCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
-		list, err := adminclient.Players(pollCtx, client, admin)
-		cancel()
-		switch {
-		case err != nil && !reported && ctx.Err() == nil:
-			say("cannot read the players from %s: %v", admin, err)
-			reported = true
-		case err == nil:
-			reported = false
-			select {
-			case out <- list:
-			default:
-			}
-		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-		}
-	}
-}
-
-func say(format string, args ...any) {
-	fmt.Printf(time.Now().Format("15:04:05 ")+format+"\n", args...)
 }

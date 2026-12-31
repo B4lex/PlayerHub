@@ -30,8 +30,9 @@ over 100 MB with fragile Wine and Proton behavior.
 | `ui/Window`, `ui/WindowManager` | The interface every window implements; registered windows, draw order, input focus |
 | `ui/InputCapture`, `ui/InputLanguage` | The input dispatch hook: focus keys and routing to ImGui; typed characters in the game window's keyboard layout |
 | `ui/Fonts`, `ui/Theme`, `ui/MenuFrame`, `ui/Cursor` | System and shipped fonts; the look of the interactive windows; Skyrim's menu frame; the overlay's cursors |
+| `ui/DraggedPosition` | A corner the player drags, stored as percentages of the screen: the chat's and the party panel's |
 | `ui/render/` | `GPU` (frame target, runtime-compiled passes, shaded draws), `Backdrop` (the blurred game frame), `WindowFade` |
-| `ui/widgets/` | `Controls`, `ItemPicker`, `RoleBadge`, `LocationLabel`, `PromptLine`, `TextShadow` |
+| `ui/widgets/` | `Controls`, `ItemPicker`, `RoleBadge`, `LocationLabel`, `PromptLine`, `NameSearch` (the search field over a list of players or locations), `TextShadow` |
 | `ui/preview/ItemPreview` | 3D item models and cached thumbnails |
 | `ui/hud/` | `NameplateLayer`, `StatusPanel`, `TimeBreakdownPanel`, `DisplayNameHint`, `NoticeStack`, `VoiceIndicator`, and `GameView`, which tells whether the world is on screen |
 | `ui/chat/` | `ChatWindow` (open and closed chat, focus by its keys), `ChatHistory`, `ChatInput`, `ChatSize`, `ChatPosition`, `ChatPlayers`, `ChatPlayerManager`, `ChatPlayerMenu`, `WorldPlayerMenu` |

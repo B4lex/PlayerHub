@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"playerhub/server/internal/testbot"
 	"playerhub/server/internal/validate"
 	"playerhub/server/internal/wire/pb"
 )
@@ -160,11 +161,11 @@ func (b *bot) answer(accept bool) {
 func (b *bot) invite(name string) {
 	var p *pb.PlayerIdentity
 	if name == "" {
-		if b.target.slot == 0 {
+		if b.target.Slot == 0 {
 			b.say("no target to invite; name a player")
 			return
 		}
-		name, p = b.target.name, b.players[b.target.slot]
+		name, p = b.target.Name, b.players[b.target.Slot]
 	} else {
 		p = b.playerByName(name)
 	}
@@ -298,8 +299,8 @@ func (b *bot) describeParty(change pb.PartyChange, subject string) string {
 	return fmt.Sprintf("party %d, %s: %s; friendly fire %s; shared time %s; shared weather %s; "+
 		"shared enemies %s, health +%d%% per member; shared doors %s",
 		b.party.id, describeChange(change, subject), strings.Join(members, ", "),
-		friendlyFireName(b.party.friendlyFire), onOff(b.party.sharedTime), onOff(b.party.sharedWeather),
-		onOff(b.party.sharedEnemies), b.party.enemyHealth, onOff(b.party.sharedMechanisms))
+		friendlyFireName(b.party.friendlyFire), testbot.OnOff(b.party.sharedTime), testbot.OnOff(b.party.sharedWeather),
+		testbot.OnOff(b.party.sharedEnemies), b.party.enemyHealth, testbot.OnOff(b.party.sharedMechanisms))
 }
 
 func (b *bot) setHealth(perMille float64) {

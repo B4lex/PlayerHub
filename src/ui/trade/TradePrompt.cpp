@@ -10,7 +10,6 @@
 #include <imgui.h>
 
 #include <atomic>
-#include <cmath>
 #include <cstdint>
 
 namespace UI
@@ -85,7 +84,6 @@ namespace UI
             void DrawContent() const
             {
                 using Text::ID;
-                using Tone = PromptLine::Tone;
                 const auto& controls = Config::Get()->controls;
                 PromptLine message;
                 PromptLine hints;
@@ -107,14 +105,7 @@ namespace UI
                         return;
                 }
 
-                // Short enough for the small-string buffer, so no allocation per frame.
-                const auto seconds = Text::Format(ID::kPromptSeconds, view.secondsLeft);
-                const auto longest = Text::Format(
-                    ID::kPromptSeconds, static_cast<std::uint32_t>(std::ceil(TradeSession::kInviteSeconds)));
-                // Laid out at the width of the longest count, so the centered line does not shift
-                // as the count loses a digit.
-                hints.Add(seconds, Tone::kDisabled, hints.IsEmpty() ? 0.0F : ImGui::GetStyle().ItemSpacing.x,
-                    ImGui::CalcTextSize(longest.c_str()).x);
+                hints.AddCountdown(view.secondsLeft, TradeSession::kInviteSeconds);
                 DrawPromptLines(message, hints);
             }
 

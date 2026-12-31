@@ -1,7 +1,9 @@
 #include "actor/RaceMenuSliderCatalog.h"
+#include "actor/ReportedNames.h"
 #include "protocol/AppearanceState.h"
 #include "runtime/Profiling.h"
 #include "text/ASCIICase.h"
+#include "text/Trim.h"
 
 #include <algorithm>
 #include <array>
@@ -24,7 +26,6 @@ namespace RaceMenuSliderCatalog
         // active plugin. Each line names a race by editor ID and the slider files it
         // uses, relative to the plugin's folder, or to the folder itself after ':'.
         constexpr std::string_view kMorphFolder = "Meshes\\actors\\character\\FaceGenMorphs\\";
-        constexpr std::size_t kMaximumReportedNames = 32;
 
         // ReadSliders accepts these categories (-1 stands for Extra) and skips a line
         // with any other.
@@ -44,17 +45,6 @@ namespace RaceMenuSliderCatalog
 
         Catalog s_catalog;
 
-        std::string_view Trim(std::string_view a_text)
-        {
-            constexpr std::string_view kSpace = " \t\r\n";
-            const auto first = a_text.find_first_not_of(kSpace);
-            if (first == std::string_view::npos)
-            {
-                return {};
-            }
-            return a_text.substr(first, a_text.find_last_not_of(kSpace) - first + 1);
-        }
-
         std::string ToLower(std::string_view a_text)
         {
             std::string result{ a_text };
@@ -69,7 +59,7 @@ namespace RaceMenuSliderCatalog
             while (true)
             {
                 const auto end = a_text.find(a_separator, start);
-                parts.push_back(Trim(a_text.substr(start, end - start)));
+                parts.push_back(Text::Trim(a_text.substr(start, end - start)));
                 if (end == std::string_view::npos)
                 {
                     return parts;
@@ -96,12 +86,11 @@ namespace RaceMenuSliderCatalog
 
         void ReportSkippedName(std::string_view a_name, const std::string& a_path)
         {
-            static std::vector<std::string> reported;
-            if (reported.size() >= kMaximumReportedNames || std::ranges::find(reported, a_name) != reported.end())
+            static ReportedNames reported;
+            if (!reported.Add(a_name))
             {
                 return;
             }
-            reported.emplace_back(a_name);
             logs::warn("RaceMenu slider catalog skipped a slider peers would reject: name=\"{}\" file={}", a_name,
                 a_path);
         }
@@ -121,7 +110,7 @@ namespace RaceMenuSliderCatalog
             std::size_t sex = 0;
             for (const auto& rawLine : *lines)
             {
-                const auto line = Trim(rawLine);
+                const auto line = Text::Trim(rawLine);
                 if (line.empty() || line.front() == '#')
                 {
                     continue;
@@ -227,7 +216,7 @@ namespace RaceMenuSliderCatalog
                 ++raceFiles;
                 for (const auto& rawLine : *lines)
                 {
-                    const auto line = Trim(rawLine);
+                    const auto line = Text::Trim(rawLine);
                     const auto sides = Split(line, '=');
                     if (line.empty() || line.front() == '#' || sides.size() < 2)
                     {

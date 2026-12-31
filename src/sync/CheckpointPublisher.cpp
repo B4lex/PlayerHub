@@ -2,6 +2,7 @@
 #include "network/ServerClient.h"
 #include "protocol/Quantization.h"
 #include "runtime/Profiling.h"
+#include "sync/SampleClock.h"
 #include "sync/animation/AnimationSync.h"
 #include "sync/combat/CombatSync.h"
 #include "sync/death/DeathSync.h"
@@ -14,23 +15,12 @@
 #include "sync/voice/VoiceSync.h"
 #include "sync/voicechat/VoiceChatSync.h"
 
-#include <chrono>
 #include <cmath>
 #include <limits>
 #include <utility>
 
 namespace CheckpointPublisher
 {
-    namespace
-    {
-        std::uint32_t GetSampleTime()
-        {
-            const auto now = std::chrono::duration_cast<std::chrono::milliseconds>(
-                std::chrono::steady_clock::now().time_since_epoch());
-            return static_cast<std::uint32_t>(now.count() % Network::kSampleTimeModulus);
-        }
-    }
-
     Publication PublishLocalCheckpoint(State& a_state, AnimationSync::LocalState& a_animation,
         const LocalFrame& a_local, float a_delta, std::uint64_t a_graphEpoch)
     {
@@ -114,7 +104,7 @@ namespace CheckpointPublisher
             .idle = std::move(idle),
             .graphEpoch = a_graphEpoch,
             .sequence = sequence,
-            .sampleTime = GetSampleTime(),
+            .sampleTime = SampleClock::Now(),
             .skeleton = pose.skeleton,
             .face = pose.face };
         Network::PublishLocalPlayerTransform(checkpoint);

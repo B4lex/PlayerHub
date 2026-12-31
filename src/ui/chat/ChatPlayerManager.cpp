@@ -59,8 +59,7 @@ namespace UI
     {
         open = false;
         tab = Tab::kFriends;
-        search[0] = '\0';
-        foldedSearch.clear();
+        search.Clear();
         stale = true;
         menuOpen = false;
     }
@@ -116,19 +115,7 @@ namespace UI
         std::ranges::sort(rows, [](const Row& a_left, const Row& a_right) {
             return a_left.online != a_right.online ? a_left.online : a_left.folded < a_right.folded;
         });
-        Match();
-    }
-
-    void ChatPlayerManager::Match()
-    {
-        matches.clear();
-        for (std::uint32_t index = 0; index < rows.size(); ++index)
-        {
-            if (foldedSearch.empty() || rows[index].folded.find(foldedSearch) != std::string::npos)
-            {
-                matches.push_back(index);
-            }
-        }
+        search.Filter(rows, matches);
     }
 
     std::optional<Multiplayer::PlayerIdentity> ChatPlayerManager::Draw(bool a_closeMenu)
@@ -156,15 +143,9 @@ namespace UI
         DrawTabs();
         Controls::Rule();
 
-        if (!rows.empty())
+        if (!rows.empty() && search.Draw("##ManagePlayersSearch"))
         {
-            ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ChatStyle::GetChipPadding());
-            if (Controls::SearchField("##ManagePlayersSearch", search))
-            {
-                foldedSearch = ChatRoster::FoldName(search.data());
-                Match();
-            }
-            ImGui::PopStyleVar();
+            search.Filter(rows, matches);
         }
         std::optional<Multiplayer::PlayerIdentity> whisper;
         DrawRows(whisper, a_closeMenu);
@@ -241,7 +222,6 @@ namespace UI
         const auto frameHeight = ImGui::GetFrameHeight();
         const auto dotSize = std::round(kStatusDotFonts * ImGui::GetFontSize());
         const auto offlineColor = ImGui::GetColorU32(ImGuiCol_TextDisabled);
-        const auto textColor = ImGui::GetColorU32(ImGuiCol_Text);
         auto* drawList = ImGui::GetWindowDrawList();
 
         std::optional<Multiplayer::PlayerIdentity> undone;
@@ -272,15 +252,12 @@ namespace UI
                 const auto columnWidth = (std::max)(buttonLeft - style.ItemSpacing.x - nameLeft, 1.0F);
                 const auto nameWidth = (std::min)(ImGui::CalcTextSize(name, nameEnd).x, columnWidth);
                 const bool clicked = ImGui::InvisibleButton("##ManagePlayersName", ImVec2{ nameWidth, frameHeight });
-                const auto min = ImGui::GetItemRectMin();
-                const auto max = ImGui::GetItemRectMax();
-                const ImVec4 clip{ min.x, min.y, max.x, max.y };
-                const auto textTop = std::floor(min.y + (frameHeight - ImGui::GetTextLineHeight()) * 0.5F);
-                drawList->AddText(nullptr, 0.0F, ImVec2{ min.x, textTop }, textColor, name, nameEnd, 0.0F, &clip);
+                const auto textTop = Controls::ItemText(row.player.name);
                 if (ImGui::IsItemHovered(kHover))
                 {
                     const auto underline = textTop + ImGui::GetTextLineHeight();
-                    drawList->AddRectFilled(ImVec2{ min.x, underline - 1.0F }, ImVec2{ max.x, underline }, textColor);
+                    drawList->AddRectFilled(ImVec2{ ImGui::GetItemRectMin().x, underline - 1.0F },
+                        ImVec2{ ImGui::GetItemRectMax().x, underline }, ImGui::GetColorU32(ImGuiCol_Text));
                     ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
                     if (clicked && row.online)
                     {

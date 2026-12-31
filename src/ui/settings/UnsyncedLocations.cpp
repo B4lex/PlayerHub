@@ -2,10 +2,8 @@
 #include "config/SettingsSchema.h"
 #include "sync/chat/ChatRoster.h"
 #include "text/Text.h"
-#include "ui/Fonts.h"
 #include "ui/MenuFrame.h"
 #include "ui/Theme.h"
-#include "ui/chat/ChatStyle.h"
 #include "ui/widgets/Controls.h"
 
 #include <imgui.h>
@@ -19,7 +17,6 @@ namespace UI
     namespace
     {
         constexpr ImVec2 kSizeFonts{ 28.0F, 22.0F };
-        constexpr float kTitleScale = 1.25F;
         constexpr ImGuiWindowFlags kWindowFlags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoSavedSettings
             | ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse;
     }
@@ -28,8 +25,7 @@ namespace UI
     {
         open = true;
         focusRequested = true;
-        search[0] = '\0';
-        foldedSearch.clear();
+        search.Clear();
         revision.reset();
     }
 
@@ -68,32 +64,13 @@ namespace UI
     void UnsyncedLocations::DrawContents()
     {
         Refresh();
-        const auto& style = ImGui::GetStyle();
-        const auto top = ImGui::GetCursorPosY();
-        const auto right = ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x;
-        ImGui::PushFont(Fonts::GetHeading(), style.FontSizeBase * kTitleScale);
-        ImGui::TextUnformatted(Text::GetCString(Text::ID::kUnsyncedTitle));
-        const auto titleHeight = ImGui::GetTextLineHeight();
-        ImGui::PopFont();
-        const auto titleBottom = ImGui::GetCursorPosY();
-        // Centered on the title, whose height alone places the rule under them.
-        ImGui::SetCursorPos(ImVec2{
-            right - ImGui::GetFrameHeight(), top + std::floor((titleHeight - ImGui::GetFrameHeight()) * 0.5F) });
-        if (Controls::IconButton("##UnsyncedLocationsClose", Controls::Icon::kClose))
+        if (Controls::WindowTitle("##UnsyncedLocationsClose", Text::GetCString(Text::ID::kUnsyncedTitle)))
         {
             Close();
         }
-        ImGui::SetCursorPosY(titleBottom);
-        Controls::Rule();
-        if (!rows.empty())
+        if (!rows.empty() && search.Draw("##UnsyncedLocationsSearch"))
         {
-            ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ChatStyle::GetChipPadding());
-            if (Controls::SearchField("##UnsyncedLocationsSearch", search))
-            {
-                foldedSearch = ChatRoster::FoldName(search.data());
-                Match();
-            }
-            ImGui::PopStyleVar();
+            search.Filter(rows, matches);
         }
         DrawRows();
         DrawLocalCell();
@@ -117,19 +94,7 @@ namespace UI
             rows.push_back(std::move(row));
         }
         std::ranges::sort(rows, {}, &Row::folded);
-        Match();
-    }
-
-    void UnsyncedLocations::Match()
-    {
-        matches.clear();
-        for (std::uint32_t index = 0; index < rows.size(); ++index)
-        {
-            if (foldedSearch.empty() || rows[index].folded.find(foldedSearch) != std::string::npos)
-            {
-                matches.push_back(index);
-            }
-        }
+        search.Filter(rows, matches);
     }
 
     void UnsyncedLocations::DrawLocalCell()
@@ -174,8 +139,6 @@ namespace UI
         const auto buttonWidth = ImGui::CalcTextSize(removeLabel).x + style.FramePadding.x * 2.0F;
         const auto buttonLeft = ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x - buttonWidth;
         const auto frameHeight = ImGui::GetFrameHeight();
-        const auto textColor = ImGui::GetColorU32(ImGuiCol_Text);
-        auto* drawList = ImGui::GetWindowDrawList();
 
         const UnsyncedCells::Entry* removed = nullptr;
         ImGuiListClipper clipper;
@@ -192,11 +155,7 @@ namespace UI
                 const auto columnWidth = (std::max)(buttonLeft - style.ItemSpacing.x - ImGui::GetCursorPosX(), 1.0F);
                 const auto nameWidth = (std::min)(ImGui::CalcTextSize(name, nameEnd).x, columnWidth);
                 ImGui::Dummy(ImVec2{ nameWidth, frameHeight });
-                const auto min = ImGui::GetItemRectMin();
-                const auto max = ImGui::GetItemRectMax();
-                const ImVec4 clip{ min.x, min.y, max.x, max.y };
-                const auto textTop = std::floor(min.y + (frameHeight - ImGui::GetTextLineHeight()) * 0.5F);
-                drawList->AddText(nullptr, 0.0F, ImVec2{ min.x, textTop }, textColor, name, nameEnd, 0.0F, &clip);
+                Controls::ItemText(row.entry.name);
                 if (ImGui::IsItemHovered())
                 {
                     ImGui::SetTooltip("%s", row.reference.c_str());

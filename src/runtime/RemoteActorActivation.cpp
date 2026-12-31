@@ -1,5 +1,6 @@
 #include "runtime/RemoteActorActivation.h"
 #include "actor/ActorRegistry.h"
+#include "runtime/EventSinks.h"
 #include "runtime/Profiling.h"
 #include "sync/SyncCoordinator.h"
 
@@ -70,20 +71,6 @@ namespace RemoteActorActivation
 
     void RegisterEventSink()
     {
-        static bool registered = false;
-        if (registered)
-        {
-            return;
-        }
-
-        auto* eventSources = RE::ScriptEventSourceHolder::GetSingleton();
-        if (!eventSources)
-        {
-            logs::critical("Unable to register the remote actor activation event sink");
-            return;
-        }
-
-        eventSources->AddEventSink(ActivateEventSink::GetSingleton());
-        registered = true;
+        EventSinks::Add(ActivateEventSink::GetSingleton(), "remote actor activation");
     }
 }

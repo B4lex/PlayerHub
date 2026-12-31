@@ -2,8 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
-	"fmt"
 	"strings"
 	"time"
 
@@ -11,6 +9,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"playerhub/server/internal/session"
+	"playerhub/server/internal/testbot"
 	"playerhub/server/internal/wire/pb"
 )
 
@@ -68,7 +67,7 @@ func (s *shared) sayOnce(line string) {
 		return
 	}
 	s.lastLine, s.lastLineAt = line, now
-	say("%s", line)
+	testbot.Say("%s", line)
 }
 
 type bot struct {
@@ -88,11 +87,11 @@ type bot struct {
 	players     map[uint32]*pb.PlayerIdentity
 
 	mode       mode
-	target     target
+	target     testbot.Target
 	targetName string
 	placed     bool
-	space      space
-	pos        vec
+	space      testbot.Space
+	pos        testbot.Vec
 	heading    float64
 	chasing    bool
 	sequence   uint64
@@ -129,22 +128,15 @@ func newBot(s *shared, index int, name string, token []byte, m mode) *bot {
 }
 
 func (b *bot) say(format string, args ...any) {
-	say("[%s] "+format, append([]any{b.name}, args...)...)
+	testbot.Say("[%s] "+format, append([]any{b.name}, args...)...)
 }
 
 func (b *bot) connect(ctx context.Context) error {
 	b.ctx = ctx
 	dialCtx, cancel := context.WithTimeout(ctx, connectTimeout)
 	defer cancel()
-	conn, _, err := websocket.Dial(dialCtx, b.s.o.url, &websocket.DialOptions{CompressionMode: websocket.CompressionDisabled})
+	conn, welcome, err := testbot.Connect(dialCtx, b.s.o.url, b.s.o.viewRadius, b.name, b.token)
 	if err != nil {
-		return err
-	}
-	conn.SetReadLimit(1 << 22)
-	welcome, err := hello(dialCtx, conn, &pb.Hello{ProtocolVersion: uint32(pb.Protocol_PROTOCOL_VERSION),
-		ViewRadius: uint32(b.s.o.viewRadius), DisplayName: b.name, SessionToken: b.token})
-	if err != nil {
-		conn.CloseNow()
 		return err
 	}
 	b.conn = conn
@@ -158,40 +150,11 @@ func (b *bot) connect(ctx context.Context) error {
 	b.companions.epoch, b.companionWatch = 0, make(map[uint64]*companionWatch)
 	b.placed, b.chasing = false, false
 	b.say("connected, slot %d", b.slot)
-	b.post(&pb.ClientMessage{Message: &pb.ClientMessage_Appearance{Appearance: &pb.Appearance{
-		Revision: 1, Name: b.name, Level: 10, Race: &pb.FormRef{Plugin: "Skyrim.esm", FormId: 0x13746},
-		Weight: 50, Height: 1, BodyTint: &pb.Color{R: 200, G: 170, B: 150},
-		FaceMorphs: make([]float32, 19), FaceParts: make([]int32, 4)}}})
-	b.post(&pb.ClientMessage{Message: &pb.ClientMessage_Enter{Enter: &pb.Enter{}}})
+	for _, m := range testbot.Entry(b.name) {
+		b.post(m)
+	}
 	go b.read(ctx, conn, b.generation)
 	return nil
-}
-
-func hello(ctx context.Context, conn *websocket.Conn, h *pb.Hello) (*pb.Welcome, error) {
-	data, err := proto.Marshal(&pb.ClientMessage{Message: &pb.ClientMessage_Hello{Hello: h}})
-	if err != nil {
-		return nil, err
-	}
-	if err := conn.Write(ctx, websocket.MessageBinary, data); err != nil {
-		return nil, err
-	}
-	_, data, err = conn.Read(ctx)
-	if err != nil {
-		var closeErr websocket.CloseError
-		if errors.As(err, &closeErr) {
-			return nil, fmt.Errorf("the server refused the bot: %d %s", closeErr.Code, closeErr.Reason)
-		}
-		return nil, err
-	}
-	var m pb.ServerMessage
-	if err := proto.Unmarshal(data, &m); err != nil {
-		return nil, err
-	}
-	welcome := m.GetWelcome()
-	if welcome == nil {
-		return nil, errors.New("the server's first message is not a welcome")
-	}
-	return welcome, nil
 }
 
 func (b *bot) read(ctx context.Context, conn *websocket.Conn, generation int) {
@@ -270,6 +233,8 @@ func (b *bot) receive(e event) {
 		if left := body.Roster.GetLeft(); left != 0 {
 			delete(b.players, left)
 		}
+	case *pb.ServerMessage_PeerAction, *pb.ServerMessage_PeerAppearance, *pb.ServerMessage_PeerEquipment,
+		*pb.ServerMessage_PeerEffects, *pb.ServerMessage_NearbyPlayers:
 	case *pb.ServerMessage_ChatMessage:
 		b.receiveChat(body.ChatMessage)
 	case *pb.ServerMessage_ChatResult:
@@ -277,7 +242,7 @@ func (b *bot) receive(e event) {
 			b.say("chat message %d rejected: %s", r.GetRequestId(), enumName(r.GetRejection().String(), "CHAT_REJECTION_"))
 		}
 	default:
-		if !b.handlePeer(e.message) && !b.handleSharedActors(e.message) {
+		if !b.target.HandlePeer(e.message) && !b.handleSharedActors(e.message) {
 			b.handleParty(e.message)
 		}
 	}

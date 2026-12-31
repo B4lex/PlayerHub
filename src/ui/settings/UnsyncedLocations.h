@@ -1,8 +1,8 @@
 #pragma once
 
 #include "sync/unsynced/UnsyncedCells.h"
+#include "ui/widgets/NameSearch.h"
 
-#include <array>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -30,7 +30,6 @@ namespace UI
         };
 
         void Refresh();
-        void Match();
         void DrawContents();
         void DrawLocalCell();
         void DrawRows();
@@ -40,7 +39,6 @@ namespace UI
         std::optional<std::uint64_t> revision;
         std::vector<Row> rows;
         std::vector<std::uint32_t> matches;
-        std::array<char, 64> search{};
-        std::string foldedSearch;
+        NameSearch search;
     };
 }

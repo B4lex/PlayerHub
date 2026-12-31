@@ -8,6 +8,7 @@
 #include "actor/HitCapture.h"
 #include "actor/RemoteActor.h"
 #include "runtime/CodeDetour.h"
+#include "runtime/EventSinks.h"
 #include "runtime/GameThread.h"
 #include "runtime/Profiling.h"
 
@@ -525,22 +526,8 @@ namespace SurvivalPolicy
 
     void RegisterEventSinks()
     {
-        static bool registered = false;
-        if (registered)
-        {
-            return;
-        }
-
-        auto* eventSources = RE::ScriptEventSourceHolder::GetSingleton();
-        if (!eventSources)
-        {
-            logs::critical("Unable to register the remote-replica hit event sink");
-            return;
-        }
-
-        eventSources->AddEventSink(HitEventSink::GetSingleton());
-        eventSources->AddEventSink(MagicEffectEventSink::GetSingleton());
-        registered = true;
+        EventSinks::Add(HitEventSink::GetSingleton(), "remote actor hit");
+        EventSinks::Add(MagicEffectEventSink::GetSingleton(), "remote actor magic effect");
     }
 
     void ApplyRemoteReplicaPolicy(RE::Actor& a_actor, const ActorHealth::Target& a_health)

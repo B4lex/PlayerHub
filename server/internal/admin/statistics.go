@@ -7,6 +7,7 @@ import (
 	// The panel names its time zone, which a server image without zoneinfo could not load.
 	_ "time/tzdata"
 
+	"playerhub/server/internal/httpjson"
 	"playerhub/server/internal/metrics"
 )
 
@@ -17,7 +18,7 @@ type statistics struct {
 
 func (c *Context) statistics(w http.ResponseWriter, r *http.Request) {
 	if c.Metrics == nil {
-		fail(w, http.StatusNotFound, "this server keeps no metrics")
+		httpjson.Fail(w, http.StatusNotFound, "this server keeps no metrics")
 		return
 	}
 	query := r.URL.Query()
@@ -30,22 +31,22 @@ func (c *Context) statistics(w http.ResponseWriter, r *http.Request) {
 	if zone != "" {
 		var err error
 		if loc, err = time.LoadLocation(zone); err != nil || zone == "Local" {
-			fail(w, http.StatusUnprocessableEntity, "tz must be an IANA time zone such as Europe/Kyiv")
+			httpjson.Fail(w, http.StatusUnprocessableEntity, "tz must be an IANA time zone such as Europe/Kyiv")
 			return
 		}
 	}
 	report, err := c.Metrics.Report(name, loc, time.Now())
 	if errors.Is(err, metrics.ErrUnknownRange) {
-		fail(w, http.StatusUnprocessableEntity, "range must be 24h, 7d, 30d, 90d, or all")
+		httpjson.Fail(w, http.StatusUnprocessableEntity, "range must be 24h, 7d, 30d, 90d, or all")
 		return
 	}
 	if err != nil {
-		fail(w, http.StatusInternalServerError, "metrics store failed: "+err.Error())
+		httpjson.Fail(w, http.StatusInternalServerError, "metrics store failed: "+err.Error())
 		return
 	}
 	result := statistics{Report: report}
 	if c.UplinkBytesPerSecond > 0 {
 		result.UplinkBytesPerSecond = &c.UplinkBytesPerSecond
 	}
-	reply(w, http.StatusOK, result)
+	httpjson.Reply(w, http.StatusOK, result)
 }

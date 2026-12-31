@@ -14,7 +14,7 @@ consumer's system.
 | --- | --- |
 | `config/PluginConfig` | `Config::PluginConfig`, `Load`, `Get`, `GetRevision`, `Apply`, saving |
 | `config/SettingsSchema` | `Config::Describe`: every setting described once, through a visitor |
-| `config/PluginFiles` | Reading, line iteration, and atomic replacement of the plugin's files, shared with the session store, player filters, unsynced locations, and menu frame |
+| `config/PluginFiles` | Listing, reading, line iteration, and atomic replacement of the plugin's files, shared with the session store, player filters, unsynced locations, shared actor lists, translations, and menu frame |
 
 ## File
 

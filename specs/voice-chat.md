@@ -273,7 +273,7 @@ otherwise. A listener receives about the same per speaker heard
 3. `bhkWorld::PickObject` between two heads, on the character controller layer
    with a collector accepting only static, animated static, terrain, ground,
    and prop layers, finds walls and terrain and passes characters, water, and
-   clutter, as `GroundProbe`'s does.
+   clutter, as with `GroundProbe`'s layers.
 4. `BSAudioManager::SetReverb` (ID 67711) calls `ApplyReverbType` on the
    caller's thread, and the engine reaches it whenever the listener's reverb
    changes, the underwater reverb and loading a save included. Its last

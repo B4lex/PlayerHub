@@ -1057,6 +1057,16 @@ namespace Network
             }
             next->start();
         }
+
+        std::optional<std::uint64_t> TakeActionSequence(std::uint64_t a_graphEpoch, std::uint64_t a_checkpointSequence)
+        {
+            if (!IsConnected() || a_graphEpoch == 0 || a_checkpointSequence == 0)
+            {
+                return std::nullopt;
+            }
+            const std::scoped_lock lock{ publishLock };
+            return ++localActionSequence;
+        }
     }
 
     void Initialize()
@@ -1180,61 +1190,49 @@ namespace Network
     void PublishLocalAttack(const Attack& a_attack, std::uint64_t a_graphEpoch, std::uint64_t a_checkpointSequence)
     {
         PROFILE_FUNCTION();
-        if (!IsConnected() || a_graphEpoch == 0 || a_checkpointSequence == 0)
+        const auto actionSequence = TakeActionSequence(a_graphEpoch, a_checkpointSequence);
+        if (!actionSequence)
         {
             return;
-        }
-        std::uint64_t actionSequence;
-        {
-            const std::scoped_lock lock{ publishLock };
-            actionSequence = ++localActionSequence;
         }
         logs::debug(
             "Animation sync publishing attack: action={} power={} direction={} actionSequence={} graphEpoch={} "
             "checkpointSequence={}",
             GetAttackActionName(a_attack.action), a_attack.power, GetPowerAttackDirectionName(a_attack.direction),
-            static_cast<unsigned long long>(actionSequence), static_cast<unsigned long long>(a_graphEpoch),
+            static_cast<unsigned long long>(*actionSequence), static_cast<unsigned long long>(a_graphEpoch),
             static_cast<unsigned long long>(a_checkpointSequence));
-        Send(Wire::EncodeAction(actionSequence, a_graphEpoch, a_checkpointSequence, a_attack));
+        Send(Wire::EncodeAction(*actionSequence, a_graphEpoch, a_checkpointSequence, a_attack));
     }
 
     void PublishLocalBeastAction(
         Multiplayer::BeastAction a_action, std::uint64_t a_graphEpoch, std::uint64_t a_checkpointSequence)
     {
         PROFILE_FUNCTION();
-        if (!IsConnected() || a_graphEpoch == 0 || a_checkpointSequence == 0)
+        const auto actionSequence = TakeActionSequence(a_graphEpoch, a_checkpointSequence);
+        if (!actionSequence)
         {
             return;
         }
-        std::uint64_t actionSequence;
-        {
-            const std::scoped_lock lock{ publishLock };
-            actionSequence = ++localActionSequence;
-        }
         logs::debug("Shapeshift sync publishing beast action: action={} actionSequence={} graphEpoch={} "
                     "checkpointSequence={}",
-            static_cast<unsigned>(a_action), static_cast<unsigned long long>(actionSequence),
+            static_cast<unsigned>(a_action), static_cast<unsigned long long>(*actionSequence),
             static_cast<unsigned long long>(a_graphEpoch), static_cast<unsigned long long>(a_checkpointSequence));
-        Send(Wire::EncodeBeastAction(actionSequence, a_graphEpoch, a_checkpointSequence, a_action));
+        Send(Wire::EncodeBeastAction(*actionSequence, a_graphEpoch, a_checkpointSequence, a_action));
     }
 
     void PublishLocalIdleAction(
         std::string_view a_event, std::uint64_t a_graphEpoch, std::uint64_t a_checkpointSequence)
     {
         PROFILE_FUNCTION();
-        if (!IsConnected() || a_graphEpoch == 0 || a_checkpointSequence == 0)
+        const auto actionSequence = TakeActionSequence(a_graphEpoch, a_checkpointSequence);
+        if (!actionSequence)
         {
             return;
         }
-        std::uint64_t actionSequence;
-        {
-            const std::scoped_lock lock{ publishLock };
-            actionSequence = ++localActionSequence;
-        }
         logs::debug("Idle sync publishing idle action: event={} actionSequence={} graphEpoch={} checkpointSequence={}",
-            a_event, static_cast<unsigned long long>(actionSequence), static_cast<unsigned long long>(a_graphEpoch),
+            a_event, static_cast<unsigned long long>(*actionSequence), static_cast<unsigned long long>(a_graphEpoch),
             static_cast<unsigned long long>(a_checkpointSequence));
-        Send(Wire::EncodeIdleAction(actionSequence, a_graphEpoch, a_checkpointSequence, a_event));
+        Send(Wire::EncodeIdleAction(*actionSequence, a_graphEpoch, a_checkpointSequence, a_event));
     }
 
     void PublishLocalPowerAction(
@@ -1242,42 +1240,37 @@ namespace Network
     {
         PROFILE_FUNCTION();
         // An unencodable power would leave a gap in the action sequence.
-        if (!IsConnected() || a_graphEpoch == 0 || a_checkpointSequence == 0 || a_power.IsEmpty()
-            || !Multiplayer::IsValidFormReference(a_power, false))
+        if (a_power.IsEmpty() || !Multiplayer::IsValidFormReference(a_power, false))
         {
             return;
         }
-        std::uint64_t actionSequence;
+        const auto actionSequence = TakeActionSequence(a_graphEpoch, a_checkpointSequence);
+        if (!actionSequence)
         {
-            const std::scoped_lock lock{ publishLock };
-            actionSequence = ++localActionSequence;
+            return;
         }
         logs::debug("Voice sync publishing power action: power={}|{:06X} actionSequence={} graphEpoch={} "
                     "checkpointSequence={}",
-            a_power.plugin, a_power.localFormID, static_cast<unsigned long long>(actionSequence),
+            a_power.plugin, a_power.localFormID, static_cast<unsigned long long>(*actionSequence),
             static_cast<unsigned long long>(a_graphEpoch), static_cast<unsigned long long>(a_checkpointSequence));
-        Send(Wire::EncodePowerAction(actionSequence, a_graphEpoch, a_checkpointSequence, a_power));
+        Send(Wire::EncodePowerAction(*actionSequence, a_graphEpoch, a_checkpointSequence, a_power));
     }
 
     void PublishLocalShotAction(
         const Multiplayer::Shot& a_shot, std::uint64_t a_graphEpoch, std::uint64_t a_checkpointSequence)
     {
         PROFILE_FUNCTION();
-        if (!IsConnected() || a_graphEpoch == 0 || a_checkpointSequence == 0)
+        const auto actionSequence = TakeActionSequence(a_graphEpoch, a_checkpointSequence);
+        if (!actionSequence)
         {
             return;
-        }
-        std::uint64_t actionSequence;
-        {
-            const std::scoped_lock lock{ publishLock };
-            actionSequence = ++localActionSequence;
         }
         logs::debug("Animation sync publishing shot: pitch={:.3f} heading={:.3f} power={:.2f} "
                     "origin=({:.0f},{:.0f},{:.0f}) actionSequence={} graphEpoch={} checkpointSequence={}",
             a_shot.pitch, a_shot.heading, a_shot.power, a_shot.origin.x, a_shot.origin.y, a_shot.origin.z,
-            static_cast<unsigned long long>(actionSequence),
+            static_cast<unsigned long long>(*actionSequence),
             static_cast<unsigned long long>(a_graphEpoch), static_cast<unsigned long long>(a_checkpointSequence));
-        Send(Wire::EncodeShotAction(actionSequence, a_graphEpoch, a_checkpointSequence, a_shot));
+        Send(Wire::EncodeShotAction(*actionSequence, a_graphEpoch, a_checkpointSequence, a_shot));
     }
 
     bool PublishChatMessage(Multiplayer::ChatChannel a_channel, PeerSlot a_recipient, std::string_view a_text,

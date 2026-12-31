@@ -145,6 +145,43 @@ namespace UI
             return pressed;
         }
 
+        // A combo's options. The one pressed, by index.
+        template <class GetLabel>
+        std::optional<std::size_t> DrawOptions(std::size_t a_count, std::size_t a_selected, GetLabel&& a_getLabel)
+        {
+            std::optional<std::size_t> pressed;
+            for (std::size_t index = 0; index < a_count; ++index)
+            {
+                ImGui::PushID(static_cast<int>(index));
+                if (ImGui::Selectable(a_getLabel(index), index == a_selected))
+                {
+                    pressed = index;
+                }
+                ImGui::PopID();
+                if (index == a_selected)
+                {
+                    ImGui::SetItemDefaultFocus();
+                }
+            }
+            return pressed;
+        }
+
+        // Options for the names that a value may hold besides none and a_other, which have options of their own.
+        // A value that is no longer available stays listed, so the combo shows what is set.
+        void DrawNames(std::vector<std::string>& a_names, std::string& a_value, std::string_view a_other = {})
+        {
+            if (!a_value.empty() && a_value != a_other && !std::ranges::contains(a_names, a_value))
+            {
+                a_names.push_back(a_value);
+            }
+            const auto selected = static_cast<std::size_t>(std::ranges::find(a_names, a_value) - a_names.begin());
+            if (const auto pressed = DrawOptions(
+                    a_names.size(), selected, [&](std::size_t a_index) { return a_names[a_index].c_str(); }))
+            {
+                a_value = a_names[*pressed];
+            }
+        }
+
         std::uint32_t ToRGB(const float (&a_color)[3])
         {
             const auto channel = [](float a_value) {
@@ -476,20 +513,10 @@ namespace UI
                 const auto* preview = a_value < a_optionLabels.size() ? Text::GetCString(a_optionLabels[a_value]) : "";
                 if (ImGui::BeginCombo("##value", preview))
                 {
-                    for (std::uint32_t index = 0; index < a_optionLabels.size(); ++index)
+                    if (const auto pressed = DrawOptions(a_optionLabels.size(), a_value,
+                            [&](std::size_t a_index) { return Text::GetCString(a_optionLabels[a_index]); }))
                     {
-                        const bool selected = index == a_value;
-                        ImGui::PushID(static_cast<int>(index));
-                        const bool pressed = ImGui::Selectable(Text::GetCString(a_optionLabels[index]), selected);
-                        ImGui::PopID();
-                        if (pressed)
-                        {
-                            a_value = index;
-                        }
-                        if (selected)
-                        {
-                            ImGui::SetItemDefaultFocus();
-                        }
+                        a_value = static_cast<std::uint32_t>(*pressed);
                     }
                     ImGui::EndCombo();
                 }
@@ -508,20 +535,10 @@ namespace UI
                 const auto* preview = shown < languages.size() ? languages[shown].name.c_str() : "";
                 if (ImGui::BeginCombo("##value", preview))
                 {
-                    for (std::size_t index = 0; index < languages.size(); ++index)
+                    if (const auto pressed = DrawOptions(languages.size(), shown,
+                            [&](std::size_t a_index) { return languages[a_index].name.c_str(); }))
                     {
-                        const bool selected = index == shown;
-                        ImGui::PushID(static_cast<int>(index));
-                        const bool pressed = ImGui::Selectable(languages[index].name.c_str(), selected);
-                        ImGui::PopID();
-                        if (pressed)
-                        {
-                            a_value = languages[index].code;
-                        }
-                        if (selected)
-                        {
-                            ImGui::SetItemDefaultFocus();
-                        }
+                        a_value = languages[*pressed].code;
                     }
                     ImGui::EndCombo();
                 }
@@ -656,25 +673,7 @@ namespace UI
                     {
                         a_value = Config::VoiceSettings::kNoInputDevice;
                     }
-                    // A saved device that is unplugged stays listed, so the combo shows what is set.
-                    if (!a_value.empty() && !none && !std::ranges::contains(deviceNames, a_value))
-                    {
-                        deviceNames.push_back(a_value);
-                    }
-                    for (std::size_t index = 0; index < deviceNames.size(); ++index)
-                    {
-                        const bool selected = deviceNames[index] == a_value;
-                        ImGui::PushID(static_cast<int>(index));
-                        if (ImGui::Selectable(deviceNames[index].c_str(), selected))
-                        {
-                            a_value = deviceNames[index];
-                        }
-                        ImGui::PopID();
-                        if (selected)
-                        {
-                            ImGui::SetItemDefaultFocus();
-                        }
-                    }
+                    DrawNames(deviceNames, a_value, a_capture ? Config::VoiceSettings::kNoInputDevice : "");
                     ImGui::EndCombo();
                 }
                 EndRow();
@@ -700,25 +699,7 @@ namespace UI
                     {
                         a_value.clear();
                     }
-                    // A saved preset that was deleted stays listed, so the combo shows what is set.
-                    if (!a_value.empty() && !std::ranges::contains(presetNames, a_value))
-                    {
-                        presetNames.push_back(a_value);
-                    }
-                    for (std::size_t index = 0; index < presetNames.size(); ++index)
-                    {
-                        const bool selected = presetNames[index] == a_value;
-                        ImGui::PushID(static_cast<int>(index));
-                        if (ImGui::Selectable(presetNames[index].c_str(), selected))
-                        {
-                            a_value = presetNames[index];
-                        }
-                        ImGui::PopID();
-                        if (selected)
-                        {
-                            ImGui::SetItemDefaultFocus();
-                        }
-                    }
+                    DrawNames(presetNames, a_value);
                     ImGui::EndCombo();
                 }
                 if (checked)

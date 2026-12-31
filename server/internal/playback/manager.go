@@ -72,7 +72,7 @@ func (m *Manager) Open(recordingID string, o Options) (*Session, error) {
 	if !ok {
 		return nil, errors.New("server is stopping")
 	}
-	id := randomID()
+	id := NewID()
 	session, err := NewSession(id, strconv.FormatUint(uint64(player.Slot()), 10), r, player, o)
 	if err != nil {
 		player.Leave()
@@ -130,7 +130,7 @@ func (m *Manager) CloseAll() {
 	}
 }
 
-func randomID() string {
+func NewID() string {
 	var b [4]byte
 	rand.Read(b[:])
 	return hex.EncodeToString(b[:])

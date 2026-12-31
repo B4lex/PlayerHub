@@ -1,28 +1,21 @@
 #pragma once
 
+#include "ui/DraggedPosition.h"
+
 #include <imgui.h>
 
 namespace UI
 {
-    class PartyPosition
+    // The upper left corner of the panel's window, kept on screen for the window's size.
+    class PartyPosition : public DraggedPosition
     {
     public:
-        // The upper left corner of the panel's window, kept on screen for a_size.
-        [[nodiscard]] ImVec2 Get(const ImVec2& a_size) const;
+        PartyPosition();
 
-        [[nodiscard]] bool IsHeld() const { return held; }
+        [[nodiscard]] ImVec2 Get(const ImVec2& a_size) const;
 
         void Follow(const ImVec2& a_size);
 
-        // In the panel's window, after its items.
         void Grab(const ImVec2& a_corner);
-
-        void Release();
-
-    private:
-        bool held{ false };
-        bool moved{ false };
-        ImVec2 origin;
-        ImVec2 corner;
     };
 }

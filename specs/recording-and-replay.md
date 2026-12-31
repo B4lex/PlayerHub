@@ -19,7 +19,9 @@ real WebSocket clients out of process.
 | `internal/loadtest` | `PlanBots`, in-server `Batch`es and their `Manager` |
 | `internal/admin` | REST routes under `/api`, the `/api/events` feed, panel files, the request guard |
 | `internal/adminauth` | Password hash, logins, login routes, the gate in front of the API |
-| `internal/adminclient` | The admin API for `cmd/loadgen`, `cmd/tradebot`, and `cmd/partybot`: login, issuing sessions, reading players |
+| `internal/httpjson` | The JSON replies of `internal/admin` and `internal/adminauth` |
+| `internal/adminclient` | The admin API for `cmd/loadgen`, `cmd/tradebot`, and `cmd/partybot`: login, issuing and keeping sessions, reading players |
+| `internal/testbot` | What `cmd/tradebot` and `cmd/partybot` share: connecting, finding and following a target, the console |
 | `cmd/loadgen` | Networked bots, latency and throughput measurement |
 | `admin-ui/` | React and TypeScript panel: login, Dashboard, Statistics, Sessions, Roles, Replay management, Load testing |
 

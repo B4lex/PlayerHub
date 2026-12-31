@@ -62,7 +62,7 @@ func (s *Store) Roles(now time.Time) ([]RoleRecord, error) {
 
 func (s *Store) CreateRole(name string, color uint32) (Role, error) {
 	role := Role{Name: name, Color: color}
-	err := s.transact(func(tx *sql.Tx) error {
+	err := s.db.Transact(func(tx *sql.Tx) error {
 		var count int
 		if err := tx.QueryRow(`SELECT COUNT(*) FROM roles`).Scan(&count); err != nil {
 			return err
@@ -89,7 +89,7 @@ func (s *Store) CreateRole(name string, color uint32) (Role, error) {
 }
 
 func (s *Store) UpdateRole(role Role) error {
-	return s.transact(func(tx *sql.Tx) error {
+	return s.db.Transact(func(tx *sql.Tx) error {
 		if err := requireFreeRoleName(tx, role.ID, role.Name); err != nil {
 			return err
 		}
@@ -109,7 +109,7 @@ func (s *Store) UpdateRole(role Role) error {
 // DeleteRole leaves the role's holders without a role.
 func (s *Store) DeleteRole(id uint32) (bool, error) {
 	deleted := false
-	err := s.transact(func(tx *sql.Tx) error {
+	err := s.db.Transact(func(tx *sql.Tx) error {
 		result, err := tx.Exec(`DELETE FROM roles WHERE id = ?`, id)
 		if err != nil {
 			return err
@@ -127,7 +127,7 @@ func (s *Store) DeleteRole(id uint32) (bool, error) {
 
 // SetRole gives the session the role in place of its own; role 0 leaves it without one.
 func (s *Store) SetRole(session uint64, role uint32, now time.Time) error {
-	return s.transact(func(tx *sql.Tx) error {
+	return s.db.Transact(func(tx *sql.Tx) error {
 		if err := s.purge(tx, now); err != nil {
 			return err
 		}

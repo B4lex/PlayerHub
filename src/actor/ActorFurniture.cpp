@@ -53,14 +53,6 @@ namespace ActorFurniture
             ActorRegistry::SetFurnitureAnimationOwned(a_remote, a_owned);
         }
 
-        RE::SIT_SLEEP_STATE GetActorSitSleepState(const RE::Actor& a_actor)
-        {
-            // Actor's ActorState base moved on AE. Calling ActorState members directly
-            // on RE::Actor uses the SE base offset; AsActorState relocates it.
-            const auto* actorState = a_actor.AsActorState();
-            return actorState ? actorState->GetSitSleepState() : RE::SIT_SLEEP_STATE::kNormal;
-        }
-
         // ActorState's setter (ID 38395) writes only the state. Skyrim stops updating a sleeping
         // actor's graph 5 s after it lies down (ID 39942) and resumes it in its own state change
         // (ID 39912), when the actor leaves IsSleeping; without that every later event, the exit idle
@@ -85,12 +77,6 @@ namespace ActorFurniture
         {
             return a_state == RE::SIT_SLEEP_STATE::kIsSitting || a_state == RE::SIT_SLEEP_STATE::kWantToStand
                 || a_state == RE::SIT_SLEEP_STATE::kIsSleeping || a_state == RE::SIT_SLEEP_STATE::kWantToWake;
-        }
-
-        RE::FormID GetOccupiedFurnitureRefID(RE::Actor& a_actor)
-        {
-            auto furniture = a_actor.GetOccupiedFurniture().get();
-            return furniture ? furniture->GetFormID() : 0;
         }
 
         // The entry idle once ID 39923 has chosen one.
@@ -336,7 +322,7 @@ namespace ActorFurniture
             {
                 // A seated pose whose snap onto the marker failed is still seated.
                 instant = UseNativeFurnitureInstant(a_actor, a_furniture, *process, a_quickMarker)
-                    || IsFurnitureEntryComplete(GetActorSitSleepState(a_actor));
+                    || IsFurnitureEntryComplete(GetSitSleepState(a_actor));
                 if (!instant)
                 {
                     const auto releasedMarkerCount = ReleaseFurnitureMarkerReservations(a_actor, a_furniture);
@@ -364,7 +350,7 @@ namespace ActorFurniture
                 a_remote.handle.native_handle(), a_furniture.GetFormID(), started, instant,
                 process->middleHigh->currentFurnitureMarkerID, a_markerDistance,
                 started && entryIdle ? entryIdle->GetFormID() : 0, GetOccupiedFurnitureRefID(a_actor),
-                static_cast<std::underlying_type_t<RE::SIT_SLEEP_STATE>>(GetActorSitSleepState(a_actor)),
+                static_cast<std::underlying_type_t<RE::SIT_SLEEP_STATE>>(GetSitSleepState(a_actor)),
                 actorState ? static_cast<std::underlying_type_t<RE::WEAPON_STATE>>(actorState->GetWeaponState()) : 0,
                 a_actor.IsInCombat());
             return started;
@@ -408,7 +394,7 @@ namespace ActorFurniture
             using StandUp = bool(RE::AIProcess*, RE::Actor*);
             static REL::Relocation<StandUp> standUp{ RELOCATION_ID(38835, 39865) };
             const bool result = standUp(process, std::addressof(a_actor));
-            const auto sitSleepState = GetActorSitSleepState(a_actor);
+            const auto sitSleepState = GetSitSleepState(a_actor);
             const bool started = sitSleepState == RE::SIT_SLEEP_STATE::kWantToStand
                 || sitSleepState == RE::SIT_SLEEP_STATE::kWantToWake;
             a_remote.furniture.exitPhase = started ? ExitPhase::kNative : ExitPhase::kForced;
@@ -509,6 +495,20 @@ namespace ActorFurniture
         }
     }
 
+    RE::SIT_SLEEP_STATE GetSitSleepState(const RE::Actor& a_actor)
+    {
+        // Actor's ActorState base moved on AE. Calling ActorState members directly
+        // on RE::Actor uses the SE base offset; AsActorState relocates it.
+        const auto* actorState = a_actor.AsActorState();
+        return actorState ? actorState->GetSitSleepState() : RE::SIT_SLEEP_STATE::kNormal;
+    }
+
+    RE::FormID GetOccupiedFurnitureRefID(RE::Actor& a_actor)
+    {
+        auto furniture = a_actor.GetOccupiedFurniture().get();
+        return furniture ? furniture->GetFormID() : 0;
+    }
+
     void SetFurnitureState(RemoteActor& a_remote, RE::FormID a_furnitureRefID)
     {
         if (!GameThread::Require("SetFurnitureState") || a_remote.furniture.targetFurnitureRefID == a_furnitureRefID)
@@ -560,7 +560,7 @@ namespace ActorFurniture
     bool IsSeated(RE::Actor& a_actor, const RemoteActor& a_remote)
     {
         const auto occupiedFurnitureRefID = GetOccupiedFurnitureRefID(a_actor);
-        const auto sitSleepState = GetActorSitSleepState(a_actor);
+        const auto sitSleepState = GetSitSleepState(a_actor);
         return a_remote.furniture.exitPhase == ExitPhase::kNone && occupiedFurnitureRefID != 0
             && occupiedFurnitureRefID == a_remote.furniture.requestedFurnitureRefID
             && (sitSleepState == RE::SIT_SLEEP_STATE::kIsSitting || sitSleepState == RE::SIT_SLEEP_STATE::kIsSleeping);
@@ -572,7 +572,7 @@ namespace ActorFurniture
         {
             return false;
         }
-        const auto sitSleepState = GetActorSitSleepState(a_actor);
+        const auto sitSleepState = GetSitSleepState(a_actor);
         (void)ActorRegistry::ConsumeFurnitureExitClipEnds(a_remote);
         if (!AnimationFirewall::NotifyNetworkAnimationGraph(a_actor, a_event))
         {
@@ -599,7 +599,7 @@ namespace ActorFurniture
         {
             return;
         }
-        if (const auto state = GetActorSitSleepState(a_actor); state != RE::SIT_SLEEP_STATE::kNormal)
+        if (const auto state = GetSitSleepState(a_actor); state != RE::SIT_SLEEP_STATE::kNormal)
         {
             logs::debug("Ended remote actor perch pose: actor={:08X} sitSleepState={} accepted={}",
                 a_actor.GetHandle().native_handle(), static_cast<std::underlying_type_t<RE::SIT_SLEEP_STATE>>(state),
@@ -610,14 +610,14 @@ namespace ActorFurniture
     bool OccupiesLocalFurniture(RE::Actor& a_actor)
     {
         return static_cast<bool>(a_actor.GetOccupiedFurniture().get())
-            || GetActorSitSleepState(a_actor) != RE::SIT_SLEEP_STATE::kNormal;
+            || GetSitSleepState(a_actor) != RE::SIT_SLEEP_STATE::kNormal;
     }
 
     bool IsInLocalFurniture(RE::Actor& a_actor)
     {
         return ActorFlight::IsFlyingRace(a_actor)
             ? OccupiesLocalFurniture(a_actor)
-            : GetActorSitSleepState(a_actor) != RE::SIT_SLEEP_STATE::kNormal;
+            : GetSitSleepState(a_actor) != RE::SIT_SLEEP_STATE::kNormal;
     }
 
     bool LeaveLocalFurniture(RE::Actor& a_actor)
@@ -742,7 +742,7 @@ namespace ActorFurniture
             occupiedFurnitureRefID != 0 ? occupiedFurnitureRefID : a_remote.furniture.requestedFurnitureRefID);
         const float deltaTime = FrameTime::Clamp(a_deltaTime);
         a_remote.furniture.furnitureRetryRemaining -= deltaTime;
-        const auto sitSleepState = GetActorSitSleepState(a_actor);
+        const auto sitSleepState = GetSitSleepState(a_actor);
         if (sitSleepState != a_remote.furniture.loggedSitSleepState)
         {
             logs::debug(
@@ -848,7 +848,7 @@ namespace ActorFurniture
             // over the exit clip.
             if (cutExitSettle
                 || ((occupiedFurnitureRefID == 0 || nativeExit)
-                    && GetActorSitSleepState(a_actor) == RE::SIT_SLEEP_STATE::kNormal))
+                    && GetSitSleepState(a_actor) == RE::SIT_SLEEP_STATE::kNormal))
             {
                 if (nativeExit && !cutExitSettle && IsAnimationDriven(a_actor)
                     && a_remote.furniture.exitReleaseElapsed < kNativeExitClipTailSeconds)
@@ -880,7 +880,7 @@ namespace ActorFurniture
                         process->ClearFurniture(std::addressof(a_actor));
                     }
                 }
-                const auto cutSitSleepState = GetActorSitSleepState(a_actor);
+                const auto cutSitSleepState = GetSitSleepState(a_actor);
                 bool settleCutAccepted = false;
                 if (cutExitSettle)
                 {

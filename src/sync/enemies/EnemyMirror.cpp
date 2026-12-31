@@ -13,6 +13,7 @@
 #include "actor/SharedActorList.h"
 #include "forms/FormLookup.h"
 #include "protocol/SharedActorState.h"
+#include "runtime/EventSinks.h"
 #include "runtime/FrameTime.h"
 #include "runtime/GameSession.h"
 #include "runtime/GameThread.h"
@@ -1103,26 +1104,8 @@ namespace EnemyMirror
 
     void RegisterEventSinks()
     {
-        static bool registered = false;
-        if (registered)
-        {
-            return;
-        }
-        auto* ui = RE::UI::GetSingleton();
-        if (!ui)
-        {
-            logs::critical("Unable to register the shared enemy menu event sink");
-            return;
-        }
-        auto* eventSources = RE::ScriptEventSourceHolder::GetSingleton();
-        if (!eventSources)
-        {
-            logs::critical("Unable to register the shared enemy combat event sink");
-            return;
-        }
-        ui->AddEventSink<RE::MenuOpenCloseEvent>(MenuEventSink::GetSingleton());
-        eventSources->AddEventSink<RE::TESCombatEvent>(CombatEventSink::GetSingleton());
-        registered = true;
+        EventSinks::Add(MenuEventSink::GetSingleton(), "shared enemy menu");
+        EventSinks::Add(CombatEventSink::GetSingleton(), "shared enemy combat");
     }
 
     void QueueNetworkChanges(Network::RemotePlayerChanges& a_changes)

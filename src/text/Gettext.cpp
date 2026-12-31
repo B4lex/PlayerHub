@@ -1,4 +1,5 @@
 #include "text/Gettext.h"
+#include "text/Trim.h"
 
 #include <algorithm>
 #include <charconv>
@@ -16,16 +17,6 @@ namespace Text::Gettext
         constexpr std::size_t kMaximumNesting = 32;
         // Plural-Forms rules are checked over this range, as the build does.
         constexpr std::uint64_t kCheckedCounts = 10000;
-
-        std::string_view Trim(std::string_view a_text)
-        {
-            const auto first = a_text.find_first_not_of(kSpace);
-            if (first == std::string_view::npos)
-            {
-                return {};
-            }
-            return a_text.substr(first, a_text.find_last_not_of(kSpace) - first + 1);
-        }
 
         std::optional<std::string> Unquote(std::string_view a_text)
         {
@@ -92,7 +83,7 @@ namespace Text::Gettext
                         line.remove_suffix(1);
                     }
                     ++lineNumber;
-                    if (!ReadLine(Trim(line)))
+                    if (!ReadLine(Trim(line, kSpace)))
                     {
                         return std::unexpected(std::format("line {}: {}", lineNumber, error));
                     }
@@ -174,7 +165,7 @@ namespace Text::Gettext
                         while (!flags.empty())
                         {
                             const auto end = flags.find(',');
-                            if (Trim(flags.substr(0, end)) == "fuzzy")
+                            if (Trim(flags.substr(0, end), kSpace) == "fuzzy")
                             {
                                 current->message.fuzzy = true;
                             }
@@ -204,7 +195,7 @@ namespace Text::Gettext
                     return Fail("cannot read the line");
                 }
                 const auto keyword = a_line.substr(0, space);
-                const auto value = Unquote(Trim(a_line.substr(space)));
+                const auto value = Unquote(Trim(a_line.substr(space), kSpace));
                 if (!value)
                 {
                     return Fail("expected a quoted string");
@@ -308,7 +299,8 @@ namespace Text::Gettext
                     const auto colon = line.find(':');
                     if (colon != std::string_view::npos)
                     {
-                        file.headers.emplace_back(Trim(line.substr(0, colon)), Trim(line.substr(colon + 1)));
+                        file.headers.emplace_back(
+                            Trim(line.substr(0, colon), kSpace), Trim(line.substr(colon + 1), kSpace));
                     }
                 }
                 messages.erase(messages.begin());
@@ -534,19 +526,19 @@ namespace Text::Gettext
     std::expected<PluralRule, std::string> PluralRule::Parse(std::string_view a_pluralForms, std::size_t a_maximumForms)
     {
         constexpr std::string_view kFormat = "expected 'nplurals=N; plural=EXPRESSION;'";
-        auto text = Trim(a_pluralForms);
+        auto text = Trim(a_pluralForms, kSpace);
         const auto readName = [&](std::string_view a_name) {
-            text = Trim(text);
+            text = Trim(text, kSpace);
             if (!text.starts_with(a_name))
             {
                 return false;
             }
-            text = Trim(text.substr(a_name.size()));
+            text = Trim(text.substr(a_name.size()), kSpace);
             if (!text.starts_with('='))
             {
                 return false;
             }
-            text = Trim(text.substr(1));
+            text = Trim(text.substr(1), kSpace);
             return true;
         };
         if (!readName("nplurals"))
@@ -556,7 +548,7 @@ namespace Text::Gettext
         std::size_t count = 0;
         const auto [end, result] = std::from_chars(text.data(), text.data() + text.size(), count);
         text.remove_prefix(static_cast<std::size_t>(end - text.data()));
-        text = Trim(text);
+        text = Trim(text, kSpace);
         if (result != std::errc{} || !text.starts_with(';'))
         {
             return std::unexpected(std::string{ kFormat });

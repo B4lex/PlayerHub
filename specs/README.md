@@ -38,9 +38,9 @@ overlay logs a warning and does not install there. `Status` and
 | [configuration.md](configuration.md) | `PlayerHub.ini`, schema, snapshots, saving | `src/config/` |
 | [ui-overlay.md](ui-overlay.md) | Overlay, input focus, rendering, theme, fonts, localization, nameplates, notices, chat, friends, mute and vanish, player menu, trade window, party prompt, panel, and preferences, settings window, item picker and preview | `src/ui/`, `src/text/`, `locale/`, `sync/chat/`, `sync/filters/`, `sync/nameplates/`, `sync/notices/`, `assets/` |
 | [performance.md](performance.md) | Frame cost of the plugin and its growth with remote actors, what bounds it, Tracy profiling, the time breakdown | `runtime/Profiling.h`, `runtime/Profiling.cpp`, `runtime/ProfilingMemory.cpp`, `runtime/HookTiming`, `runtime/PluginTime` |
-| [metrics.md](metrics.md) | Server history: connection log, refusals, minute samples, rollups, the statistics report and page | `server/internal/metrics`, `admin-ui/src/features/statistics/` |
+| [metrics.md](metrics.md) | Server history: connection log, refusals, minute samples, rollups, the statistics report and page | `server/internal/{metrics,sqlite}`, `admin-ui/src/features/statistics/` |
 | [plugin-api.md](plugin-api.md) | The interface other SKSE plugins call: retrieval, versioning, pose window holds | `include/PlayerHubAPI.h`, `src/api/` |
-| [recording-and-replay.md](recording-and-replay.md) | Captures, virtual players, load testing, admin panel and its login | `server/internal/{recording,playback,loadtest,admin,adminauth,adminclient}`, `server/cmd/`, `admin-ui/` |
+| [recording-and-replay.md](recording-and-replay.md) | Captures, virtual players, load testing, admin panel and its login | `server/internal/{recording,playback,loadtest,admin,adminauth,adminclient,httpjson,testbot}`, `server/cmd/`, `admin-ui/` |
 
 ## Features
 
