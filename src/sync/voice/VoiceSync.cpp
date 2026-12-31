@@ -35,22 +35,13 @@ namespace VoiceSync
             return type == RE::MagicSystem::SpellType::kPower || type == RE::MagicSystem::SpellType::kLesserPower;
         }
 
-        // The actor's list of powers used today (ID 38742, SE 37793), which a power's
-        // cast check reads.
-        bool HasUsedPower(RE::Actor& a_actor, RE::MagicItem* a_spell)
-        {
-            using func_t = bool(RE::Actor*, RE::MagicItem*);
-            static REL::Relocation<func_t> func{ RELOCATION_ID(37793, 38742) };
-            return func(std::addressof(a_actor), a_spell);
-        }
-
         // Spell fire (ID 34407) checks the cast once more in the casting state, which for
         // the voice spell of a shout with kTreatSpellsAsPowers (ID 38812, SE 37858) fails
-        // with kPowerUsed while the actor's used powers hold it; its fire then marks the
-        // shout's spells used (ActorMagicCaster::SpellCast, ID 34144). The release before
-        // it checks the cast outside that state, so a shout used today, such as Dragon
-        // Aspect, says its word and plays its release clip, then fails at the fire and the
-        // voice caster's fire handler (ID 42818) enters kFail.
+        // with kPowerUsed while the actor's cast power list, the powers used today, holds
+        // it; its fire then marks the shout's spells used (ActorMagicCaster::SpellCast, ID
+        // 34144). The release before it checks the cast outside that state, so a shout used
+        // today, such as Dragon Aspect, says its word and plays its release clip, then fails
+        // at the fire and the voice caster's fire handler (ID 42818) enters kFail.
         bool WillFireFail(RE::Actor& a_actor, const RE::HighProcessData& a_high)
         {
             const auto* shout = a_high.currentShout;
@@ -59,8 +50,8 @@ namespace VoiceSync
                 return false;
             }
             const auto* caster = a_actor.GetMagicCaster(RE::MagicSystem::CastingSource::kOther);
-            auto* spell = caster ? caster->currentSpell : nullptr;
-            return spell && HasUsedPower(a_actor, spell);
+            auto* spell = caster && caster->currentSpell ? caster->currentSpell->As<RE::SpellItem>() : nullptr;
+            return spell && a_actor.IsInCastPowerList(spell);
         }
 
         PROFILE_HOOK_COUNTER(s_spellCastEventProfile, "spell cast events");

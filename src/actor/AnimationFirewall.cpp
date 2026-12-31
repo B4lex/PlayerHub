@@ -2,12 +2,14 @@
 #include "actor/ActorConstants.h"
 #include "actor/ActorRegistry.h"
 #include "actor/AnimationEvents.h"
+#include "actor/BehaviorGraphLayout.h"
 #include "actor/DragonEffects.h"
 #include "actor/SharedActorGraphCapture.h"
 #include "actor/RemoteActor.h"
 #include "runtime/Profiling.h"
 #include "text/ASCIICase.h"
 
+#include <bit>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -200,14 +202,13 @@ namespace AnimationFirewall
             static inline REL::Relocation<decltype(Thunk)> _original;
         };
 
-        // BSTAnimationGraphDataChannel<Actor, float, Channel>: BSAnimationGraphChannel::value
-        // at 0x18, which vfunc 1 rewrites on every poll, and the Actor at 0x28. The
+        // BSTAnimationGraphDataChannel<Actor, float, Channel>: BSAnimationGraphChannel::value,
+        // which vfunc 1 rewrites on every poll, and the Actor at 0x28. The
         // channel's own state sits between them (1.7.104 disassembly, IDs 42767, 42768,
         // 42773, 42777): 0x20 keeps the last polled value, and the Speed channel keeps
         // the actor's scale at 0x24, set on reset with a 1.0 fallback, and divides
         // every speed by it. Overwriting either would outlive the override, so only the
         // graph value is replaced.
-        constexpr std::ptrdiff_t kChannelGraphValueOffset = 0x18;
         constexpr std::ptrdiff_t kChannelActorOffset = 0x28;
 
         const RE::Actor* GetChannelActor(const RE::BSAnimationGraphChannel* a_channel)
@@ -219,7 +220,7 @@ namespace AnimationFirewall
 
         void OverrideChannelValue(RE::BSAnimationGraphChannel* a_channel, float a_value)
         {
-            std::memcpy(reinterpret_cast<std::byte*>(a_channel) + kChannelGraphValueOffset, &a_value, sizeof(float));
+            a_channel->value = std::bit_cast<std::uint32_t>(a_value);
         }
 
         // Skyrim copies Actor-derived values into graph variables through channels
@@ -349,15 +350,12 @@ namespace AnimationFirewall
                     return;
                 }
 
-                auto* bytes = reinterpret_cast<std::byte*>(a_channel);
                 const RE::Actor* actor = nullptr;
-                std::memcpy(&actor, bytes + kWeaponSpeedChannelActorOffset, sizeof(actor));
+                std::memcpy(&actor, reinterpret_cast<const std::byte*>(a_channel) + kWeaponSpeedChannelActorOffset,
+                    sizeof(actor));
                 if (const auto scale = ActorRegistry::GetAttackSpeedScale(actor))
                 {
-                    float value = 0.0F;
-                    std::memcpy(&value, bytes + kChannelGraphValueOffset, sizeof(value));
-                    value *= *scale;
-                    std::memcpy(bytes + kChannelGraphValueOffset, &value, sizeof(value));
+                    OverrideChannelValue(a_channel, std::bit_cast<float>(a_channel->value) * *scale);
                 }
             }
 
@@ -370,13 +368,9 @@ namespace AnimationFirewall
         // BSSpeedSamplerModifier::Update (vfunc 5, ID 63306) writes speedOut at 0x5C from
         // state, direction, and goalSpeed at 0x50, 0x54, and 0x58, through Skyrim's global
         // speed sampler or as a copy of goalSpeed. The vanilla horse behaviors bind goalSpeed
-        // to Speed and speedOut to HorseSpeedSampled, which their locomotion blends read. A
-        // graph builds its hkbContext from its BShkbAnimationGraph::characterInstance at
-        // 0xC0 (IDs 63562, 63563), and the graph keeps its Actor at 0x210 (1.7.104
-        // disassembly).
+        // to Speed and speedOut to HorseSpeedSampled, which their locomotion blends read
+        // (1.7.104 disassembly).
         constexpr std::ptrdiff_t kSpeedSamplerGoalSpeedOffset = 0x58;
-        constexpr std::ptrdiff_t kGraphCharacterOffset = 0xC0;
-        constexpr std::ptrdiff_t kGraphActorOffset = 0x210;
         constexpr float kSpeedSamplerTolerance = 1.0F;
 
         // A mount's or rider's graph Speed reads 0 several times a second while it runs, and
@@ -389,10 +383,7 @@ namespace AnimationFirewall
                 if (a_modifier && a_context.character)
                 {
                     PROFILE_HOOK(s_speedSamplerProfile);
-                    const auto* graph = reinterpret_cast<const std::byte*>(a_context.character) - kGraphCharacterOffset;
-                    const RE::Actor* actor = nullptr;
-                    std::memcpy(&actor, graph + kGraphActorOffset, sizeof(actor));
-                    if (const auto speed = ActorRegistry::GetGaitSpeed(actor))
+                    if (const auto speed = ActorRegistry::GetGaitSpeed(BehaviorGraphLayout::GetActor(a_context)))
                     {
                         float goalSpeed = 0.0F;
                         std::memcpy(&goalSpeed, a_modifier + kSpeedSamplerGoalSpeedOffset, sizeof(goalSpeed));

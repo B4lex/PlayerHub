@@ -162,33 +162,33 @@ namespace CombatSync
         constexpr bool IsCastingState(RE::MagicCaster::State a_state)
         {
             // From the cast request through charging, a charged hold, and release.
-            // kNone is a readied hand that is not casting; kUnk08 and kUnk09 interrupt.
+            // kNone is a readied hand that is not casting. The request (ID 34401) leaves the
+            // caster in a rejected state when it starts nothing: for a spell with a disabled
+            // effect, or while another one is being cast.
             switch (a_state)
             {
-                case RE::MagicCaster::State::kUnk01:
-                case RE::MagicCaster::State::kUnk02:
+                case RE::MagicCaster::State::kRequested:
+                case RE::MagicCaster::State::kCharge:
                 case RE::MagicCaster::State::kReady:
-                case RE::MagicCaster::State::kUnk04:
-                case RE::MagicCaster::State::kCharging:
+                case RE::MagicCaster::State::kStartCast:
+                case RE::MagicCaster::State::kFiring:
                 case RE::MagicCaster::State::kCasting:
-                case RE::MagicCaster::State::kUnk07:
                     return true;
                 default:
                     return false;
             }
         }
 
-        // MagicCaster::StartCast (ID 34445) enters kUnk04 when a charged hold is
+        // MagicCaster::StartCast (ID 34445) enters kStartCast when a charged hold is
         // released; a concentration cast releases itself once ready. Spell fire then
-        // enters kCharging and FindTargets kCasting.
+        // enters kFiring and FindTargets kCasting.
         constexpr bool IsReleasedCastState(RE::MagicCaster::State a_state)
         {
             switch (a_state)
             {
-                case RE::MagicCaster::State::kUnk04:
-                case RE::MagicCaster::State::kCharging:
+                case RE::MagicCaster::State::kStartCast:
+                case RE::MagicCaster::State::kFiring:
                 case RE::MagicCaster::State::kCasting:
-                case RE::MagicCaster::State::kUnk07:
                     return true;
                 default:
                     return false;

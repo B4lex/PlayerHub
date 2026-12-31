@@ -70,13 +70,13 @@ namespace HarmPresentation
         struct CasterSkillHook
         {
             static void Thunk(RE::Actor* a_actor, RE::ActorValue a_skill, float a_points, RE::TESForm* a_advance,
-                std::uint32_t a_arg5)
+                RE::SKILL_ACTION a_action)
             {
                 if (t_withholdsSkill)
                 {
                     return;
                 }
-                SkillUse::CallOriginal(a_actor, a_skill, a_points, a_advance, a_arg5);
+                a_actor->UseSkill(a_skill, a_points, a_advance, a_action);
             }
         };
     }

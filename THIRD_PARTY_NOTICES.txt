@@ -4,7 +4,7 @@ PlayerHub includes the software below, each under its own license. The
 Sovngarde fonts in fonts/ come with their own license file there.
 
 ===============================================================================
-CommonLibSSE NG v12.1.0
+CommonLibSSE NG v22.7.0
 https://github.com/alandtse/CommonLibSSE-NG
 
 GPL-3.0-or-later WITH Modding Exception AND GPL-3.0 Linking Exception (with
@@ -33,6 +33,14 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+===============================================================================
+commonlib-shared 2026.11.16 (used by CommonLibSSE NG)
+https://github.com/libxse/commonlib-shared
+
+GPL-3.0-or-later WITH Modding Exception AND GPL-3.0 Linking Exception (with
+Corresponding Source), the license and exceptions PlayerHub itself uses; the
+texts are in LICENSE and EXCEPTIONS.
 
 ===============================================================================
 Hacker Disassembler Engine 64 (from MinHook v1.3.4, built into CommonLibSSE NG)

@@ -148,7 +148,7 @@ namespace PlayerDown
         void HoldHealthAtZero(RE::PlayerCharacter& a_player)
         {
             a_player.GetActorRuntimeData().healthModifiers.modifiers[RE::ACTOR_VALUE_MODIFIER::kDamage] =
-                -ActorHealth::ReadMaximum(a_player);
+                -a_player.GetMaxHealth();
             ActorHealth::MarkStale(a_player, RE::ActorValue::kHealth);
         }
 
@@ -232,7 +232,7 @@ namespace PlayerDown
             {
                 a_player.GetActorRuntimeData().boolBits.reset(Bit::kParalyzed);
             }
-            const auto maximum = ActorHealth::ReadMaximum(a_player);
+            const auto maximum = a_player.GetMaxHealth();
             const auto getUpHealth = std::clamp(maximum * kGetUpHealthShare, 1.0F, (std::max)(maximum, 1.0F));
             a_player.AsActorValueOwner()->RestoreActorValue(RE::ActorValue::kHealth, getUpHealth);
             s_gettingUp = true;

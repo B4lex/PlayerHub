@@ -70,7 +70,7 @@ namespace ScenePackageSuppression
                 // the action is marked started and then ended (vfunc 0x11, ID 24245,
                 // which marks a non-looping action done), so the scene moves on.
                 a_action->unk14 |= 1;
-                a_action->Unk_11();
+                a_action->EndAction(a_scene);
             }
 
             static inline REL::Relocation<decltype(Thunk)> _original;

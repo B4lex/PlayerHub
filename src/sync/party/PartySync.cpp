@@ -675,7 +675,7 @@ namespace PartySync
         // 0 without a positive maximum.
         std::uint32_t ReadMaximumPoints(RE::PlayerCharacter& a_player)
         {
-            const auto maximum = ActorHealth::ReadMaximum(a_player);
+            const auto maximum = a_player.GetMaxHealth();
             if (!(maximum > 0.0F) || !std::isfinite(maximum))
             {
                 return 0;

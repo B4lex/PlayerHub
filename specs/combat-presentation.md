@@ -346,10 +346,12 @@ effect keywords (`MagicWard`, `MagicTelekinesis`, `RitualSpell*`).
 - **Capture:** `castReleasedLeft`/`castReleasedRight` are set while that caster
   is past `StartCast`: a fire-and-forget hold was released, or a concentration
   cast started its loop. `dualCasting` is the player's `Actor::IsDualCasting`
-  while the left hand casts, which runs dual and two-handed casts.
+  while the left hand casts, which runs dual and two-handed casts. A caster in
+  `kRejectedDisabledEffect` or `kRejectedBusy`, where the cast request (ID
+  34401) leaves it when it starts nothing, is not casting.
 - **Cast:** the hand's own `ActorMagicCaster` casts it, as NPC casting does
   (`RequestCastImpl`), since the magic graph interrupts a cast its caster did
-  not request. A start also moves an idle caster to `kUnk01`, sets
+  not request. A start also moves an idle caster to `kRequested`, sets
   `bWantCastLeft`/`bWantCastRight`, held every pass, which the graph needs to
   stay casting, and sets `kSkipCheckCast`, so the receiver's copy of the
   source's magicka never ends a cast the source holds.
@@ -364,7 +366,7 @@ effect keywords (`MagicWard`, `MagicTelekinesis`, `RitualSpell*`).
   to it, since `FindTargets` (ID 34410) would otherwise ask a combat
   controller, which a remote actor lacks, and land on nobody.
 - **Release:** once the checkpoint reports the hand released, the receiver
-  enters `kUnk04` and calls `StartCastImpl`, as `MagicCaster::StartCast` (ID
+  enters `kStartCast` and calls `StartCastImpl`, as `MagicCaster::StartCast` (ID
   34445) does. A release that arrives while the receiver still charges waits
   for its ready state, at most 1 s (`kReleaseChargeWaitSeconds`). A cast that
   does not finish within 3 s (`kReleaseFinishFallbackSeconds`) is interrupted.

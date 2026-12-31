@@ -370,7 +370,12 @@ commands, for every bot or for one by name or number.
    until it stands or swims, with the fall height reset at each step, so a
    member in the air or on ground of another height is safe to teleport to
    (read from the disassembly).
-4. The player's followers come along, as after fast travel. Not checked.
+4. Fast travel moves the actors following the player to it (ID 41347, called from
+   ID 40445), but only for a target with a `fastTravelMarker`, which a teleport
+   has none of. What may still bring followers along is the package location
+   queue (`ProcessLists::ProcessPackageLocationQueue`, ID 41313), which the move
+   runs either way (read from the disassembly). Whether they arrive was not
+   checked in game.
 
 ## Acceptance criteria
 

@@ -253,8 +253,7 @@ whose accepted events, state machine changes, and variable changes are logged
 as `Graph trace:`, with the 1.5 s before it.
 
 `GraphProbe` reads `hkbBehaviorGraph::activeNodes` and `variableValueSet` for
-both under the manager's `updateLock`. CommonLib leaves the value set's word
-array unnamed; it follows `hkReferencedObject` in the Havok 2010 layout.
+both under the manager's `updateLock`.
 
 ## World presence
 

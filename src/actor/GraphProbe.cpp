@@ -5,6 +5,7 @@
 #include "actor/GraphVocabulary.h"
 
 #include <algorithm>
+#include <bit>
 #include <format>
 #include <iterator>
 
@@ -114,13 +115,13 @@ namespace GraphProbe
             }
         });
 
-        const auto& words = GetWordValues(*valueSet);
+        const auto& words = valueSet->m_wordVariableValues;
         const auto count = (std::min)({ words.size(), data->variableInfos.size(), strings->variableNames.size() });
         for (std::int32_t index = 0; index < count; ++index)
         {
             a_sample.variables.push_back({ .name = GetName(strings->variableNames[index]),
                 .type = data->variableInfos[index].m_type.get(),
-                .word = words[index] });
+                .word = std::bit_cast<std::uint32_t>(words[index]) });
         }
         return true;
     }

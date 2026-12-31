@@ -385,9 +385,9 @@ namespace HandPresentation
                 if (casterState == RE::MagicCaster::State::kReady)
                 {
                     // MagicCaster::StartCast (ID 34445), which the player's release of a
-                    // charged hold and NPC combat call: enter kUnk04, then StartCastImpl
+                    // charged hold and NPC combat call: enter kStartCast, then StartCastImpl
                     // performs the hand's release action.
-                    caster->state = RE::MagicCaster::State::kUnk04;
+                    caster->state = RE::MagicCaster::State::kStartCast;
                     caster->StartCastImpl();
                     cast.released[hand] = true;
                     cast.releaseElapsed[hand] = 0.0F;
@@ -467,7 +467,7 @@ namespace HandPresentation
         // by the engine would.
         if (caster->state.get() == RE::MagicCaster::State::kNone)
         {
-            caster->state = RE::MagicCaster::State::kUnk01;
+            caster->state = RE::MagicCaster::State::kRequested;
         }
         actor.SetGraphVariableBool(wantCastVariable, true);
         caster->RequestCastImpl();

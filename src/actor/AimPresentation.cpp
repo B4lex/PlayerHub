@@ -1,22 +1,16 @@
 #include "actor/AimPresentation.h"
 #include "actor/ActorRegistry.h"
+#include "actor/BehaviorGraphLayout.h"
 #include "actor/RemoteActor.h"
 #include "runtime/Profiling.h"
 
 #include <cmath>
-#include <cstddef>
 #include <cstdint>
-#include <cstring>
 
 namespace AimPresentation
 {
     namespace
     {
-        // A graph's hkbCharacter is its BShkbAnimationGraph::characterInstance at 0xC0, and
-        // the graph keeps its Actor at 0x210 (1.7.104 disassembly, as in AnimationFirewall).
-        constexpr std::ptrdiff_t kGraphCharacterOffset = 0xC0;
-        constexpr std::ptrdiff_t kGraphActorOffset = 0x210;
-
         // BSDirectAtModifierInterface vfunc 1 (ID 43657, SE 42496) gives the vanilla
         // BSDirectAtModifier its target, which bends the
         // spine for a bow draw or an aimed spell. Mode 1 asks for a head-tracking target,
@@ -31,18 +25,6 @@ namespace AimPresentation
         // the player's formula, whose own graph never runs the modifier, would aim 1.3 degrees low.
         constexpr float kAimBoneHeight = 91.2F;
 
-        const RE::Actor* GetGraphActor(const RE::hkbContext& a_context)
-        {
-            if (!a_context.character)
-            {
-                return nullptr;
-            }
-            const auto* graph = reinterpret_cast<const std::byte*>(a_context.character) - kGraphCharacterOffset;
-            const RE::Actor* actor = nullptr;
-            std::memcpy(&actor, graph + kGraphActorOffset, sizeof(actor));
-            return actor;
-        }
-
         PROFILE_HOOK_COUNTER(s_directAtTargetProfile, "aim target");
 
         struct DirectAtTargetHook
@@ -53,7 +35,7 @@ namespace AimPresentation
                 if (a_mode >= kFirstAimMode && a_mode <= kLastAimMode && a_found && a_target)
                 {
                     PROFILE_HOOK(s_directAtTargetProfile);
-                    const auto* actor = GetGraphActor(a_context);
+                    const auto* actor = BehaviorGraphLayout::GetActor(a_context);
                     if (const auto pitch = ActorRegistry::GetLookPitch(actor))
                     {
                         const auto position = actor->GetPosition();

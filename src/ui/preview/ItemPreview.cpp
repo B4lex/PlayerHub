@@ -299,7 +299,7 @@ float4 Separate(Vertex input) : SV_Target
         std::optional<CaptureBox> ProjectModel(const RE::UI3DSceneManager& a_scene, const RE::NiAVObject& a_model,
             float a_depth, std::uint32_t a_screenWidth, std::uint32_t a_screenHeight)
         {
-            const auto& frustum = a_scene.viewFrustum;
+            const auto& frustum = a_scene.GetSchemeData().viewFrustum;
             const float depth = a_depth;
             const float worldLeft = -frustum.fLeft * depth;
             const float worldBottom = -frustum.fBottom * depth;
@@ -602,7 +602,7 @@ float4 Separate(Vertex input) : SV_Target
                 object ? object->worldBound.radius : 0.0F,
                 task ? static_cast<std::int64_t>(*reinterpret_cast<const std::uint32_t*>(task + 0xC)) : -1,
                 static_cast<int>(a_manager.currentLightScheme),
-                scene ? static_cast<int>(scene->currentlightScheme) : -1);
+                scene ? static_cast<int>(scene->GetSchemeData().currentlightScheme) : -1);
         }
 
         // Returns the attached model, attaching one that loaded in the background.
@@ -796,7 +796,7 @@ float4 Separate(Vertex input) : SV_Target
         float FitModel(RE::NiAVObject& a_model, const RE::UI3DSceneManager& a_scene, float a_side,
             std::uint32_t a_screenWidth, std::uint32_t a_screenHeight)
         {
-            const auto& frustum = a_scene.viewFrustum;
+            const auto& frustum = a_scene.GetSchemeData().viewFrustum;
             const auto screenWidth = static_cast<float>(a_screenWidth);
             const auto screenHeight = static_cast<float>(a_screenHeight);
             auto center = a_model.worldBound.center;

@@ -293,15 +293,14 @@ namespace HitApplication
             {
                 return false;
             }
-            using func_t = bool(RE::MagicCaster*, RE::MagicItem*, RE::TESObjectREFR*, RE::TESBoundObject*, bool);
-            static REL::Relocation<func_t> func{ RELOCATION_ID(33631, 34409) };
             // As VoicePresentation::CastPower: a stand-in holds kCastingDisabled while it does
             // not own its cast animation.
             auto& flags = a_standIn.GetActorRuntimeData().boolFlags;
             const bool castingDisabled = flags.all(RE::Actor::BOOL_FLAGS::kCastingDisabled);
             flags.reset(RE::Actor::BOOL_FLAGS::kCastingDisabled);
             t_castItem = std::addressof(a_item);
-            const bool cast = func(caster, std::addressof(a_item), std::addressof(a_victim), a_weapon, false);
+            const bool cast
+                = caster->ProcessQuickRelease(std::addressof(a_item), std::addressof(a_victim), a_weapon, false);
             t_castItem = nullptr;
             if (castingDisabled)
             {
@@ -448,14 +447,14 @@ namespace HitApplication
         // (ID 38627 + 0x460; SE 37673 + 0x349 and + 0x376).
         struct VictimSkillHook
         {
-            static void Thunk(
-                RE::Actor* a_actor, RE::ActorValue a_skill, float a_points, RE::TESForm* a_advance, std::uint32_t a_arg5)
+            static void Thunk(RE::Actor* a_actor, RE::ActorValue a_skill, float a_points, RE::TESForm* a_advance,
+                RE::SKILL_ACTION a_action)
             {
                 if (IsLocalVictim(a_actor))
                 {
                     return;
                 }
-                SkillUse::CallOriginal(a_actor, a_skill, a_points, a_advance, a_arg5);
+                a_actor->UseSkill(a_skill, a_points, a_advance, a_action);
             }
         };
 

@@ -174,8 +174,7 @@ add_requires("rnnoise 0.2")
 add_requireconfs("ixwebsocket-patched.mbedtls", { version = "v3.6.7", override = true })
 add_requires("imgui v1.92.9", { configs = { dx11 = true, win32 = true } })
 add_requires("simpleini v4.25", { configs = { convert = "none" } })
--- Reads RaceMenu presets (src/sync/look/LookPreset); the version CommonLib's
--- optional JSON support pins.
+-- Reads RaceMenu presets (src/sync/look/LookPreset).
 add_requires("nlohmann_json v3.12.0")
 if has_config("tracy") then
     -- Tracy 0.14 defaults its CMake TRACY_ENABLE option to OFF, and the xmake-repo

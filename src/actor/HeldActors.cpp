@@ -233,7 +233,7 @@ namespace HeldActors
                 return Health{ .value = health.before + health.change, .maximum = health.maximum, .down = true };
             }
         }
-        const auto maximum = ActorHealth::ReadMaximum(a_actor);
+        const auto maximum = a_actor.GetMaxHealth();
         const auto share = maximum > kLivingHealth ? (std::max)(a_share, kLivingHealth / maximum) : 1.0F;
         (void)ActorHealth::SetShare(a_actor, share);
         // Rising from a bleedout may heal the actor in full: the health callback (ID 38492) does so

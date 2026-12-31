@@ -65,7 +65,7 @@ namespace ActorFurniture
                 return false;
             }
             const bool wasSleeping = actorState->GetSitSleepState() == RE::SIT_SLEEP_STATE::kIsSleeping;
-            const bool accepted = actorState->DoSetSitSleepState(a_state);
+            const bool accepted = actorState->SetSitSleepState(a_state);
             if (accepted && wasSleeping && a_state != RE::SIT_SLEEP_STATE::kIsSleeping)
             {
                 a_actor.GetActorRuntimeData().boolFlags.set(RE::Actor::BOOL_FLAGS::kShouldAnimGraphUpdate);
@@ -281,13 +281,11 @@ namespace ActorFurniture
             // IsEnteringInteractionQuick (ID 39925), performs ActionActivate on the
             // furniture, whose Idle*EnterInstant record then plays, sets IsSitting or
             // IsSleeping, and reports whether it could snap the actor onto the marker.
-            using SetOccupiedFurniture = void(RE::AIProcess*, RE::Actor*, const RE::ObjectRefHandle&);
             using ChooseFurnitureEntryPoint = bool(RE::AIProcess*, RE::Actor*);
             using UseFurnitureInstant = bool(RE::Actor*, RE::TESObjectREFR*, std::uint32_t);
-            static REL::Relocation<SetOccupiedFurniture> setOccupiedFurniture{ RELOCATION_ID(38909, 39955) };
             static REL::Relocation<ChooseFurnitureEntryPoint> chooseFurnitureEntryPoint{ RELOCATION_ID(38882, 39923) };
             static REL::Relocation<UseFurnitureInstant> useFurnitureInstant{ RELOCATION_ID(36334, 37324) };
-            setOccupiedFurniture(std::addressof(a_process), std::addressof(a_actor), a_furniture.GetHandle());
+            a_process.SetOccupiedFurniture(std::addressof(a_actor), a_furniture.GetHandle());
             if (chooseFurnitureEntryPoint(std::addressof(a_process), std::addressof(a_actor))
                 && IsFurnitureEntryPointChosen(a_process))
             {
@@ -358,13 +356,11 @@ namespace ActorFurniture
 
         void UpdateNativeSitSleepState(RE::Actor& a_actor)
         {
-            // Actor::UpdateSitSleepState (ID 37332 -> AIProcess ID 39861) advances
+            // Despite its CommonLib name, the function (ID 37332 -> AIProcess ID 39861) advances
             // Normal -> WantToSit -> WaitingForSitAnim and WantToStand -> Normal.
             // Skyrim calls it from package procedure branches that the remote actor's
             // do-nothing package never reaches.
-            using func_t = void(RE::Actor*);
-            static REL::Relocation<func_t> func{ RELOCATION_ID(36342, 37332) };
-            func(std::addressof(a_actor));
+            static_cast<RE::Character&>(a_actor).ResumeOccupiedFurniture();
         }
 
         bool IsAnimationDriven(RE::Actor& a_actor)

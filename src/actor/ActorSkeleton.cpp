@@ -91,13 +91,10 @@ namespace ActorSkeleton
         };
 
         // A nonnegative index at +0x08 of a boneNodes entry selects a slot of the
-        // BSFlattenedBoneTree at the entry's node (ID 63856, SE 62933): the object at
-        // the slot's +0x70 when set, or the slot itself, holds the transforms.
+        // BSFlattenedBoneTree at the entry's node (ID 63856, SE 62933): the slot's own
+        // node when set, or the slot itself, holds the transforms.
         BoneTransforms GetBoneTransforms(const RE::BShkbAnimationGraph::BoneNodeEntry& a_entry)
         {
-            constexpr std::size_t kSlotArrayOffset = 0x130;
-            using Slot = RE::BSFlattenedBoneTree::BoneEntry;
-            static_assert(offsetof(Slot, local) == 0x00 && offsetof(Slot, world) == 0x34 && offsetof(Slot, node) == 0x70);
             auto* node = a_entry.node;
             if (!node)
             {
@@ -108,7 +105,7 @@ namespace ActorSkeleton
             {
                 return { &node->local, &node->world };
             }
-            auto* slots = *reinterpret_cast<Slot**>(reinterpret_cast<std::byte*>(node) + kSlotArrayOffset);
+            auto* slots = static_cast<RE::BSFlattenedBoneTree*>(node)->GetRuntimeData().boneEntries;
             if (!slots)
             {
                 return {};

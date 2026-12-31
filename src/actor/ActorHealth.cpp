@@ -36,7 +36,7 @@ namespace ActorHealth
         Hold ReadHealth(RE::Actor& a_actor)
         {
             return Hold{ .before = a_actor.AsActorValueOwner()->GetActorValue(RE::ActorValue::kHealth),
-                .maximum = ReadMaximum(a_actor) };
+                .maximum = a_actor.GetMaxHealth() };
         }
 
         void MoveToShare(RE::Actor& a_actor, Hold& a_hold, float a_share)
@@ -60,16 +60,10 @@ namespace ActorHealth
         }
     }
 
-    float ReadMaximum(RE::Actor& a_actor)
-    {
-        return a_actor.AsActorValueOwner()->GetPermanentActorValue(RE::ActorValue::kHealth)
-            + a_actor.GetActorValueModifier(RE::ACTOR_VALUE_MODIFIER::kTemporary, RE::ActorValue::kHealth);
-    }
-
     std::uint16_t ReadPerMille(RE::Actor& a_actor)
     {
         auto* values = a_actor.AsActorValueOwner();
-        const auto maximum = ReadMaximum(a_actor);
+        const auto maximum = a_actor.GetMaxHealth();
         if (!(maximum > 0.0F))
         {
             return kFullPerMille;

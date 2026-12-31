@@ -64,9 +64,8 @@ namespace VoicePresentation
         // requests the variation's spell from the voice caster.
         bool StartShout(RE::Actor& a_actor, RE::TESShout* a_shout, std::int32_t a_variation)
         {
-            using func_t = bool(RE::Actor*, RE::TESShout*, std::int32_t, RE::TESObjectREFR*);
-            static REL::Relocation<func_t> func{ RELOCATION_ID(37850, 38804) };
-            return func(std::addressof(a_actor), a_shout, a_variation, nullptr);
+            return static_cast<RE::Character&>(a_actor).CastShoutWord(
+                a_shout, static_cast<std::uint32_t>(a_variation), nullptr);
         }
 
         // The highest variation up to the word count that has a spell, else the lowest above
@@ -152,14 +151,10 @@ namespace VoicePresentation
         // the word's sound, as kPostcast's end does.
         void ResetVoice(RE::Actor& a_actor)
         {
-            auto* process = a_actor.GetActorRuntimeData().currentProcess;
-            if (!process)
+            if (auto* process = a_actor.GetActorRuntimeData().currentProcess)
             {
-                return;
+                process->StopVoice(true);
             }
-            using func_t = void(RE::AIProcess*, bool, const char*);
-            static REL::Relocation<func_t> func{ RELOCATION_ID(38514, 39524) };
-            func(process, true, nullptr);
         }
 
         // The voice caster's interrupt performs the voice interrupt action (shoutStop).
@@ -184,12 +179,10 @@ namespace VoicePresentation
         // (ID 39338), which says the first queued word once the actor is not speaking (ID 37266).
         void SayQueuedWord(RE::Actor& a_actor, const RE::HighProcessData& a_high)
         {
-            using IsSpeaking = bool(const RE::Actor*);
             using SayQueued = void(RE::AIProcess*, RE::Actor*);
-            static REL::Relocation<IsSpeaking> isSpeaking{ RELOCATION_ID(36277, 37266) };
             static REL::Relocation<SayQueued> sayQueued{ RELOCATION_ID(38355, 39338) };
             auto* process = a_actor.GetActorRuntimeData().currentProcess;
-            if (!process || a_high.queueofGreetings.empty() || isSpeaking(std::addressof(a_actor)))
+            if (!process || a_high.queueofGreetings.empty() || a_actor.IsTalking())
             {
                 return;
             }
@@ -439,11 +432,9 @@ namespace VoicePresentation
         // The magic caster's spell cast without an animation (ID 34409, SE 33631), which
         // the player's shout key calls on its release for a power: selects the spell and,
         // for a power, fires it at once through spell fire (ID 34407).
-        using func_t = bool(RE::MagicCaster*, RE::MagicItem*, RE::TESObjectREFR*, RE::TESObjectREFR*, bool);
-        static REL::Relocation<func_t> func{ RELOCATION_ID(33631, 34409) };
         auto& actorFlags = actorPtr->GetActorRuntimeData().boolFlags;
         actorFlags.reset(RE::Actor::BOOL_FLAGS::kCastingDisabled);
-        const bool cast = func(caster, std::addressof(a_power), nullptr, nullptr, false);
+        const bool cast = caster->ProcessQuickRelease(std::addressof(a_power), nullptr, nullptr, false);
         if (!a_remote.animation.voice.owned && !ActorRegistry::IsCastAnimationOwned(actorPtr.get()))
         {
             actorFlags.set(RE::Actor::BOOL_FLAGS::kCastingDisabled);

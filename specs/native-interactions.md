@@ -457,7 +457,7 @@ Traced in the 1.7.104 binary unless noted.
 11. An actor's graph advances only while `kShouldAnimGraphUpdate` is set. ID
     39912 starts a 5 s timer when it sets IsSleeping, after which ID 39942
     clears the flag, and sets it again when it leaves IsSleeping;
-    `ActorState::DoSetSitSleepState` writes only the state. A graph that is not
+    `ActorState::SetSitSleepState` writes only the state. A graph that is not
     advanced still accepts events.
 12. The SE 1.5.97 counterparts, matched by instruction sequence and callees:
     19767 (20162), 36340 (37330), 38909 (39955), 38882 (39923), 36334 (37324),
