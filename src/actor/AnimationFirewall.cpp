@@ -2,11 +2,12 @@
 #include "actor/ActorConstants.h"
 #include "actor/ActorRegistry.h"
 #include "actor/AnimationEvents.h"
+#include "actor/DragonEffects.h"
+#include "actor/SharedActorGraphCapture.h"
 #include "actor/RemoteActor.h"
 #include "runtime/Profiling.h"
 #include "text/ASCIICase.h"
 
-#include <atomic>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -20,9 +21,10 @@ namespace AnimationFirewall
     {
         using ActorConstants::ShouldLogOccurrence;
         using AnimationEvents::IsCastAnimationEvent;
+        using AnimationEvents::IsCombatStanceEvent;
+        using AnimationEvents::IsFlightEvent;
         using AnimationEvents::IsVoiceAnimationEvent;
         using AnimationEvents::IsWeaponTransitionEndEvent;
-        using AnimationEvents::IsWeaponTransitionTraceEvent;
 
         // Graph event names are case-insensitive, and the string pool keeps the first
         // spelling it saw: the WerewolfSheathe idle sends weapUnequip, Dawnguard's
@@ -64,21 +66,6 @@ namespace AnimationFirewall
                 || Equals(a_eventName, "turnStop") || ASCIICase::StartsWith(a_eventName, "cannedTurn");
         }
 
-        // Flight requests, the events of Skyrim.esm's dragon flight idles (FlyStartTakeOff,
-        // FlyStartCruise, HoverStart, FlyStopDefault, and their variants), which the local AI
-        // may send a remote flying mount.
-        constexpr bool IsFlightEvent(std::string_view a_eventName) noexcept
-        {
-            using ASCIICase::StartsWith;
-            return StartsWith(a_eventName, "TakeOff") || StartsWith(a_eventName, "FlyStart")
-                || StartsWith(a_eventName, "FlyStop") || StartsWith(a_eventName, "HoverStart")
-                || StartsWith(a_eventName, "HoverStop") || ASCIICase::Equals(a_eventName, "HoverToCruise");
-        }
-
-        static_assert(IsFlightEvent("FlyStopDefault"));
-        static_assert(IsFlightEvent("takeOff_Vertical"));
-        static_assert(!IsFlightEvent("FlightCruising"));
-
         static_assert(IsMountGaitEvent("MoveStop"));
         static_assert(IsMountGaitEvent("cannedTurnLeft90"));
         static_assert(!IsMountGaitEvent("HorseEnter"));
@@ -113,47 +100,21 @@ namespace AnimationFirewall
                 }
                 ActorRegistry::ObserveFurnitureExitGraphOutput(a_event->holder, eventName);
                 const std::string_view eventView{ eventName };
+                if (const auto dragonEffect = DragonEffects::GetEventBit(eventView); dragonEffect != 0)
+                {
+                    ActorRegistry::RecordDragonEffect(a_event->holder, dragonEffect);
+                    return RE::BSEventNotifyControl::kContinue;
+                }
                 const bool isJumpLandEnd = eventView == "JumpLandEnd";
                 const bool isWeaponTransitionEnd
                     = IsWeaponTransitionEndEvent(eventView, true) || IsWeaponTransitionEndEvent(eventView, false);
-                const bool shouldTraceWeaponEvent = IsWeaponTransitionTraceEvent(eventView);
                 const bool isBashExit = ASCIICase::Equals(eventView, "bashExit");
                 const bool isArrowRelease = ASCIICase::Equals(eventView, "arrowRelease");
-                if (!isJumpLandEnd && !isWeaponTransitionEnd && !shouldTraceWeaponEvent && !isBashExit
-                    && !isArrowRelease)
+                if (isJumpLandEnd || isWeaponTransitionEnd || isBashExit || isArrowRelease)
                 {
-                    return RE::BSEventNotifyControl::kContinue;
+                    ActorRegistry::ObserveGraphOutputEvent(a_event->holder, eventView, isJumpLandEnd);
                 }
 
-                const auto observation = ActorRegistry::ObserveGraphOutputEvent(
-                    a_event->holder, eventView, isJumpLandEnd, shouldTraceWeaponEvent);
-                const auto actorHandle = observation.actorHandle;
-                const auto landingCompletionCount = observation.landingCompletionCount;
-                const auto weaponCompletionCount = observation.weaponCompletionCount;
-                const auto traceWeaponEvent = observation.traceWeaponEvent;
-                const auto expectedWeaponDrawn = observation.expectedWeaponDrawn;
-
-                if (landingCompletionCount != 0)
-                {
-                    logs::debug("Observed actor landing completion marker: actor={:08X} count={}", actorHandle,
-                        landingCompletionCount);
-                }
-                if (traceWeaponEvent)
-                {
-                    logs::debug(
-                        "Observed actor weapon-transition graph event: actor={:08X} expectedWeaponDrawn={} event={}",
-                        actorHandle, expectedWeaponDrawn, eventName);
-                }
-                if (observation.bashExitCount != 0)
-                {
-                    logs::debug("Observed actor bash exit marker: actor={:08X} count={}", actorHandle,
-                        observation.bashExitCount);
-                }
-                if (weaponCompletionCount != 0)
-                {
-                    logs::debug("Observed actor weapon transition completion marker: actor={:08X} event={} count={}",
-                        actorHandle, eventName, weaponCompletionCount);
-                }
                 return RE::BSEventNotifyControl::kContinue;
             }
 
@@ -184,19 +145,22 @@ namespace AnimationFirewall
                 bool isSwimStopEvent = false;
                 bool blockMountGaitEvent = false;
                 const auto* eventName = a_eventName.c_str();
-                if (const auto registration = ActorRegistry::FindGraphInput(a_holder))
+                const auto registration = ActorRegistry::FindGraphInput(a_holder);
+                if (registration)
                 {
                     firewallEnabled = registration->animationFirewallEnabled;
                     actorHandle = registration->actorHandle;
                     const std::string_view eventView = eventName ? std::string_view{ eventName } : std::string_view{};
                     // Weapon draw/sheathe requests can reach this hook from an
                     // animation worker after the authoritative request was queued.
-                    allowClientManagedEvent = IsClientManagedAnimationEvent(eventView);
+                    allowClientManagedEvent = IsClientManagedAnimationEvent(eventView)
+                        || (registration->creature && IsCombatStanceEvent(eventView));
                     allowNativeGraphEvent
                         = registration->furnitureAnimationOwned || registration->dead || registration->mounted;
                     allowCastEvent = (registration->castAnimationOwned && IsCastAnimationEvent(eventView))
                         || (registration->voiceAnimationOwned && IsVoiceAnimationEvent(eventView));
-                    // A seated rider's riding graph follows its mount.
+                    // A seated rider's riding graph follows its mount. The local AI may ask a remote
+                    // flying actor to take off or land.
                     blockMountGaitEvent = (registration->gaitDriven && !registration->mounted
                                               && IsMountGaitEvent(eventView))
                         || (registration->flightDriven && IsFlightEvent(eventView));
@@ -211,14 +175,13 @@ namespace AnimationFirewall
                     && (!firewallEnabled || allowClientManagedEvent || allowNativeGraphEvent || allowCastEvent))
                 {
                     const bool accepted = PROFILE_HOOK_ORIGINAL(_original(a_holder, a_eventName));
-                    if (firewallEnabled && (isSwimStartEvent || isSwimStopEvent))
+                    if (!registration && accepted)
                     {
-                        if (accepted)
-                        {
-                            ActorRegistry::RecordSwimTransition(a_holder, isSwimStartEvent);
-                        }
-                        logs::debug("Observed actor swim transition: actor={:08X} event={} accepted={}", actorHandle,
-                            eventName, accepted);
+                        SharedActorGraphCapture::Observe(a_holder, a_eventName);
+                    }
+                    if (accepted && firewallEnabled && (isSwimStartEvent || isSwimStopEvent))
+                    {
+                        ActorRegistry::RecordSwimTransition(a_holder, isSwimStartEvent);
                     }
                     return accepted;
                 }
@@ -436,21 +399,12 @@ namespace AnimationFirewall
                         if (std::abs(goalSpeed - *speed) > kSpeedSamplerTolerance)
                         {
                             std::memcpy(a_modifier + kSpeedSamplerGoalSpeedOffset, &*speed, sizeof(float));
-                            const auto corrections = s_corrections.fetch_add(1, std::memory_order_relaxed) + 1;
-                            if (ShouldLogOccurrence(corrections))
-                            {
-                                logs::debug(
-                                    "Corrected remote gait speed sampler goal: actor={:08X} goalSpeed={:.1f} "
-                                    "speed={:.1f} count={}",
-                                    actor->GetFormID(), goalSpeed, *speed, corrections);
-                            }
                         }
                     }
                 }
                 _original(a_modifier, a_context, a_timestep);
             }
 
-            static inline std::atomic<std::uint32_t> s_corrections{ 0 };
             static inline REL::Relocation<decltype(Thunk)> _original;
         };
     }
@@ -499,12 +453,7 @@ namespace AnimationFirewall
 
     void Enable(RemoteActor& a_remote)
     {
-        const bool activated = ActorRegistry::EnableAnimationFirewall(a_remote);
-
-        if (activated)
-        {
-            logs::debug("Activated actor animation firewall: actor={:08X}", a_remote.handle.native_handle());
-        }
+        ActorRegistry::EnableAnimationFirewall(a_remote);
     }
 
     void Disable(RemoteActor& a_remote)
@@ -545,9 +494,7 @@ namespace AnimationFirewall
         const auto* light = leftHand ? leftHand->As<RE::TESObjectLIGH>() : nullptr;
         if (defaultStateAccepted && light && light->CanBeCarried())
         {
-            const bool torchAccepted = NotifyNetworkAnimationGraph(a_actor, torchEquipEvent);
-            logs::debug("Raised carried torch after graph default reset: actor={:08X} torch={:08X} accepted={}",
-                a_actor.GetHandle().native_handle(), light->GetFormID(), torchAccepted);
+            (void)NotifyNetworkAnimationGraph(a_actor, torchEquipEvent);
         }
         return defaultStateAccepted;
     }

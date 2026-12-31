@@ -1,4 +1,5 @@
 #include "config/SettingsSchema.h"
+#include "protocol/PartyState.h"
 #include "protocol/Session.h"
 #include "runtime/KeyState.h"
 #include "text/ASCIICase.h"
@@ -356,6 +357,14 @@ namespace Config
                 ID::kUIChatHorizontalComment, UISettings::kMaximumChatPosition);
             a_visitor.FinePercent("ChatPositionVertical", ID::kUIChatVertical, a_settings.chatPositionVertical,
                 ID::kUIChatVerticalComment, UISettings::kMaximumChatPosition);
+            a_visitor.LayoutPercent("PartyPositionHorizontal", a_settings.partyPositionHorizontal,
+                "Distance of the party panel's left edge from the screen's left edge, in percent of the screen\n"
+                "width. Dragging the panel while the chat is open sets it.",
+                UISettings::kMaximumPartyPosition);
+            a_visitor.LayoutPercent("PartyPositionVertical", a_settings.partyPositionVertical,
+                "Distance of the party panel's top edge from the screen's bottom edge, in percent of the screen\n"
+                "height. Dragging the panel while the chat is open sets it.",
+                UISettings::kMaximumPartyPosition);
 
             a_visitor.Comment(ID::kUIGroupItems);
             a_visitor.Bool("ItemPreview", ID::kUIItemPreview, a_settings.itemPreview, ID::kUIItemPreviewComment);
@@ -370,10 +379,10 @@ namespace Config
                 "OpenChat", ID::kControlsOpenChat, a_settings.chatKey, ID::kControlsOpenChatComment, kDefaultChatKey);
             a_visitor.Key("ManagePlayers", ID::kControlsManagePlayers, a_settings.playersKey,
                 ID::kControlsManagePlayersComment, 0);
-            a_visitor.Key("AcceptTrade", ID::kControlsAcceptTrade, a_settings.tradeAcceptKey,
-                ID::kControlsAcceptTradeComment, 0);
-            a_visitor.Key("DeclineTrade", ID::kControlsDeclineTrade, a_settings.tradeDeclineKey,
-                ID::kControlsDeclineTradeComment, 0);
+            a_visitor.Key("AcceptInvitation", ID::kControlsAcceptInvitation, a_settings.acceptInvitationKey,
+                ID::kControlsAcceptInvitationComment, 0);
+            a_visitor.Key("DeclineInvitation", ID::kControlsDeclineInvitation, a_settings.declineInvitationKey,
+                ID::kControlsDeclineInvitationComment, 0);
             a_visitor.Key("Microphone", ID::kControlsMicrophone, a_settings.microphoneKey,
                 ID::kControlsMicrophoneComment, 0);
         }
@@ -428,15 +437,26 @@ namespace Config
             a_visitor.Bool("ShowShoutEffects", ID::kGameplayShowShoutEffects, a_settings.showShoutEffects,
                 ID::kGameplayShowShoutEffectsComment);
 
-            a_visitor.Comment(ID::kGameplayGroupIsolation);
-            a_visitor.Bool("IsolateSpellEffects", ID::kGameplayIsolateSpellEffects, a_settings.isolateSpellEffects,
-                ID::kGameplayIsolateSpellEffectsComment);
-            a_visitor.Bool("IsolateShoutEffects", ID::kGameplayIsolateShoutEffects, a_settings.isolateShoutEffects,
-                ID::kGameplayIsolateShoutEffectsComment);
-            a_visitor.Bool("DisableCollision", ID::kGameplayDisableCollision, a_settings.disableCollision,
-                ID::kGameplayDisableCollisionComment);
+            a_visitor.Comment(ID::kGameplayGroupParty);
+            a_visitor.Bool("QuestingMode", ID::kGameplayQuestingMode, a_settings.questingMode,
+                ID::kGameplayQuestingModeComment);
 
             a_visitor.UnsyncedLocations(ID::kGameplayUnsyncedLocationsManage, ID::kGameplayUnsyncedLocationsComment);
+        }
+
+        void DescribePartyPreferences(PartyPreferences& a_settings, SettingsVisitor& a_visitor)
+        {
+            a_visitor.FileSection("PartyPreferences",
+                "What a party you form starts with. The Party preferences window saves its changes here.");
+            a_visitor.Bool(
+                "FriendlyFire", ID::kPartyFriendlyFire, a_settings.friendlyFire, ID::kPartyFriendlyFireHint);
+            a_visitor.Bool(
+                "SyncTimeOfDay", ID::kPartySyncTimeOfDay, a_settings.sharedTime, ID::kPartySyncTimeOfDayHint);
+            a_visitor.Bool("SyncWeather", ID::kPartySyncWeather, a_settings.sharedWeather, ID::kPartySyncWeatherHint);
+            a_visitor.Bool("SyncEnemies", ID::kPartySyncEnemies, a_settings.sharedEnemies, ID::kPartySyncEnemiesHint);
+            a_visitor.Percent("EnemyHealthPerMember", ID::kPartyEnemyHealth, a_settings.enemyHealth,
+                ID::kPartyEnemyHealthHint, 0, Multiplayer::kMaximumEnemyHealth, PartyPreferences::kEnemyHealthStep);
+            a_visitor.Bool("SyncDoors", ID::kPartySyncDoors, a_settings.sharedMechanisms, ID::kPartySyncDoorsHint);
         }
 
         void DescribeAdvanced(AdvancedSettings& a_settings, SettingsVisitor& a_visitor)
@@ -469,8 +489,8 @@ namespace Config
             config.controls.settingsKey = kDefaultSettingsKey;
             config.controls.chatKey = kDefaultChatKey;
             config.controls.playersKey = KeyboardKey::kO;
-            config.controls.tradeAcceptKey = KeyboardKey::kY;
-            config.controls.tradeDeclineKey = KeyboardKey::kN;
+            config.controls.acceptInvitationKey = KeyboardKey::kY;
+            config.controls.declineInvitationKey = KeyboardKey::kN;
             config.controls.microphoneKey = kDefaultMicrophoneKey;
 
             auto& look = config.defaultLook;
@@ -511,6 +531,7 @@ namespace Config
         DescribeUI(a_config.ui, a_visitor);
         DescribeControls(a_config.controls, a_visitor);
         DescribeGameplay(a_config.gameplay, a_visitor);
+        DescribePartyPreferences(a_config.partyPreferences, a_visitor);
         DescribeVoice(a_config.voice, a_visitor);
         DescribeAdvanced(a_config.advanced, a_visitor);
     }

@@ -120,6 +120,7 @@ namespace Config
         static constexpr std::uint32_t kMinimumChatLines = 15;
         static constexpr std::uint32_t kMaximumChatLines = 40;
         static constexpr float kMaximumChatPosition = 100.0F;
+        static constexpr float kMaximumPartyPosition = 100.0F;
         static constexpr std::uint32_t kMaximumNameplateDistance = 4000;
 
         // Empty follows the game's language.
@@ -138,6 +139,9 @@ namespace Config
         // Close to the left edge and above the vanilla magicka bar.
         float chatPositionHorizontal{ 1.0F };
         float chatPositionVertical{ 8.0F };
+        // The panel's upper left corner, in line with the chat's left edge.
+        float partyPositionHorizontal{ 1.0F };
+        float partyPositionVertical{ 70.0F };
 
         bool operator==(const UISettings&) const = default;
     };
@@ -148,8 +152,8 @@ namespace Config
         std::uint32_t settingsKey{ 0 };
         std::uint32_t chatKey{ 0 };
         std::uint32_t playersKey{ 0 };
-        std::uint32_t tradeAcceptKey{ 0 };
-        std::uint32_t tradeDeclineKey{ 0 };
+        std::uint32_t acceptInvitationKey{ 0 };
+        std::uint32_t declineInvitationKey{ 0 };
         // Held to talk with push-to-talk, pressed to turn the microphone off and on with voice activation.
         std::uint32_t microphoneKey{ 0 };
 
@@ -160,11 +164,25 @@ namespace Config
     {
         bool showSpellEffects{ true };
         bool showShoutEffects{ true };
-        bool isolateSpellEffects{ true };
-        bool isolateShoutEffects{ true };
-        bool disableCollision{ true };
+        bool questingMode{ true };
 
         bool operator==(const GameplaySettings&) const = default;
+    };
+
+    // What a party the local player forms starts with.
+    struct PartyPreferences
+    {
+        static constexpr std::uint32_t kEnemyHealthStep = 10;
+
+        bool friendlyFire{ true };
+        bool sharedTime{ true };
+        bool sharedWeather{ false };
+        bool sharedEnemies{ true };
+        // In percent for each other connected member.
+        std::uint32_t enemyHealth{ 50 };
+        bool sharedMechanisms{ true };
+
+        bool operator==(const PartyPreferences&) const = default;
     };
 
     struct VoiceSettings
@@ -202,6 +220,7 @@ namespace Config
         UISettings ui;
         ControlsSettings controls;
         GameplaySettings gameplay;
+        PartyPreferences partyPreferences;
         VoiceSettings voice;
         AdvancedSettings advanced;
 

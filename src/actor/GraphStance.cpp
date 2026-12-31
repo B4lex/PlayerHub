@@ -6,8 +6,6 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <format>
-#include <iterator>
 #include <string_view>
 
 namespace GraphStance
@@ -268,16 +266,6 @@ namespace GraphStance
             .levitating = votes[static_cast<std::size_t>(StanceAxis::kLevitation)].GetState(),
             .idle = idle.on ? SelectorState::kOn : idle.off ? SelectorState::kOff : SelectorState::kNone,
             .drawnIdle = drawnIdle };
-    }
-
-    std::string DescribeStanceSelectors(RE::Actor& a_actor)
-    {
-        std::string description;
-        VisitStanceSelectors(a_actor, [&](const StanceSelector& a_selector, std::string_view a_state) {
-            std::format_to(std::back_inserter(description), "{}{}>{}", description.empty() ? "" : " ",
-                a_selector.machine, a_state);
-        });
-        return description;
     }
 
     const char* GetMovingName(SelectorState a_selectors) noexcept

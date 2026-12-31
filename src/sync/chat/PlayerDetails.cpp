@@ -1,5 +1,5 @@
 #include "sync/chat/PlayerDetails.h"
-#include "forms/FormLookup.h"
+#include "forms/LocationName.h"
 #include "network/ServerClient.h"
 #include "runtime/GameThread.h"
 #include "sync/PeerState.h"
@@ -33,28 +33,6 @@ namespace PlayerDetails
             // Horizontal, as the server measures.
             const auto offset = actor->GetPosition() - player->GetPosition();
             return offset.x * offset.x + offset.y * offset.y <= TradeSync::kRequestRadius * TradeSync::kRequestRadius;
-        }
-
-        template <class T>
-        const char* GetFormName(const Multiplayer::FormReference& a_reference)
-        {
-            const auto* form = a_reference.IsEmpty() ? nullptr : FormLookup::ResolveForm<T>(a_reference);
-            const char* name = form ? form->GetFullName() : nullptr;
-            return name && *name != '\0' ? name : nullptr;
-        }
-
-        // Most exterior cells have no name, so a worldspace is named by the location within it.
-        std::optional<std::string> GetPlaceName(const Multiplayer::FormReference& a_interiorCell,
-            const Multiplayer::FormReference& a_worldspace, const Multiplayer::FormReference& a_location)
-        {
-            if (a_interiorCell.IsEmpty() && a_worldspace.IsEmpty() && a_location.IsEmpty())
-            {
-                return std::nullopt;
-            }
-            const char* name = GetFormName<RE::TESObjectCELL>(a_interiorCell);
-            name = name ? name : GetFormName<RE::BGSLocation>(a_location);
-            name = name ? name : GetFormName<RE::TESWorldSpace>(a_worldspace);
-            return std::string{ name ? name : "" };
         }
 
         void Publish(Multiplayer::PeerSlot a_playerID, Details&& a_details)
@@ -117,20 +95,16 @@ namespace PlayerDetails
             const auto& appearance = *a_peer->appearance.latest;
             const auto* newest = a_peer->playout.GetNewest();
             const auto& checkpoint = newest ? *newest : a_peer->playout.GetPlayed();
-            logs::debug("Player details from the remote actor: player={} level={} location={}|{:06X}", a_playerID,
-                appearance.level, checkpoint.location.plugin, checkpoint.location.localFormID);
             // A player with an actor is in the world.
-            auto place = GetPlaceName(checkpoint.interiorCell, checkpoint.worldspace, checkpoint.location);
+            auto location = Forms::GetLocationName(checkpoint.interiorCell, checkpoint.worldspace, checkpoint.location);
             Publish(a_playerID,
                 Details{ .level = appearance.level,
-                    .place = std::move(place).value_or(""),
+                    .location = std::move(location).value_or(""),
                     .inTradeRange = IsInTradeRange(*a_peer),
                     .answered = true });
             return;
         }
-        const bool requested = Network::RequestInspection(a_playerID);
-        logs::debug("Player details requested from the server: player={} sent={}", a_playerID, requested);
-        if (!requested)
+        if (!Network::RequestInspection(a_playerID))
         {
             Publish(a_playerID, {});
         }
@@ -144,11 +118,10 @@ namespace PlayerDetails
         }
         for (const auto& inspection : a_inspections)
         {
-            logs::debug("Player details from the server: player={} level={} location={}|{:06X}", inspection.playerID,
-                inspection.level, inspection.location.plugin, inspection.location.localFormID);
             Publish(inspection.playerID,
                 Details{ .level = inspection.level,
-                    .place = GetPlaceName(inspection.interiorCell, inspection.worldspace, inspection.location),
+                    .location
+                    = Forms::GetLocationName(inspection.interiorCell, inspection.worldspace, inspection.location),
                     .answered = true });
         }
     }

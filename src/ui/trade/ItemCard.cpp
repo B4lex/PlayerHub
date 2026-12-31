@@ -4,6 +4,7 @@
 #include "text/UTF8Case.h"
 #include "ui/Fonts.h"
 #include "ui/Theme.h"
+#include "ui/widgets/Controls.h"
 
 #include <imgui.h>
 
@@ -28,7 +29,6 @@ namespace UI
         constexpr float kValueScale = 1.75F;
         constexpr float kLabelScale = 0.95F;
         constexpr float kNoteScale = 0.9F;
-        constexpr float kRuleGapFonts = 0.2F;
         constexpr float kSectionGapFonts = 0.9F;
         constexpr float kStatGapFonts = 1.6F;
         constexpr float kMinimumStatGapFonts = 0.8F;
@@ -343,15 +343,15 @@ namespace UI
                 std::format_to(std::back_inserter(s_title), " ({})", a_card.count);
             }
             Paragraph(a_pen, s_title, a_faces.title);
-            Gap(a_pen, kRuleGapFonts);
+            const auto ruleGap = Controls::GetRuleGap();
+            a_pen.y += ruleGap;
             if (a_pen.drawList)
             {
                 const auto y = std::floor(a_pen.origin.y + a_pen.y) + 0.5F;
                 a_pen.drawList->AddLine(
                     ImVec2{ a_pen.origin.x, y }, ImVec2{ a_pen.origin.x + a_pen.width, y }, kRuleColor);
             }
-            a_pen.y += 1.0F;
-            Gap(a_pen, kSectionGapFonts * 0.5F);
+            a_pen.y += 1.0F + ruleGap;
             if (!a_card.blocked.empty())
             {
                 Paragraph(a_pen, a_card.blocked, a_faces.warning);

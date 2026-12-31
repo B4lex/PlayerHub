@@ -133,6 +133,6 @@ namespace Forms
 
         const auto itemCount = items.size();
         PublishItemCatalog(std::make_shared<const ItemCatalog>(std::move(items), plugins));
-        logs::info("Item catalog built: items={} plugins={}", itemCount, plugins.size());
+        logs::debug("Item catalog built: items={} plugins={}", itemCount, plugins.size());
     }
 }

@@ -67,19 +67,19 @@ after 10 s, as for a lost message.
 
 ## Invitation
 
-- `Trade` in a player's menu is enabled when `PlayerDetails` found the
-  player's character within `TradeSync::kRequestRadius` (400 units, horizontal,
-  the server's default; an interior needs the same cell) when the menu opened,
-  and no trade is under way. The server checks its own `trade.request_radius`
+- The menu's trade item is enabled when `PlayerDetails` found the player's
+  character within `TradeSync::kRequestRadius` (400 units, horizontal, the
+  server's default; an interior needs the same cell) when the menu opened, and
+  no trade is under way. The server checks its own `trade.request_radius`
   against both players' latest checkpoints and refuses with `OUT_OF_RANGE`,
-  `BUSY`, `UNAVAILABLE`, or `TRANSFORMED`, each a warning notice.
+  `BUSY`, `UNAVAILABLE`, or `TRANSFORMED`, each a notice.
 - A player in a [beast form](appearance-and-equipment.md#shapeshifts) has no
   inventory: the server refuses a request when either context has a
   shapeshift, and the local request is refused locally while transformed.
 - Both players get the [prompt](ui-overlay.md#trade-window) and no notice. The
-  invited one answers without losing input: `[Controls] AcceptTrade` (`Y`) and
-  `DeclineTrade` (`N`), unless unbound, or the inviting player's menu. The
-  inviting player's decline key withdraws it.
+  invited one answers without losing input: `[Controls] AcceptInvitation`
+  (`Y`) and `DeclineInvitation` (`N`), unless unbound, or the inviting player's
+  menu. The inviting player's decline key cancels it.
 - Accepting is refused locally in combat, out of the world, or in a beast form.
 - An invitation from a muted player is ignored without an answer, and the
   server never shows one from a player the invited player vanished: both
@@ -98,10 +98,9 @@ after 10 s, as for a lost message.
   (an unreferenceable form, or a player enchantment with more than 4 effects or
   a dynamic effect).
 - An offer holds at most 15 lines (`kMaximumTradeItems`), as many as its
-  [grid](ui-overlay.md#trade-window) shows without scrolling, and at most
-  15 KiB by `EstimateTradeItemBytes`. At 15 lines the rows not yet offered are
-  disabled and a mark beside the own grid's heading shows why; an edit over the
-  byte limit is refused with a warning notice.
+  [grid](ui-overlay.md#window) shows, and at most 15 KiB by
+  `EstimateTradeItemBytes`. At 15 lines the rows not yet offered are disabled;
+  an edit over the byte limit is refused with a notice.
 - Edits are sent as a whole `TradeOffer` with the next revision 0.5 s of frame
   time (`kOfferBatchSeconds`) after the first unsent edit; later edits join
   that batch without delaying it. Any edit, and any new offer from the peer,
@@ -116,11 +115,8 @@ after 10 s, as for a lost message.
   confirmation, which would delay every click by a batch and a round trip; the
   [plugin check](#plugin-check) makes a line taken back rare. A line the peer's
   report skips leaves the offer, which sends a new revision. `TradeSync` keeps
-  each row's check (`RowCheck`) for the trade, carried over when the inventory
-  is listed again. A rejected row is disabled with its reason, and a warning
-  notice per reason names the items that left the offer. Reasons have no final
-  period, like [notices](ui-overlay.md#notices), since each is both the item
-  card's warning and part of a notice:
+  each row's check (`RowCheck`) for the trade. A rejected row is disabled with
+  its reason, and a notice per reason names the items that left the offer:
   - the peer lacks the plugin, when the report names it; every other row using
     that plugin is disabled at once, and those already offered leave the offer
     and are named in the notice;
@@ -128,16 +124,13 @@ after 10 s, as for a lost message.
     plugin, `WRONG_TYPE`);
   - the peer's game lacks the enchantment (`MISSING_EFFECT` without a plugin)
     or cannot rebuild it (`BAD_ENCHANTMENT`).
-- `Accept` is possible once the window holds something on either side, the own
-  offer is sent, the peer reported on it, and this game reported on the
-  peer's. It first checks that the player still holds every offered item; one
-  gone (a script took it) refuses with a notice naming them and lists the
-  inventory again. `TradeAccept` names both revisions; the server passes it to
-  the peer in the peer's terms ([Network](network.md#trade)) or, when the
-  peer's acceptance of the same pair stands, sends both a `TradeCommit`. An own
-  revision with skipped lines is never accepted: the report that names them
-  takes them out in the same pass, so Accept waits for the new revision's
-  report.
+- Accepting is possible once the window holds something on either side, the own
+  offer is sent, the peer reported on it, and this game reported on the peer's.
+  It first checks that the player still holds every offered item. `TradeAccept`
+  names both revisions; the server passes it to the peer in the peer's terms
+  ([Network](network.md#trade)) or, when the peer's acceptance of the same pair
+  stands, sends both a `TradeCommit`. An own revision with skipped lines is
+  never accepted.
 - Each shown peer line has an id (`PeerLine::id`) kept while the peer offers
   the same `TradeItem`, count included, so the
   [preview column](ui-overlay.md#preview-column) can follow it.
@@ -193,9 +186,9 @@ without either player's skills or perks; the card is in
   fEnchantmentEffectPointsMult × cost` as in ID 26465. A player enchantment's
   cost is the sum of its effects' sent costs. The enchantment is the item's
   own, else the base form's (`TESEnchantableForm::formEnchanting`).
-- The four formulas are ported rather than called, so they need no Address
-  Library ID; the AE IDs resolve to unrelated functions on SE 1.5.97, where
-  calling them crashed. Settings come from `GameSettingCollection`.
+- The four formulas are ported rather than called, since the AE IDs resolve to
+  unrelated functions on SE 1.5.97, where calling them crashed. Settings come
+  from `GameSettingCollection`.
 - Effects: of the enchantment, a player enchantment, or a potion, poison,
   scroll, or ingredient, each its `EffectSetting::magicItemDescription`
   resolved as the game's item card does (AE IDs 51901, 51905, 51906):
@@ -242,10 +235,10 @@ lines are left out on both sides as a guard.
    its effects (magic effect, magnitude, area, duration, cost) and attached
    with its maximum charge; a weapon below it gets `ExtraCharge`. A plugin
    enchantment is attached as is.
-3. `TradeInventory::PlayPickUpSound` plays the `kPickupSoundGeneric` default
-   object's sound once at the player, on both sides.
-4. A notice says the trade is done; what moved (entry counts given and
-   received, each shortfall) is only in the log.
+3. `TradeInventory::PlayPickUpSound` plays the generic pickup sound once at the
+   player.
+4. What moved (entry counts given and received, each shortfall) is only in the
+   log.
 
 A pre-enchanted plugin weapon carries no `ExtraEnchantment`, so its charge is
 not sent and it arrives full.
@@ -272,51 +265,37 @@ close for it is ignored.
 ## Notices
 
 Each outcome is a [notice](ui-overlay.md#notices) (`Notices::Post` from
-`TradeSync`), not a chat line. Every end names the other player and the reason;
-a commit has its own notice. A `TRANSFORMED` close names the local player's
-own form when it is transformed, since the server may close before this game
-cancels. Refusals of the player's own actions (a trade under way, combat, a
-beast form, no connection, a full offer, items gone, an item the other game
-cannot receive) are notices too. Sending or receiving an invitation posts
-nothing: the [prompt](ui-overlay.md#prompt) shows both. All texts come from the
-string tables.
+`TradeSync`), not a chat line. Every end names the other player and the reason,
+and so do refusals of the player's own actions; a commit has its own notice. A
+`TRANSFORMED` close names the local player's own form when it is transformed,
+since the server may close before this game cancels. Sending or receiving an
+invitation posts nothing: the [prompt](ui-overlay.md#prompt) shows both.
 
 ## Trade bot
 
-`cmd/tradebot` lets one player test trades against a scripted peer. It joins
-as a real client with a session from the admin API (`--admin`, kept in
-`<user cache>/playerhub/tradebot-<host>.json`), so it can only send what a
-client may.
+`cmd/tradebot` lets one player test trades against a scripted peer. It joins as
+a real client with a session from the admin API (`--admin`), so it can only
+send what a client may.
 
-- It finds its target in the admin state (`GET /api/state`): the only other
-  non-virtual player in the world, or `--target` by display name. It copies the
-  target's space, appears `--distance` (150) units in front of it, and follows
-  from relayed checkpoints, running at the target's speed or `--speed` (350)
-  once 150 units farther than `--distance`. It jumps next to the target from
-  another space or past 2500 units, using the admin state only after 1.5 s of
-  relay silence, since it lags. A disconnected target is found again by name.
-- It mirrors the plugin's side of the protocol: queries its offer's plugins
-  when a trade opens, answers queries with the plugins its `skip plugin` rules
-  name, reports on every offer at once, drops its own reported lines and sends
-  a new revision, keeps the last 16 revisions for a commit, and prints what
-  each commit gave and received; it has no inventory.
+- It finds its target in the admin state: the only other non-virtual player in
+  the world, or `--target` by display name. It appears `--distance` (150) units
+  in front of it and follows from relayed checkpoints.
+- It mirrors the plugin's side of the protocol: plugin queries and replies,
+  reports on every offer, dropping its own reported lines, and the last 16
+  revisions for a commit. It has no inventory and prints what each commit gave
+  and received.
 - `--auto-answer` and `--auto-accept` (both on) accept an invitation, and the
   exchange once the target accepted the current revisions. `--kit` starts with
-  the test kit offered.
-- The console (`help`) drives the rest: `invite`, `accept`, `decline`,
-  `cancel` with any client reason; offer edits (`add` with every `TradeItem`
-  field, `count`, `remove`, `clear`, `kit`), checked with `validate.TradeOffer`;
-  `copy` and `mirror` to offer the target's lines back, which tests extra data
-  both ways without knowing form IDs; `skip plugin` and `skip form` rules
-  applied in `Forms::ResolveItem`'s order; and `follow`, `stay`, and `leave`
-  (runs to 1500 units, past the default `trade.keep_radius`).
-- The test kit is Skyrim.esm gold, lockpicks, an iron sword, a Superior steel
-  sword (`health` 1.2), an iron dagger named `Bot Dagger`, iron arrows, and one
-  item from `TradeBotMissing.esp`, which the receiver must skip naming its
-  plugin.
+  a test kit offered, which includes one item from `TradeBotMissing.esp` that
+  the receiver must skip.
+- The console (`help`) drives the rest: `invite`, `accept`, `decline`, `cancel`
+  with any client reason; offer edits (`add` with every `TradeItem` field,
+  `count`, `remove`, `clear`, `kit`); `copy` and `mirror` to offer the target's
+  lines back; `skip plugin` and `skip form` rules; and `follow`, `stay`, and
+  `leave`.
 
-It cannot test the peer's side of a commit, a peer with another modpack beyond
-the reports it fakes, or combat and menus on the peer's side.
+It cannot test the peer's side of a commit, or combat and menus on the peer's
+side.
 
 ## Engine assumptions
 
@@ -324,34 +303,26 @@ the reports it fakes, or combat and menus on the peer's side.
    removes it, and on a stack with extra data removes only that stack.
 2. `AddWeaponEnchantment` and `AddArmorEnchantment` return the enchantment they
    already hold for the same effects, and it survives a save and reload.
-3. `ExtraDataList::SetEnchantment`, `ExtraHealth`, `ExtraSoul`, `ExtraCharge`,
-   and `SetOverrideName` on a placed reference survive `PickUpObject`.
-4. `PickUpObject` takes a reference placed in the same frame, before its 3D
-   loads; otherwise the item lies at the player's feet.
-5. A unit picked up with the player's base form as owner keeps that
-   `ExtraOwnership`, which the game does not count as stolen.
-6. `TESHitEvent` arrives for every hit on the player, off the main loop.
-7. The input contexts that release a focused window cover every menu a script
-   can open, such as message boxes and NPC-started dialogue.
-8. `ExtraTextDisplayData::customNameLength` is the given name's length before
+3. The extra data set on a placed reference survives `PickUpObject`, which
+   takes a reference placed in the same frame, before its 3D loads. A unit
+   picked up with the player's base form as owner keeps that `ExtraOwnership`,
+   which the game does not count as stolen.
+4. `TESHitEvent` arrives for every hit on the player, off the main loop.
+5. `ExtraTextDisplayData::customNameLength` is the given name's length before
    the tempering tier in `displayName`.
-9. The [item details](#item-details) formulas of 1.7.104 IDs 26498, 26499,
+6. The [item details](#item-details) formulas of 1.7.104 IDs 26498, 26499,
    26483, and 26465 were read from the disassembly; SE's 25915, 25916, 25901,
-   and 25893 read the same settings, default object, and constants. The ported
-   numbers have not been compared with the game's item card.
-10. `GetValue`'s enchantment lookup (ID 14563) falls back to the base form's
-    enchantment, and a player enchantment's `CalculateTotalGoldValue` is the
-    sum of its effects' costs.
-11. A `BSSoundHandle` for the generic pickup descriptor, positioned at the
-    player and following its 3D, is audible in first and third person.
-12. A plugin in Data that is not active has compile index `0xFF` in
-    `TESDataHandler::files`, if listed at all, so
-    `FormLookup::IsPluginLoaded` reports it missing.
+   and 25893 read the same settings, default object, and constants.
+   `GetValue`'s enchantment lookup (ID 14563) falls back to the base form's
+   enchantment.
+7. A plugin in Data that is not active has compile index `0xFF` in
+   `TESDataHandler::files`, if listed at all, so `FormLookup::IsPluginLoaded`
+   reports it missing.
 
 ## Acceptance criteria
 
-1. `Trade` in a player's menu is enabled only for a player standing near; the
-   server refuses a far one with a notice.
+1. A player's menu offers a trade only with a player standing near; the server
+   refuses a far one with a notice.
 2. The invited player sees the prompt, and no notice, without losing control;
    the keys and the menu answer it; it expires after 30 s; the sender is told
    each outcome.
@@ -386,8 +357,3 @@ the reports it fakes, or combat and menus on the peer's side.
   plugin shows in the giver's offer for as long.
 - An inventory needing more than 8 plugin queries (2048 names) waits out the
   5 s for queries past the server's pending limit.
-- A receiver that accepts just before the giver's game drops a line it cannot
-  receive has the acceptance taken back by the new revision, though its window
-  did not change.
-- The plugin check compares names only, so another version of a plugin is
-  found one click at a time.

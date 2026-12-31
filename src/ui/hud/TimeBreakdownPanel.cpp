@@ -4,6 +4,7 @@
 #    include "config/PluginConfig.h"
 #    include "runtime/GameSession.h"
 #    include "runtime/PluginTime.h"
+#    include "ui/widgets/Controls.h"
 
 #    include <imgui.h>
 #    include <imgui_internal.h>
@@ -94,7 +95,7 @@ namespace UI
             {
                 if (!stageRows.empty())
                 {
-                    ImGui::Separator();
+                    Controls::Rule();
                 }
                 DrawRows("##Hooks", hookRows);
             }

@@ -1,4 +1,5 @@
 #include "sync/equipment/EquipmentSync.h"
+#include "actor/ActorConstants.h"
 #include "actor/AttackDispatch.h"
 #include "actor/GameplayPolicy.h"
 #include "actor/HandPresentation.h"
@@ -172,6 +173,47 @@ namespace EquipmentSync
             return nullptr;
         }
 
+        // The actor update (ID 41381, on a job thread) drains MiddleHighProcessData's queued equips
+        // (ID 39814) into ActorEquipManager::EquipObject (ID 38894) with each entry's inventory
+        // extra list.
+        RE::QueuedItem* GetQueuedEquips(const RE::Actor& a_actor)
+        {
+            const auto* process = a_actor.GetActorRuntimeData().currentProcess;
+            const auto* middleHigh = process ? process->middleHigh : nullptr;
+            return middleHigh ? middleHigh->itemstoEquipUnequip : nullptr;
+        }
+
+        bool HasQueuedEquips(const RE::Actor& a_actor)
+        {
+            return GetQueuedEquips(a_actor) != nullptr;
+        }
+
+        // RemoveItem frees the extra lists of what it removes, and a queued equip that still points
+        // to one crashes the drain (in ID 11696). Waiting for an empty queue before a pass is not
+        // enough: removing a weapon from a living actor out of combat makes RemoveItem itself
+        // (IDs 19689 and 37797, SE 19263 and 36781) queue the best remaining weapon, which the
+        // pass may remove next. RemoveItem purges the queue (ID 39822, SE 38792) only of entries
+        // with the extra list it was given, here none, so the entries must drop theirs first.
+        void RemoveItems(RE::Actor& a_actor, RE::TESBoundObject* a_object, std::int32_t a_count)
+        {
+            for (auto* item = GetQueuedEquips(a_actor); item; item = item->next)
+            {
+                if (item->object != a_object || !item->equipParams.extraDataList)
+                {
+                    continue;
+                }
+                item->equipParams.extraDataList = nullptr;
+                static std::uint32_t released = 0;
+                if (const auto count = ++released; ActorConstants::ShouldLogOccurrence(count))
+                {
+                    logs::debug("Equipment sync released a queued equip of a removed item: actor={:08X} "
+                                "object={:08X} count={}",
+                        a_actor.GetHandle().native_handle(), a_object->GetFormID(), count);
+                }
+            }
+            a_actor.RemoveItem(a_object, a_count, RE::ITEM_REMOVE_REASON::kRemove, nullptr, nullptr);
+        }
+
         bool IsNonPlayable(const RE::TESObjectARMO& a_armor)
         {
             return (a_armor.GetFormFlags() & RE::TESObjectARMO::RecordFlags::kNonPlayable) != 0;
@@ -240,6 +282,35 @@ namespace EquipmentSync
             }
         }
 
+        void CaptureWornAmmo(RE::Actor& a_actor, EquipmentData& a_equipment, std::uint32_t& a_skipped)
+        {
+            if (auto* ammo = GetWornAmmo(a_actor))
+            {
+                if (auto reference = FormLookup::MakeFormReference(ammo))
+                {
+                    a_equipment.ammo = std::move(*reference);
+                }
+                else
+                {
+                    ++a_skipped;
+                }
+            }
+        }
+
+        EquipmentData CaptureItems(RE::Actor& a_actor, std::uint32_t& a_skipped)
+        {
+            EquipmentData equipment;
+            CaptureWornArmor(a_actor, true, EquipmentData::kMaximumArmor, equipment.armor, a_skipped);
+            equipment.rightHand = CaptureHand(a_actor, false, a_skipped);
+            equipment.leftHand = CaptureHand(a_actor, true, a_skipped);
+            if (equipment.rightHand && Multiplayer::IsTwoHandedWeaponType(equipment.rightHand->weaponType))
+            {
+                equipment.leftHand.reset();
+            }
+            CaptureWornAmmo(a_actor, equipment, a_skipped);
+            return equipment;
+        }
+
         std::optional<EquipmentData> CaptureLocalEquipment(
             RE::PlayerCharacter& a_player, const std::optional<EquipmentData>& a_published, std::uint32_t& a_skipped)
         {
@@ -261,25 +332,7 @@ namespace EquipmentSync
                 return equipment;
             }
 
-            EquipmentData equipment;
-            CaptureWornArmor(a_player, true, EquipmentData::kMaximumArmor, equipment.armor, a_skipped);
-            equipment.rightHand = CaptureHand(a_player, false, a_skipped);
-            equipment.leftHand = CaptureHand(a_player, true, a_skipped);
-            if (equipment.rightHand && Multiplayer::IsTwoHandedWeaponType(equipment.rightHand->weaponType))
-            {
-                equipment.leftHand.reset();
-            }
-            if (auto* ammo = GetWornAmmo(a_player))
-            {
-                if (auto reference = FormLookup::MakeFormReference(ammo))
-                {
-                    equipment.ammo = std::move(*reference);
-                }
-                else
-                {
-                    ++a_skipped;
-                }
-            }
+            auto equipment = CaptureItems(a_player, a_skipped);
             // The voice slot holds a shout or a power; powers travel as actions when cast.
             if (auto* voice = a_player.GetActorRuntimeData().selectedPower; voice && voice->Is(RE::FormType::Shout))
             {
@@ -469,7 +522,7 @@ namespace EquipmentSync
                 = !a_entry->enchantment.IsEmpty() || !a_entry->castingArt.IsEmpty() || !a_entry->castingLight.IsEmpty();
             if (weapon && weapon->IsStaff() && castingStaff)
             {
-                const auto staffResolution = SpellStandIn::ResolveStaff(*a_entry);
+                const auto staffResolution = SpellStandIn::ResolveStaff(*a_entry, a_nativeSpell);
                 logCastDrop(a_entry->enchantment, std::format("{}Staff", a_slot), staffResolution);
                 hand.staffSpell = staffResolution.spell;
             }
@@ -489,10 +542,10 @@ namespace EquipmentSync
             a_remote.handsDeferred = false;
         }
 
-        void EnsureResolved(RemoteState& a_remote, Multiplayer::PeerSlot a_playerID)
+        void EnsureResolved(RemoteState& a_remote, Multiplayer::PeerSlot a_playerID, bool a_partyMember)
         {
             const auto revision = a_remote.latest ? a_remote.latest->revision : 0;
-            const bool nativeSpells = GameplayPolicy::ShowsSpellEffects();
+            const bool nativeSpells = GameplayPolicy::ShowsSpellEffects(a_partyMember);
             if (a_remote.resolved && a_remote.resolvedRevision == revision
                 && a_remote.resolvedNativeSpells == nativeSpells)
             {
@@ -556,8 +609,8 @@ namespace EquipmentSync
             {
                 if (std::ranges::find(a_remote.armor, armor) == a_remote.armor.end())
                 {
-                    logs::warn("Equipment sync left out resolved armor overlapping a higher slot: player={} "
-                               "revision={} armor={:08X}",
+                    logs::debug("Equipment sync left out resolved armor overlapping a higher slot: player={} "
+                                "revision={} armor={:08X}",
                         a_playerID, static_cast<unsigned long long>(revision), armor->GetFormID());
                 }
             }
@@ -569,13 +622,13 @@ namespace EquipmentSync
                     a_remote.sentNonPlayableArmor.push_back(armor);
                 }
             }
-            a_remote.rightHand
-                = ResolveHandEntry(a_playerID, revision, "rightHand", equipment.rightHand, equipment.defaultOutfit);
-            a_remote.leftHand
-                = ResolveHandEntry(a_playerID, revision, "leftHand", equipment.leftHand, equipment.defaultOutfit);
+            a_remote.rightHand = ResolveHandEntry(
+                a_playerID, revision, "rightHand", equipment.rightHand, equipment.defaultOutfit, nativeSpells);
+            a_remote.leftHand = ResolveHandEntry(
+                a_playerID, revision, "leftHand", equipment.leftHand, equipment.defaultOutfit, nativeSpells);
             if (a_remote.rightHand.twoHanded && a_remote.leftHand.object)
             {
-                logs::warn(
+                logs::debug(
                     "Equipment sync dropped left hand under a local two-handed weapon: player={} revision={} "
                     "rightHand={:08X} leftHand={:08X}",
                     a_playerID, static_cast<unsigned long long>(revision), a_remote.rightHand.object->GetFormID(),
@@ -780,8 +833,7 @@ namespace EquipmentSync
                     = std::ranges::find(a_remote.beastArmor, object) != a_remote.beastArmor.end() ? 1 : 0;
                 if (data.first > requiredCount)
                 {
-                    a_actor.RemoveItem(
-                        object, data.first - requiredCount, RE::ITEM_REMOVE_REASON::kRemove, nullptr, nullptr);
+                    RemoveItems(a_actor, object, data.first - requiredCount);
                     ++a_removed;
                 }
             }
@@ -878,7 +930,11 @@ namespace EquipmentSync
         }
         eventSources->AddEventSink<RE::TESEquipEvent>(EquipEventSink::GetSingleton());
         registered = true;
-        logs::debug("Registered local equipment event sink");
+    }
+
+    Multiplayer::PlayerEquipment CaptureActorEquipment(RE::Actor& a_actor, std::uint32_t& a_skipped)
+    {
+        return CaptureItems(a_actor, a_skipped);
     }
 
     void SyncEquipment(const LocalFrame& a_local, float a_delta, bool a_flush)
@@ -916,8 +972,6 @@ namespace EquipmentSync
             publishedConnectionGeneration = generation;
             if (published)
             {
-                logs::debug("Equipment sync republishing after connect: revision={} connectionGeneration={}",
-                    static_cast<unsigned long long>(published->revision), static_cast<unsigned long long>(generation));
                 Network::PublishLocalEquipment(*published);
                 publishElapsed = 0.0F;
             }
@@ -983,18 +1037,39 @@ namespace EquipmentSync
         publishElapsed = 0.0F;
     }
 
-    void AcceptRemoteEquipment(
-        RemoteState& a_remote, Multiplayer::PeerSlot a_playerID, Multiplayer::PlayerEquipment&& a_equipment)
+    void AcceptRemoteEquipment(RemoteState& a_remote, Multiplayer::PlayerEquipment&& a_equipment)
     {
         if (a_remote.latest && a_equipment.revision <= a_remote.latest->revision)
         {
             return;
         }
 
-        logs::debug("Equipment sync accepted remote equipment: player={} revision={} armor={} rightHand={} leftHand={}",
-            a_playerID, static_cast<unsigned long long>(a_equipment.revision), a_equipment.armor.size(),
-            a_equipment.rightHand.has_value(), a_equipment.leftHand.has_value());
         a_remote.latest = std::move(a_equipment);
+    }
+
+    bool EquipHandSpells(RE::Actor& a_actor, const Multiplayer::PlayerEquipment& a_equipment)
+    {
+        auto* equipManager = RE::ActorEquipManager::GetSingleton();
+        bool equipped = true;
+        for (const bool leftHand : { false, true })
+        {
+            const auto& hand = leftHand ? a_equipment.leftHand : a_equipment.rightHand;
+            if (!hand || hand->kind != Multiplayer::EquipmentHandKind::kSpell)
+            {
+                continue;
+            }
+            auto* spell = FormLookup::ResolveForm<RE::SpellItem>(hand->form);
+            if (!spell || a_actor.GetEquippedObject(leftHand) == spell)
+            {
+                continue;
+            }
+            if (equipManager)
+            {
+                equipManager->EquipSpell(&a_actor, spell, GetHandSlot(leftHand));
+            }
+            equipped = equipped && a_actor.GetEquippedObject(leftHand) == spell;
+        }
+        return equipped;
     }
 
     void OnActorSpawned(RemoteState& a_remote)
@@ -1008,7 +1083,7 @@ namespace EquipmentSync
         PLUGIN_TIME_STAGE("Equipment");
         PROFILE_ALLOCATIONS("remote equipment");
         const float delta = FrameTime::Clamp(a_delta);
-        EnsureResolved(a_remote, a_playerID);
+        EnsureResolved(a_remote, a_playerID, a_remoteActor.partyMember || a_remoteActor.companion);
         if (a_remote.handsMatch || a_remote.exhausted)
         {
             a_remote.handsUnsettledElapsed = 0.0F;
@@ -1157,6 +1232,12 @@ namespace EquipmentSync
             }
         }
 
+        // Waits without spending an attempt: the queue drains in the actor's next updates.
+        if (HasQueuedEquips(*actor))
+        {
+            return;
+        }
+
         if (a_remote.attempts >= kMaximumReconcileAttempts)
         {
             a_remote.exhausted = true;
@@ -1186,8 +1267,7 @@ namespace EquipmentSync
             const auto requiredCount = required.contains(object) ? required[object] : 0;
             if (data.first > requiredCount)
             {
-                actor->RemoveItem(
-                    object, data.first - requiredCount, RE::ITEM_REMOVE_REASON::kRemove, nullptr, nullptr);
+                RemoveItems(*actor, object, data.first - requiredCount);
                 ++removed;
             }
         }
@@ -1279,14 +1359,8 @@ namespace EquipmentSync
                 const auto& hand = leftHand ? a_remote.leftHand : a_remote.rightHand;
                 if (!AsSpell(GetEquippedHandObject(*actor, leftHand)) && !IsStaffSpellMatched(*actor, hand, leftHand))
                 {
-                    const auto id = [](const RE::TESForm* a_form) { return a_form ? a_form->GetFormID() : 0; };
-                    const auto previous = id(StaffSpell::GetSelected(*actor, leftHand));
                     StaffSpell::Select(*actor, leftHand, hand.staffSpell);
                     swappedHands = true;
-                    logs::debug("Equipment sync selected staff spell: player={} actor={:08X} hand={} spell={:08X} "
-                                "previous={:08X} selected={:08X}",
-                        a_playerID, a_remoteActor.handle.native_handle(), leftHand ? "left" : "right",
-                        id(hand.staffSpell), previous, id(StaffSpell::GetSelected(*actor, leftHand)));
                 }
             }
         }
@@ -1311,7 +1385,7 @@ namespace EquipmentSync
         {
             return;
         }
-        EnsureResolved(a_remote, a_playerID);
+        EnsureResolved(a_remote, a_playerID, a_remoteActor.partyMember || a_remoteActor.companion);
         auto actorPtr = a_remoteActor.handle.get();
         auto* actor = actorPtr.get();
         if (!actor || !a_remoteActor.ready || !actor->Is3DLoaded())
@@ -1369,6 +1443,10 @@ namespace EquipmentSync
             {
                 return;
             }
+        }
+        if (HasQueuedEquips(*actor))
+        {
+            return;
         }
         if (a_remote.attempts >= kMaximumReconcileAttempts)
         {
@@ -1431,11 +1509,34 @@ namespace EquipmentSync
         return a_remote.resolved && a_remote.resolvedRevision == latestRevision ? a_remote.shout : nullptr;
     }
 
+    RE::TESShout* ResolveShoutOrStandIn(const Multiplayer::FormReference& a_reference)
+    {
+        if (a_reference.IsEmpty())
+        {
+            return nullptr;
+        }
+        const auto resolution = ResolveShout(a_reference);
+        if (resolution.form)
+        {
+            return resolution.form;
+        }
+        auto* standIn = GetStandInShout();
+        logs::debug("Equipment sync resolved a shout to its stand-in: shout={}|{:06X} reason={} standIn={:08X}",
+            a_reference.plugin, a_reference.localFormID, resolution.dropReason,
+            standIn ? standIn->GetFormID() : 0);
+        return standIn;
+    }
+
     bool AreHandsSettled(const RemoteState& a_remote)
     {
         const auto latestRevision = a_remote.latest ? a_remote.latest->revision : 0;
         return a_remote.resolved && a_remote.resolvedRevision == latestRevision
             && (a_remote.handsMatch || a_remote.exhausted);
+    }
+
+    bool IsSettled(const RemoteState& a_remote)
+    {
+        return AreHandsSettled(a_remote) && (a_remote.armorMatches || a_remote.exhausted);
     }
 
     bool IsReadyForWeaponDraw(const RemoteState& a_remote)

@@ -33,8 +33,9 @@ read once when SKSE loads the plugin, before any other plugin work.
 - Section and key names are case-insensitive. Comments start with `;` or `#` on
   their own line: SimpleIni keeps a trailing comment in the value, so such a
   value fails validation instead of being silently misread.
-- External edits apply on restart; the settings window applies its changes at
-  once.
+- External edits apply on restart; the settings window, and the
+  [party preferences window](ui-overlay.md#party-preferences) for
+  `[PartyPreferences]`, apply their changes at once.
 
 ### Schema
 
@@ -42,16 +43,15 @@ Each setting is described once in `SettingsSchema.cpp` (`Config::Describe`),
 through a visitor that reads the file, writes it, and draws the settings
 window; a new option is a field in `Config::PluginConfig` plus one line there.
 Sections are described in the order Connection, DefaultLook, UI, Controls,
-Gameplay, Voice, Advanced, which orders a new file and the settings window's
-sidebar ([UI overlay](ui-overlay.md#settings-window)).
+Gameplay, PartyPreferences, Voice, Advanced, which orders a new file and the
+settings window's sidebar ([UI overlay](ui-overlay.md#settings-window)).
 
 - Every shown setting takes the `Text::ID` of its label after its key, ignored
   by reading and saving, so a label changes without renaming the key; one
-  without a label does not compile. The default look's slots and weapon types take theirs
-  from `kArmorSlotLabels` and `kWeaponTypeLabels`. Section titles, comments,
-  and group comments are `Text::ID`s too: the window shows them in the game's
-  language ([Localization](ui-overlay.md#localization)) and the file gets
-  their English text (`Text::GetEnglish`).
+  without a label does not compile. Section titles and comments are `Text::ID`s
+  too: the window shows them in the game's language
+  ([Localization](ui-overlay.md#localization)) and the file gets their English
+  text.
 - `Choice` takes the values the file stores and the `Text::ID`s the window
   shows for them.
 - `Language` takes a translation's code, or empty for the game's language.
@@ -60,29 +60,28 @@ sidebar ([UI overlay](ui-overlay.md#settings-window)).
 - `Config::SettingsVisitor::Form` takes the setting's item filter
   ([Appearance and equipment](appearance-and-equipment.md#item-filter-and-catalog)).
 - `Unsigned` takes a maximum (a larger file value is invalid), an optional
-  `Text::ID` naming zero for the window (the file stores `0`), and a slider
-  step; the file takes any value up to the maximum, off the step too.
+  `Text::ID` naming zero for the window, and a slider step; the file takes any
+  value up to the maximum.
 - `Percent` takes both limits and a step; a file value outside the limits or
-  off the steps is invalid. Stored without a sign.
-- `FinePercent` takes a maximum: any finite number from 0 to it
-  (`ParseFloat`), stored as the shortest text that reads back as the same
-  `float`. The window's slider moves in whole percents; a drag on the open
-  chat stores a fraction, so the chat stays on its pixel.
-- `Color` is `0xRRGGBB`, stored as six upper-case hexadecimal digits
-  (`FormatColor`); reading also takes lower case and a leading `#`
-  (`ParseColor`). It takes the swatches the window offers.
+  off the steps is invalid.
+- `FinePercent` takes any finite number from 0 to its maximum. The window's
+  slider moves in whole percents; a drag on the open chat stores a fraction, so
+  the chat stays on its pixel.
+- `Color` is stored as six upper-case hexadecimal digits; reading also takes
+  lower case and a leading `#`. It takes the swatches the window offers.
 - `Layout` is a window measure the player sets by dragging that window: an
-  unsigned value within both limits, not shown in the window, with a plain
-  English comment for the file.
+  unsigned value within both limits, not shown in the window. `LayoutPercent`
+  is the same for a window's place: a `FinePercent` value without a slider.
+- `FileSection` starts a section the settings window does not show, whose
+  settings are edited elsewhere.
 - `ShowNextIf` makes the next setting's row or group heading depend on a value
   described before it, or on the build; reading and saving ignore it.
 - `Comment` names a group of the settings after it: a comment line in a new
   file, a group heading in the window.
-- `AudioDevice` is a device's system name, read and saved as a string
-  (`SettingsVisitor::IsValidAudioDeviceName`: at most 255 bytes without a line
-  break or `;`); it takes whether the device captures, and the window offers
-  the devices it finds. `InputMeter` holds no value: the window draws the
-  microphone's level against the threshold it takes.
+- `AudioDevice` is a device's system name, at most 255 bytes without a line
+  break or `;`; the window offers the devices it finds. `InputMeter` holds no
+  value: the window draws the microphone's level against the threshold it
+  takes.
 
 ## Settings
 
@@ -121,20 +120,18 @@ never draws them. The log calls the official server `the official server` and
 any other `a custom server`, never by address.
 
 The repository does not name the public server. The `server_address` and
-`server_tls` xmake options hold it (`xmake f --server_address=example.org:443
---server_tls=y`, or an IDE profile's configure arguments), passed by the
-target's `on_config` as the `PLAYERHUB_PRIMARY_SERVER_ADDRESS` and
-`PLAYERHUB_SERVER_TLS` defines. Options, not environment variables, because an
-IDE's run configuration does not reach the build. Release builds set them; the
-defaults, `127.0.0.1` without TLS, reach a server run from `server/` on the
-same machine. An invalid `server_address` fails the configuration and a
-`static_assert` in `SettingsSchema.cpp`.
+`server_tls` xmake options hold it
+(`xmake f --server_address=example.org:443 --server_tls=y`), passed as the
+`PLAYERHUB_PRIMARY_SERVER_ADDRESS` and `PLAYERHUB_SERVER_TLS` defines. Options,
+not environment variables, because an IDE's run configuration does not reach
+the build. Release builds set them; the defaults, `127.0.0.1` without TLS,
+reach a server run from `server/` on the same machine. An invalid address fails
+the configuration and a `static_assert` in `SettingsSchema.cpp`.
 
-`legacy_server_address`, empty by default, names the previous release's
-official server in the same form (`PLAYERHUB_LEGACY_SERVER_ADDRESS`). Lines
-saved under its host move to the official key
-([Network](network.md#server-keys)); the port is not compared. An invalid
-value fails the configuration. It exists only for that migration.
+`legacy_server_address` (`PLAYERHUB_LEGACY_SERVER_ADDRESS`), empty by default,
+names the previous release's official server in the same form. Lines saved
+under its host move to the official key ([Network](network.md#server-keys));
+the port is not compared. It exists only for that migration.
 
 #### Gateways
 
@@ -203,10 +200,9 @@ every piece but the backpack.
 | `OneHandSword` … `Crossbow` | the weapon for that Creation Kit weapon type |
 | `Arrow`, `Bolt` | ammunition |
 
-Every biped slot is synchronized, but only the most visible have a key:
-`Head`, `Body`, `Hands`, `Amulet`, `Feet`, `Shield`, `Circlet`, and `Backpack`
-(slot 47, used by `ccFSVSSE001-Backpacks.esl` and most mods). A modded item
-covering none of these, such as a ring, is left off.
+Every biped slot is synchronized, but only the most visible have a key: `Head`,
+`Body`, `Hands`, `Amulet`, `Feet`, `Shield`, `Circlet`, and `Backpack` (slot
+47). A modded item covering none of these, such as a ring, is left off.
 
 Defaults, from `Skyrim.esm` unless noted: `Race` `NordRace`.
 
@@ -234,7 +230,8 @@ Vanilla helmets and hoods cover `Hair` and `Circlet`, not `Head`.
 Four groups: Display (`Language`, `Scale`, `AccentColor`, `BorderColor`,
 `BorderThickness`, `BackgroundOpacity`), Players (`Nameplates`, `NameplateDistance`), Chat
 (`CloseChatOnSend`, `ChatWidth`, `ChatLines`, `ChatPositionHorizontal`,
-`ChatPositionVertical`), and Items (`ItemPreview`).
+`ChatPositionVertical`, and in the file `PartyPositionHorizontal` and
+`PartyPositionVertical`), and Items (`ItemPreview`).
 
 | Key | Meaning | Default |
 | --- | --- | --- |
@@ -244,14 +241,16 @@ Four groups: Display (`Language`, `Scale`, `AccentColor`, `BorderColor`,
 | `BorderColor` | Color of the menu frame around the settings window and the open chat ([UI overlay](ui-overlay.md#menu-frame)): `Vanilla`, the grey of the game's menus, or `Accent`, the accent | `Vanilla` |
 | `BorderThickness` | Thickness of that frame, lines and knots together, in percent of what the game draws around its message boxes, `30..100` | `50` |
 | `BackgroundOpacity` | Opacity of the background of the overlay's windows, popups, prompts, and notices in percent, `25..100` in steps of `5`; below `100` the game shows blurred behind them ([UI overlay](ui-overlay.md#background-blur)) | `75` |
-| `Nameplates` | Shows other players' display names above their heads while in sight and not under the crosshair ([UI overlay](ui-overlay.md#nameplates)) | `true` |
-| `NameplateDistance` | Game units from the player within which nameplates show, `0..4000`, about 70 to a meter; `0` shows none and skips their line-of-sight tests, as `Nameplates = false` does | `2000` |
+| `Nameplates` | Shows other players' display names above their heads while in sight and not under the crosshair, and party members' with their distance also out of sight ([UI overlay](ui-overlay.md#nameplates)) | `true` |
+| `NameplateDistance` | Game units from the player within which nameplates show, `0..4000`, about 70 to a meter; party members beyond it show with their distance; `0` shows none and skips their line-of-sight tests, as `Nameplates = false` does | `2000` |
 | `CloseChatOnSend` | Closes the chat when Enter sends a line; when `false`, the chat stays open and Enter in an empty field does nothing ([UI overlay](ui-overlay.md#sending)) | `true` |
 | `ItemPreview` | Shows the 3D item model in item pickers and the trade window's preview column, and item thumbnails in the trade window's offers; off, the cells show names and the column only the item card | `true` |
 | `ChatWidth` | Width of the chat's lines in font sizes, `24..100`; set by dragging the open chat's left or right edge ([UI overlay](ui-overlay.md#size)) and not shown in the settings window | `30` |
 | `ChatLines` | Lines of history the open chat shows, `9..40`; set by dragging its top or bottom edge, and not shown in the settings window | `15` |
 | `ChatPositionHorizontal` | Distance of the open chat's left edge from the screen's left edge in percent of the screen's width, `0..100` with any fraction; the chat stays there and its size is limited to the room left on the screen; also set by dragging the open chat or its left edge ([UI overlay](ui-overlay.md#position)) | `1` |
 | `ChatPositionVertical` | Distance of the open chat's bottom edge from the screen's bottom edge in percent of the screen's height, `0..100` with any fraction; the default keeps it above the magicka bar; also set by dragging the open chat or its bottom edge | `8` |
+| `PartyPositionHorizontal` | Distance of the party panel's left edge from the screen's left edge in percent of the screen's width, `0..100` with any fraction; set by dragging the panel while the chat is open ([UI overlay](ui-overlay.md#party-panel)) and not shown in the settings window | `1` |
+| `PartyPositionVertical` | Distance of the party panel's top edge from the screen's bottom edge in percent of the screen's height, `0..100` with any fraction; set and shown as `PartyPositionHorizontal` | `70` |
 
 ### `[Controls]`
 
@@ -268,8 +267,8 @@ buttons in the game's language.
 | `OpenSettings` | Opens and closes the settings window | `F4` |
 | `OpenChat` | Opens the chat ([UI overlay](ui-overlay.md#window-and-input)) | `Enter` |
 | `ManagePlayers` | Opens the [player manager](ui-overlay.md#player-manager) alone, without the chat | `O` |
-| `AcceptTrade` | Accepts another player's trade invitation while it waits for an answer ([Trade](trade.md#invitation)). It is the game's only while no invitation waits | `Y` |
-| `DeclineTrade` | Declines another player's trade invitation, or withdraws the player's own, while it waits | `N` |
+| `AcceptInvitation` | Accepts another player's trade invitation ([Trade](trade.md#invitation)) or party invitation ([Party](party.md#invitation)) while it waits for an answer, the trade's first. It is the game's only while no invitation waits | `Y` |
+| `DeclineInvitation` | Declines another player's trade or party invitation, or cancels the player's own trade invitation, while it waits | `N` |
 | `Microphone` | Held to be heard with push-to-talk; unused with voice activation ([Voice chat](voice-chat.md#activation)). The game keeps the key's own action | `V` |
 
 - A key is `F1`–`F12`, a letter `A`–`Z`, a digit `0`–`9`, `Minus`,
@@ -284,50 +283,62 @@ buttons in the game's language.
   Enter, and the middle button can be bound to any action; inside a focused
   window that does not take them they still reach Dear ImGui.
 - Reserved keys have no name, so neither the file nor the window takes them:
-  Escape (cancels and closes), Tab (the chat's), the console key left of `1`,
-  Backspace and the modifiers (text editing and shortcuts; Backspace also
-  clears a binding in the window), the Windows, context-menu, and Print
-  Screen keys, the left and right mouse buttons (the overlay's cursor, and a
-  click cancels listening), and the wheel, which has no held state.
-- An empty value leaves `ManagePlayers`, `AcceptTrade`, `DeclineTrade`, or
-  `Microphone` unbound (scan code 0, stored as `AcceptTrade =`); the prompt
-  leaves an unbound key out. An empty `OpenSettings` is `F4` and an empty
-  `OpenChat` is `Enter`, since each is the only way to open its window.
+  Escape, Tab, the console key left of `1`, Backspace and the modifiers, the
+  Windows, context-menu, and Print Screen keys, the left and right mouse
+  buttons, and the wheel, which has no held state.
+- An empty value leaves `ManagePlayers`, `AcceptInvitation`,
+  `DeclineInvitation`, or `Microphone` unbound (scan code 0, stored as
+  `AcceptInvitation =`); the prompt leaves an unbound key out. An empty
+  `OpenSettings` is `F4` and an empty `OpenChat` is `Enter`, since each is the
+  only way to open its window.
   Backspace in the window sets the same values.
 - Two settings may hold the same key in the file; the window does not let the
   player bind one key twice. Unbound actions do not conflict.
 
 ### `[Gameplay]`
 
-How other players' actions show and how far they reach into the local world,
-in two groups: Effects (`ShowSpellEffects`, `ShowShoutEffects`) and Isolation
-(`IsolateSpellEffects`, `IsolateShoutEffects`, `DisableCollision`). Each
-applies to what this client shows of remote actors. Remote weapon attacks
-always hit nothing ([Remote actor](remote-actor.md#combat-isolation)).
+How other players' actions show (`ShowSpellEffects`, `ShowShoutEffects`), what
+the party does for this world's quests (`QuestingMode`), and the unsynced
+locations button. The show settings apply to remote players outside the party;
+a party member's spells and shouts, and a shared enemy's shouts, always show.
+How far remote actions reach into the local world follows party membership and
+friendly fire, not a setting ([Reach](combat-presentation.md#reach)).
 `GameplayPolicy` mirrors the section for the hooks that read it.
 
 | Key | Meaning | Default |
 | --- | --- | --- |
-| `ShowSpellEffects` | Remote hands may hold the receiver's own spell, and remote staves cast the receiver's own enchantment ([Combat presentation](combat-presentation.md#staves)), whose fire shows natively; off, every hand holds or casts a stand-in, which shows the cast and the spell's look in hand only ([Combat presentation](combat-presentation.md#spells)). It also governs the lasting effects shown on remote players from their active effects ([Combat presentation](combat-presentation.md#active-effects)) | `true` |
-| `ShowShoutEffects` | Remote shouts and powers fire their spells; off, a shout still charges, speaks its words, and plays its release, without its breath, wave, projectile, or self effects, and a power casts nothing ([Combat presentation](combat-presentation.md#shout-and-power-receiver)) | `true` |
-| `IsolateSpellEffects` | Remote spells act on nothing; off, they act on the local world as a local NPC's would ([Combat presentation](combat-presentation.md#isolation-settings)) | `true` |
-| `IsolateShoutEffects` | The same for remote shouts and powers | `true` |
-| `DisableCollision` | The local player passes through remote actors; off, a network-placed remote actor or mount collides as a local NPC does, with the local player, NPCs, projectiles, clutter, traps, and trigger volumes ([Remote actor](remote-actor.md#solid-remote-actors)); weapon hits between them still do not land | `true` |
+| `ShowSpellEffects` | Remote hands and staves cast the receiver's own spell, whose fire shows natively; off, they hold a stand-in, which shows the cast and the spell's look in hand only ([Combat presentation](combat-presentation.md#spells)). It also governs the lasting effects shown from their [active effects](combat-presentation.md#active-effects) | `true` |
+| `ShowShoutEffects` | Remote shouts and powers fire their spells; off, a shout still charges, speaks its words, and plays its release, and a power casts nothing ([Combat presentation](combat-presentation.md#shout-and-power-receiver)) | `true` |
+| `QuestingMode` | The party's kills count for this world's quests and cleared locations: a kill by a member's stand-in is the local player's ([Kill credit](remote-actor.md#kill-credit)), and a member's own copy of an enemy that dies in the leader's world dies too ([Local kills](shared-enemies.md#local-kills)), keeps the enemy's health until then ([Copy health](shared-enemies.md#copy-health)), and takes its stand-in's place when that goes ([Takeover](shared-enemies.md#takeover)). A shared dragon gives the player its soul ([Dragons](shared-enemies.md#dragons)). Off, a stand-in's kill stays its own and the copies return alive after the party | `true` |
 
 The page ends with a button that opens the
-[unsynced locations](sync-pipeline.md#unsynced-locations)
-(`SettingsVisitor::UnsyncedLocations`). They are
-kept in `PlayerHub.locations`, not in this file, so neither reading, saving,
-nor the page's Defaults touch them.
+[unsynced locations](sync-pipeline.md#unsynced-locations), which are kept in
+`PlayerHub.locations`, not in this file, so the page's Defaults leave them.
+
+### `[PartyPreferences]`
+
+Goal: a player who leads parties sets them up once. These are the settings a
+party the player forms starts with ([Party](party.md#party-settings)), and what
+its leader changes in the
+[party preferences window](ui-overlay.md#party-preferences) is saved here. They
+belong to the player, not to a party: joining another player's party neither
+uses nor changes them. The settings window has no page for them
+(`FileSection`).
+
+| Key | Meaning | Default |
+| --- | --- | --- |
+| `FriendlyFire` | Members damage each other ([Party](party.md#friendly-fire)); kept, unused, on a server that forbids it | `true` |
+| `SyncTimeOfDay` | Members follow the leader's time of day ([Party](party.md#shared-weather-and-time)) | `true` |
+| `SyncWeather` | Members follow the leader's weather ([Party](party.md#shared-weather-and-time)) | `false` |
+| `SyncEnemies` | Members near the leader see and fight its enemies ([Shared enemies](shared-enemies.md#sharing)) | `true` |
+| `SyncDoors` | The doors, levers, and puzzles a member uses move for every member ([Shared mechanisms](shared-mechanisms.md)) | `true` |
+| `EnemyHealthPerMember` | Extra health of the leader's enemies for each other connected member in percent, `0..100` in steps of `10` (`PartyPreferences::kEnemyHealthStep`) ([Shared enemies](shared-enemies.md#health-scaling)) | `50` |
 
 ### `[Voice]`
 
-[Voice chat](voice-chat.md) with the players nearby, in three
-groups: Microphone (`InputDevice`, `Mode`, the input meter, `ActivationLevel`,
-`InputVolume`, `NoiseSuppression`; the settings window shows the rows after
-`InputDevice` only while it is not `None`), Other players
-(`OutputDevice`, `OutputVolume`), and Indicator (`Indicator`,
-`IndicatorPositionHorizontal`, `IndicatorPositionVertical`).
+[Voice chat](voice-chat.md) with the players nearby, in three groups:
+Microphone, Other players, and Indicator. The settings window shows the
+microphone rows after `InputDevice` only while it is not `None`.
 
 | Key | Meaning | Default |
 | --- | --- | --- |
@@ -352,49 +363,42 @@ its enter radius (8192 by default), so 15000 leaves room for a larger one. A fil
 | --- | --- | --- |
 | `Gateway` | The route to the official server: `Primary`, `Secondary`, or `Cloudflare` ([Gateways](#gateways)); applies on the next connection attempt and only while `CustomServer` is `false` | `Primary` |
 | `ViewRadius` | Game units within which other players are shown, `0..15000`, slider step `100`; sent in `Hello` and clamped by the server ([Interest and delivery](interest-and-delivery.md#subscriptions)); applies on the next connection | `0`, the server's range |
-| `SpawnsPerSecond` | Remote actor and mount spawns started per second at most, `0..100`; `0` is unlimited and shown by the schema's zero name ([Sync pipeline](sync-pipeline.md#actor-lifecycle)) | `20` |
+| `SpawnsPerSecond` | Remote actor, mount, and [shared actor](shared-actors.md#stand-in) spawns started per second at most, `0..100`; `0` is unlimited and shown by the schema's zero name ([Sync pipeline](sync-pipeline.md#actor-lifecycle)) | `20` |
 | `LightsLimit` | Lights on remote actors that light the scene at most, nearest to the camera first, `0..8` (`AdvancedSettings::kMaximumRemoteLights`); `0` leaves every one dark and has no zero name; the effects stay ([Remote actor](remote-actor.md#light-budget)) | `0` |
 | `StatusPanel` | Shows the [status panel](ui-overlay.md#status-panel), a debugging readout | `false` |
 
 ## Snapshots
 
 `Config::Get()` returns a `shared_ptr` to an immutable snapshot held in an
-`std::atomic<std::shared_ptr>`, safe from any thread. `Config::Apply` publishes a
-new snapshot, advances `Config::GetRevision()`, then saves. A consumer compares
-the revision with the one it last saw and only then reads the snapshot, so an
-unchanged configuration costs one atomic load per pass, and one that reads the
-revision before the snapshot never misses a change.
+`std::atomic<std::shared_ptr>`, safe from any thread. `Config::Apply` publishes
+a new snapshot, advances `Config::GetRevision()`, then saves. A consumer
+compares the revision with the one it last saw and only then reads the
+snapshot, so an unchanged configuration costs one atomic load per pass. The
+overlay's windows read their values each frame they draw, outside a drag; the
+consumers that follow a change otherwise:
 
 | Consumer | Thread | Follows a change by |
 | --- | --- | --- |
 | `ActorLifecycle` | main loop | reading `SpawnsPerSecond` once per pass in `RefillSpawnAllowance` |
 | `RemoteLights` | main loop | reading `LightsLimit` in the first pass after the revision changes |
-| `GameplayPolicy` | main loop | reading `[Gameplay]` first in `SyncCoordinator::OnFrame` after the revision changes, into atomics the isolation hooks read on any thread |
-| `EquipmentSync` hands | main loop | resolving a remote actor's hands again when `ShowSpellEffects` differs from the value they were resolved with |
+| `GameplayPolicy` | main loop | reading `[Gameplay]` first in `SyncCoordinator::OnFrame` after the revision changes, into atomics the spell and kill hooks read on any thread |
+| `EquipmentSync` hands | main loop | resolving a remote actor's hands again when whether its spells show (`ShowSpellEffects`, or its party membership) differs from the value they were resolved with |
 | `DefaultLook` | main loop | `Refresh`, first in `SyncCoordinator::OnFrame`, resolving every item again when `[DefaultLook]` differs |
 | `EquipmentSync` | main loop | the next capture selecting from the new outfit and publishing a new revision |
 | `AppearanceSync` | main loop | the next capture taking the new default race, which publishes a new revision for a modded race |
 | `ConnectionMonitor` | main loop | reading `ConnectAutomatically` and whether `DisplayName` and a server address are set when a game starts; ending the player's choice to connect when `DisplayName` is cleared, or while there is no address and no connection is welcomed |
 | `ServerClient` | transport, worker | reading `Config::GetServerAddress` (with `[Advanced] Gateway`) for each attempt, and `DisplayName` and `ViewRadius` for each hello |
-| `ConnectionControls` | overlay | reading `Config::HasServerAddress` each frame the `[Connection]` page draws |
-| `SettingsWindow` | overlay, input | reading `OpenSettings` on each focus key press |
-| `ChatWindow` | input | reading `OpenChat` and `ManagePlayers` on each focus key press |
-| `TradePrompt` | overlay, input | reading `AcceptTrade` and `DeclineTrade` on each focus key press and each frame it draws |
+| `SettingsWindow`, `ChatWindow`, `TradePrompt` | input | reading their keys on each focus key press |
+| `PartySync` | main loop | reading `[PartyPreferences]` for each party invitation it sends |
 | `VoiceChatSync` | main loop | reading `[Voice]` and `[Controls] Microphone` every frame in `Maintain`, and configuring the audio engine when they differ |
-| `StatusPanel`, item pickers, trade window | overlay | reading `[Advanced] StatusPanel` and `[UI] ItemPreview` each frame |
-| `ChatInput` | overlay | reading `CloseChatOnSend` on each Enter that sends or finds the field empty |
 | `Theme` | overlay | working out the accent, frame, and background colors from `AccentColor`, `BorderColor`, and `BackgroundOpacity` when the revision changes |
-| `MenuFrame` | overlay | reading `BorderThickness` for each framed window each frame |
 | `Overlay` | overlay | selecting the text language from `Language` before the frame when the revision changes, and reloading the fonts when it changes the Han font order |
-| `ChatSize` | overlay | reading `ChatWidth` and `ChatLines` each frame the chat draws, outside a drag |
-| `ChatPosition` | overlay | reading `ChatPositionHorizontal` and `ChatPositionVertical` each frame the chat or its recent lines draw, outside a drag |
-| `VoiceIndicator` | overlay | reading `[Voice] Indicator` and its two positions each frame the player is heard |
 
 ## Saving
 
-`Config::Apply` is called by the settings window, and by the chat when a drag
-on its edges ([UI overlay](ui-overlay.md#size)) or one that moves it
-([UI overlay](ui-overlay.md#position)) ends.
+`Config::Apply` is called by the settings window, by the chat and the party
+panel when a drag that moves or resizes them ends, and by the party preferences
+window on each change.
 
 - The current file is loaded with its comments and each setting written into it.
   SimpleIni keeps an existing key's comment and position, adds a new key with its
@@ -413,9 +417,10 @@ on its edges ([UI overlay](ui-overlay.md#size)) or one that moves it
 
 `Config::GetDirectory` is the directory of `PlayerHub.ini`, which also holds
 `PlayerHub.session` ([Network](network.md#session)), `PlayerHub.players`
-([Network](network.md#player-filters)), and the `PlayerHub/fonts/`,
+([Network](network.md#player-filters)), the `PlayerHub/fonts/`,
 `PlayerHub/frame/`, and `PlayerHub/locale/` assets
-([UI overlay](ui-overlay.md#themed-faces)).
+([UI overlay](ui-overlay.md#themed-faces)), and the `PlayerHub/shared-actors/`
+lists ([Shared actor list](shared-enemies.md#shared-actor-list)).
 
 ## Acceptance criteria
 

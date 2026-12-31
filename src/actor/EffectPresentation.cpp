@@ -22,9 +22,10 @@ namespace EffectPresentation
         // receiver reapplies one that ends anyway.
         constexpr std::uint32_t kTimedDurationSeconds = 24 * 60 * 60;
 
-        // Written on the game thread, read by the magic hooks on any thread.
-        std::shared_mutex s_spellIDsLock;
-        std::unordered_set<RE::FormID> s_spellIDs;
+        // Written on the game thread, read by the magic hooks on any thread. By pointer: loading a
+        // save gives a runtime form whose ID the save uses a new one (ID 35588).
+        std::shared_mutex s_createdSpellsLock;
+        std::unordered_set<const RE::MagicItem*> s_createdSpells;
 
         // Game thread only; the spells are never deleted.
         std::unordered_map<RE::FormID, RE::SpellItem*> s_spells;
@@ -50,6 +51,7 @@ namespace EffectPresentation
                 return nullptr;
             }
             spell->Copy(std::addressof(a_template));
+            spell->fullName = a_effect.GetFullName();
             auto* entry = spell->effects.empty() ? nullptr : spell->effects.front();
             if (!entry)
             {
@@ -68,12 +70,9 @@ namespace EffectPresentation
             spell->data.chargeTime = 0.0F;
             spell->avEffectSetting = nullptr;
             {
-                const std::unique_lock lock{ s_spellIDsLock };
-                s_spellIDs.insert(spell->GetFormID());
+                const std::unique_lock lock{ s_createdSpellsLock };
+                s_createdSpells.insert(spell);
             }
-            logs::debug("Effect presentation spell created: spell={:08X} effect={:08X} archetype={} constant={}",
-                spell->GetFormID(), a_effect.GetFormID(), static_cast<std::int32_t>(a_effect.GetArchetype()),
-                constant);
             return spell;
         }
 
@@ -130,8 +129,8 @@ namespace EffectPresentation
         {
             return false;
         }
-        const std::shared_lock lock{ s_spellIDsLock };
-        return s_spellIDs.contains(a_item->GetFormID());
+        const std::shared_lock lock{ s_createdSpellsLock };
+        return s_createdSpells.contains(a_item);
     }
 
     bool Apply(RE::Actor& a_actor, RE::EffectSetting& a_effect, float a_magnitude)

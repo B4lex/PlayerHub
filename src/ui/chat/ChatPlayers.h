@@ -32,7 +32,7 @@ namespace UI
             bool manage{ false };
         };
 
-        ListOutcome DrawList(float a_ruleGap, bool a_closeMenu);
+        ListOutcome DrawList(bool a_closeMenu);
 
         [[nodiscard]] bool IsMenuOpen() const { return menuOpen; }
         [[nodiscard]] bool IsHovered() const;

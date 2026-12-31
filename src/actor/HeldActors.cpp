@@ -1,0 +1,363 @@
+#include "actor/HeldActors.h"
+#include "actor/ActorDeath.h"
+#include "actor/ActorHealth.h"
+#include "actor/PrecisionIsolation.h"
+#include "actor/RemoteCollision.h"
+#include "runtime/GameSession.h"
+#include "runtime/GameThread.h"
+
+#include <algorithm>
+#include <atomic>
+#include <mutex>
+#include <shared_mutex>
+#include <unordered_map>
+#include <vector>
+
+namespace HeldActors
+{
+    namespace
+    {
+        // Points of health of a living actor that is not down.
+        constexpr float kLivingHealth = 1.0F;
+
+        struct Held
+        {
+            RE::ActorHandle handle;
+            // Only compared, to untrack an actor that is gone.
+            const RE::Actor* pointer{ nullptr };
+            RE::FormID formID{ 0 };
+            // Where the hold took it or moved it last, to log how far it strayed.
+            RE::NiPoint3 position;
+            bool aiEnabled{ false };
+            bool activationBlocked{ false };
+            bool awake{ false };
+        };
+
+        // Game thread.
+        std::vector<Held> s_held;
+        bool s_restoredForSave = false;
+
+        // Read by engine hooks on any thread; the pointer is only compared.
+        std::shared_mutex s_mutex;
+        // Whether each held actor is woken.
+        std::unordered_map<const RE::Actor*, bool> s_actors;
+        std::atomic<std::size_t> s_count{ 0 };
+
+        void Hide(RE::Actor& a_actor)
+        {
+            if (auto* root = a_actor.Get3D())
+            {
+                root->SetAppCulled(true);
+            }
+            RemoteCollision::SetHeldBodiesIsolated(a_actor, true);
+        }
+
+        void Freeze(RE::Actor& a_actor)
+        {
+            a_actor.EnableAI(false);
+            a_actor.SetActivationBlocked(true);
+        }
+
+        void Restore(RE::Actor& a_actor, const Held& a_held)
+        {
+            a_actor.EnableAI(a_held.aiEnabled);
+            a_actor.SetActivationBlocked(a_held.activationBlocked);
+        }
+
+        void Track(const RE::Actor* a_actor, bool a_held)
+        {
+            const std::unique_lock lock{ s_mutex };
+            if (a_held ? s_actors.try_emplace(a_actor, false).second : s_actors.erase(a_actor) != 0)
+            {
+                s_count.store(s_actors.size(), std::memory_order_relaxed);
+            }
+        }
+
+        void TrackAwake(const RE::Actor* a_actor, bool a_awake)
+        {
+            const std::unique_lock lock{ s_mutex };
+            if (const auto held = s_actors.find(a_actor); held != s_actors.end())
+            {
+                held->second = a_awake;
+            }
+        }
+
+        void Unhold(RE::Actor& a_actor, const Held& a_held, std::string_view a_reason)
+        {
+            const auto position = a_actor.GetPosition();
+            const auto strayed = position - a_held.position;
+            logs::debug(
+                "Released held local actor: actor={:08X} reason={} position=({:.1f},{:.1f},{:.1f}) "
+                "strayed=({:.1f},{:.1f},{:.1f}) loaded3D={} awake={}",
+                a_held.formID, a_reason, position.x, position.y, position.z, strayed.x, strayed.y, strayed.z,
+                a_actor.Is3DLoaded(), a_held.awake);
+            if (!s_restoredForSave)
+            {
+                Restore(a_actor, a_held);
+            }
+            if (auto* root = a_actor.Get3D())
+            {
+                root->SetAppCulled(false);
+            }
+            RemoteCollision::SetHeldBodiesIsolated(a_actor, false);
+        }
+
+        void LogGone(const Held& a_held)
+        {
+            logs::debug("Released held local actor: actor={:08X} reason=reference gone", a_held.formID);
+        }
+    }
+
+    void Hold(RE::Actor& a_actor, std::string_view a_reason)
+    {
+        if (!GameThread::Require("HeldActors::Hold") || IsHeldHandle(a_actor.GetHandle())
+            || !LocalPlacement::IsInAttachedCell(a_actor))
+        {
+            return;
+        }
+        const Held held{ .handle = a_actor.GetHandle(),
+            .pointer = &a_actor,
+            .formID = a_actor.GetFormID(),
+            .position = a_actor.GetPosition(),
+            .aiEnabled = a_actor.IsAIEnabled(),
+            .activationBlocked = a_actor.IsActivationBlocked() };
+        // Before the combat is stopped, so no hostility query picks the actor again.
+        Track(&a_actor, true);
+        const bool fighting = a_actor.IsInCombat();
+        if (fighting)
+        {
+            a_actor.StopCombat();
+        }
+        if (!s_restoredForSave)
+        {
+            Freeze(a_actor);
+        }
+        Hide(a_actor);
+        PrecisionIsolation::Exclude(held.handle);
+        s_held.push_back(held);
+        logs::debug("Held local actor: actor={:08X} base={:08X} reason={} aiEnabled={} fighting={} dead={}",
+            a_actor.GetFormID(), a_actor.GetActorBase() ? a_actor.GetActorBase()->GetFormID() : 0, a_reason,
+            held.aiEnabled, fighting, a_actor.IsDead());
+    }
+
+    bool IsHeldHandle(RE::ActorHandle a_handle)
+    {
+        return std::ranges::contains(s_held, a_handle, &Held::handle);
+    }
+
+    void Refresh()
+    {
+        if (!GameThread::Require("HeldActors::Refresh"))
+        {
+            return;
+        }
+        // Skyrim is expected to keep a reference's frozen AI and blocked activation with the cell
+        // it detaches from (unconfirmed), so an actor is released as its cell detaches, before
+        // Skyrim may unload the reference with it; a scan holds it again once it is back in the
+        // process lists.
+        std::erase_if(s_held, [](const Held& a_held) {
+            const auto actor = a_held.handle.get();
+            if (actor && LocalPlacement::IsInAttachedCell(*actor))
+            {
+                Hide(*actor);
+                return false;
+            }
+            if (actor)
+            {
+                Unhold(*actor, a_held, "cell detached");
+            }
+            else
+            {
+                LogGone(a_held);
+            }
+            PrecisionIsolation::Release(a_held.handle);
+            Track(a_held.pointer, false);
+            return true;
+        });
+    }
+
+    bool Move(RE::Actor& a_actor, const LocalPlacement::Place& a_place)
+    {
+        if (!GameThread::Require("HeldActors::Move"))
+        {
+            return false;
+        }
+        const auto held = std::ranges::find(s_held, a_actor.GetHandle(), &Held::handle);
+        if (held == s_held.end() || !LocalPlacement::Move(a_actor, a_place))
+        {
+            return false;
+        }
+        held->position = a_actor.GetPosition();
+        // A move into another cell may load its 3D and character controller again.
+        Hide(a_actor);
+        return true;
+    }
+
+    void SetAwake(RE::Actor& a_actor, bool a_awake, std::string_view a_reason)
+    {
+        if (!GameThread::Require("HeldActors::SetAwake"))
+        {
+            return;
+        }
+        const auto held = std::ranges::find(s_held, a_actor.GetHandle(), &Held::handle);
+        if (held == s_held.end() || held->awake == a_awake)
+        {
+            return;
+        }
+        held->awake = a_awake;
+        TrackAwake(held->pointer, a_awake);
+        if (!s_restoredForSave)
+        {
+            a_actor.EnableAI(a_awake ? held->aiEnabled : false);
+        }
+        logs::debug("Held local actor {}: actor={:08X} reason={}", a_awake ? "woke" : "froze again", held->formID,
+            a_reason);
+    }
+
+    std::optional<Health> SetHealthShare(RE::Actor& a_actor, float a_share)
+    {
+        if (!GameThread::Require("HeldActors::SetHealthShare"))
+        {
+            return std::nullopt;
+        }
+        const auto held = std::ranges::find(s_held, a_actor.GetHandle(), &Held::handle);
+        if (held == s_held.end() || held->awake || a_actor.IsDead())
+        {
+            return std::nullopt;
+        }
+        if (a_share <= 0.0F && ActorDeath::IsKeptAlive(a_actor))
+        {
+            const auto health = ActorHealth::SetShare(a_actor, 0.0F);
+            if (ActorDeath::BringDownLocal(a_actor))
+            {
+                return Health{ .value = health.before + health.change, .maximum = health.maximum, .down = true };
+            }
+        }
+        const auto maximum = ActorHealth::ReadMaximum(a_actor);
+        const auto share = maximum > kLivingHealth ? (std::max)(a_share, kLivingHealth / maximum) : 1.0F;
+        (void)ActorHealth::SetShare(a_actor, share);
+        // Rising from a bleedout may heal the actor in full: the health callback (ID 38492) does so
+        // through ID 37614 while the process's bleedout timer (+0x90) runs, which each rise sets to 2 s
+        // and only Actor::Update, skipped while frozen, counts down.
+        const auto health = ActorHealth::SetShare(a_actor, share);
+        return Health{ .value = health.before + health.change,
+            .maximum = health.maximum,
+            .down = ActorDeath::IsDown(a_actor) };
+    }
+
+    void Release(RE::Actor& a_actor, std::string_view a_reason)
+    {
+        if (!GameThread::Require("HeldActors::Release"))
+        {
+            return;
+        }
+        const auto handle = a_actor.GetHandle();
+        const auto held = std::ranges::find(s_held, handle, &Held::handle);
+        if (held == s_held.end())
+        {
+            return;
+        }
+        Unhold(a_actor, *held, a_reason);
+        PrecisionIsolation::Release(handle);
+        Track(held->pointer, false);
+        s_held.erase(held);
+    }
+
+    void ReleaseAll(std::string_view a_reason, std::span<const RE::ActorHandle> a_kept)
+    {
+        if (!GameThread::Require("HeldActors::ReleaseAll") || s_held.empty())
+        {
+            return;
+        }
+        std::erase_if(s_held, [&](const Held& a_held) {
+            if (std::ranges::contains(a_kept, a_held.handle))
+            {
+                return false;
+            }
+            PrecisionIsolation::Release(a_held.handle);
+            if (const auto actor = a_held.handle.get())
+            {
+                Unhold(*actor, a_held, a_reason);
+            }
+            else
+            {
+                LogGone(a_held);
+            }
+            Track(a_held.pointer, false);
+            return true;
+        });
+    }
+
+    std::size_t Count()
+    {
+        return s_held.size();
+    }
+
+    void PrepareForSave()
+    {
+        if (!GameThread::Require("HeldActors::PrepareForSave") || s_held.empty() || s_restoredForSave)
+        {
+            return;
+        }
+        for (const auto& held : s_held)
+        {
+            if (const auto actor = held.handle.get())
+            {
+                Restore(*actor, held);
+            }
+        }
+        s_restoredForSave = true;
+        logs::debug("Restored held local actors for the save: held={}", s_held.size());
+    }
+
+    void RestoreAfterSave()
+    {
+        if (!s_restoredForSave)
+        {
+            return;
+        }
+        if (GameSession::IsSaving())
+        {
+            return;
+        }
+        s_restoredForSave = false;
+        for (const auto& held : s_held)
+        {
+            if (const auto actor = held.handle.get())
+            {
+                Freeze(*actor);
+                if (held.awake)
+                {
+                    actor->EnableAI(held.aiEnabled);
+                }
+            }
+        }
+    }
+
+    bool IsHeld(const RE::Actor* a_actor)
+    {
+        if (!a_actor || s_count.load(std::memory_order_relaxed) == 0)
+        {
+            return false;
+        }
+        const std::shared_lock lock{ s_mutex };
+        return s_actors.contains(a_actor);
+    }
+
+    bool IsFrozen(const RE::Actor* a_actor)
+    {
+        if (!a_actor || s_count.load(std::memory_order_relaxed) == 0)
+        {
+            return false;
+        }
+        {
+            const std::shared_lock lock{ s_mutex };
+            const auto held = s_actors.find(a_actor);
+            if (held == s_actors.end() || held->second)
+            {
+                return false;
+            }
+        }
+        return !a_actor->IsDead();
+    }
+}

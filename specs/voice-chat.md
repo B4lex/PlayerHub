@@ -54,10 +54,9 @@ direction, occlusion, and lip sync. Other systems own:
 
 Frames cross threads as fixed-size `Multiplayer::VoiceFrame` values, so nothing
 allocates per frame. One mixer mutex is shared by the network threads' `Push`,
-the game thread's `SetSpeakers` and `CopyLevels`, `SetReverb`, and `Render`. `Render` holds
-it only to take each speaker's parameters and up to two frames, and to publish
-levels; it decodes and mixes unlocked, and a decoder reset at a spurt's start
-travels with the next frame for the same reason. A channel removed while a mix
+the game thread's `SetSpeakers` and `CopyLevels`, `SetReverb`, and `Render`,
+which holds it only to take each speaker's parameters and up to two frames and
+to publish levels; it decodes and mixes unlocked. A channel removed while a mix
 may use it waits in `retired` and is destroyed by the next `SetSpeakers` or
 `Clear`, never on the playback thread.
 
@@ -89,21 +88,18 @@ may use it waits in `retired` and is destroyed by the next `SetSpeakers` or
 - Per chunk: RNNoise (0.2, built-in model) with `[Voice] NoiseSuppression`,
   then the meter: RMS in dBFS mapped from -60..0 to 0..1, falling 0.04 per
   chunk, read by `Audio::GetInputLevel`.
-- `[Voice] InputVolume` is applied after the meter and gate as
-  `kBaseInputGain` (1.4) times the percentage squared: 100% is +3 dB, since
-  microphones came through quiet at unity, and 150% is +10 dB, since perceived
-  loudness doubles with about 10 dB.
+- `[Voice] InputVolume` is applied after the meter and gate as `kBaseInputGain`
+  (1.4) times the percentage squared: 100% is +3 dB, since microphones came
+  through quiet at unity, and 150% is +10 dB.
 - A limiter follows, since the encoder hard-clips beyond full scale: a sample
-  above 0.8 turns its gain down at once, recovering over about 100 ms. Speech
-  limited to 0.9 decoded with peaks at full scale; 0.8 stayed below.
+  above 0.8 turns its gain down at once, recovering over about 100 ms.
 - Two chunks make a 20 ms Opus frame: `OPUS_APPLICATION_VOIP`, 24 kbit/s VBR,
   complexity 8, voice signal, expected loss 5%, no DTX (the gate already stops
   in pauses, and DTX gaps would read as loss). The encoder resets at each
   spurt. A frame is at most `Multiplayer::kMaximumVoiceFrameBytes` (400).
-- Expected loss trades band for FEC: above 5% libopus narrows to wideband at
-  24 kbit/s so FEC fits; at 5% it stays fullband without FEC. Fullband was
-  chosen, since deep PLC ([Playback](#playback)) covers an isolated loss. Both
-  give about 55 bytes a frame; complexity 10 produced the same stream as 8.
+- Expected loss trades band for FEC: above 5% libopus narrows to wideband at 24
+  kbit/s so FEC fits; at 5% it stays fullband without FEC. Fullband was chosen,
+  since deep PLC ([Playback](#playback)) covers an isolated loss.
 - Frames take consecutive 16-bit sequences, rising only with frames sent; the
   frame that closes a spurt carries `end`.
 
@@ -205,18 +201,13 @@ cave echoes as the cave's NPCs do, and outdoors stays dry.
   renders it once per block for all speakers, after the voices, so a tail rings
   on after its speaker stops or leaves. The parameters reach the playback
   thread under the mixer mutex; `Clear` drops the tail but keeps the room.
-- The bus passes a one-pole low-pass with the room HF level as its power gain
-  at the HF reference, then a delay line. Six taps from the reflections delay
-  on, spread over 26 ms and alternating sides, make the early reflections at
-  `room × reflections`, normalized to unit energy per ear.
+- The bus passes a low-pass with the room HF level, then a delay line whose
+  taps make the early reflections at `room × reflections`.
 - The tail reads the line at the reflections delay plus the reverb delay,
-  through two Schroeder allpasses with `0.6 × diffusion`, into eight delay
-  lines of 25 to 39 ms mixed by a Hadamard matrix. Each line's gain gives the
-  decay time; a one-pole low-pass in each gives the HF decay at the HF
-  reference from the HF ratio. It plays at `room × reverb`, its first pass at
-  half the input's energy per ear. The decay matches the records' within a few
-  percent, from 0.19 s (`IntRoomWoodShipReverb`) to 3.7 s
-  (`IntRoomStoneLargeExtraReverb`).
+  through two Schroeder allpasses scaled by the diffusion, into eight delay
+  lines mixed by a Hadamard matrix. Each line's gain gives the decay time, and
+  a low-pass in each the HF decay from the HF ratio. The decay matches the
+  records' within a few percent.
 - A change fades every parameter linearly over the engine's fade, as levels,
   seconds, and hertz, and the coefficients follow per block. Line lengths stay
   fixed, so a change never clicks.
@@ -283,14 +274,11 @@ otherwise. A listener receives about the same per speaker heard
    with a collector accepting only static, animated static, terrain, ground,
    and prop layers, finds walls and terrain and passes characters, water, and
    clutter, as `GroundProbe`'s does.
-4. miniaudio's WASAPI backend works under Wine and Proton.
-5. `BSAudioManager::SetReverb` (ID 67711) calls `ApplyReverbType` on the
+4. `BSAudioManager::SetReverb` (ID 67711) calls `ApplyReverbType` on the
    caller's thread, and the engine reaches it whenever the listener's reverb
-   changes: when an acoustic space activates, when it deactivates (which
-   applies the default object `kReverbType`, vanilla's silent `DefaultReverb`),
-   for the underwater reverb, and on loading a save. `ApplyReverbType`'s
-   last argument is milliseconds of `GetTickCount` over which the engine fades
-   to the type.
+   changes, the underwater reverb and loading a save included. Its last
+   argument is milliseconds of `GetTickCount` over which the engine fades to
+   the type.
 
 ## Acceptance criteria
 

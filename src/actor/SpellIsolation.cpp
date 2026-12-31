@@ -1,16 +1,23 @@
 #include "actor/SpellIsolation.h"
 #include "actor/ActorConstants.h"
 #include "actor/ActorRegistry.h"
+#include "actor/DestructionStages.h"
 #include "actor/EffectPresentation.h"
 #include "actor/GameplayPolicy.h"
+#include "actor/HeldActors.h"
+#include "actor/HitApplication.h"
+#include "actor/HitCapture.h"
+#include "actor/ProjectileAim.h"
 #include "actor/SelfEffects.h"
 #include "runtime/Profiling.h"
 
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <optional>
 #include <span>
 #include <string_view>
+#include <utility>
 
 namespace SpellIsolation
 {
@@ -56,11 +63,20 @@ namespace SpellIsolation
             RELOCATION_ID(33670, 34450),
             RELOCATION_ID(33671, 34451),
         };
+        struct ChainableCaller
+        {
+            REL::RelocationID id;
+            std::span<const std::uint8_t> setup;
+        };
+        constexpr std::array<std::uint8_t, 18> kProcessImpactsSetup{ 0xC6, 0x44, 0x24, 0x28, 0x00, 0x89, 0x4C, 0x24,
+            0x20, 0x4D, 0x8B, 0xC5, 0x48, 0x8B, 0xD3, 0x49, 0x8B, 0xCE };
+        constexpr std::array<std::uint8_t, 17> kBeamAndFlameHitsSetup{ 0x4C, 0x8B, 0x8C, 0x24, 0xC8, 0x00, 0x00, 0x00,
+            0x4C, 0x8B, 0xC5, 0x49, 0x8B, 0xD6, 0x48, 0x8B, 0xCF };
         // The cone's impact pass (ID 43806) also calls the impact effects, but a
         // remote cone records no impacts for it, since ConeHitsHook skips its HandleHits.
         constexpr std::array kImpactEffectsCallers{
-            RELOCATION_ID(42943, 44123),
-            RELOCATION_ID(43014, 44205),
+            ChainableCaller{ RELOCATION_ID(42943, 44123), kProcessImpactsSetup },
+            ChainableCaller{ RELOCATION_ID(43014, 44205), kBeamAndFlameHitsSetup },
         };
         constexpr std::array kProjectileUpdateCallers{ RELOCATION_ID(43025, 44216) };
 
@@ -87,6 +103,40 @@ namespace SpellIsolation
             }
         }
 
+        void LogHeldSuppressed(std::atomic_uint32_t& a_counter, std::string_view a_path, const RE::TESForm* a_source,
+            const RE::TESForm* a_target, const RE::TESForm* a_effect)
+        {
+            const auto count = ++a_counter;
+            if (ShouldLogOccurrence(count))
+            {
+                logs::debug(
+                    "Suppressed magic involving held actor: path={} source={:08X} target={:08X} effect={:08X} count={}",
+                    a_path, a_source ? a_source->GetFormID() : 0, a_target ? a_target->GetFormID() : 0,
+                    a_effect ? a_effect->GetFormID() : 0, count);
+            }
+        }
+
+        // A held actor takes no harmful effect from another caster, such as an area spell, a cloak,
+        // a rune, or a hazard; its own abilities stay.
+        bool IsHarmToHeld(RE::MagicTarget* a_target, const RE::MagicTarget::AddTargetData& a_data)
+        {
+            const auto* effect = a_data.effect;
+            if (!effect || !a_target
+                || !(effect->IsHostile() || (effect->baseEffect && effect->baseEffect->IsDetrimental())))
+            {
+                return false;
+            }
+            auto* targetRef = a_target->GetTargetStatsObject();
+            auto* target = targetRef ? targetRef->As<RE::Actor>() : nullptr;
+            if (a_data.caster == targetRef || !HeldActors::IsHeld(target))
+            {
+                return false;
+            }
+            static std::atomic_uint32_t suppressedCount{ 0 };
+            LogHeldSuppressed(suppressedCount, "ActorTarget", a_data.caster, target, effect->baseEffect);
+            return true;
+        }
+
         bool IsRemoteCause(const RE::ActorCause* a_cause)
         {
             return a_cause && ActorRegistry::IsRegistered(a_cause->actor);
@@ -108,62 +158,60 @@ namespace SpellIsolation
             return ActorRegistry::IsRegistered(data.actorOwner) || IsRemoteCause(data.actorCause.get());
         }
 
-        // The reference that applies a spell is the casting actor itself, or a
-        // projectile, explosion, or hazard acting for one. Each keeps its actor
-        // cause, which a hazard also takes from the projectile that placed it.
-        bool IsRemoteSource(const RE::TESObjectREFR* a_ref)
+        bool IsRemoteActor(const RE::Actor& a_actor)
         {
-            if (!a_ref)
-            {
-                return false;
-            }
-            switch (a_ref->GetFormType())
-            {
-            case RE::FormType::ActorCharacter:
-                return ActorRegistry::IsRegistered(a_ref->As<RE::Actor>());
-            case RE::FormType::ProjectileMissile:
-            case RE::FormType::ProjectileArrow:
-            case RE::FormType::ProjectileGrenade:
-            case RE::FormType::ProjectileBeam:
-            case RE::FormType::ProjectileFlame:
-            case RE::FormType::ProjectileCone:
-            case RE::FormType::ProjectileBarrier:
-                if (IsRemoteProjectile(static_cast<const RE::Projectile*>(a_ref)))
-                {
-                    return true;
-                }
-                break;
-            case RE::FormType::PlacedHazard:
-            {
-                const auto* hazard = static_cast<const RE::Hazard*>(a_ref);
-                if (ActorRegistry::IsRegistered(hazard->GetHazardRuntimeData().ownerActor))
-                {
-                    return true;
-                }
-                break;
-            }
-            default:
-                break;
-            }
-            return IsRemoteCause(a_ref->GetActorCause());
+            return ActorRegistry::IsRegistered(&a_actor);
+        }
+
+        // Whether a reference acting for a remote actor may act on the local world.
+        bool MayAffectWorld(RE::TESObjectREFR& a_source)
+        {
+            return GameplayPolicy::MayAffectWorld(
+                GameplayPolicy::Classify(a_source), GetRemoteSourceActor(&a_source).get());
         }
 
         // A presented effect on a remote actor comes from the source's active effects
         // alone, so a native cast, ability, or enchantment does not add a second copy
-        // or outlast the source's.
-        bool IsPresentedElsewhere(const RE::EffectSetting& a_effect, const RE::MagicItem* a_item)
+        // or outlast the source's. A shared actor's effects always show.
+        bool IsPresentedElsewhere(
+            const RE::Actor& a_caster, const RE::EffectSetting& a_effect, const RE::MagicItem* a_item)
         {
-            return GameplayPolicy::ShowsSpellEffects() && SelfEffects::IsPresented(a_effect)
-                && !EffectPresentation::IsPresentationSpell(a_item);
+            return SelfEffects::IsPresented(a_effect) && !EffectPresentation::IsPresentationSpell(a_item)
+                && (ActorRegistry::IsSharedActor(&a_caster) || GameplayPolicy::ShowsSpellEffects(&a_caster));
+        }
+
+        // A summoned creature or reanimated thrall would be a local actor under the
+        // remote actor's command, not the peer's creature, so no source summons one.
+        bool IsCreatureEffect(const RE::EffectSetting& a_effect)
+        {
+            using Archetype = RE::EffectSetting::Archetype;
+            const auto archetype = a_effect.GetArchetype();
+            return archetype == Archetype::kSummonCreature || archetype == Archetype::kReanimate;
+        }
+
+        // Scripts give some creatures their look, such as an atronach's
+        // FXAtronachStormSCRIPT and FlameAtronachEffectScript. An explosion such a
+        // script places has no owner, so it acts on the local world natively.
+        bool IsSharedActorAbilityEffect(
+            const RE::Actor& a_caster, const RE::EffectSetting& a_effect, const RE::MagicItem* a_item)
+        {
+            return a_item && a_item->GetSpellType() == RE::MagicSystem::SpellType::kAbility
+                && ActorRegistry::IsSharedActor(&a_caster) && !IsCreatureEffect(a_effect)
+                && !SelfEffects::IsPresentationOwned(a_effect);
         }
 
         // Returns false when a remote actor's magic must not attach to the target.
         // While its source is isolated, that is anything but the caster itself, and
-        // on the caster anything but self-contained effects.
+        // on the caster anything but self-contained effects. A source that may act on
+        // the local world attaches anything but scripted self effects and summons, and
+        // nothing to a local actor that is not the player's enemy; PartySpellHealth
+        // cuts its health damage on the local player.
         bool MayAddTarget(RE::MagicTarget* a_target, const RE::MagicTarget::AddTargetData& a_data,
             std::string_view a_path)
         {
-            if (!IsRemoteSource(a_data.caster))
+            const auto sourceActor = GetRemoteSourceActor(a_data.caster);
+            if (!sourceActor || HitApplication::IsHitSpell(a_data.magicItem)
+                || HitApplication::IsCastItem(a_data.magicItem))
             {
                 return true;
             }
@@ -171,29 +219,26 @@ namespace SpellIsolation
             const auto* baseEffect = a_data.effect ? a_data.effect->baseEffect : nullptr;
             const auto* casterActor = a_data.caster->As<RE::Actor>();
             const bool self = casterActor && casterActor->AsMagicTarget() == a_target;
-            const auto source = GameplayPolicy::Classify(a_data.magicItem);
-            if (self && baseEffect && IsPresentedElsewhere(*baseEffect, a_data.magicItem))
+            if (self && baseEffect && IsPresentedElsewhere(*casterActor, *baseEffect, a_data.magicItem))
             {
-                static std::atomic_uint32_t presentedCount{ 0 };
-                if (const auto count = ++presentedCount; ShouldLogOccurrence(count))
-                {
-                    logs::debug("Dropped remote actor effect that effect sync presents: path={} source={:08X} "
-                                "spell={:08X} effect={:08X} count={}",
-                        a_path, a_data.caster->GetFormID(), a_data.magicItem ? a_data.magicItem->GetFormID() : 0,
-                        baseEffect->GetFormID(), count);
-                }
                 return false;
             }
+            const auto source = GameplayPolicy::Classify(a_data.magicItem);
+            const bool mayAffectWorld = (!baseEffect || !IsCreatureEffect(*baseEffect))
+                && GameplayPolicy::MayAffectWorld(source, sourceActor.get());
             if (self)
             {
                 if (baseEffect
                     && (SelfEffects::IsSelfContained(*baseEffect, a_data.magicItem)
-                        || (GameplayPolicy::MayAffectWorld(source) && !SelfEffects::IsPresentationOwned(*baseEffect))))
+                        || IsSharedActorAbilityEffect(*casterActor, *baseEffect, a_data.magicItem)
+                        || (mayAffectWorld && !SelfEffects::IsPresentationOwned(*baseEffect)
+                            && !SelfEffects::IsScripted(*baseEffect, a_data.magicItem))))
                 {
                     return true;
                 }
             }
-            else if (GameplayPolicy::MayAffectWorld(source))
+            else if (mayAffectWorld
+                && GameplayPolicy::MayReach(source, sourceActor.get(), a_target->GetTargetStatsObject()))
             {
                 return true;
             }
@@ -222,7 +267,7 @@ namespace SpellIsolation
             static bool Thunk(RE::MagicTarget* a_target, RE::MagicTarget::AddTargetData& a_data)
             {
                 PROFILE_HOOK(s_magicTargetProfile);
-                if (!MayAddTarget(a_target, a_data, "ActorTarget"))
+                if (IsHarmToHeld(a_target, a_data) || !MayAddTarget(a_target, a_data, "ActorTarget"))
                 {
                     return false;
                 }
@@ -262,8 +307,7 @@ namespace SpellIsolation
                 RE::TESObjectREFR* a_target, float a_arg5, float a_arg6, bool a_arg7, bool a_arg8)
             {
                 PROFILE_HOOK(s_projectileProfile);
-                if (IsRemoteProjectile(a_projectile)
-                    && !GameplayPolicy::MayAffectWorld(GameplayPolicy::Classify(*a_projectile)))
+                if (IsRemoteProjectile(a_projectile) && !MayAffectWorld(*a_projectile))
                 {
                     static std::atomic_uint32_t suppressedCount{ 0 };
                     LogSuppressed(suppressedCount, "SpellImpact", a_projectile, a_target);
@@ -288,22 +332,58 @@ namespace SpellIsolation
                 : Source::kSpell;
         }
 
+        // A party member's spell hit on the local player keeps its stagger and reaction; its
+        // health damage is the synced hit alone. With no damage, hit processing skips
+        // Actor::DoDamage (ID 38586 + 0x464 tests totalDamage, then the limb damage), as it
+        // does for an ordinary spell hit.
+        void ClearPlayerHealthDamage(RE::HitData& a_hitData)
+        {
+            if (a_hitData.totalDamage == 0.0F && a_hitData.targetedLimbDamage == 0.0F)
+            {
+                return;
+            }
+            a_hitData.totalDamage = 0.0F;
+            a_hitData.physicalDamage = 0.0F;
+            a_hitData.targetedLimbDamage = 0.0F;
+        }
+
         // Processes a HitData against an actor (ID 38586, SE 37633): damage, stagger,
         // impulses, hit effects, and the target's TESHitEvent. Spell projectiles,
         // beams, and explosions reach it without the actor hit (ID 38627) that
-        // CombatIsolation filters.
+        // CombatIsolation filters. A held actor neither takes nor deals one.
         struct HitDataHook
         {
             static void Thunk(RE::Actor* a_target, RE::HitData& a_hitData)
             {
                 PROFILE_HOOK(s_hitDataProfile);
-                if (ActorRegistry::IsRegistered(a_hitData.aggressor)
-                    && (ActorRegistry::IsRegistered(a_target)
-                        || !GameplayPolicy::MayAffectWorld(ClassifyHit(a_hitData))))
+                const auto aggressor = a_hitData.aggressor.get();
+                if (HeldActors::IsHeld(a_target) || HeldActors::IsHeld(aggressor.get()))
                 {
-                    static std::atomic_uint32_t suppressedCount{ 0 };
-                    LogSuppressed(suppressedCount, "HitData", nullptr, a_target);
+                    static std::atomic_uint32_t heldCount{ 0 };
+                    LogHeldSuppressed(heldCount, "HitData", aggressor.get(), a_target, nullptr);
                     return;
+                }
+                if (ActorRegistry::IsRegistered(aggressor.get())
+                    && !HitApplication::IsNetworkHit(aggressor.get(), a_target))
+                {
+                    const auto source = ClassifyHit(a_hitData);
+                    if (ActorRegistry::IsRegistered(a_target)
+                        || !GameplayPolicy::MayAffectWorld(source, aggressor.get())
+                        || !GameplayPolicy::MayReach(source, aggressor.get(), a_target))
+                    {
+                        static std::atomic_uint32_t suppressedCount{ 0 };
+                        LogSuppressed(suppressedCount, "HitData", aggressor.get(), a_target);
+                        return;
+                    }
+                    // A shared enemy's shout deals its damage here, not by a synced hit.
+                    if (a_target && a_target->IsPlayerRef() && !ActorRegistry::IsEnemy(aggressor.get()))
+                    {
+                        ClearPlayerHealthDamage(a_hitData);
+                    }
+                }
+                if (ActorRegistry::IsRegistered(a_target))
+                {
+                    HitCapture::NeutralizeSpellHit(*a_target, a_hitData);
                 }
                 PROFILE_HOOK_ORIGINAL(_original(a_target, a_hitData));
             }
@@ -312,18 +392,31 @@ namespace SpellIsolation
         };
 
         // TaskQueueInterface::QueueUpdateDestructibleObject (ID 36909, SE 35934):
-        // damages a destructible reference on behalf of a cause.
+        // damages a destructible reference on behalf of a cause. Its task runs
+        // Actor::DoDamage (ID 37335) for an actor, else the reference's DamageObject
+        // (vfunc 0x42). ProcessImpacts passes the projectile's shooter as the cause.
         struct DestructibleHook
         {
             static void Thunk(RE::TaskQueueInterface* a_queue, RE::TESObjectREFR* a_ref, float a_damage, bool a_arg4,
                 RE::TESObjectREFR* a_cause)
             {
                 PROFILE_HOOK(s_projectileProfile);
-                if (IsRemoteSource(a_cause) && !GameplayPolicy::MayAffectWorld(GameplayPolicy::Classify(*a_cause)))
+                DestructionStages::NoteDamage(a_ref, a_cause);
+                if (const auto actor = GetRemoteSourceActor(a_cause))
                 {
-                    static std::atomic_uint32_t suppressedCount{ 0 };
-                    LogSuppressed(suppressedCount, "Destructible", a_cause, a_ref);
-                    return;
+                    if (a_ref && !a_ref->As<RE::Actor>() && GameplayPolicy::MayDamageObjects(actor.get()))
+                    {
+                        if (DestructionStages::IsDamageIgnored(*a_ref, *actor))
+                        {
+                            return;
+                        }
+                    }
+                    else if (!MayAffectWorld(*a_cause))
+                    {
+                        static std::atomic_uint32_t suppressedCount{ 0 };
+                        LogSuppressed(suppressedCount, "Destructible", a_cause, a_ref);
+                        return;
+                    }
                 }
                 PROFILE_HOOK_ORIGINAL(_original(a_queue, a_ref, a_damage, a_arg4, a_cause));
             }
@@ -339,8 +432,7 @@ namespace SpellIsolation
             static void Thunk(RE::Projectile* a_projectile, void* a_impact, void* a_arg3, void* a_arg4)
             {
                 PROFILE_HOOK(s_projectileProfile);
-                if (IsRemoteProjectile(a_projectile)
-                    && !GameplayPolicy::MayAffectWorld(GameplayPolicy::Classify(*a_projectile)))
+                if (IsRemoteProjectile(a_projectile) && !MayAffectWorld(*a_projectile))
                 {
                     static std::atomic_uint32_t suppressedCount{ 0 };
                     LogSuppressed(suppressedCount, "ImpactImpulse", a_projectile, nullptr);
@@ -357,8 +449,7 @@ namespace SpellIsolation
             static bool Thunk(RE::Projectile* a_projectile, void* a_hits)
             {
                 PROFILE_HOOK(s_projectileProfile);
-                if (IsRemoteProjectile(a_projectile)
-                    && !GameplayPolicy::MayAffectWorld(GameplayPolicy::Classify(*a_projectile)))
+                if (IsRemoteProjectile(a_projectile) && !MayAffectWorld(*a_projectile))
                 {
                     static std::atomic_uint32_t suppressedCount{ 0 };
                     LogSuppressed(suppressedCount, "ConeHits", a_projectile, nullptr);
@@ -370,25 +461,40 @@ namespace SpellIsolation
             static inline REL::Relocation<decltype(Thunk)> _original;
         };
 
+        // The source of the remote explosion whose targets pass runs on this thread, and its
+        // actor, which the explosion holds for the call.
+        thread_local std::optional<Source> t_remoteExplosionSource;
+        thread_local const RE::Actor* t_remoteExplosionActor{ nullptr };
+
         // The explosion's pass over the references it found (ID 43849, SE 42677):
         // for each, its actor cause, HitData damage and stagger, the enchantment,
-        // and the havok impulse. The explosion update calls it once, while
-        // kTargetsFound is set and kTargetsProcessed is not, and the original
-        // sets kTargetsProcessed first.
+        // the havok impulse on a dead actor, and the knock of a living one
+        // (AIProcess::KnockExplosion, ID 39895, called directly at +0x5A3). The
+        // explosion update calls it once, while kTargetsFound is set and
+        // kTargetsProcessed is not, and the original sets kTargetsProcessed first.
         struct ExplosionTargetsHook
         {
             static void Thunk(RE::Explosion* a_explosion)
             {
                 PROFILE_HOOK(s_explosionProfile);
-                if (IsRemoteExplosion(a_explosion)
-                    && !GameplayPolicy::MayAffectWorld(GameplayPolicy::Classify(*a_explosion)))
+                if (!IsRemoteExplosion(a_explosion))
+                {
+                    PROFILE_HOOK_ORIGINAL(_original(a_explosion));
+                    return;
+                }
+                if (!MayAffectWorld(*a_explosion))
                 {
                     a_explosion->GetExplosionRuntimeData().flags.set(RE::Explosion::Flags::kTargetsProcessed);
                     static std::atomic_uint32_t suppressedCount{ 0 };
                     LogSuppressed(suppressedCount, "ExplosionTargets", a_explosion, nullptr);
                     return;
                 }
+                const auto actor = GetRemoteSourceActor(a_explosion);
+                t_remoteExplosionSource = GameplayPolicy::Classify(*a_explosion);
+                t_remoteExplosionActor = actor.get();
                 PROFILE_HOOK_ORIGINAL(_original(a_explosion));
+                t_remoteExplosionSource.reset();
+                t_remoteExplosionActor = nullptr;
             }
 
             static inline REL::Relocation<decltype(Thunk)> _original;
@@ -403,8 +509,7 @@ namespace SpellIsolation
             static void Thunk(RE::Explosion* a_explosion)
             {
                 PROFILE_HOOK(s_explosionProfile);
-                if (IsRemoteExplosion(a_explosion)
-                    && !GameplayPolicy::MayAffectWorld(GameplayPolicy::Classify(*a_explosion)))
+                if (IsRemoteExplosion(a_explosion) && !MayAffectWorld(*a_explosion))
                 {
                     a_explosion->GetExplosionRuntimeData().flags.set(RE::Explosion::Flags::kForcesApplied);
                     static std::atomic_uint32_t suppressedCount{ 0 };
@@ -428,25 +533,32 @@ namespace SpellIsolation
 
         // Launches the projectile of the caster's current spell (ID 34452, SE 33672).
         // Its callers (FindTargets and the area and target-location casts) only
-        // test the result, which the original always sets.
+        // test the result, which the original always sets. For an aimed spell they pass
+        // the angles of its fire node or its actor's graph aim, which only a combat
+        // controller turns to a target (ID 34450).
         struct SpellLaunchHook
         {
             static bool Thunk(RE::MagicCaster* a_caster, void* a_arg2, RE::TESObjectREFR* a_shooter, void* a_arg4,
-                const RE::NiPoint3* a_origin, float a_arg6, float a_arg7, std::uint32_t a_arg8, void* a_arg9)
+                const RE::NiPoint3* a_origin, float a_heading, float a_pitch, std::uint32_t a_arg8, void* a_arg9)
             {
                 PROFILE_HOOK(s_spellCastProfile);
                 const auto* spell = a_caster ? a_caster->currentSpell : nullptr;
                 const auto* effect = spell ? spell->GetAVEffect() : nullptr;
-                if (effect && IsProximityProjectile(effect->data.projectileBase)
-                    && ActorRegistry::IsRegistered(a_caster->GetCasterAsActor())
-                    && !GameplayPolicy::MayAffectWorld(GameplayPolicy::Classify(spell)))
+                auto* actor = a_caster ? a_caster->GetCasterAsActor() : nullptr;
+                if (effect && IsProximityProjectile(effect->data.projectileBase) && ActorRegistry::IsRegistered(actor)
+                    && !GameplayPolicy::MayAffectWorld(GameplayPolicy::Classify(spell), actor))
                 {
                     static std::atomic_uint32_t suppressedCount{ 0 };
                     LogSuppressed(suppressedCount, "ProximityLaunch", spell, effect->data.projectileBase);
                     return true;
                 }
+                if (const auto aim = a_origin ? ProjectileAim::AimLaunch(actor, spell, *a_origin) : std::nullopt)
+                {
+                    a_heading = aim->heading;
+                    a_pitch = aim->pitch;
+                }
                 return PROFILE_HOOK_ORIGINAL(
-                    _original(a_caster, a_arg2, a_shooter, a_arg4, a_origin, a_arg6, a_arg7, a_arg8, a_arg9));
+                    _original(a_caster, a_arg2, a_shooter, a_arg4, a_origin, a_heading, a_pitch, a_arg8, a_arg9));
             }
 
             static inline REL::Relocation<decltype(Thunk)> _original;
@@ -455,20 +567,34 @@ namespace SpellIsolation
         // A projectile's impact effects (ID 44213, SE 43022): the impact data set's
         // art, particles, decal, and sound, the hit reference's actor cause, and the
         // hazard an impact places, such as a wall spell's flames.
+        bool SuppressesImpactEffects(RE::Projectile* a_projectile, RE::TESObjectREFR* a_target)
+        {
+            // An arrow's are only for show, and it hits nothing (ArrowPresentation).
+            if (!IsRemoteProjectile(a_projectile) || a_projectile->Is(RE::FormType::ProjectileArrow)
+                || (MayAffectWorld(*a_projectile)
+                    && GameplayPolicy::MayReach(GameplayPolicy::Classify(*a_projectile),
+                        GetRemoteSourceActor(a_projectile).get(), a_target)))
+            {
+                return false;
+            }
+            static std::atomic_uint32_t suppressedCount{ 0 };
+            LogSuppressed(suppressedCount, "ImpactEffects", a_projectile, a_target);
+            return true;
+        }
+
+        // One per caller: a site another plugin detoured first calls that plugin's code.
+        template <std::size_t Site>
         struct ImpactEffectsHook
         {
-            static void Thunk(RE::Projectile* a_projectile, RE::TESObjectREFR* a_target, void* a_impact,
-                void* a_arg4, std::uint32_t a_arg5, bool a_arg6)
+            static void Thunk(RE::Projectile* a_projectile, RE::TESObjectREFR* a_target,
+                const RE::NiPoint3* a_location, void* a_arg4, std::uint32_t a_arg5, bool a_arg6)
             {
                 PROFILE_HOOK(s_projectileProfile);
-                if (IsRemoteProjectile(a_projectile)
-                    && !GameplayPolicy::MayAffectWorld(GameplayPolicy::Classify(*a_projectile)))
+                if (SuppressesImpactEffects(a_projectile, a_target))
                 {
-                    static std::atomic_uint32_t suppressedCount{ 0 };
-                    LogSuppressed(suppressedCount, "ImpactEffects", a_projectile, a_target);
                     return;
                 }
-                PROFILE_HOOK_ORIGINAL(_original(a_projectile, a_target, a_impact, a_arg4, a_arg5, a_arg6));
+                PROFILE_HOOK_ORIGINAL(_original(a_projectile, a_target, a_location, a_arg4, a_arg5, a_arg6));
             }
 
             static inline REL::Relocation<decltype(Thunk)> _original;
@@ -486,10 +612,15 @@ namespace SpellIsolation
             {
                 PROFILE_HOOK(s_projectileProfile);
                 auto* projectile = *reinterpret_cast<RE::Projectile**>(a_record + kRecordProjectileOffset);
-                if (!IsRemoteProjectile(projectile)
-                    || GameplayPolicy::MayAffectWorld(GameplayPolicy::Classify(*projectile)))
+                const bool remote = IsRemoteProjectile(projectile);
+                if (!remote || MayAffectWorld(*projectile))
                 {
-                    return PROFILE_HOOK_ORIGINAL(_original(a_record));
+                    auto* explosion = PROFILE_HOOK_ORIGINAL(_original(a_record));
+                    if (remote && explosion)
+                    {
+                        GameplayPolicy::RememberSource(*explosion, GameplayPolicy::Classify(*projectile));
+                    }
+                    return explosion;
                 }
                 static std::atomic_uint32_t suppressedCount{ 0 };
                 LogSuppressed(suppressedCount, "ProjectileExplosion", projectile, nullptr);
@@ -498,23 +629,6 @@ namespace SpellIsolation
 
             static inline REL::Relocation<decltype(Thunk)> _original;
         };
-
-        bool IsRemoteActorCaster(const RE::Actor* a_actor, std::string_view a_path)
-        {
-            if (!ActorRegistry::IsRegistered(a_actor))
-            {
-                return false;
-            }
-
-            static std::atomic_uint32_t suppressedCount{ 0 };
-            const auto count = ++suppressedCount;
-            if (ShouldLogOccurrence(count))
-            {
-                logs::debug("Suppressed remote actor release: path={} actor={:08X} count={}", a_path,
-                    a_actor->GetFormID(), count);
-            }
-            return true;
-        }
 
         struct CheckCastHook
         {
@@ -579,15 +693,15 @@ namespace SpellIsolation
                 PROFILE_HOOK(s_spellCastProfile);
                 auto* actor = a_caster->GetCasterAsActor();
                 if (ActorRegistry::IsRegistered(actor) && IsNativeRemoteSpell(a_caster->currentSpell)
-                    && GameplayPolicy::ShowsNativeFire(a_caster->currentSpell)
+                    && GameplayPolicy::ShowsNativeFire(a_caster->currentSpell, actor)
                     && !IsSuppressedShoutFire(actor, a_caster->currentSpell))
                 {
-                    static std::atomic_uint32_t nativeCount{ 0 };
-                    if (const auto count = ++nativeCount; ShouldLogOccurrence(count))
+                    // FindTargets (ID 34410) aims a Target Actor spell at MagicCaster::desiredTarget,
+                    // and without one asks the actor's combat controller (ID 34457), which a remote
+                    // actor lacks, so its spell would apply to nobody.
+                    if (a_caster->currentSpell->GetDelivery() == RE::MagicSystem::Delivery::kTargetActor)
                     {
-                        logs::debug("Remote actor native spell fire: actor={:08X} spell={:08X} state={} count={}",
-                            actor->GetFormID(), a_caster->currentSpell->GetFormID(),
-                            static_cast<std::uint32_t>(a_caster->state.get()), count);
+                        a_caster->desiredTarget = ActorRegistry::GetCastTarget(actor);
                     }
                     const auto* outer = t_nativeSpellFireCaster;
                     t_nativeSpellFireCaster = a_caster;
@@ -595,7 +709,7 @@ namespace SpellIsolation
                     t_nativeSpellFireCaster = outer;
                     return result;
                 }
-                if (IsRemoteActorCaster(actor, "SpellFire"))
+                if (ActorRegistry::IsRegistered(actor))
                 {
                     const auto* spell = a_caster->currentSpell;
                     if (spell && spell->GetCastingType() != RE::MagicSystem::CastingType::kConcentration
@@ -622,7 +736,8 @@ namespace SpellIsolation
             {
                 PROFILE_HOOK(s_spellCastProfile);
                 if (a_caster != t_nativeSpellFireCaster && !EffectPresentation::IsPresentationSpell(a_spell)
-                    && IsRemoteActorCaster(a_caster->GetCasterAsActor(), "CastSpellImmediate"))
+                    && !HitApplication::IsHitSpell(a_spell)
+                    && ActorRegistry::IsRegistered(a_caster->GetCasterAsActor()))
                 {
                     return;
                 }
@@ -633,6 +748,24 @@ namespace SpellIsolation
             static inline REL::Relocation<decltype(Thunk)> _original;
         };
 
+        // True when the caller's call was detoured, or the runtime has no such caller.
+        template <class Hook>
+        bool DetourCaller(REL::RelocationID a_caller, REL::RelocationID a_callee, std::string_view a_name,
+            std::span<const std::uint8_t> a_setup = {})
+        {
+            if (a_caller.id() == 0)
+            {
+                return true;
+            }
+            const auto original = WriteCalleeDetour(REL::ID(a_caller), REL::ID(a_callee),
+                reinterpret_cast<std::uintptr_t>(&Hook::Thunk), a_name, a_setup);
+            if (original != 0)
+            {
+                Hook::_original = original;
+            }
+            return original != 0;
+        }
+
         // True when every caller's call was detoured. Any detoured site gives the
         // original, since all call the same function.
         template <class Hook>
@@ -642,20 +775,23 @@ namespace SpellIsolation
             bool complete = true;
             for (const auto& caller : a_callers)
             {
-                if (caller.id() == 0)
-                {
-                    continue;
-                }
-                if (const auto original = WriteCalleeDetour(REL::ID(caller), REL::ID(a_callee),
-                        reinterpret_cast<std::uintptr_t>(&Hook::Thunk), a_name))
-                {
-                    Hook::_original = original;
-                }
-                else
-                {
-                    complete = false;
-                }
+                complete = DetourCaller<Hook>(caller, a_callee, a_name) && complete;
             }
+            return complete;
+        }
+
+        // DetourCallers for sites that may chain to another plugin's detour, so
+        // each caller's site needs its own original.
+        template <template <std::size_t> class Hook, std::size_t N>
+        bool DetourChainableCallers(
+            const std::array<ChainableCaller, N>& a_callers, REL::RelocationID a_callee, std::string_view a_name)
+        {
+            bool complete = true;
+            [&]<std::size_t... Site>(std::index_sequence<Site...>) {
+                ((complete = DetourCaller<Hook<Site>>(a_callers[Site].id, a_callee, a_name, a_callers[Site].setup)
+                      && complete),
+                    ...);
+            }(std::make_index_sequence<N>{});
             return complete;
         }
 
@@ -681,13 +817,6 @@ namespace SpellIsolation
 
             REL::Relocation<std::uintptr_t> coneProjectileVTable{ RE::VTABLE_ConeProjectile[0] };
             ConeHitsHook::_original = coneProjectileVTable.write_vfunc(0xBE, ConeHitsHook::Thunk);
-
-            logs::debug(
-                "Remote spell vtable hooks: castSpellImmediate={} checkCast={} characterMagicTarget={} "
-                "playerMagicTarget={} objectMagicTarget={} coneHits={}",
-                CastSpellImmediateHook::_original.address() != 0, CheckCastHook::_original.address() != 0,
-                ActorMagicTargetHook<0>::_original.address() != 0, ActorMagicTargetHook<1>::_original.address() != 0,
-                NonActorMagicTargetHook::_original.address() != 0, ConeHitsHook::_original.address() != 0);
         }
     }
 
@@ -713,15 +842,10 @@ namespace SpellIsolation
             kExplosionUpdateCallers, RELOCATION_ID(42678, 43850), "explosion forces");
         const bool spellLaunch = DetourCallers<SpellLaunchHook>(
             kSpellLaunchCallers, RELOCATION_ID(33672, 34452), "spell projectile launch");
-        const bool impactEffects = DetourCallers<ImpactEffectsHook>(
+        const bool impactEffects = DetourChainableCallers<ImpactEffectsHook>(
             kImpactEffectsCallers, RELOCATION_ID(43022, 44213), "projectile impact effects");
         const bool projectileExplosion = DetourCallers<ProjectileExplosionHook>(
             kProjectileUpdateCallers, RELOCATION_ID(42657, 43829), "projectile explosion");
-        logs::debug(
-            "Remote spell isolation hooks: spellFire={} hitData={} spellImpact={} destructible={} impactImpulse={} "
-            "explosionTargets={} explosionForces={} spellLaunch={} impactEffects={} projectileExplosion={}",
-            SpellFireHook::_original.address() != 0, HitDataHook::_original.address() != 0, spellImpact, destructible,
-            impactImpulse, explosionTargets, explosionForces, spellLaunch, impactEffects, projectileExplosion);
 
         s_isolatesNativeCasts = SpellFireHook::_original.address() != 0 && HitDataHook::_original.address() != 0
             && spellImpact && destructible && impactImpulse && explosionTargets && explosionForces && spellLaunch
@@ -736,5 +860,79 @@ namespace SpellIsolation
     bool IsolatesNativeCasts()
     {
         return s_isolatesNativeCasts;
+    }
+
+    // The reference that applies a spell is the casting actor itself, or a projectile,
+    // explosion, or hazard acting for one. Each keeps its actor cause (Projectile and
+    // Explosion GetActorCause, vfunc 0x51), which a hazard also takes from the projectile
+    // that placed it.
+    RE::NiPointer<RE::Actor> FindSourceActor(const RE::TESObjectREFR* a_source, bool (*a_matches)(const RE::Actor&))
+    {
+        if (!a_source)
+        {
+            return {};
+        }
+        const auto matching = [&](RE::NiPointer<RE::Actor> a_actor) {
+            return a_actor && a_matches(*a_actor) ? a_actor : RE::NiPointer<RE::Actor>{};
+        };
+        switch (a_source->GetFormType())
+        {
+        case RE::FormType::ActorCharacter:
+            return matching(RE::NiPointer<RE::Actor>{ const_cast<RE::Actor*>(a_source->As<RE::Actor>()) });
+        case RE::FormType::ProjectileMissile:
+        case RE::FormType::ProjectileArrow:
+        case RE::FormType::ProjectileGrenade:
+        case RE::FormType::ProjectileBeam:
+        case RE::FormType::ProjectileFlame:
+        case RE::FormType::ProjectileCone:
+        case RE::FormType::ProjectileBarrier:
+        {
+            const auto shooter = static_cast<const RE::Projectile*>(a_source)->GetProjectileRuntimeData().shooter.get();
+            if (auto actor = matching(RE::NiPointer<RE::Actor>{ shooter ? shooter->As<RE::Actor>() : nullptr }))
+            {
+                return actor;
+            }
+            break;
+        }
+        case RE::FormType::PlacedHazard:
+        {
+            const auto* hazard = static_cast<const RE::Hazard*>(a_source);
+            if (auto actor = matching(hazard->GetHazardRuntimeData().ownerActor.get()))
+            {
+                return actor;
+            }
+            break;
+        }
+        case RE::FormType::Explosion:
+        {
+            auto* explosion = const_cast<RE::Explosion*>(static_cast<const RE::Explosion*>(a_source));
+            if (auto actor = matching(explosion->GetExplosionRuntimeData().actorOwner.get()))
+            {
+                return actor;
+            }
+            break;
+        }
+        default:
+            break;
+        }
+        const auto* cause = a_source->GetActorCause();
+        return cause ? matching(cause->actor.get()) : RE::NiPointer<RE::Actor>{};
+    }
+
+    bool MayKnock(RE::Actor& a_actor)
+    {
+        if (!t_remoteExplosionSource
+            || GameplayPolicy::MayReach(*t_remoteExplosionSource, t_remoteExplosionActor, &a_actor))
+        {
+            return true;
+        }
+        static std::atomic_uint32_t suppressedCount{ 0 };
+        LogSuppressed(suppressedCount, "ExplosionKnock", nullptr, &a_actor);
+        return false;
+    }
+
+    RE::NiPointer<RE::Actor> GetRemoteSourceActor(const RE::TESObjectREFR* a_source)
+    {
+        return FindSourceActor(a_source, IsRemoteActor);
     }
 }

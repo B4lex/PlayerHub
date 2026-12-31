@@ -41,3 +41,27 @@ func TestAdminPasswordHash(t *testing.T) {
 		}
 	}
 }
+
+func TestCombat(t *testing.T) {
+	for name, change := range map[string]func(*Combat){
+		"scale":    func(c *Combat) { c.PvPScale = 0 },
+		"exponent": func(c *Combat) { c.PvPExponent = -1 },
+		"pivot":    func(c *Combat) { c.PvPPivot = 0 },
+		"cap":      func(c *Combat) { c.PvPHitCap = 11 },
+		"reach":    func(c *Combat) { c.MeleeReach = 0 },
+		"speed":    func(c *Combat) { c.ReachSpeed = -1 },
+		"rate":     func(c *Combat) { c.ArrowHitsPerSecond = 0 },
+		"burst":    func(c *Combat) { c.MeleeHitBurst = 0.5 },
+	} {
+		config := Default()
+		change(&config.Combat)
+		if config.Validate() == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	config := Default()
+	config.Combat.PartyDamage = false
+	if err := config.Validate(); err != nil {
+		t.Errorf("party damage off: %v", err)
+	}
+}

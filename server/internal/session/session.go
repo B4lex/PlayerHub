@@ -228,7 +228,7 @@ func (s *Server) serve(parent context.Context, conn *websocket.Conn, address net
 		cancel()
 		writerDone <- err
 	}()
-	go s.keepAlive(ctx, current, cancel)
+	go s.keepAlive(ctx, current, slot, cancel)
 
 	err = s.read(ctx, current, slot, outbox, log)
 	if errors.Is(err, errRateLimited) {
@@ -569,6 +569,7 @@ func (s *Server) read(ctx context.Context, c *connection, slot uint32, outbox *d
 		if err != nil {
 			return err
 		}
+		received := time.Now()
 		c.heard = true
 		s.bytesIn.Add(uint64(len(data)))
 		if !rate.Allow(time.Now(), s.config.Limits.MessagesPerSecond, s.config.Limits.MessageBurst) {
@@ -601,10 +602,13 @@ func (s *Server) read(ctx context.Context, c *connection, slot uint32, outbox *d
 		}
 		if err := validate.Message(message); err != nil {
 			rejections.note(err.Error())
+			if errors.Is(err, validate.ErrHit) {
+				s.metrics.HitRejected(metrics.HitInvalid)
+			}
 			continue
 		}
 		s.loop.Submit(func(h *hub.Hub) {
-			if err := h.Handle(slot, message); err != nil {
+			if err := h.HandleReceived(slot, message, received); err != nil {
 				rejections.note(err.Error())
 			}
 		})
@@ -656,7 +660,8 @@ func (s *Server) write(ctx context.Context, conn *websocket.Conn, outbox *delive
 	}
 }
 
-func (s *Server) keepAlive(ctx context.Context, c *connection, cancel context.CancelFunc) {
+// keepAlive also hands the hub each ping's round trip.
+func (s *Server) keepAlive(ctx context.Context, c *connection, slot uint32, cancel context.CancelFunc) {
 	interval := time.Duration(s.config.Liveness.PingIntervalSeconds * float64(time.Second))
 	timeout := time.Duration(s.config.Liveness.TimeoutSeconds * float64(time.Second))
 	ticker := time.NewTicker(interval)
@@ -668,7 +673,9 @@ func (s *Server) keepAlive(ctx context.Context, c *connection, cancel context.Ca
 		case <-ticker.C:
 		}
 		pingContext, cancelPing := context.WithTimeout(ctx, timeout)
+		sent := time.Now()
 		err := c.conn.Ping(pingContext)
+		roundTrip := time.Since(sent)
 		timedOut := ctx.Err() == nil && errors.Is(pingContext.Err(), context.DeadlineExceeded)
 		cancelPing()
 		if err != nil {
@@ -678,5 +685,6 @@ func (s *Server) keepAlive(ctx context.Context, c *connection, cancel context.Ca
 			cancel()
 			return
 		}
+		s.loop.Submit(func(h *hub.Hub) { h.SetLatency(slot, roundTrip) })
 	}
 }

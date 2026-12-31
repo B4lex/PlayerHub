@@ -210,10 +210,6 @@ namespace UI
         {
             return;
         }
-        const auto horizontal = config.ui.chatPositionHorizontal;
-        const auto vertical = config.ui.chatPositionVertical;
-        const bool saved = Config::Apply(std::move(config));
-        logs::debug("Chat resized to {} font sizes by {} lines at {:.2f}% across and {:.2f}% up{}", settled.width,
-            settled.lines, horizontal, vertical, saved ? "" : "; not saved");
+        (void)Config::Apply(std::move(config));
     }
 }

@@ -1,17 +1,25 @@
 #include "sync/combat/CombatSync.h"
 #include "actor/ActorRegistry.h"
+#include "actor/AimCapture.h"
 #include "actor/AnimationEvents.h"
+#include "actor/ArrowPresentation.h"
 #include "actor/AttackDispatch.h"
 #include "actor/HandPresentation.h"
+#include "actor/HitCapture.h"
 #include "actor/RemoteActor.h"
+#include "actor/ShotCapture.h"
 #include "actor/StaffSpell.h"
 #include "network/ServerClient.h"
 #include "runtime/FrameTime.h"
 #include "runtime/Profiling.h"
+#include "sync/party/PartyActors.h"
+#include "sync/party/PartySync.h"
 
 #include <algorithm>
+#include <array>
 #include <type_traits>
 #include <utility>
+#include <vector>
 
 namespace CombatSync
 {
@@ -21,6 +29,7 @@ namespace CombatSync
         constexpr std::uint32_t kMaximumAnimationActionAttempts = 4;
         constexpr float kMinimumAnimationActionRetrySeconds = 0.25F;
         constexpr std::size_t kMaximumQueuedAnimationActions = 32;
+        constexpr std::size_t kMaximumQueuedShots = 8;
         // A peer's replaced attack clips can be faster than the vanilla NPC clips a
         // remote actor plays, so its swings arrive before the playing one reaches its
         // combo window. While the front attack waits behind a playing one, weapon
@@ -31,6 +40,7 @@ namespace CombatSync
         constexpr float kLaggingAttackDropSeconds = 1.0F;
 
         std::deque<Network::Attack> s_pendingAttacks;
+        std::vector<Multiplayer::Shot> s_pendingShots;
         Multiplayer::HandPresentation s_currentHandPresentation;
         Multiplayer::HandPresentation s_unpublishedHandPresentation;
 
@@ -185,30 +195,19 @@ namespace CombatSync
             }
         }
 
-        struct HandCast
+        // FindTargets (ID 34410) aims the player's Target Actor spell at the crosshair's target
+        // (ID 34457 reads CrosshairPickData::target). A party member's stand-in is sent as its
+        // member's session, which the receivers aim the native spell at.
+        Multiplayer::SessionID GetCastTarget(const HandCast& a_left, const HandCast& a_right)
         {
-            bool casting{ false };
-            bool released{ false };
-        };
-
-        HandCast GetHandCast(RE::PlayerCharacter& a_player, bool a_leftHand)
-        {
-            // A staff stays a weapon and casts on the same caster.
-            const auto* equipped = a_player.GetEquippedObject(a_leftHand);
-            if (!equipped
-                || !(equipped->Is(RE::FormType::Spell) || equipped->Is(RE::FormType::Scroll)
-                    || StaffSpell::GetSpell(a_player, a_leftHand)))
+            if (!(a_left.casting && a_left.targetsActor) && !(a_right.casting && a_right.targetsActor))
             {
-                return {};
+                return 0;
             }
-            const auto* caster = a_player.GetMagicCaster(
-                a_leftHand ? RE::MagicSystem::CastingSource::kLeftHand : RE::MagicSystem::CastingSource::kRightHand);
-            if (!caster)
-            {
-                return {};
-            }
-            const auto state = caster->state.get();
-            return { .casting = IsCastingState(state), .released = IsReleasedCastState(state) };
+            const auto* pick = RE::CrosshairPickData::GetSingleton();
+            const auto target = pick ? pick->GetActiveTarget().get() : nullptr;
+            const auto* actor = target ? target->As<RE::Actor>() : nullptr;
+            return actor ? HitCapture::FindSession(*actor) : 0;
         }
 
         // Actor::IsBlocking is false while a bash plays, even when the bash returns
@@ -247,8 +246,8 @@ namespace CombatSync
             }
             const auto* rightHand = a_player.GetEquippedObject(false);
             const auto* weapon = rightHand ? rightHand->As<RE::TESObjectWEAP>() : nullptr;
-            const auto leftCast = GetHandCast(a_player, true);
-            const auto rightCast = GetHandCast(a_player, false);
+            const auto leftCast = ReadHandCast(a_player, true);
+            const auto rightCast = ReadHandCast(a_player, false);
             return Multiplayer::HandPresentation{ .bowDrawn
                 = IsLauncherDrawn(a_player, weapon, actorState->GetAttackState()),
                 .castingLeft = leftCast.casting,
@@ -259,12 +258,43 @@ namespace CombatSync
                 .dualCasting = leftCast.casting && a_player.IsDualCasting(),
                 // The block button zooms a bow (BowZoom sends blockStart) and bashes
                 // with a crossbow, so neither is presented as a block.
-                .blocking = IsBlocking(a_player, actorState->GetAttackState()) };
+                .blocking = IsBlocking(a_player, actorState->GetAttackState()),
+                .castTarget = GetCastTarget(leftCast, rightCast) };
         }
+    }
+
+    HandCast ReadHandCast(RE::Actor& a_actor, bool a_leftHand)
+    {
+        // A staff stays a weapon and casts on the same caster.
+        const auto* equipped = a_actor.GetEquippedObject(a_leftHand);
+        if (!equipped
+            || !(equipped->Is(RE::FormType::Spell) || equipped->Is(RE::FormType::Scroll)
+                || StaffSpell::GetSpell(a_actor, a_leftHand)))
+        {
+            return {};
+        }
+        const auto* caster = a_actor.GetMagicCaster(
+            a_leftHand ? RE::MagicSystem::CastingSource::kLeftHand : RE::MagicSystem::CastingSource::kRightHand);
+        if (!caster)
+        {
+            return {};
+        }
+        const auto state = caster->state.get();
+        const auto* spell = caster->currentSpell;
+        return { .casting = IsCastingState(state),
+            .released = IsReleasedCastState(state),
+            .targetsActor = spell && spell->GetDelivery() == RE::MagicSystem::Delivery::kTargetActor };
     }
 
     namespace
     {
+        // The local player, or another member's stand-in, which a heal reaches for show.
+        RE::ObjectRefHandle ResolveCastTarget(Multiplayer::SessionID a_session)
+        {
+            const auto target = PartyActors::Resolve({ .session = a_session });
+            return target ? target->GetHandle() : RE::ObjectRefHandle{};
+        }
+
         void UpdateAttackCatchUp(
             const RemoteFrame& a_remote, RemoteState& a_state, RemoteActor& a_actor, bool a_playing)
         {
@@ -290,18 +320,6 @@ namespace CombatSync
             if (scale == a_state.attackSpeedScale)
             {
                 return;
-            }
-            if (a_state.attackSpeedScale == 1.0F)
-            {
-                logs::debug("Animation sync attack catch-up started: player={} actor={:08X} queued={}",
-                    a_remote.playerID, a_actor.handle.native_handle(), queue.size());
-                a_state.attackCatchUpPeakScale = 1.0F;
-            }
-            a_state.attackCatchUpPeakScale = (std::max)(a_state.attackCatchUpPeakScale, scale);
-            if (scale == 1.0F)
-            {
-                logs::debug("Animation sync attack catch-up ended: player={} actor={:08X} peakSpeed={:.2f} queued={}",
-                    a_remote.playerID, a_actor.handle.native_handle(), a_state.attackCatchUpPeakScale, queue.size());
             }
             a_state.attackSpeedScale = scale;
             ActorRegistry::SetAttackSpeedScale(a_actor, scale);
@@ -351,7 +369,6 @@ namespace CombatSync
         // about 0.75 s later), so that swing belongs to the attack captured from kDraw.
         const bool chainedEdge = (drawEntered || swingRestarted) && !startAwaitingSwing;
         const bool attackStarted = attackActive && (!attackWindowActive || chainedEdge || bashStarted);
-        const auto priorAttackState = previousAttackState;
 
         attackWindowActive = attackActive;
         previousAttackState = attackState;
@@ -371,7 +388,6 @@ namespace CombatSync
             return std::nullopt;
         }
 
-        const auto* attackEvent = attackData ? attackData->event.c_str() : nullptr;
         if (!attackStarted)
         {
             // A held attack button starts the plain swing, and the engine replaces its
@@ -384,27 +400,12 @@ namespace CombatSync
             }
             attackPowerResolved = true;
             playingPowerAttack = true;
-            const auto attack = ClassifyAttack(attackData, attackState);
-            logs::debug(
-                "Animation sync observed local power attack of the playing swing: state={} "
-                "normalizedAction=attack/{} direction={} attackEvent={}",
-                static_cast<std::underlying_type_t<RE::ATTACK_STATE_ENUM>>(attackState),
-                Network::GetAttackActionName(attack.action), Network::GetPowerAttackDirectionName(attack.direction),
-                attackEvent ? attackEvent : "<none>");
-            return attack;
+            return ClassifyAttack(attackData, attackState);
         }
 
         const auto attack = ClassifyAttack(attackData, attackState);
         attackPowerResolved = attack.power || attack.action == Network::AttackAction::kBash;
         playingPowerAttack = attack.power;
-        logs::debug(
-            "Animation sync observed local attack state edge: state={} previousState={} normalizedAction=attack/{} "
-            "power={} direction={} attackEvent={} powerAttacking={}",
-            static_cast<std::underlying_type_t<RE::ATTACK_STATE_ENUM>>(attackState),
-            static_cast<std::underlying_type_t<RE::ATTACK_STATE_ENUM>>(priorAttackState),
-            Network::GetAttackActionName(attack.action), attack.power,
-            Network::GetPowerAttackDirectionName(attack.direction), attackEvent ? attackEvent : "<none>",
-            a_local.player.IsPowerAttacking());
         return attack;
     }
 
@@ -420,6 +421,10 @@ namespace CombatSync
         s_unpublishedHandPresentation.castReleasedRight |= current.castReleasedRight;
         s_unpublishedHandPresentation.dualCasting |= current.dualCasting;
         s_unpublishedHandPresentation.blocking |= current.blocking;
+        if (current.castTarget != 0)
+        {
+            s_unpublishedHandPresentation.castTarget = current.castTarget;
+        }
         if (current == previous)
         {
             return false;
@@ -427,9 +432,10 @@ namespace CombatSync
 
         logs::debug(
             "Animation sync observed local hand presentation: bowDrawn={} castingLeft={} castingRight={} "
-            "castReleasedLeft={} castReleasedRight={} dualCasting={} blocking={} attackState={}",
+            "castReleasedLeft={} castReleasedRight={} dualCasting={} blocking={} castTarget={} attackState={}",
             current.bowDrawn, current.castingLeft, current.castingRight, current.castReleasedLeft,
             current.castReleasedRight, current.dualCasting, current.blocking,
+            static_cast<unsigned long long>(current.castTarget),
             static_cast<std::underlying_type_t<RE::ATTACK_STATE_ENUM>>(a_local.player.AsActorState()
                     ? a_local.player.AsActorState()->GetAttackState()
                     : RE::ATTACK_STATE_ENUM::kNone));
@@ -441,6 +447,25 @@ namespace CombatSync
     {
         // Capture runs earlier in the same pass, so this always includes the current presentation.
         return std::exchange(s_unpublishedHandPresentation, {});
+    }
+
+    std::optional<Multiplayer::Offset> SampleLocalAim(const LocalFrame& a_local,
+        const Multiplayer::HandPresentation& a_hands, const Multiplayer::VoicePresentation& a_voice,
+        const RE::NiPoint3& a_position)
+    {
+        using CastingSource = RE::MagicSystem::CastingSource;
+        // Two hands rarely cast different aimed spells, and then both go at the right one's point.
+        const std::array<std::pair<bool, CastingSource>, 3> casts{ { { a_voice.shouting, CastingSource::kOther },
+            { a_hands.castingRight, CastingSource::kRightHand }, { a_hands.castingLeft, CastingSource::kLeftHand } } };
+        for (const auto& [casting, source] : casts)
+        {
+            if (const auto point = casting ? AimCapture::FindStrikePoint(a_local.player, source) : std::nullopt)
+            {
+                const auto offset = *point - a_position;
+                return Multiplayer::Offset{ .x = offset.x, .y = offset.y, .z = offset.z };
+            }
+        }
+        return std::nullopt;
     }
 
     void QueueLocalAttacks(std::optional<Network::Attack> a_capturedAttack, bool a_graphEpochChanged)
@@ -456,14 +481,38 @@ namespace CombatSync
         }
     }
 
+    void QueueLocalShots(bool a_graphEpochChanged, float a_delta)
+    {
+        if (a_graphEpochChanged)
+        {
+            s_pendingShots.clear();
+        }
+        ShotCapture::TakePlayerShots(s_pendingShots, a_delta);
+        if (!PartySync::IsInParty())
+        {
+            // Only party members' stand-ins launch them.
+            s_pendingShots.clear();
+        }
+    }
+
     void DiscardLocalCombat()
     {
         s_pendingAttacks.clear();
+        s_pendingShots.clear();
+        ShotCapture::DiscardPlayerShots();
         s_unpublishedHandPresentation = s_currentHandPresentation;
     }
 
     void PublishLocalAttacks(const Network::PlayerTransform& a_checkpoint)
     {
+        if (a_checkpoint.furniture.IsEmpty() && a_checkpoint.animationState.weaponDrawn)
+        {
+            for (const auto& shot : s_pendingShots)
+            {
+                Network::PublishLocalShotAction(shot, a_checkpoint.graphEpoch, a_checkpoint.sequence);
+            }
+        }
+        s_pendingShots.clear();
         if (!a_checkpoint.furniture.IsEmpty())
         {
             s_pendingAttacks.clear();
@@ -494,6 +543,12 @@ namespace CombatSync
                     "rejected={}",
                     a_update.playerID, static_cast<unsigned long long>(newEpoch), removed);
             }
+            std::erase_if(a_state.pendingShots,
+                [newEpoch](const PendingShot& a_pending) { return a_pending.action.graphEpoch != newEpoch; });
+        }
+        if (!a_update.checkpoint.furniture.IsEmpty())
+        {
+            a_state.pendingShots.clear();
         }
         if (const auto& furniture = a_update.checkpoint.furniture;
             !furniture.IsEmpty() && !a_state.pendingAnimationActions.empty())
@@ -519,9 +574,18 @@ namespace CombatSync
                 static_cast<unsigned long long>(a_action.graphEpoch));
             return;
         }
+        if (a_action.shot)
+        {
+            if (a_state->pendingShots.size() >= kMaximumQueuedShots)
+            {
+                a_state->pendingShots.pop_front();
+            }
+            a_state->pendingShots.push_back(PendingShot{ .action = std::move(a_action) });
+            return;
+        }
         if (a_state->pendingAnimationActions.size() >= kMaximumQueuedAnimationActions)
         {
-            logs::warn("Animation sync rejected action because the bounded queue is full: player={} actionSequence={}",
+            logs::debug("Animation sync rejected action because the bounded queue is full: player={} actionSequence={}",
                 a_action.playerID, static_cast<unsigned long long>(a_action.actionSequence));
             return;
         }
@@ -545,17 +609,26 @@ namespace CombatSync
         while (!a_state.pendingAnimationActions.empty()
             && a_state.pendingAnimationActions.front().age >= kAnimationActionTimeoutSeconds)
         {
-            logs::warn("Animation sync timed out queued attack: player={} actionSequence={} graphEpoch={}",
+            logs::debug("Animation sync timed out queued attack: player={} actionSequence={} graphEpoch={}",
                 a_remote.playerID,
                 static_cast<unsigned long long>(a_state.pendingAnimationActions.front().action.actionSequence),
                 static_cast<unsigned long long>(a_state.pendingAnimationActions.front().action.graphEpoch));
             a_state.pendingAnimationActions.pop_front();
+        }
+        for (auto& pending : a_state.pendingShots)
+        {
+            pending.age += FrameTime::Clamp(a_delta);
+        }
+        while (!a_state.pendingShots.empty() && a_state.pendingShots.front().age >= kAnimationActionTimeoutSeconds)
+        {
+            a_state.pendingShots.pop_front();
         }
     }
 
     void ClearRemoteActions(RemoteState& a_state)
     {
         a_state.pendingAnimationActions.clear();
+        a_state.pendingShots.clear();
         a_state.attackSpeedScale = 1.0F;
     }
 
@@ -563,6 +636,7 @@ namespace CombatSync
     {
         // The actor stays registered, so its weapon speed must return to Skyrim's.
         ClearRemoteActions(a_state);
+        ArrowPresentation::Clear(a_actor);
         ActorRegistry::SetAttackSpeedScale(a_actor, 1.0F);
     }
 
@@ -636,7 +710,7 @@ namespace CombatSync
         else if (pending.dispatchAttempts >= kMaximumAnimationActionAttempts
             && pending.retryElapsed >= kMinimumAnimationActionRetrySeconds)
         {
-            logs::warn(
+            logs::debug(
                 "Animation sync rejected attack after bounded retries: player={} actor={:08X} action={} power={} "
                 "actionSequence={} attempts={} retrySeconds={:.3f}",
                 a_remote.playerID, a_actor.handle.native_handle(), Network::GetAttackActionName(action.attack.action),
@@ -651,6 +725,7 @@ namespace CombatSync
         PROFILE_FUNCTION();
         const auto& checkpoint = a_remote.checkpoint;
         const auto& target = checkpoint.handPresentation;
+        ActorRegistry::SetCastTarget(a_actor, ResolveCastTarget(target.castTarget));
         const bool stanceAllows = checkpoint.animationState.weaponDrawn && !checkpoint.animationState.jumping
             && checkpoint.furniture.IsEmpty();
         const bool mayStart = a_handsSettled && !AttackDispatch::IsPlaying(a_actor);
@@ -669,5 +744,26 @@ namespace CombatSync
                     .dual = casting && leftHand && target.dualCasting },
                 mayStart, a_delta);
         }
+    }
+
+    void SyncShots(const RemoteFrame& a_remote, RemoteState& a_state, RemoteActor& a_actor, float a_delta)
+    {
+        PROFILE_FUNCTION();
+        if (!a_actor.partyMember)
+        {
+            // Outside a party a peer's shots launch nothing.
+            a_state.pendingShots.clear();
+            return;
+        }
+        while (!a_state.pendingShots.empty()
+            && a_state.pendingShots.front().action.checkpointSequence <= a_remote.checkpoint.sequence)
+        {
+            if (a_actor.ready)
+            {
+                ArrowPresentation::QueueShot(a_actor, *a_state.pendingShots.front().action.shot);
+            }
+            a_state.pendingShots.pop_front();
+        }
+        ArrowPresentation::Update(a_actor, a_delta);
     }
 }

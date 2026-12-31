@@ -19,7 +19,7 @@ real WebSocket clients out of process.
 | `internal/loadtest` | `PlanBots`, in-server `Batch`es and their `Manager` |
 | `internal/admin` | REST routes under `/api`, the `/api/events` feed, panel files, the request guard |
 | `internal/adminauth` | Password hash, logins, login routes, the gate in front of the API |
-| `internal/adminclient` | The admin API for `cmd/loadgen` and `cmd/tradebot`: login, issuing sessions, reading players |
+| `internal/adminclient` | The admin API for `cmd/loadgen`, `cmd/tradebot`, and `cmd/partybot`: login, issuing sessions, reading players |
 | `cmd/loadgen` | Networked bots, latency and throughput measurement |
 | `admin-ui/` | React and TypeScript panel: login, Dashboard, Statistics, Sessions, Roles, Replay management, Load testing |
 
@@ -120,12 +120,10 @@ like a batch.
 - Display names are `W` (walker) or `R` (replay), six hexadecimal digits, `_`,
   and the bot's number (`W43ae13_7`).
 - Before the ramp-up, loadgen asks the admin API (`--admin`) for every bot's
-  session ([Network](network.md#sessions)), passing the token it kept, and saves
-  digits and tokens whenever one changes (`--sessions`, default
-  `<user cache>/playerhub/loadgen-<host>.json`, mode 0600), so a server keeps
-  one session per bot across runs and reissues them after a store reset.
-  Sessions issued before a failure are saved too, or their names would stay
-  taken without a token. A display name another session holds stops the run
+  session ([Network](network.md#sessions)), passing the token it kept, and
+  saves digits and tokens whenever one changes (`--sessions`, default
+  `<user cache>/playerhub/loadgen-<host>.json`), so a server keeps one session
+  per bot across runs. A display name another session holds stops the run
   before any bot connects. `--admin ""` keeps no file and takes new sessions
   through the per-address allowance like a player.
 - Every bot connects from one address, so more bots than
@@ -172,14 +170,11 @@ password); logins that outlive a restart.
 - **Password:** `admin_password_hash` holds
   `pbkdf2-sha256$<iterations>$<salt>$<key>` (unpadded standard base64; salt at
   least 16 bytes, key 32, iterations 100000..10000000); anything else is a
-  configuration error. `cmd/hashpassword` makes one with 600000 iterations
-  (OWASP's PBKDF2-HMAC-SHA256 figure, about 70 ms per check) and a fresh 16-byte
-  salt from a password of at least 12 characters, read twice without echo from
-  a terminal or as one line of standard input. It runs from the source tree and
-  is not shipped: the server holds no secret of its own (no pepper, unsigned
-  random tokens), so a hash made anywhere works on any server, and
-  `golang.org/x/term` stays out of the server binary. Empty (default) leaves the
-  address open with a startup warning.
+  configuration error. `cmd/hashpassword` makes one with 600000 iterations from
+  a password of at least 12 characters. It runs from the source tree and is not
+  shipped: the server holds no secret of its own, so a hash made anywhere works
+  on any server. Empty (default) leaves the address open with a startup
+  warning.
 - **Gate:** `adminauth.Gate` wraps the admin mux inside the guard and serves
   `GET /api/login` (`{required, signedIn}`), `POST /api/login` `{password}`,
   and `POST /api/logout`. With a password, every other path except `/admin` and
@@ -196,8 +191,8 @@ password); logins that outlive a restart.
 - **Attempt limits**, checked before hashing: per client address
   (`admission.ClientAddress`; IPv6 per /64) a bucket of 5 refilled at 5 a
   minute, then over all addresses 20 refilled at 2 a second, which bounds the
-  hash's CPU. At most 4096 addresses are tracked; while that many hold spent
-  buckets, new addresses are refused. A refusal answers 429 with `Retry-After`.
+  hash's CPU. At most 4096 addresses are tracked. A refusal answers 429 with
+  `Retry-After`.
 - **Logins** are kept in memory, keyed by the token's SHA-256 so lookup time
   does not depend on a partial match. Each lasts 7 days from login, not
   extended by use; at most 64 are held, evicting the one ending soonest. Logout
@@ -210,10 +205,7 @@ password); logins that outlive a restart.
 - **Panel:** `LoginGate` (`admin-ui/src/state/Login.tsx`) asks `GET /api/login`
   before mounting the live state and shows `LoginPage` while a login is needed.
   Any 401 other than the login form's returns to it. EventSource hides a
-  refused stream's status, so a closed feed makes the gate ask again; if the
-  server cannot be asked, the panel shows and the feed's refusal asks later.
-  The sidebar has a log-out control while a password is set. The form carries a
-  hidden fixed user name so password managers file the password.
+  refused stream's status, so a closed feed makes the gate ask again.
 
 ### Events
 
@@ -234,62 +226,44 @@ Changes cost nothing while no panel listens.
   position.
 - `roles` lists every [role](network.md#roles) as `{id, name, color, holders}`,
   `color` as `#rrggbb`, `holders` the live sessions holding it.
-- Global chat lines are pushed as `event: chat`, one `{atMs, playerId, name,
-  text}` per accepted line (`admin.ChatLine`): server wall time, the speaker's
-  slot and display name, the trimmed text. The hub hands each line to
-  `hub.Options.OnGlobalChat` on its loop; `Feed.Chat` returns at once without
-  listeners, else queues it per panel, at most 256, dropping new lines for a
-  panel that far behind rather than holding the hub. Nearby and Whisper lines
+- Global chat lines are pushed as `event: chat`, one
+  `{atMs, playerId, name, text}` per accepted line (`admin.ChatLine`).
+  `Feed.Chat` queues it per panel, at most 256, dropping new lines for a panel
+  that far behind rather than holding the hub. Nearby, Whisper, and Party lines
   are never sent, and the server keeps no chat, so a panel gets only lines
   relayed while connected.
 
 ### Panel pages
 
 - **Dashboard** (`features/dashboard/DashboardPage`): the chat panel
-  (`ChatPanel`) above the player table shows the chat events since the page
-  loaded, the last 200, from a separate context (`useChat`) so a busy chat
-  re-renders only the panel. It has a fixed height, follows new lines while
-  scrolled to the bottom, and has no input. The player table shows name and
-  slot, location, movement state, received peers and traffic, and status
-  badges, with fixed column widths and single-line cells so live values never
-  resize it. A holder's name follows its role's letter mark
-  (`components/RoleBadge`'s `RoleLetter`). A connected player's row command
-  menu (`components/Menu`) hides or shows, sets the role, kicks, or bans
+  (`ChatPanel`) shows the last 200 chat events since the page loaded, from a
+  separate context (`useChat`) so a busy chat re-renders only the panel. The
+  player table shows name and slot, location, movement state, received peers
+  and traffic, and status badges. A connected player's row menu
+  (`components/Menu`) hides or shows, sets the role, kicks, or bans
   ([Kicks and bans](network.md#kicks-and-bans)), each confirmed in a modal
-  (`components/ConfirmDialog`); the ban dialog's checkbox also bans the address
-  and is disabled when the snapshot has none. Directed exclusions have no
-  control and are set through the API.
+  (`components/ConfirmDialog`). Directed exclusions have no control and are set
+  through the API.
 - **Statistics** (`features/statistics/StatisticsPage`): the server's history
   over a range, fetched from `GET /api/statistics`
   ([Statistics page](metrics.md#statistics-page)).
 - **Sessions** (`features/sessions/SessionsPage`): the store's sessions
   ([Sessions](network.md#sessions)), 50 per page. Not in the snapshot, which
   would grow with every session kept: the page fetches
-  `GET /api/sessions?search=&role=&offset=&limit=` when its search (debounced
-  0.25 s), role filter, or page changes, after its own commands, and when the
-  snapshot's connected players, bans, or role holders change. The route lists
-  live and banned sessions, most recently used first, then by ID; `search`,
-  trimmed, matches part of a display name without case (`instr`, so `_` is
-  literal) or a whole session ID; `role` keeps that role's holders; `offset`
-  0 or more, `limit` 1..200 (default 50), else 422. It answers
-  `{sessions, total}`; a session is `{id, displayName, createdAtMs,
-  lastUsedAtMs, expiresAtMs, banned, playerId, roleId}`, `expiresAtMs` null
-  when banned, `playerId` and `roleId` null when absent. The role filter lives
-  in the page address (`?role=`), which the Roles page links to; `?search=`
-  fills the search when the page opens, which the Statistics page links to. A row's menu
-  renames (disabled while connected), sets the role, lifts bans (only when
-  banned), and deletes. Set role (`features/roles/SetRoleDialog`, shared with
-  the Dashboard) applies to a connected player at once. The rename dialog
-  checks the display name rule before enabling confirm and keeps a refusal such
-  as a held name inside the dialog, since the modal covers the toasts. Lift
-  deletes every snapshot ban with the session's `sessionId`.
+  `GET /api/sessions?search=&role=&offset=&limit=` when its search, role
+  filter, or page changes, after its own commands, and when the snapshot's
+  connected players, bans, or role holders change. The route lists live and
+  banned sessions, most recently used first; `search` matches part of a display
+  name without case or a whole session ID. It answers `{sessions, total}`; a
+  session is `{id, displayName, createdAtMs, lastUsedAtMs, expiresAtMs, banned,
+  playerId, roleId}`, `expiresAtMs` null when banned, `playerId` and `roleId`
+  null when absent. The filters live in the page address, which the Roles and
+  Statistics pages link to. A row's menu renames (disabled while connected),
+  sets the role, lifts bans, and deletes.
 - **Roles** (`features/roles/RolesPage`): each role as the game shows it
-  (`components/RoleBadge`, colors from `lib/roles`, which derives the letter
-  and text color as the game does), its color, and its holder count, linking to
-  Sessions filtered by the role. Create is disabled at the server's limit; a
-  row's menu changes or deletes. One dialog serves both with name, color, and
-  the resulting look, and keeps refusals inside; delete says how many players
-  lose the role.
+  (`components/RoleBadge`), its color, and its holder count, linking to
+  Sessions filtered by the role. A row's menu changes or deletes; create is
+  disabled at the server's limit.
 
 Route answers beyond the README:
 
@@ -314,11 +288,9 @@ snapshot produced before the command can arrive after its response and the next
 can be 0.5 s away.
 
 - A command on something the snapshot lists registers a `Prediction`
-  (`admin-ui/src/lib/predictions`) through `useAction`: hide or show, kick, ban,
-  and set a player's role; change and delete a role; stop and delete a
-  recording; a replay's play, pause, seek, rate, loop, and close; a batch's
-  pause, resume, and close. `useServerState()` applies held predictions to the
-  snapshot in order, so pages show the outcome from the click.
+  (`admin-ui/src/lib/predictions`) through `useAction`. `useServerState()`
+  applies held predictions to the snapshot in order, so pages show the outcome
+  from the click.
 - A failed command drops its prediction and shows the refusal as a toast. A
   succeeded one is held until the snapshot shows the outcome or can no longer
   show it (`Prediction.confirmed`), at most `CONFIRM_TIMEOUT_MS` (5 s). A
@@ -327,20 +299,12 @@ can be 0.5 s away.
 - A prediction replaces earlier ones with its `key` (one property of one
   object). Players match by slot and `connectedAtMs`, since slots are reused.
   `useAction` sends one control's commands one after another, so the server
-  applies them in order. A predicted replay or bot starts or stops moving at the
-  click, the server's at arrival, so its position steps by the round trip times
-  the rate when the server's state takes over.
+  applies them in order.
 - A command that creates something (a capture, a replay, a batch, a role) has
-  no outcome to predict, since the server assigns the ID. Its button
-  (`components/Button`, `busy`) refuses clicks at once and shows a spinner
-  (`components/Spinner`) only after `--busy-delay` (150 ms). The response's
-  object is listed at once, a replay through `adoptPlayback`, which holds it
-  for the same 5 s; a response for a replay closed meanwhile is ignored.
-- The Sessions page holds its own row changes (`HeldChange`): delete hides the
-  row, lift clears the banned state, rename shows the returned name. A change is
-  dropped when its command fails, otherwise when a page requested after the
-  answer arrives. While the rows answer an earlier query, the table is marked
-  busy and a spinner shows after the same delay.
+  no outcome to predict, since the server assigns the ID: its button refuses
+  clicks while busy, and the response's object is listed at once.
+- The Sessions page holds its own row changes (`HeldChange`), dropped when the
+  command fails or when a page requested after the answer arrives.
 
 ## Known limitations
 

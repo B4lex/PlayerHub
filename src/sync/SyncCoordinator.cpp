@@ -1,11 +1,15 @@
 #include "sync/SyncCoordinator.h"
 #include "actor/ActorMovement.h"
+#include "actor/ActorRegistry.h"
 #include "actor/ActorRuntime.h"
+#include "actor/ArrowPresentation.h"
 #include "actor/AttackDispatch.h"
 #include "actor/GameplayPolicy.h"
 #include "actor/PrecisionIsolation.h"
+#include "actor/RemoteCollision.h"
 #include "actor/RemoteLights.h"
 #include "network/ServerClient.h"
+#include "runtime/GameSession.h"
 #include "runtime/GameThread.h"
 #include "runtime/PluginTime.h"
 #include "runtime/Profiling.h"
@@ -18,10 +22,15 @@
 #include "sync/chat/PlayerActivation.h"
 #include "sync/chat/PlayerDetails.h"
 #include "sync/combat/CombatSync.h"
+#include "sync/companions/CompanionMirror.h"
+#include "sync/companions/CompanionPublisher.h"
 #include "sync/customanimation/GraphEventSurvey.h"
 #include "sync/customanimation/GraphTrace.h"
 #include "sync/death/DeathSync.h"
 #include "sync/effects/EffectSync.h"
+#include "sync/enemies/EnemyMirror.h"
+#include "sync/enemies/EnemyPublisher.h"
+#include "sync/environment/EnvironmentSync.h"
 #include "sync/equipment/EquipmentSync.h"
 #include "sync/furniture/FurnitureSync.h"
 #include "sync/idle/IdleSync.h"
@@ -29,11 +38,15 @@
 #include "sync/nameplates/NameplateSync.h"
 #include "sync/movement/MovementSync.h"
 #include "sync/look/DefaultLook.h"
+#include "sync/mechanisms/MechanismSync.h"
 #include "sync/presence/PresenceSync.h"
 #include "sync/shapeshift/ShapeshiftSync.h"
 #include "sync/skeleton/PoseWindow.h"
 #include "sync/skeleton/SkeletonSync.h"
 #include "sync/voice/VoiceSync.h"
+#include "sync/damage/DamageSync.h"
+#include "sync/destruction/DestructionSync.h"
+#include "sync/party/PartySync.h"
 #include "sync/trade/TradeSync.h"
 #include "sync/unsynced/UnsyncedCells.h"
 #include "sync/voicechat/VoiceChatSync.h"
@@ -141,10 +154,7 @@ namespace SyncCoordinator
                     continue;
                 }
 
-                const bool hadActor = peer->second.lifecycle.actor.has_value();
                 ForgetWorldState(peer->second);
-                logs::debug("Removed remote player {} from the world after PeerLeave: hadActor={}", playerID,
-                    hadActor);
             }
 
             for (const auto& playerID : changes.disconnectedPlayerIDs)
@@ -157,38 +167,29 @@ namespace SyncCoordinator
 
                 ActorLifecycle::RemoveActor(peer->second);
                 a_peers.erase(peer);
-                logs::debug("Removed remote player actor {} after its disconnect", playerID);
             }
 
             for (auto& update : changes.transforms)
             {
-                auto& playout = a_peers[update.playerID].playout;
-                const auto sequence = update.transform.sequence;
-                if (!playout.Push(std::move(update.transform), update.received))
-                {
-                    const auto* newest = playout.GetNewest();
-                    logs::debug("Checkpoint playout ignored stale checkpoint: player={} sequence={} newestSequence={}",
-                        update.playerID, static_cast<unsigned long long>(sequence),
-                        static_cast<unsigned long long>(newest ? newest->sequence : 0));
-                }
+                a_peers[update.playerID].playout.Push(std::move(update.transform), update.received);
             }
 
             for (auto& update : changes.appearances)
             {
                 auto& state = a_peers[update.playerID];
-                AppearanceSync::AcceptRemoteAppearance(state.appearance, update.playerID, std::move(update.appearance));
+                AppearanceSync::AcceptRemoteAppearance(state.appearance, std::move(update.appearance));
             }
 
             for (auto& update : changes.equipment)
             {
                 auto& state = a_peers[update.playerID];
-                EquipmentSync::AcceptRemoteEquipment(state.equipment, update.playerID, std::move(update.equipment));
+                EquipmentSync::AcceptRemoteEquipment(state.equipment, std::move(update.equipment));
             }
 
             for (auto& update : changes.effects)
             {
                 auto& state = a_peers[update.playerID];
-                EffectSync::AcceptRemoteEffects(state.effects, update.playerID, std::move(update.effects));
+                EffectSync::AcceptRemoteEffects(state.effects, std::move(update.effects));
             }
 
             for (auto& action : changes.animationActions)
@@ -217,6 +218,15 @@ namespace SyncCoordinator
 
             PlayerDetails::Accept(changes.inspections);
             TradeSync::QueueNetworkChanges(changes);
+            PartySync::QueueNetworkChanges(changes);
+            DamageSync::QueueNetworkChanges(changes);
+            DestructionSync::QueueNetworkChanges(changes);
+            MechanismSync::QueueNetworkChanges(changes);
+            EnemyPublisher::QueueNetworkChanges(changes);
+            CompanionPublisher::QueueNetworkChanges(changes);
+            // Each moves out only its own rosters' events.
+            EnemyMirror::QueueNetworkChanges(changes);
+            CompanionMirror::QueueNetworkChanges(changes);
         }
 
         void PlayCheckpoints(Peers& a_peers)
@@ -252,8 +262,6 @@ namespace SyncCoordinator
             {
                 auto* furniture = RE::TESForm::LookupByID<RE::TESObjectREFR>(activation.furnitureRefID);
                 const bool held = furniture && FurnitureSync::IsHeldByLocalPlayer(local, *furniture);
-                logs::debug("Observed local furniture activation: furniture={:08X} resolved={} deferred={} held={}",
-                    activation.furnitureRefID, furniture != nullptr, activation.deferred, held);
                 if (!furniture || held)
                 {
                     continue;
@@ -324,8 +332,7 @@ namespace SyncCoordinator
             {
                 return;
             }
-            auto* saveLoadGame = RE::BGSSaveLoadGame::GetSingleton();
-            if (saveLoadGame && saveLoadGame->GetSaveGameSaving())
+            if (GameSession::IsSaving())
             {
                 return;
             }
@@ -366,6 +373,7 @@ namespace SyncCoordinator
             EquipmentSync::SyncEquipment(
                 local, a_delta, capturedAttack.has_value() || handPresentationStarted || shoutStarted);
             CombatSync::QueueLocalAttacks(capturedAttack, graphEpoch.changed);
+            CombatSync::QueueLocalShots(graphEpoch.changed, a_delta);
             VoiceSync::QueueLocalPowers(transformed, graphEpoch.changed);
             ShapeshiftSync::QueueLocalActions(graphEpoch.changed);
             // Before idles, which end the held idle when a window opens, and before the
@@ -406,6 +414,16 @@ namespace SyncCoordinator
             const auto remote = GetRemoteFrame(a_playerID, a_peer);
             PROFILE_ALLOCATIONS("SyncPeer");
             auto& lifecycle = a_peer.lifecycle;
+            const bool partyMember = PartySync::IsMember(a_playerID);
+            if (lifecycle.actor)
+            {
+                ActorRegistry::SetPartyMember(*lifecycle.actor, partyMember);
+                RemoteCollision::SetSolid(*lifecycle.actor, partyMember);
+            }
+            if (lifecycle.mount)
+            {
+                RemoteCollision::SetSolid(lifecycle.mount->actor, partyMember);
+            }
 
             // An unsynced cell holds nobody else, so its peers are treated as elsewhere.
             const bool isInLocalSpace
@@ -504,7 +522,7 @@ namespace SyncCoordinator
                 // Only a vampire lord holds and wears items in a beast form.
                 const bool beast = actor.form != Multiplayer::Shapeshift::kNone;
                 MovementSync::SyncMovement(remote, a_peer.appliedSequence, actor);
-                MovementSync::SyncLookPitch(remote, actor);
+                MovementSync::SyncAim(remote, actor, a_delta);
                 if (beast)
                 {
                     EquipmentSync::SyncBeastEquipment(a_peer.equipment, a_playerID, actor, a_delta);
@@ -518,9 +536,9 @@ namespace SyncCoordinator
 
                 bool furniturePlaying = FurnitureSync::SyncFurniture(remote, actor);
                 const bool attackPlaying = AttackDispatch::IsPlaying(actor);
-                if (!attackPlaying && !furniturePlaying)
+                if (!furniturePlaying)
                 {
-                    AnimationSync::SyncAnimation(remote, actor, readyForWeaponDraw, a_delta);
+                    AnimationSync::SyncAnimation(remote, actor, readyForWeaponDraw, attackPlaying, a_delta);
                 }
                 furniturePlaying = FurnitureSync::SyncFurnitureEntry(remote, actor, attackPlaying, furniturePlaying);
                 if (!furniturePlaying && beast)
@@ -535,11 +553,13 @@ namespace SyncCoordinator
                         CombatSync::HasQueuedActions(a_peer.combat));
                     CombatSync::SyncCombat(remote, a_peer.combat, actor, handsSettled);
                     CombatSync::SyncHandPresentation(remote, actor, handsSettled, a_delta);
+                    CombatSync::SyncShots(remote, a_peer.combat, actor, a_delta);
                     VoiceSync::SyncVoice(
                         remote, a_peer.voice, actor, EquipmentSync::GetShout(a_peer.equipment), a_delta);
                 }
                 else
                 {
+                    ArrowPresentation::Clear(actor);
                     VoiceSync::ClearRemote(a_peer.voice, actor);
                 }
                 const auto presentableState = furniturePlaying
@@ -579,14 +599,25 @@ namespace SyncCoordinator
         // A pass that returns before the peers are synced leaves no plates behind.
         NameplateSync::Clear();
         RestoreSaveEligibility(s_peers);
+        EnemyMirror::RestoreAfterSave();
+        CompanionMirror::RestoreAfterSave();
         GameplayPolicy::Update();
         DefaultLook::Refresh();
         ApplyNetworkChanges(s_peers);
         ServePlayerDetails(s_peers);
         PlayCheckpoints(s_peers);
         ActorLifecycle::RefillSpawnAllowance(a_delta);
+        PartySync::Sync(a_player, a_delta);
+        EnvironmentSync::Sync(a_player, a_delta);
         if (!a_player)
         {
+            DamageSync::Sync(s_peers, nullptr, false, a_delta);
+            DestructionSync::Sync(s_peers, nullptr, false, a_delta);
+            MechanismSync::Sync(s_peers, nullptr, false, a_delta);
+            EnemyPublisher::Sync(nullptr, false, a_delta);
+            CompanionPublisher::Sync(nullptr, false, a_delta);
+            EnemyMirror::Sync(nullptr, false, a_delta);
+            CompanionMirror::Sync(nullptr, false, a_delta);
             (void)UnsyncedCells::UpdateLocal(nullptr);
             VoiceChatSync::UpdateLocal(nullptr, false);
             return;
@@ -596,6 +627,10 @@ namespace SyncCoordinator
         OpenActivatedPlayerMenu(s_peers);
         const bool inWorld = PresenceSync::SyncPresence(LocalFrame{ .player = *a_player });
         VoiceChatSync::UpdateLocal(a_player, inWorld);
+        DamageSync::Sync(s_peers, a_player, inWorld, a_delta);
+        DestructionSync::Sync(s_peers, a_player, inWorld, a_delta);
+        EnemyPublisher::Sync(a_player, inWorld, a_delta);
+        CompanionPublisher::Sync(a_player, inWorld, a_delta);
         if (inWorld)
         {
             SyncLocalPlayer(*a_player, a_delta);
@@ -612,8 +647,11 @@ namespace SyncCoordinator
 
         auto* localCell = a_player->GetParentCell();
         const bool localCellUnsynced = UnsyncedCells::UpdateLocal(localCell);
+        MechanismSync::Sync(s_peers, a_player, inWorld && localCell && !localCellUnsynced, a_delta);
         if (!localCell)
         {
+            EnemyMirror::Sync(a_player, false, a_delta);
+            CompanionMirror::Sync(a_player, false, a_delta);
             return;
         }
         PrecisionIsolation::Update(*localCell, a_delta);
@@ -631,6 +669,9 @@ namespace SyncCoordinator
         PROFILE_PLOT("Remote actors", std::ranges::count_if(s_peers, [](const auto& a_entry) {
             return a_entry.second.lifecycle.actor.has_value();
         }));
+        // After the peers, within the pass's ground probe budget.
+        EnemyMirror::Sync(a_player, inWorld, a_delta);
+        CompanionMirror::Sync(a_player, inWorld, a_delta);
         // Before the plates, which show who speaks.
         VoiceChatSync::UpdatePeers(s_peers, *a_player, *localCell, localCellUnsynced, a_delta);
         NameplateSync::Update(s_peers, *a_player, a_delta);
@@ -638,6 +679,15 @@ namespace SyncCoordinator
         {
             RemoteLights::Update(camera->world.translate, !s_peers.empty());
         }
+    }
+
+    void OnPausedFrame()
+    {
+        PROFILE_FUNCTION();
+        EnemyPublisher::SyncPaused();
+        CompanionPublisher::SyncPaused();
+        EnemyMirror::SyncPaused();
+        CompanionMirror::SyncPaused();
     }
 
     void QueueLocalFurnitureActivation(RE::FormID a_furnitureRefID, bool a_deferred)
@@ -659,17 +709,16 @@ namespace SyncCoordinator
             return;
         }
 
-        std::size_t excluded = 0;
         for (auto& [playerID, peer] : s_peers)
         {
             if (peer.lifecycle.actor)
             {
                 ActorLifecycle::SetExcludedFromSaves(peer, true);
-                ++excluded;
             }
         }
         // Every peer is restored, so an actor spawned after this is unaffected.
         s_actorsExcludedFromSaves = true;
-        logs::debug("Excluded {} remote player actors from game save", excluded);
+        EnemyMirror::OnGameSave();
+        CompanionMirror::OnGameSave();
     }
 }

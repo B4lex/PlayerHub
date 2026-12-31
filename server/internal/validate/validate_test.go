@@ -66,19 +66,31 @@ func TestCheckpoint(t *testing.T) {
 			c.Flags |= uint32(pb.CheckpointFlag_CHECKPOINT_FLAG_SHOUTING | pb.CheckpointFlag_CHECKPOINT_FLAG_SHOUT_TWO_WORDS |
 				pb.CheckpointFlag_CHECKPOINT_FLAG_SHOUT_THREE_WORDS)
 		},
-		"skeleton layout":       func(c *pb.Checkpoint) { c.Skeleton[0] = 1 },
-		"skeleton bone 63":      func(c *pb.Checkpoint) { c.Skeleton = skeleton(1<<63|allSkeletonBones, 0) },
-		"skeleton long mask":    func(c *pb.Checkpoint) { c.Skeleton = append([]byte{SkeletonLayoutHuman, 0x80, 0}, c.Skeleton[2:]...) },
-		"skeleton too short":    func(c *pb.Checkpoint) { c.Skeleton = c.Skeleton[:len(c.Skeleton)-1] },
-		"skeleton too long":     func(c *pb.Checkpoint) { c.Skeleton = append(c.Skeleton, 0) },
-		"skeleton no header":    func(c *pb.Checkpoint) { c.Skeleton = []byte{SkeletonLayoutHuman} },
-		"face without skeleton": func(c *pb.Checkpoint) { c.Skeleton = nil },
-		"face change":           func(c *pb.Checkpoint) { c.Face[0] = FaceLayoutChange },
-		"face zero weight":      func(c *pb.Checkpoint) { c.Face[len(c.Face)-1] = 0 },
-		"face too short":        func(c *pb.Checkpoint) { c.Face = c.Face[:len(c.Face)-1] },
-		"face too long":         func(c *pb.Checkpoint) { c.Face = append(c.Face, 1) },
-		"face weight 50":        func(c *pb.Checkpoint) { c.Face = []byte{FaceLayoutWhole, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x02, 1} },
-		"face long mask":        func(c *pb.Checkpoint) { c.Face = []byte{FaceLayoutWhole, 0x80, 0} },
+		"cast target without cast": func(c *pb.Checkpoint) { c.CastTarget = 7 },
+		"skeleton layout":          func(c *pb.Checkpoint) { c.Skeleton[0] = 1 },
+		"skeleton bone 63":         func(c *pb.Checkpoint) { c.Skeleton = skeleton(1<<63|allSkeletonBones, 0) },
+		"skeleton long mask":       func(c *pb.Checkpoint) { c.Skeleton = append([]byte{SkeletonLayoutHuman, 0x80, 0}, c.Skeleton[2:]...) },
+		"skeleton too short":       func(c *pb.Checkpoint) { c.Skeleton = c.Skeleton[:len(c.Skeleton)-1] },
+		"skeleton too long":        func(c *pb.Checkpoint) { c.Skeleton = append(c.Skeleton, 0) },
+		"skeleton no header":       func(c *pb.Checkpoint) { c.Skeleton = []byte{SkeletonLayoutHuman} },
+		"face without skeleton":    func(c *pb.Checkpoint) { c.Skeleton = nil },
+		"face change":              func(c *pb.Checkpoint) { c.Face[0] = FaceLayoutChange },
+		"face zero weight":         func(c *pb.Checkpoint) { c.Face[len(c.Face)-1] = 0 },
+		"face too short":           func(c *pb.Checkpoint) { c.Face = c.Face[:len(c.Face)-1] },
+		"face too long":            func(c *pb.Checkpoint) { c.Face = append(c.Face, 1) },
+		"face weight 50": func(c *pb.Checkpoint) {
+			c.Face = []byte{FaceLayoutWhole, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x02, 1}
+		},
+		"face long mask":   func(c *pb.Checkpoint) { c.Face = []byte{FaceLayoutWhole, 0x80, 0} },
+		"aim without cast": func(c *pb.Checkpoint) { c.AimZ = -1 },
+		"aim too far": func(c *pb.Checkpoint) {
+			c.Flags |= uint32(pb.CheckpointFlag_CHECKPOINT_FLAG_SHOUTING)
+			c.AimX = MaximumAimOffset + 1
+		},
+		"aim too low": func(c *pb.Checkpoint) {
+			c.Flags |= uint32(pb.CheckpointFlag_CHECKPOINT_FLAG_CASTING_LEFT)
+			c.AimZ = -MaximumAimOffset - 1
+		},
 	}
 	// Bones 0 and 62 present: 29 and 26 bits of rotations.
 	valid.Skeleton = skeleton(allSkeletonBones&^(1|1<<62), 7)
@@ -91,12 +103,15 @@ func TestCheckpoint(t *testing.T) {
 	casting.Flags |= uint32(pb.CheckpointFlag_CHECKPOINT_FLAG_CASTING_LEFT | pb.CheckpointFlag_CHECKPOINT_FLAG_CASTING_RIGHT |
 		pb.CheckpointFlag_CHECKPOINT_FLAG_CAST_RELEASED_LEFT | pb.CheckpointFlag_CHECKPOINT_FLAG_CAST_RELEASED_RIGHT |
 		pb.CheckpointFlag_CHECKPOINT_FLAG_DUAL_CASTING)
+	casting.CastTarget = 7
+	casting.AimX, casting.AimY, casting.AimZ = MaximumAimOffset, -MaximumAimOffset, 96
 	if err := Checkpoint(casting); err != nil {
 		t.Fatalf("released dual cast rejected: %v", err)
 	}
 	shouting := proto.Clone(valid).(*pb.Checkpoint)
 	shouting.Flags |= uint32(pb.CheckpointFlag_CHECKPOINT_FLAG_SHOUTING | pb.CheckpointFlag_CHECKPOINT_FLAG_SHOUT_RELEASED |
 		pb.CheckpointFlag_CHECKPOINT_FLAG_SHOUT_THREE_WORDS)
+	shouting.AimY = 500
 	if err := Checkpoint(shouting); err != nil {
 		t.Fatalf("released three-word shout rejected: %v", err)
 	}
@@ -194,6 +209,10 @@ func TestAction(t *testing.T) {
 	power := func(ref *pb.FormRef) *pb.Action {
 		return &pb.Action{ActionSequence: 1, GraphEpoch: 1, CheckpointSequence: 1, Kind: &pb.Action_Power{Power: ref}}
 	}
+	shot := func(pitch int32, heading, power uint32) *pb.Action {
+		return &pb.Action{ActionSequence: 1, GraphEpoch: 1, CheckpointSequence: 1,
+			Kind: &pb.Action_Shot{Shot: &pb.Shot{Pitch: pitch, Heading: heading, Power: power}}}
+	}
 	for name, a := range map[string]*pb.Action{
 		"normal":        attack(pb.AttackAction_ATTACK_ACTION_NORMAL, pb.PowerDirection_POWER_DIRECTION_NONE),
 		"bash":          attack(pb.AttackAction_ATTACK_ACTION_BASH, pb.PowerDirection_POWER_DIRECTION_NONE),
@@ -207,15 +226,33 @@ func TestAction(t *testing.T) {
 		"longest idle":  idle("Idle" + strings.Repeat("a", MaximumIdleEventBytes-4)),
 		"offset stop":   idle("OffsetStop"),
 		"power":         power(&pb.FormRef{Plugin: "Skyrim.esm", FormId: 0x0E40DF}),
+		"shot up":       shot(-MaximumPitch, 0, 1),
+		"shot down":     shot(MaximumPitch, MaximumHeading, MaximumShotPower),
 	} {
 		if err := Action(a); err != nil {
 			t.Errorf("%s rejected", name)
 		}
 	}
+	shotFrom := func(x, y, z int32) *pb.Action {
+		a := shot(0, 0, 1)
+		a.GetShot().OriginX, a.GetShot().OriginY, a.GetShot().OriginZ = x, y, z
+		return a
+	}
+	if err := Action(shotFrom(MaximumShotOrigin, -MaximumShotOrigin, 110)); err != nil {
+		t.Error("shot origin rejected")
+	}
 	zeroAction, zeroEpoch, zeroCheckpoint := attack(1, 0), attack(1, 0), attack(1, 0)
 	zeroAction.ActionSequence, zeroEpoch.GraphEpoch, zeroCheckpoint.CheckpointSequence = 0, 0, 0
 	for name, a := range map[string]*pb.Action{
 		"no kind":              {ActionSequence: 1, GraphEpoch: 1, CheckpointSequence: 1},
+		"empty shot":           {ActionSequence: 1, GraphEpoch: 1, CheckpointSequence: 1, Kind: &pb.Action_Shot{}},
+		"shot too high":        shot(-MaximumPitch-1, 0, 1),
+		"shot too low":         shot(MaximumPitch+1, 0, 1),
+		"shot heading":         shot(0, MaximumHeading+1, 1),
+		"shot without power":   shot(0, 0, 0),
+		"shot over power":      shot(0, 0, MaximumShotPower+1),
+		"shot from too far":    shotFrom(0, MaximumShotOrigin+1, 0),
+		"shot from too low":    shotFrom(0, 0, -MaximumShotOrigin-1),
 		"empty attack":         {ActionSequence: 1, GraphEpoch: 1, CheckpointSequence: 1, Kind: &pb.Action_Attack{}},
 		"unspecified attack":   attack(pb.AttackAction_ATTACK_ACTION_UNSPECIFIED, pb.PowerDirection_POWER_DIRECTION_NONE),
 		"unknown action":       attack(5, pb.PowerDirection_POWER_DIRECTION_NONE),
@@ -638,7 +675,7 @@ func TestChat(t *testing.T) {
 			t.Errorf("%q accepted", text)
 		}
 	}
-	if _, err := Chat(send("hi", pb.ChatChannel(3))); err == nil {
+	if _, err := Chat(send("hi", pb.ChatChannel(4))); err == nil {
 		t.Error("unknown channel accepted")
 	}
 	whisper := send("hi", pb.ChatChannel_CHAT_CHANNEL_WHISPER)

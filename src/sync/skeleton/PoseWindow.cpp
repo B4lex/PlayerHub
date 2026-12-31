@@ -126,6 +126,12 @@ namespace PoseWindow
             {
                 return "stagger";
             }
+            // A remote actor has no bleedout of its own; an essential bleedout, such as a quest's, streams.
+            if (const auto lifeState = actorState ? actorState->GetLifeState() : RE::ACTOR_LIFE_STATE::kAlive;
+                lifeState == RE::ACTOR_LIFE_STATE::kEssentialDown || lifeState == RE::ACTOR_LIFE_STATE::kBleedout)
+            {
+                return "bleedout";
+            }
             if (a_player.IsInRagdollState())
             {
                 return "knockdown";
@@ -170,8 +176,6 @@ namespace PoseWindow
             }
             Close("graph-changed");
             s_graph = LocalGraph{ .graph = layout.behavior, .vanillaPrefix = layout.behavior && layout.vanillaPrefix };
-            logs::debug("Pose window observed local graph: vanillaPrefix={} appendedEvents={} activeGraph={}",
-                s_graph.vanillaPrefix, layout.appendedEvents, layout.activeGraph);
         }
 
         void OpenForEvent(RE::PlayerCharacter& a_player, std::string_view a_event, std::uint32_t a_count)
@@ -224,18 +228,8 @@ namespace PoseWindow
             const float seconds = std::exchange(s_window.sampleElapsed, 0.0F);
             const auto reading = ModdedGraph::ReadModdedState(a_player, s_graph.ambient);
             const bool modded = reading.available && reading.modded;
-            if (modded && !s_window.observedModded)
-            {
-                logs::debug("Pose window entered modded state: machine={} state={} seconds={:.3f}", reading.machine,
-                    reading.state, s_window.elapsed);
-            }
             s_window.observedModded = s_window.observedModded || modded;
             const char* reaction = FindReaction(a_player);
-            if (reaction && !s_window.observedReaction)
-            {
-                logs::debug("Pose window entered reaction: reaction={} lifeState={} seconds={:.3f}", reaction,
-                    ReadLifeState(a_player), s_window.elapsed);
-            }
             s_window.observedReaction = s_window.observedReaction || reaction;
             s_window.observedHold = s_window.observedHold || a_held;
             if (modded || reaction || a_held)

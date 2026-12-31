@@ -9,6 +9,11 @@
 
 struct RemoteActor;
 
+namespace RE
+{
+    class Actor;
+}
+
 namespace CombatSync
 {
     struct PendingAnimationAction
@@ -21,17 +26,40 @@ namespace CombatSync
         float retryElapsed{ 0.0F };
     };
 
+    struct PendingShot
+    {
+        Network::AnimationAction action;
+        float age{ 0.0F };
+    };
+
     struct RemoteState
     {
         std::deque<PendingAnimationAction> pendingAnimationActions;
+        // A party member's shots, apart from its attacks: a shot waits only for its checkpoint.
+        std::deque<PendingShot> pendingShots;
         float attackSpeedScale{ 1.0F };
-        float attackCatchUpPeakScale{ 1.0F };
     };
+
+    struct HandCast
+    {
+        bool casting{ false };
+        bool released{ false };
+        // The spell's delivery is Target Actor.
+        bool targetsActor{ false };
+    };
+
+    // The cast of a hand that holds a spell, scroll, or staff.
+    [[nodiscard]] HandCast ReadHandCast(RE::Actor& a_actor, bool a_leftHand);
 
     [[nodiscard]] std::optional<Network::Attack> CaptureLocalAttack(const LocalFrame& a_local);
     [[nodiscard]] bool CaptureLocalHandPresentation(const LocalFrame& a_local);
     [[nodiscard]] Multiplayer::HandPresentation SampleLocalHandPresentation();
+    // Where the aimed spell of a casting hand or the shout would strike, from a_position.
+    [[nodiscard]] std::optional<Multiplayer::Offset> SampleLocalAim(const LocalFrame& a_local,
+        const Multiplayer::HandPresentation& a_hands, const Multiplayer::VoicePresentation& a_voice,
+        const RE::NiPoint3& a_position);
     void QueueLocalAttacks(std::optional<Network::Attack> a_capturedAttack, bool a_graphEpochChanged);
+    void QueueLocalShots(bool a_graphEpochChanged, float a_delta);
     void DiscardLocalCombat();
     void PublishLocalAttacks(const Network::PlayerTransform& a_checkpoint);
 
@@ -45,4 +73,5 @@ namespace CombatSync
     [[nodiscard]] bool HasQueuedActions(const RemoteState& a_state);
     void SyncCombat(const RemoteFrame& a_remote, RemoteState& a_state, RemoteActor& a_actor, bool a_handsSettled);
     void SyncHandPresentation(const RemoteFrame& a_remote, RemoteActor& a_actor, bool a_handsSettled, float a_delta);
+    void SyncShots(const RemoteFrame& a_remote, RemoteState& a_state, RemoteActor& a_actor, float a_delta);
 }

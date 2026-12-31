@@ -222,18 +222,9 @@ namespace PlayerFilters
     {
         std::string server;
         const auto volume = (std::min)(a_volume, kMaximumVolume);
-        if (a_player.session == 0 || Set(a_player, &Entry::volume, volume, server, a_save) == Change::kNone)
+        if ((a_player.session == 0 || Set(a_player, &Entry::volume, volume, server, a_save) == Change::kNone) && a_save)
         {
-            if (a_save)
-            {
-                SaveVolume();
-            }
-            return;
-        }
-        if (a_save)
-        {
-            logs::debug("Player filters: voice volume {}% for session {} on {}", volume,
-                static_cast<unsigned long long>(a_player.session), Network::DescribeServer(server));
+            SaveVolume();
         }
     }
 
@@ -249,8 +240,6 @@ namespace PlayerFilters
             return;
         }
         Save(unsaved->server, unsaved->entry);
-        logs::debug("Player filters: voice volume {}% for session {} on {}", unsaved->entry.volume,
-            static_cast<unsigned long long>(unsaved->entry.session), Network::DescribeServer(unsaved->server));
     }
 
     std::uint64_t GetRevision()

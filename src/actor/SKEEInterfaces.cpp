@@ -67,7 +67,6 @@ namespace SKEEInterfaces
                     a_name, a_feature, version, a_minimumVersion);
                 return nullptr;
             }
-            logs::info("RaceMenu (SKEE) {} interface found: version={}", a_name, version);
             return result;
         }
     }
@@ -121,10 +120,13 @@ namespace SKEEInterfaces
                 "RaceMenu (SKEE) FaceMorph interface is missing or from an older build; face sliders are not "
                 "synchronized: found={} bodyMorphVersion={} minimumBodyMorphVersion={}",
                 faceMorphs != nullptr, bodyMorphVersion, kMinimumFaceMorphBodyMorphVersion);
-            return;
         }
-        s_faceMorphs = faceMorphs;
-        logs::info("RaceMenu (SKEE) FaceMorph interface found: version={}", faceMorphs->GetVersion());
+        else
+        {
+            s_faceMorphs = faceMorphs;
+        }
+        logs::info("RaceMenu (SKEE) found: overlays={} bodyMorphs={} faceSliders={}", s_overlays != nullptr,
+            s_bodyMorphs != nullptr, s_faceMorphs != nullptr);
     }
 
     IOverlayInterface* GetOverlays()

@@ -3,8 +3,13 @@
 #include "network/Refusal.h"
 #include "protocol/AppearanceState.h"
 #include "protocol/ChatMessage.h"
+#include "protocol/DestructionState.h"
 #include "protocol/EffectState.h"
+#include "protocol/SharedActorState.h"
 #include "protocol/EquipmentState.h"
+#include "protocol/HitState.h"
+#include "protocol/MechanismState.h"
+#include "protocol/PartyState.h"
 #include "protocol/PeerSlot.h"
 #include "protocol/PlayerInspection.h"
 #include "protocol/PlayerState.h"
@@ -46,6 +51,12 @@ namespace Network
         Multiplayer::PlayerEffects effects;
     };
 
+    struct ReceivedHit
+    {
+        Multiplayer::Hit hit;
+        std::chrono::steady_clock::time_point received{};
+    };
+
     struct RemotePlayerChanges
     {
         std::vector<RemotePlayerTransform> transforms;
@@ -56,6 +67,11 @@ namespace Network
         std::vector<Multiplayer::PlayerInspection> inspections;
         std::vector<Multiplayer::TradeEvent> tradeEvents;
         bool tradeEventsLost = false;
+        std::vector<Multiplayer::PartyEvent> partyEvents;
+        std::vector<ReceivedHit> hits;
+        std::vector<Multiplayer::ObjectDestruction> objectDestructions;
+        std::vector<Multiplayer::MechanismState> mechanismStates;
+        std::vector<Multiplayer::SharedActorEvent> sharedActorEvents;
         std::vector<Multiplayer::PeerSlot> exitedPlayerIDs;
         std::vector<Multiplayer::PeerSlot> disconnectedPlayerIDs;
         std::uint64_t connectionGeneration = 0;
@@ -88,6 +104,8 @@ namespace Network
         std::string_view a_event, std::uint64_t a_graphEpoch, std::uint64_t a_checkpointSequence);
     void PublishLocalPowerAction(
         const Multiplayer::FormReference& a_power, std::uint64_t a_graphEpoch, std::uint64_t a_checkpointSequence);
+    void PublishLocalShotAction(
+        const Multiplayer::Shot& a_shot, std::uint64_t a_graphEpoch, std::uint64_t a_checkpointSequence);
 
     [[nodiscard]] bool PublishChatMessage(Multiplayer::ChatChannel a_channel, Multiplayer::PeerSlot a_recipient,
         std::string_view a_text, std::function<void(Multiplayer::ChatRejection)> a_onRejected);
@@ -104,6 +122,23 @@ namespace Network
     void PublishTradePluginReply(const Multiplayer::TradePluginReply& a_reply);
     void PublishTradeAccept(const Multiplayer::TradeAcceptance& a_acceptance);
     void PublishTradeCancel(Multiplayer::TradeID a_trade, Multiplayer::TradeCloseReason a_reason);
+
+    [[nodiscard]] bool PublishPartyRequest(
+        Multiplayer::PeerSlot a_playerID, const Multiplayer::PartySettings& a_settings);
+    void PublishPartyAnswer(Multiplayer::PartyInviteID a_invite, bool a_accept);
+    void PublishPartyLeave();
+    void PublishPartyKick(Multiplayer::SessionID a_session);
+    void PublishPartyVitals(std::uint16_t a_health, std::uint32_t a_maximumHealth);
+    void PublishPartySettings(const Multiplayer::PartySettings& a_settings);
+    void PublishPartyEnvironment(const Multiplayer::PartyEnvironment& a_environment);
+    void PublishPartyTeleport(Multiplayer::SessionID a_session);
+    void PublishHit(const Multiplayer::Hit& a_hit);
+    void PublishSharedActorInfo(const Multiplayer::SharedActorInfo& a_info);
+    void PublishSharedActorRemove(const Multiplayer::SharedActorRemove& a_remove);
+    void PublishSharedActorStates(const Multiplayer::SharedActorStates& a_states);
+    void PublishSharedActorActions(const Multiplayer::SharedActorActions& a_actions);
+    void PublishObjectDestruction(const Multiplayer::ObjectDestruction& a_destruction);
+    void PublishMechanismState(const Multiplayer::MechanismState& a_state);
 
     [[nodiscard]] std::string GetServerKey();
 

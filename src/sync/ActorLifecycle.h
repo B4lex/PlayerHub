@@ -46,6 +46,9 @@ namespace ActorLifecycle
     void RemoveActor(PeerState& a_peer);
 
     void RefillSpawnAllowance(float a_delta);
+    // A share of [Advanced] SpawnsPerSecond; the longest waiter goes first. a_waitSeconds grows
+    // while it waits and is the caller's to reset after a spawn.
+    [[nodiscard]] bool TakeSpawnAllowance(float& a_waitSeconds, float a_delta);
     void SpawnWhenDue(const RemoteFrame& a_remote, PeerState& a_peer, float a_delta);
     void SpawnMountWhenDue(const RemoteFrame& a_remote, PeerState& a_peer, float a_delta);
 }

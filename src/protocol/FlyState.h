@@ -18,6 +18,12 @@ namespace Multiplayer
 
     inline constexpr FlyState kMaximumFlyState = FlyState::kAction;
 
+    // Off the ground and off a perch.
+    [[nodiscard]] constexpr bool IsAirborne(FlyState a_state) noexcept
+    {
+        return a_state != FlyState::kNone && a_state != FlyState::kPerching;
+    }
+
     [[nodiscard]] constexpr const char* GetFlyStateName(FlyState a_state) noexcept
     {
         switch (a_state)
@@ -50,20 +56,4 @@ namespace Multiplayer
     };
 
     inline constexpr WingState kMaximumWingState = WingState::kFeathering;
-
-    [[nodiscard]] constexpr const char* GetWingStateName(WingState a_state) noexcept
-    {
-        switch (a_state)
-        {
-            case WingState::kNone:
-                return "none";
-            case WingState::kFlapping:
-                return "flapping";
-            case WingState::kGliding:
-                return "gliding";
-            case WingState::kFeathering:
-                return "feathering";
-        }
-        return "unknown";
-    }
 }

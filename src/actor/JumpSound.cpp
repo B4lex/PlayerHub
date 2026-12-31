@@ -1,5 +1,4 @@
 #include "actor/JumpSound.h"
-#include "actor/ActorConstants.h"
 #include "actor/ActorRegistry.h"
 #include "runtime/CodeDetour.h"
 #include "runtime/Profiling.h"
@@ -7,7 +6,6 @@
 #include <RE/Skyrim.h>
 
 #include <array>
-#include <atomic>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -17,9 +15,8 @@ namespace JumpSound
 {
     namespace
     {
-        using ActorConstants::ShouldLogOccurrence;
         using CodeDetour::kCallDetourTrampolineSize;
-        using CodeDetour::WriteCallDetour;
+        using CodeDetour::WriteCalleeDetour;
 
         static_assert(2 * kCallDetourTrampolineSize == kTrampolineSize);
 
@@ -70,20 +67,6 @@ namespace JumpSound
                 || outputModel->data.flags.all(RE::BGSSoundOutput::Data::Flag::kAttenuatesWithDistance);
         }
 
-        void LogAttenuatedSound(
-            std::uint32_t a_actorHandle, const RE::BGSSoundDescriptorForm& a_sound, float a_distance, float a_volume)
-        {
-            static std::atomic<std::uint32_t> s_count{ 0 };
-            const auto count = ++s_count;
-            if (!ShouldLogOccurrence(count))
-            {
-                return;
-            }
-            logs::debug("Attenuated remote actor jump sound: actor={:08X} sound={:08X} distance={:.0f} volume={:.2f} "
-                        "count={}",
-                a_actorHandle, a_sound.GetFormID(), a_distance, a_volume, count);
-        }
-
         // The comments below name 1.7.104 IDs and offsets. Each SE ID was matched
         // against the 1.5.97 disassembly by its code and the functions it calls.
 
@@ -116,9 +99,6 @@ namespace JumpSound
         // handle pool, at the position in a_data.
         struct ImpactSoundsHook
         {
-            static constexpr std::ptrdiff_t kSEOffset = 0x29E;
-            static constexpr std::ptrdiff_t kAEOffset = 0x53D;
-
             static bool Thunk(
                 RE::BGSImpactManager* a_manager, RE::BGSImpactManager::ImpactSoundData& a_data, void* a_unused)
             {
@@ -141,7 +121,6 @@ namespace JumpSound
 
                 const float distance = a_data.position->GetDistance(listener->listenerPosition);
                 const float volume = DistanceVolume(distance);
-                LogAttenuatedSound(actorHandle, *sound, distance, volume);
                 if (volume <= 0.0F)
                 {
                     return false;
@@ -161,9 +140,6 @@ namespace JumpSound
         // starts at full volume.
         struct PooledSoundPlayHook
         {
-            static constexpr std::ptrdiff_t kSEOffset = 0x17E;
-            static constexpr std::ptrdiff_t kAEOffset = 0x182;
-
             static bool Thunk(RE::BSSoundHandle* a_handle)
             {
                 PROFILE_HOOK(s_footstepProfile);
@@ -182,22 +158,21 @@ namespace JumpSound
     {
         // Without the volume hook a nearby jump would still play unattenuated, so only route
         // remote jumps once it is in place.
-        PooledSoundPlayHook::_original = WriteCallDetour(REL::ID(RELOCATION_ID(35313, 36208)),
-            REL::Relocate(PooledSoundPlayHook::kSEOffset, PooledSoundPlayHook::kAEOffset),
-            reinterpret_cast<std::uintptr_t>(&PooledSoundPlayHook::Thunk), "pooled impact sound play");
+        // Each caller makes one call to its callee on 1.5.97 and 1.7.104; 1.6.1170 lays the
+        // footstep sink out differently.
+        PooledSoundPlayHook::_original
+            = WriteCalleeDetour(REL::ID(RELOCATION_ID(35313, 36208)), REL::ID(RELOCATION_ID(66355, 67616)),
+                reinterpret_cast<std::uintptr_t>(&PooledSoundPlayHook::Thunk), "pooled impact sound play");
         if (PooledSoundPlayHook::_original.address() != 0)
         {
-            ImpactSoundsHook::_original = WriteCallDetour(REL::ID(RELOCATION_ID(35314, 36209)),
-                REL::Relocate(ImpactSoundsHook::kSEOffset, ImpactSoundsHook::kAEOffset),
-                reinterpret_cast<std::uintptr_t>(&ImpactSoundsHook::Thunk), "footstep impact sounds");
+            ImpactSoundsHook::_original
+                = WriteCalleeDetour(REL::ID(RELOCATION_ID(35314, 36209)), REL::ID(RELOCATION_ID(35317, 36212)),
+                    reinterpret_cast<std::uintptr_t>(&ImpactSoundsHook::Thunk), "footstep impact sounds");
         }
         if (ImpactSoundsHook::_original.address() != 0)
         {
             REL::Relocation<std::uintptr_t> footstepSinkVTable{ RE::VTABLE_BGSImpactManager[0] };
             FootstepHook::_original = footstepSinkVTable.write_vfunc(0x1, FootstepHook::Thunk);
         }
-        logs::debug("Remote actor jump sound hooks: pooledPlay={} impactSounds={} footstep={}",
-            PooledSoundPlayHook::_original.address() != 0, ImpactSoundsHook::_original.address() != 0,
-            FootstepHook::_original.address() != 0);
     }
 }

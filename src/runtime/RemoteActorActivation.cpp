@@ -18,7 +18,9 @@ namespace RemoteActorActivation
             static bool Thunk(RE::TESNPC* a_this, RE::TESObjectREFR* a_targetRef, RE::BSString& a_text, bool a_arg4)
             {
                 PROFILE_HOOK(s_activateTextProfile);
-                if (a_targetRef && ActorRegistry::IsDead(a_targetRef->As<RE::Actor>()))
+                // Another member's follower stand-in would offer to talk; its activation is blocked.
+                const auto* target = a_targetRef ? a_targetRef->As<RE::Actor>() : nullptr;
+                if (ActorRegistry::IsDead(target) || ActorRegistry::IsCompanion(target))
                 {
                     return false;
                 }
@@ -64,7 +66,6 @@ namespace RemoteActorActivation
     {
         REL::Relocation<std::uintptr_t> npcVTable{ RE::VTABLE_TESNPC[0] };
         ActivateTextHook::_original = npcVTable.write_vfunc(0x4C, ActivateTextHook::Thunk);
-        logs::debug("Installed remote actor activate text hook");
     }
 
     void RegisterEventSink()
@@ -84,6 +85,5 @@ namespace RemoteActorActivation
 
         eventSources->AddEventSink(ActivateEventSink::GetSingleton());
         registered = true;
-        logs::debug("Registered remote actor activation event sink");
     }
 }

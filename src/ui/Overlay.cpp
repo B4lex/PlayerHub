@@ -19,7 +19,10 @@
 #include "ui/preview/ItemPreview.h"
 #include "ui/render/Backdrop.h"
 #include "ui/render/GPU.h"
+#include "ui/render/WindowFade.h"
 #include "ui/settings/SettingsWindow.h"
+#include "ui/party/PartyPanel.h"
+#include "ui/party/PartyPrompt.h"
 #include "ui/trade/TradePrompt.h"
 #include "ui/trade/TradeWindow.h"
 
@@ -122,7 +125,6 @@ namespace UI::Overlay
             }
 
             initialized = true;
-            logs::debug("UI overlay: initialized Dear ImGui {}", IMGUI_VERSION);
             return true;
         }
 
@@ -198,6 +200,7 @@ namespace UI::Overlay
                 WindowManager::DrawAll(wheelSteps);
                 Cursor::Draw();
                 ImGui::Render();
+                WindowFade::Apply(*ImGui::GetDrawData());
             }
             auto& drawData = *ImGui::GetDrawData();
             if (!HasWork(drawData))
@@ -264,10 +267,14 @@ namespace UI::Overlay
         WindowManager::Register(CreateNoticeStack());
         WindowManager::Register(CreateWorldPlayerMenu());
         WindowManager::Register(CreateTradePrompt());
+        // After the trade prompt, which takes the shared answer keys first.
+        WindowManager::Register(CreatePartyPrompt());
         WindowManager::Register(CreateDisplayNameHint());
         WindowManager::Register(CreateTradeWindow());
         // After the trade window, which places the chat's column in the frame it draws.
         WindowManager::Register(CreateChatWindow());
+        // After the chat, which asks for the frame in the pass it draws.
+        WindowManager::Register(CreatePartyPanel());
         // After the trade window, whose backdrop on the background draw list would cover it.
         WindowManager::Register(CreateVoiceIndicator());
         WindowManager::Register(CreateSettingsWindow());
@@ -277,7 +284,5 @@ namespace UI::Overlay
         REL::Relocation<std::uintptr_t> rendererEndTimerCall{ RELOCATION_ID(75461, 77246), 0x9 };
         RendererEndHook::_original
             = SKSE::GetTrampoline().write_call<5>(rendererEndTimerCall.address(), RendererEndHook::Thunk);
-
-        logs::debug("Installed UI overlay renderer hook");
     }
 }

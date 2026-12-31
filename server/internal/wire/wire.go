@@ -110,8 +110,8 @@ func (e *Entry) Append(b []byte, reference Pose) []byte {
 	return b
 }
 
-// The scalar fields take at most 64 bytes.
-const maximumFieldsSize = 64
+// The scalar fields take at most 96 bytes.
+const maximumFieldsSize = 96
 
 func appendFields(m []byte, slot uint32, c *pb.Checkpoint) []byte {
 	m = appendVarint(m, 1, uint64(slot))
@@ -125,7 +125,11 @@ func appendFields(m []byte, slot uint32, c *pb.Checkpoint) []byte {
 	m = appendVarint(m, 9, uint64(c.GetDirection()))
 	m = appendVarint(m, 10, uint64(c.GetFlags()))
 	m = appendVarint(m, 11, uint64(c.GetTime()))
-	return appendZigZag(m, 12, c.GetLookPitch())
+	m = appendZigZag(m, 12, c.GetLookPitch())
+	m = appendVarint(m, 15, c.GetCastTarget())
+	m = appendZigZag(m, 16, c.GetAimX())
+	m = appendZigZag(m, 17, c.GetAimY())
+	return appendZigZag(m, 18, c.GetAimZ())
 }
 
 func appendEntry(b, body []byte) []byte {
@@ -136,7 +140,8 @@ func appendEntry(b, body []byte) []byte {
 // WithoutSkeleton returns a copy of c without its skeleton pose and face.
 func WithoutSkeleton(c *pb.Checkpoint) *pb.Checkpoint {
 	return &pb.Checkpoint{Player: c.Player, Sequence: c.Sequence, X: c.X, Y: c.Y, Z: c.Z, Heading: c.Heading,
-		Pitch: c.Pitch, Speed: c.Speed, Direction: c.Direction, Flags: c.Flags, Time: c.Time, LookPitch: c.LookPitch}
+		Pitch: c.Pitch, Speed: c.Speed, Direction: c.Direction, Flags: c.Flags, Time: c.Time, LookPitch: c.LookPitch,
+		CastTarget: c.CastTarget, AimX: c.AimX, AimY: c.AimY, AimZ: c.AimZ}
 }
 
 func AppendPeerStatesHeader(b []byte, entriesLength int) []byte {

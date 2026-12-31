@@ -270,6 +270,7 @@ after_build(function (target)
     local pdbfile = target:symbolfile()
     local fontfiles = path.join(os.projectdir(), "assets", "fonts", "*")
     local framefiles = path.join(os.projectdir(), "assets", "frame", "*")
+    local sharedactorfiles = path.join(os.projectdir(), "assets", "shared-actors", "*")
     -- The plugin reads the translations at startup; the template is for translators.
     local localefiles = { path.join(os.projectdir(), "locale", "*.po"), path.join(os.projectdir(), "locale", "*.pot") }
     -- The licenses must go with every copy of the DLL; .txt so Windows opens them.
@@ -292,6 +293,10 @@ after_build(function (target)
         local frame_dir = path.join(install_dir, "PlayerHub", "frame")
         os.mkdir(frame_dir)
         os.cp(framefiles, frame_dir)
+
+        local shared_actors_dir = path.join(install_dir, "PlayerHub", "shared-actors")
+        os.mkdir(shared_actors_dir)
+        os.cp(sharedactorfiles, shared_actors_dir)
 
         local locale_dir = path.join(install_dir, "PlayerHub", "locale")
         os.mkdir(locale_dir)

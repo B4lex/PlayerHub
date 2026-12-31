@@ -12,6 +12,7 @@ namespace UI::ChatStyle
     inline constexpr ImVec4 kGlobalColor{ 0.95F, 0.80F, 0.45F, 1.0F };
     inline constexpr ImVec4 kNearbyColor{ 0.60F, 0.95F, 0.35F, 1.0F };
     inline constexpr ImVec4 kWhisperColor{ 0.78F, 0.56F, 1.0F, 1.0F };
+    inline constexpr ImVec4 kPartyColor{ 0.42F, 0.76F, 1.0F, 1.0F };
     inline constexpr ImVec4 kFailureColor{ 0.95F, 0.55F, 0.40F, 1.0F };
 
     inline constexpr float kChipFillAlpha = 0.18F;
@@ -31,6 +32,8 @@ namespace UI::ChatStyle
                 return kNearbyColor;
             case Multiplayer::ChatChannel::kWhisper:
                 return kWhisperColor;
+            case Multiplayer::ChatChannel::kParty:
+                return kPartyColor;
             case Multiplayer::ChatChannel::kGlobal:
                 break;
         }
@@ -76,14 +79,5 @@ namespace UI::ChatStyle
         drawList->AddRectFilled(min, max, ImGui::GetColorU32(WithAlpha(a_color, a_fillAlpha)), style.FrameRounding);
         drawList->AddRect(min, max, ImGui::GetColorU32(WithAlpha(a_color, kChipOutlineAlpha)), style.FrameRounding,
             ImDrawFlags_None, outline);
-    }
-
-    inline void DrawRule(float a_gap)
-    {
-        const auto& style = ImGui::GetStyle();
-        ImGui::SetCursorPosY(ImGui::GetCursorPosY() - style.ItemSpacing.y + a_gap);
-        ImGui::Dummy(ImVec2{ ImGui::GetContentRegionAvail().x, style.WindowBorderSize });
-        ImGui::GetWindowDrawList()->AddRectFilled(
-            ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), ImGui::GetColorU32(ImGuiCol_Separator));
     }
 }

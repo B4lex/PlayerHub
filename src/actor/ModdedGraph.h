@@ -16,8 +16,6 @@ namespace ModdedGraph
         const RE::hkbBehaviorGraph* behavior{ nullptr };
         bool vanillaPrefix{ false };
         std::uint32_t activeGraph{ 0 };
-        // Events past the vanilla 0_master list, for diagnostics.
-        std::int32_t appendedEvents{ 0 };
     };
 
     [[nodiscard]] Layout ReadLayout(RE::Actor& a_actor);

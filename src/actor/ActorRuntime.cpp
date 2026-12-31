@@ -50,11 +50,10 @@ namespace ActorRuntime
             if (!has3D || !hasController || !hasGraph)
             {
                 ++a_remote.initializationWaitFrames;
-                if (a_remote.initializationWaitFrames == 1
-                    || a_remote.initializationWaitFrames % kActorInitializationLogInterval == 0)
+                if (a_remote.initializationWaitFrames % kActorInitializationLogInterval == 0)
                 {
                     logs::debug(
-                        "Waiting for remote actor actor initialization: actor={:08X} base={:08X} loaded3D={} "
+                        "Waiting for remote actor initialization: actor={:08X} base={:08X} loaded3D={} "
                         "controller={} graph={} waitedFrames={}",
                         a_remote.handle.native_handle(),
                         a_actor.GetActorBase() ? a_actor.GetActorBase()->GetFormID() : 0, has3D, hasController,
@@ -66,7 +65,7 @@ namespace ActorRuntime
             SurvivalPolicy::AssertDoNothingPackage(a_actor);
             a_remote.ready = true;
             logs::debug(
-                "Remote actor actor became ready: actor={:08X} base={:08X} desired={} hasCollision={} aiEnabled={} "
+                "Remote actor became ready: actor={:08X} base={:08X} desired={} hasCollision={} aiEnabled={} "
                 "waitedFrames={}",
                 a_remote.handle.native_handle(), a_actor.GetActorBase() ? a_actor.GetActorBase()->GetFormID() : 0,
                 Multiplayer::GetMovementStateName(a_remote.animation.targetAnimationState.movementState),
@@ -75,7 +74,8 @@ namespace ActorRuntime
         }
     }
 
-    bool Update(RemoteActor& a_remote, float a_deltaTime, std::optional<Multiplayer::AnimationState> a_presentableState)
+    bool Update(RemoteActor& a_remote, float a_deltaTime, std::optional<Multiplayer::AnimationState> a_presentableState,
+        const ActorFlight::Request* a_flight)
     {
         PROFILE_FUNCTION();
         if (!GameThread::Require("UpdateControlledNPC"))
@@ -92,7 +92,7 @@ namespace ActorRuntime
 
         auto* actor = actorPtr.get();
         AttackDispatch::Advance(*actor, a_remote, a_deltaTime);
-        SurvivalPolicy::ApplyRemoteReplicaPolicy(*actor);
+        SurvivalPolicy::ApplyRemoteReplicaPolicy(*actor, a_remote.health);
         const bool furnitureLifecycleActive = ActorFurniture::IsFurnitureInteractionPlaying(a_remote);
         // Combat packages can be selected before the suppression flags are
         // reasserted, especially during town-wide alarm/flee evaluation. A package
@@ -121,12 +121,34 @@ namespace ActorRuntime
             RemoteCollision::ReleaseToEngine(*actor, a_remote, "furniture", false);
             return true;
         }
-        RemoteCollision::PlaceByNetwork(*actor, a_remote);
+        RemoteCollision::PlaceByNetwork(*actor, a_remote, a_deltaTime);
 
-        // Graph events can reactivate an idle turn machine.
-        ActorAnimation::HoldIdleTurnState(*actor, a_remote);
+        const bool airborne = a_flight && Multiplayer::IsAirborne(a_flight->state);
+        if (!airborne)
+        {
+            // Graph events can reactivate an idle turn machine.
+            ActorAnimation::HoldIdleTurnState(*actor, a_remote);
+        }
         ActorAnimation::ApplyAnimationUpdate(*actor, a_remote, a_deltaTime);
-        if (!furnitureLifecycleActive && ActorFurniture::AdvanceFurnitureInteraction(*actor, a_remote, a_deltaTime))
+        if (a_flight)
+        {
+            ActorFlight::Apply(*actor, a_remote, a_flight->flight, a_flight->state, a_flight->wing,
+                a_remote.movement.groundSpeed, a_deltaTime);
+            ActorMovement::ApplyFlyerPitch(*actor, a_remote, a_deltaTime, airborne);
+            if (airborne)
+            {
+                ActorFurniture::EndPerchPose(*actor);
+                // The flight moves it whatever its gait, which stands.
+                ActorMovement::ApplyTranslation(*actor, a_remote, a_deltaTime,
+                    a_flight->flight.moving ? ActorMovement::TranslationMode::kMoving
+                                            : ActorMovement::TranslationMode::kStanding);
+                return true;
+            }
+        }
+        // A perch pose reads as sitting without furniture, which the furniture recovery would hold and
+        // force out of for seconds.
+        if (!a_flight && !furnitureLifecycleActive
+            && ActorFurniture::AdvanceFurnitureInteraction(*actor, a_remote, a_deltaTime))
         {
             // Network interpolation here would pull the actor off its furniture marker.
             RemoteCollision::ReleaseToEngine(*actor, a_remote, "furniture", false);
@@ -162,7 +184,7 @@ namespace ActorRuntime
         }
 
         auto* actor = actorPtr.get();
-        SurvivalPolicy::ApplyRemoteReplicaPolicy(*actor);
+        SurvivalPolicy::ApplyRemoteReplicaPolicy(*actor, a_remote.health);
         SurvivalPolicy::SanitizeRemoteCombatState(*actor, a_remote.ready);
         // Skyrim carries a seated rider with its mount.
         const bool carried = actor->IsOnMount();
@@ -199,7 +221,7 @@ namespace ActorRuntime
         }
 
         auto* actor = actorPtr.get();
-        SurvivalPolicy::ApplyRemoteReplicaPolicy(*actor);
+        SurvivalPolicy::ApplyRemoteReplicaPolicy(*actor, a_remote.health);
         SurvivalPolicy::SanitizeRemoteCombatState(*actor, a_remote.ready);
         if (a_flight)
         {
@@ -210,7 +232,7 @@ namespace ActorRuntime
         {
             return true;
         }
-        RemoteCollision::PlaceByNetwork(*actor, a_remote);
+        RemoteCollision::PlaceByNetwork(*actor, a_remote, a_deltaTime);
 
         // The mount's own graph is never firewalled: only its gait or flight is driven.
         bool moving = false;

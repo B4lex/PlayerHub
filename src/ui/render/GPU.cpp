@@ -2,7 +2,10 @@
 
 #include <REX/W32/D3DCOMPILER.h>
 
+#include <array>
+#include <cstring>
 #include <string>
+#include <utility>
 
 namespace UI::GPU
 {
@@ -27,6 +30,24 @@ Vertex FullScreen(uint id : SV_VertexID)
 }
 )";
 
+        // Fragment is what Dear ImGui's vertex shader puts out.
+        constexpr std::string_view kShadedSource = R"(
+struct Fragment
+{
+    float4 position : SV_POSITION;
+    float4 color : COLOR0;
+    float2 uv : TEXCOORD0;
+};
+
+float Hash(int2 cell)
+{
+    uint hash = uint(cell.x) * 374761393u + uint(cell.y) * 668265263u;
+    hash = (hash ^ (hash >> 13)) * 1274126177u;
+    hash ^= hash >> 16;
+    return float(hash & 0xFFFFFFu) / 16777215.0;
+}
+)";
+
         // D3DCOMPILE_OPTIMIZATION_LEVEL3, a macro once <d3dcompiler.h> is included.
         constexpr std::uint32_t kOptimizationLevel3 = 1U << 15;
 
@@ -40,10 +61,32 @@ Vertex FullScreen(uint id : SV_VertexID)
             ComPtr<REX::W32::ID3D11RasterizerState> rasterizer;
             ComPtr<REX::W32::ID3D11DepthStencilState> depthState;
             ComPtr<REX::W32::ID3D11BlendState> opaque;
+            // An opaque image in a fading window: the blend factor is its share.
+            ComPtr<REX::W32::ID3D11BlendState> fadedOpaque;
             ComPtr<REX::W32::ID3D11BlendState> premultiplied;
         };
 
         SharedState shared;
+
+        // AddShaded's draw, copied into the draw list's callback data.
+        struct ShadedDraw
+        {
+            REX::W32::ID3D11PixelShader* shader{ nullptr };
+            std::uint32_t size{ 0 };
+            std::array<std::byte, kShadedConstantBytes> constants{};
+        };
+
+        struct ShadedState
+        {
+            bool failed{ false };
+            ComPtr<REX::W32::ID3D11Buffer> constants;
+            // What b0 held before a shaded draw: Dear ImGui's backend neither uses nor restores
+            // the pixel shader's constant buffers, and the engine tracks what it bound.
+            bool bound{ false };
+            ComPtr<REX::W32::ID3D11Buffer> saved;
+        };
+
+        ShadedState shaded;
 
         ComPtr<REX::W32::ID3DBlob> Compile(std::string_view a_source, const char* a_entryPoint, const char* a_target)
         {
@@ -64,14 +107,15 @@ Vertex FullScreen(uint id : SV_VertexID)
             return code;
         }
 
-        REX::W32::D3D11_RENDER_TARGET_BLEND_DESC MakeBlend(bool a_enable, REX::W32::D3D11_BLEND a_source)
+        REX::W32::D3D11_RENDER_TARGET_BLEND_DESC MakeBlend(
+            bool a_enable, REX::W32::D3D11_BLEND a_source, REX::W32::D3D11_BLEND a_destination)
         {
             return REX::W32::D3D11_RENDER_TARGET_BLEND_DESC{ .blendEnable = a_enable,
                 .srcBlend = a_source,
-                .destBlend = a_enable ? REX::W32::D3D11_BLEND_INV_SRC_ALPHA : REX::W32::D3D11_BLEND_ZERO,
+                .destBlend = a_destination,
                 .blendOp = REX::W32::D3D11_BLEND_OP_ADD,
                 .srcBlendAlpha = REX::W32::D3D11_BLEND_ONE,
-                .destBlendAlpha = a_enable ? REX::W32::D3D11_BLEND_INV_SRC_ALPHA : REX::W32::D3D11_BLEND_ZERO,
+                .destBlendAlpha = a_destination,
                 .blendOpAlpha = REX::W32::D3D11_BLEND_OP_ADD,
                 .renderTargetWriteMask = REX::W32::D3D11_COLOR_WRITE_ENABLE_ALL };
         }
@@ -108,13 +152,18 @@ Vertex FullScreen(uint id : SV_VertexID)
             depth.depthFunc = REX::W32::D3D11_COMPARISON_ALWAYS;
             depth.stencilEnable = false;
             REX::W32::D3D11_BLEND_DESC opaque{};
-            opaque.renderTarget[0] = MakeBlend(false, REX::W32::D3D11_BLEND_ONE);
+            opaque.renderTarget[0] = MakeBlend(false, REX::W32::D3D11_BLEND_ONE, REX::W32::D3D11_BLEND_ZERO);
+            REX::W32::D3D11_BLEND_DESC fadedOpaque{};
+            fadedOpaque.renderTarget[0]
+                = MakeBlend(true, REX::W32::D3D11_BLEND_BLEND_FACTOR, REX::W32::D3D11_BLEND_INV_BLEND_FACTOR);
             REX::W32::D3D11_BLEND_DESC premultiplied{};
-            premultiplied.renderTarget[0] = MakeBlend(true, REX::W32::D3D11_BLEND_ONE);
+            premultiplied.renderTarget[0]
+                = MakeBlend(true, REX::W32::D3D11_BLEND_BLEND_FACTOR, REX::W32::D3D11_BLEND_INV_SRC_ALPHA);
             if (a_device.CreateSamplerState(&sampler, shared.sampler.GetAddressOf()) < 0
                 || a_device.CreateRasterizerState(&rasterizer, shared.rasterizer.GetAddressOf()) < 0
                 || a_device.CreateDepthStencilState(&depth, shared.depthState.GetAddressOf()) < 0
                 || a_device.CreateBlendState(&opaque, shared.opaque.GetAddressOf()) < 0
+                || a_device.CreateBlendState(&fadedOpaque, shared.fadedOpaque.GetAddressOf()) < 0
                 || a_device.CreateBlendState(&premultiplied, shared.premultiplied.GetAddressOf()) < 0)
             {
                 logs::warn("UI overlay: pipeline states could not be created; images and passes are unavailable");
@@ -157,25 +206,110 @@ Vertex FullScreen(uint id : SV_VertexID)
 
         // Run inside ImGui_ImplDX11_RenderDrawData, on the device context the overlay shares
         // with the renderer.
-        void SetBlend(REX::W32::ID3D11BlendState* a_state)
+        void SetBlend(REX::W32::ID3D11BlendState* a_state, float a_factor)
         {
             auto* renderer = RE::BSGraphics::Renderer::GetSingleton();
             auto* context = renderer ? renderer->GetRuntimeData().context : nullptr;
             if (context && a_state)
             {
-                context->OMSetBlendState(a_state, nullptr, 0xFFFFFFFF);
+                const float factors[4]{ a_factor, a_factor, a_factor, a_factor };
+                context->OMSetBlendState(a_state, factors, 0xFFFFFFFF);
             }
         }
 
-        void SetOpaqueBlend(const ImDrawList*, const ImDrawCmd*)
+        // The image is the command after its callback. A window's fade changes only its vertices.
+        float GetImageAlpha(const ImDrawList& a_drawList, const ImDrawCmd& a_callback)
         {
-            SetBlend(shared.opaque.Get());
+            const auto* image = &a_callback + 1;
+            if (image >= a_drawList.CmdBuffer.end() || image->UserCallback || image->ElemCount == 0)
+            {
+                return 1.0F;
+            }
+            const auto vertex = image->VtxOffset + a_drawList.IdxBuffer[static_cast<int>(image->IdxOffset)];
+            const auto color = a_drawList.VtxBuffer[static_cast<int>(vertex)].col;
+            return static_cast<float>((color >> IM_COL32_A_SHIFT) & 0xFF) / 255.0F;
         }
 
-        void SetPremultipliedBlend(const ImDrawList*, const ImDrawCmd*)
+        void SetOpaqueBlend(const ImDrawList* a_drawList, const ImDrawCmd* a_command)
         {
-            SetBlend(shared.premultiplied.Get());
+            const auto alpha = GetImageAlpha(*a_drawList, *a_command);
+            SetBlend(alpha < 1.0F ? shared.fadedOpaque.Get() : shared.opaque.Get(), alpha);
         }
+
+        // The shader already scales the image's alpha by the vertices', but not its color.
+        void SetPremultipliedBlend(const ImDrawList* a_drawList, const ImDrawCmd* a_command)
+        {
+            SetBlend(shared.premultiplied.Get(), GetImageAlpha(*a_drawList, *a_command));
+        }
+
+        bool CreateShadedConstants(REX::W32::ID3D11Device& a_device)
+        {
+            if (shaded.constants.Get() || shaded.failed)
+            {
+                return shaded.constants.Get() != nullptr;
+            }
+            const REX::W32::D3D11_BUFFER_DESC description{ .byteWidth = kShadedConstantBytes,
+                .usage = REX::W32::D3D11_USAGE_DYNAMIC,
+                .bindFlags = REX::W32::D3D11_BIND_CONSTANT_BUFFER,
+                .cpuAccessFlags = REX::W32::D3D11_CPU_ACCESS_WRITE,
+                .miscFlags = 0,
+                .structureByteStride = 0 };
+            if (a_device.CreateBuffer(&description, nullptr, shaded.constants.GetAddressOf()) < 0)
+            {
+                logs::warn("UI overlay: the shaded draws' constant buffer could not be created; they are unavailable");
+                shaded.constants = nullptr;
+                shaded.failed = true;
+                return false;
+            }
+            return true;
+        }
+
+        // Run inside ImGui_ImplDX11_RenderDrawData, as SetBlend. The draw list's copy of the data
+        // need not be aligned for ShadedDraw.
+        void SetShaded(const ImDrawList*, const ImDrawCmd* a_command)
+        {
+            auto* renderer = RE::BSGraphics::Renderer::GetSingleton();
+            auto* context = renderer ? renderer->GetRuntimeData().context : nullptr;
+            if (!context || !a_command->UserCallbackData)
+            {
+                return;
+            }
+            ShadedDraw draw;
+            std::memcpy(&draw, a_command->UserCallbackData, sizeof(draw));
+            REX::W32::D3D11_MAPPED_SUBRESOURCE mapped{};
+            if (context->Map(shaded.constants.Get(), 0, REX::W32::D3D11_MAP_WRITE_DISCARD, 0, &mapped) < 0)
+            {
+                return;
+            }
+            std::memcpy(mapped.data, draw.constants.data(), draw.size);
+            context->Unmap(shaded.constants.Get(), 0);
+            shaded.saved = nullptr;
+            context->PSGetConstantBuffers(0, 1, shaded.saved.GetAddressOf());
+            shaded.bound = true;
+            context->PSSetConstantBuffers(0, 1, shaded.constants.GetAddressOf());
+            context->PSSetShader(draw.shader, nullptr, 0);
+        }
+
+        // Dear ImGui's reset after it puts its own pixel shader back.
+        void RestoreShaded(const ImDrawList*, const ImDrawCmd*)
+        {
+            if (!std::exchange(shaded.bound, false))
+            {
+                return;
+            }
+            auto* renderer = RE::BSGraphics::Renderer::GetSingleton();
+            if (auto* context = renderer ? renderer->GetRuntimeData().context : nullptr)
+            {
+                context->PSSetConstantBuffers(0, 1, shaded.saved.GetAddressOf());
+            }
+            shaded.saved = nullptr;
+        }
+    }
+
+    REX::W32::ID3D11Device* GetDevice()
+    {
+        auto* renderer = RE::BSGraphics::Renderer::GetSingleton();
+        return renderer ? renderer->GetRuntimeData().forwarder : nullptr;
     }
 
     REX::W32::ID3D11RenderTargetView* GetFrameTarget()
@@ -299,6 +433,24 @@ Vertex FullScreen(uint id : SV_VertexID)
         return shader;
     }
 
+    REX::W32::ID3D11PixelShader* ShadedShader::Get()
+    {
+        if (shader.Get() || failed)
+        {
+            return shader.Get();
+        }
+        auto* device = GetDevice();
+        if (!device)
+        {
+            return nullptr;
+        }
+        std::string whole{ kShadedSource };
+        whole += source;
+        shader = CompilePixelShader(*device, whole, entryPoint);
+        failed = !shader.Get();
+        return shader.Get();
+    }
+
     PassScope::PassScope(const Frame& a_frame)
         : context(a_frame.context)
     {
@@ -410,6 +562,26 @@ Vertex FullScreen(uint id : SV_VertexID)
         a_drawList.AddCallback(a_blend == Blend::kOpaque ? SetOpaqueBlend : SetPremultipliedBlend, nullptr);
         a_drawList.AddImage(ImTextureRef{ texture }, a_min, a_max, a_uvMin, a_uvMax);
         a_drawList.AddCallback(ImDrawCallback_ResetRenderState, nullptr);
+        return true;
+    }
+
+    bool AddShaded(ImDrawList& a_drawList, REX::W32::ID3D11PixelShader& a_shader,
+        std::span<const std::byte> a_constants, const ImVec2& a_min, const ImVec2& a_max, const ImVec2& a_uvMin,
+        const ImVec2& a_uvMax, ImU32 a_color)
+    {
+        auto* device = GetDevice();
+        if (a_constants.size() > kShadedConstantBytes || !device || !CreateShadedConstants(*device))
+        {
+            return false;
+        }
+        ShadedDraw draw{ .shader = &a_shader, .size = static_cast<std::uint32_t>(a_constants.size()) };
+        std::memcpy(draw.constants.data(), a_constants.data(), a_constants.size());
+        // Each callback ends its draw command, so the rectangle is a command of its own.
+        a_drawList.AddCallback(SetShaded, &draw, sizeof(draw));
+        a_drawList.PrimReserve(6, 4);
+        a_drawList.PrimRectUV(a_min, a_max, a_uvMin, a_uvMax, a_color);
+        a_drawList.AddCallback(ImDrawCallback_ResetRenderState, nullptr);
+        a_drawList.AddCallback(RestoreShaded, nullptr);
         return true;
     }
 }

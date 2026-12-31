@@ -44,9 +44,6 @@ namespace GameReverbHook
                                      && std::isfinite(reverb.hfReferenceHertz);
                     if (finite)
                     {
-                        logs::debug("Voice reverb follows the game: room={:.3f} decay={:.2f}s reflections={:.3f} "
-                                    "late={:.3f} fade={}ms",
-                            reverb.room, reverb.decaySeconds, reverb.reflections, reverb.late, a_fadeMilliseconds);
                         Audio::SetReverb(reverb, fadeSeconds);
                     }
                 }
@@ -61,6 +58,5 @@ namespace GameReverbHook
     {
         REL::Relocation<std::uintptr_t> audioVTable{ RE::VTABLE_BSXAudio2Audio[0] };
         ApplyReverbTypeHook::_original = audioVTable.write_vfunc(0x7, ApplyReverbTypeHook::Thunk);
-        logs::debug("Installed game reverb hook");
     }
 }

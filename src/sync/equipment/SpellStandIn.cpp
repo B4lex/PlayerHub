@@ -1,5 +1,4 @@
 #include "sync/equipment/SpellStandIn.h"
-#include "actor/GameplayPolicy.h"
 #include "actor/SpellIsolation.h"
 #include "forms/DynamicForm.h"
 #include "forms/FormLookup.h"
@@ -231,14 +230,6 @@ namespace SpellStandIn
             }
             spell->avEffectSetting = nullptr;
 
-            const auto id = [](const RE::TESForm* a_form) { return a_form ? a_form->GetFormID() : 0; };
-            logs::debug(
-                "Spell stand-in created: spell={:08X} effect={:08X} castingArt={:08X} castingLight={:08X} "
-                "sounds={:08X},{:08X},{:08X},{:08X} castingType={} delivery={} chargeTime={:.3f} keywords={}",
-                spell->GetFormID(), effect->GetFormID(), id(a_look.castingArt), id(a_look.castingLight),
-                id(a_look.sounds[0]), id(a_look.sounds[1]), id(a_look.sounds[2]), id(a_look.sounds[3]),
-                static_cast<std::uint32_t>(a_shape.castingType), static_cast<std::uint32_t>(a_shape.delivery),
-                a_shape.chargeTime, a_shape.keywords.size());
             return spell;
         }
 
@@ -330,8 +321,8 @@ namespace SpellStandIn
             }
             else
             {
-                if (auto* native = GetNativeCast(*form, a_staff); native && a_allowNative
-                    && SpellIsolation::IsolatesNativeCasts() && GameplayPolicy::ShowsSpellEffects())
+                if (auto* native = GetNativeCast(*form, a_staff);
+                    native && a_allowNative && SpellIsolation::IsolatesNativeCasts())
                 {
                     return { .spell = native, .source = "native" };
                 }
@@ -397,8 +388,8 @@ namespace SpellStandIn
         return ResolveCast(a_hand.form, a_hand, false, a_allowNative);
     }
 
-    Resolution ResolveStaff(const Multiplayer::EquipmentHand& a_hand)
+    Resolution ResolveStaff(const Multiplayer::EquipmentHand& a_hand, bool a_allowNative)
     {
-        return ResolveCast(a_hand.enchantment, a_hand, true, true);
+        return ResolveCast(a_hand.enchantment, a_hand, true, a_allowNative);
     }
 }

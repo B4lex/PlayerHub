@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"playerhub/server/internal/clock"
+	"playerhub/server/internal/config"
 	"playerhub/server/internal/delivery"
 	"playerhub/server/internal/interest"
 	"playerhub/server/internal/limit"
@@ -42,13 +43,20 @@ type Options struct {
 	TradeRequestRadius float64
 	TradeKeepRadius    float64
 	TradeInviteSeconds float64
-	Recorder           Recorder
-	Logger             *slog.Logger
-	OnChange           func()
+	PartyInviteSeconds float64
+	// A disconnected party member's seat is kept this long.
+	PartyReconnectSeconds float64
+	Recorder              Recorder
+	Logger                *slog.Logger
+	OnChange              func()
 	// OnGlobalChat runs on the hub loop for each accepted Global line, so it must not block.
 	OnGlobalChat func(speaker *pb.PlayerIdentity, text string)
 	// Listeners beyond it are sent none of a speaker's voice.
 	VoiceRadius float64
+	Combat      CombatOptions
+	Sharing     SharingOptions
+	// OnHitRejected runs on the hub loop for each hit dropped, with one of the Hit reasons.
+	OnHitRejected func(reason string)
 }
 
 type member struct {
@@ -81,6 +89,37 @@ type member struct {
 	trade         *trade
 	tradeRequests limit.TokenBucket
 	tradeOffers   limit.TokenBucket
+
+	party *party
+	// The invitation waiting for this player's answer; a hidden one is not set.
+	partyInvite      *partyInvite
+	partyInvites     []*partyInvite
+	partyRequests    limit.TokenBucket
+	partyVitals      limit.TokenBucket
+	partySettings    limit.TokenBucket
+	partyEnvironment limit.TokenBucket
+	partyTeleports   limit.TokenBucket
+	// The destruction stage changes this player relays to its party.
+	objectDestructions limit.TokenBucket
+	mechanismStates    limit.TokenBucket
+
+	// The last hit sequence accepted from this client.
+	hitSequence uint32
+	meleeHits   limit.TokenBucket
+	arrowHits   limit.TokenBucket
+	spellHits   limit.TokenBucket
+	// Measured by the session's WebSocket pings; zero until the first.
+	roundTrip time.Duration
+
+	// By pb.RosterKind: its enemies as a party leader, and its companions as any member.
+	rosters [len(rosterKinds)]roster
+	// The epochs of the rosters it receives.
+	scopes map[scopeKey]uint32
+	// As a leader, its enemies' hits on the members and on their companions.
+	enemyHits          limit.TokenBucket
+	enemyCompanionHits limit.TokenBucket
+	// Its companions' hits on the leader's enemies.
+	companionHits limit.TokenBucket
 
 	// Set for a client whose server carries voice.
 	voice        *voice.Endpoint
@@ -146,11 +185,46 @@ type Hub struct {
 	trades    map[uint32]*trade
 	nextTrade uint32
 
+	parties         map[uint32]*party
+	partySessions   map[uint64]*party
+	partyInvites    map[uint32]*partyInvite
+	nextParty       uint32
+	nextPartyInvite uint32
+	nextEpoch       uint32
+	// Seats kept for disconnected members, so expiry skips the parties without one.
+	partyOffline int
+
+	hitRejections       map[string]int
+	hitRejectionsLogged time.Time
+
 	voiceDirty   []*member
 	voiceScratch []*voice.Endpoint
 }
 
+// NewOptions takes what the server's configuration sets.
+func NewOptions(c config.Config) Options {
+	opts := Options{
+		ActionsPerSecond:      c.Limits.ActionsPerSecond,
+		ActionBurst:           c.Limits.ActionBurst,
+		Interest:              interest.Config(c.Interest),
+		ChatNearbyRadius:      c.Chat.NearbyRadius,
+		TradeRequestRadius:    c.Trade.RequestRadius,
+		TradeKeepRadius:       c.Trade.KeepRadius,
+		TradeInviteSeconds:    c.Trade.InviteSeconds,
+		PartyInviteSeconds:    c.Party.InviteSeconds,
+		PartyReconnectSeconds: c.Party.ReconnectSeconds,
+		VoiceRadius:           c.Voice.Radius,
+		Combat:                combatOptions(c.Combat),
+		Sharing:               SharingOptions{Distance: c.Enemies.ShareDistance},
+	}
+	if c.Budget.Enabled {
+		opts.EntersPerSecond = c.Budget.EntersPerSecond
+	}
+	return opts
+}
+
 func New(opts Options) *Hub {
+	defaults := NewOptions(config.Default())
 	if opts.Clock == nil {
 		opts.Clock = clock.Real{}
 	}
@@ -164,27 +238,41 @@ func New(opts Options) *Hub {
 		opts.OnGlobalChat = func(*pb.PlayerIdentity, string) {}
 	}
 	if opts.ActionsPerSecond == 0 {
-		opts.ActionsPerSecond, opts.ActionBurst = 10, 10
+		opts.ActionsPerSecond, opts.ActionBurst = defaults.ActionsPerSecond, defaults.ActionBurst
 	}
 	if opts.Interest == (interest.Config{}) {
-		opts.Interest = interest.DefaultConfig()
+		opts.Interest = defaults.Interest
 	}
 	if opts.ChatNearbyRadius == 0 {
-		opts.ChatNearbyRadius = 8192
+		opts.ChatNearbyRadius = defaults.ChatNearbyRadius
 	}
 	if opts.TradeRequestRadius == 0 {
-		opts.TradeRequestRadius, opts.TradeKeepRadius = 400, 1000
+		opts.TradeRequestRadius, opts.TradeKeepRadius = defaults.TradeRequestRadius, defaults.TradeKeepRadius
 	}
 	if opts.TradeInviteSeconds == 0 {
-		opts.TradeInviteSeconds = 30
+		opts.TradeInviteSeconds = defaults.TradeInviteSeconds
+	}
+	if opts.PartyInviteSeconds == 0 {
+		opts.PartyInviteSeconds = defaults.PartyInviteSeconds
+	}
+	if opts.PartyReconnectSeconds == 0 {
+		opts.PartyReconnectSeconds = defaults.PartyReconnectSeconds
 	}
 	if opts.VoiceRadius == 0 {
-		opts.VoiceRadius = 3072
+		opts.VoiceRadius = defaults.VoiceRadius
+	}
+	if opts.Combat == (CombatOptions{}) {
+		opts.Combat = defaults.Combat
+	}
+	if opts.OnHitRejected == nil {
+		opts.OnHitRejected = func(string) {}
 	}
 	h := &Hub{
 		opts: opts, members: make(map[uint32]*member), sessions: make(map[uint64]uint32),
 		grid: interest.NewGrid(opts.Interest.LeaveRadius), hidden: interest.Hidden{}, pairs: interest.Pairs{},
 		nearbyGrid: interest.NewGrid(opts.ChatNearbyRadius), trades: make(map[uint32]*trade),
+		parties: make(map[uint32]*party), partySessions: make(map[uint64]*party),
+		partyInvites: make(map[uint32]*partyInvite), hitRejections: make(map[string]int),
 	}
 	h.rules = interest.NewRules(opts.Interest, h.hidden, h.pairs, interest.Vanished{})
 	h.usePhases(1)
@@ -203,7 +291,7 @@ func (h *Hub) Connect(kind world.Kind, outbox *delivery.Outbox) uint32 {
 func (h *Hub) ConnectClient(outbox *delivery.Outbox, identity Identity) (slot, replaced uint32) {
 	if previous, ok := h.sessions[identity.Session]; ok {
 		replaced = previous
-		h.Disconnect(previous)
+		h.disconnect(previous, true)
 	}
 	slot = h.connect(world.KindClient, outbox, identity)
 	h.sessions[identity.Session] = slot
@@ -219,6 +307,7 @@ func (h *Hub) ConnectClient(outbox *delivery.Outbox, identity Identity) (slot, r
 	}
 	outbox.AppendGlobal(rosterMessage(roster))
 	h.announce(m, &pb.Roster{Joined: []*pb.PlayerIdentity{h.identity(m)}})
+	h.rejoinParty(m)
 	return slot, replaced
 }
 
@@ -262,6 +351,7 @@ func (h *Hub) SetRole(session uint64, role uint32) {
 			r.outbox.AppendGlobal(bytes)
 		}
 	}
+	h.refreshPartyRole(m)
 	h.opts.OnChange()
 }
 
@@ -293,7 +383,11 @@ func (h *Hub) connect(kind world.Kind, outbox *delivery.Outbox, identity Identit
 		heldEquipment:  make(map[uint32]uint64),
 		heldEffects:    make(map[uint32]uint64),
 		nearby:         make(map[uint32]uint64),
+		scopes:         make(map[scopeKey]uint32),
 		voice:          identity.Voice,
+	}
+	for kind := range m.rosters {
+		m.rosters[kind].actors = make(map[uint32]*sharedActor)
 	}
 	m.view.Slot, m.view.Session = m.Slot, identity.Session
 	h.members[m.Slot] = m
@@ -314,6 +408,11 @@ func (h *Hub) connect(kind world.Kind, outbox *delivery.Outbox, identity Identit
 }
 
 func (h *Hub) Disconnect(slot uint32) {
+	h.disconnect(slot, false)
+}
+
+// disconnect with replaced set is for a session whose new connection follows at once.
+func (h *Hub) disconnect(slot uint32, replaced bool) {
 	m, ok := h.members[slot]
 	if !ok {
 		return
@@ -324,6 +423,7 @@ func (h *Hub) Disconnect(slot uint32) {
 	if m.trade != nil {
 		h.closeTrade(m.trade, pb.TradeCloseReason_TRADE_CLOSE_REASON_DISCONNECTED)
 	}
+	h.disconnectParty(m, replaced)
 	for peer := range m.subscribed {
 		h.members[peer].subscribers = remove(h.members[peer].subscribers, m)
 		h.markVoice(h.members[peer])
@@ -372,6 +472,11 @@ func (h *Hub) Disconnect(slot uint32) {
 }
 
 func (h *Hub) Handle(slot uint32, message *pb.ClientMessage) error {
+	return h.HandleReceived(slot, message, h.opts.Clock.Now())
+}
+
+// HandleReceived handles a message read at received, which ages a relayed hit by its wait.
+func (h *Hub) HandleReceived(slot uint32, message *pb.ClientMessage, received time.Time) error {
 	m, ok := h.members[slot]
 	if !ok {
 		return ErrUnknownPlayer
@@ -418,6 +523,36 @@ func (h *Hub) Handle(slot uint32, message *pb.ClientMessage) error {
 		return h.queryTradePlugins(m, body.TradePluginQuery)
 	case *pb.ClientMessage_TradePluginReply:
 		return h.replyTradePlugins(m, body.TradePluginReply)
+	case *pb.ClientMessage_PartyRequest:
+		return h.requestParty(m, body.PartyRequest)
+	case *pb.ClientMessage_PartyAnswer:
+		return h.answerParty(m, body.PartyAnswer)
+	case *pb.ClientMessage_PartyLeave:
+		return h.leaveParty(m)
+	case *pb.ClientMessage_PartyKick:
+		return h.kickParty(m, body.PartyKick)
+	case *pb.ClientMessage_PartyVitals:
+		return h.partyVitals(m, body.PartyVitals)
+	case *pb.ClientMessage_PartySettings:
+		return h.setPartySettings(m, body.PartySettings)
+	case *pb.ClientMessage_PartyEnvironment:
+		return h.partyEnvironment(m, body.PartyEnvironment)
+	case *pb.ClientMessage_ObjectDestruction:
+		return h.objectDestruction(m, body.ObjectDestruction)
+	case *pb.ClientMessage_MechanismState:
+		return h.mechanismState(m, body.MechanismState)
+	case *pb.ClientMessage_PartyTeleport:
+		return h.partyTeleport(m, body.PartyTeleport)
+	case *pb.ClientMessage_Hit:
+		return h.hit(m, body.Hit, received)
+	case *pb.ClientMessage_SharedActorInfo:
+		return h.sharedActorInfo(m, body.SharedActorInfo)
+	case *pb.ClientMessage_SharedActorRemove:
+		return h.sharedActorRemove(m, body.SharedActorRemove)
+	case *pb.ClientMessage_SharedActorStates:
+		return h.sharedActorStates(m, body.SharedActorStates)
+	case *pb.ClientMessage_SharedActorActions:
+		return h.sharedActorActions(m, body.SharedActorActions)
 	default:
 		return validate.ErrUnexpected
 	}
@@ -452,6 +587,8 @@ func (h *Hub) UpdateInterest() {
 	}
 	h.updateNearbyPlayers(now)
 	h.expireTrades(now)
+	h.expireParties(now)
+	h.updateAllRosters()
 	// Distances change without subscription changes.
 	for _, r := range h.recipients {
 		h.updateVoiceTargets(r)
@@ -616,6 +753,7 @@ func (h *Hub) InitialMessages(slot uint32) []*pb.ClientMessage {
 }
 
 func (h *Hub) exit(m *member, message *pb.ClientMessage) {
+	previous := m.Context
 	if !m.Exit() {
 		return
 	}
@@ -623,6 +761,8 @@ func (h *Hub) exit(m *member, message *pb.ClientMessage) {
 	h.record(m.Slot, message)
 	h.unplace(m, pb.LeaveReason_LEAVE_REASON_EXITED)
 	h.checkTradeRange(m)
+	h.partyMemberMoved(m)
+	h.refreshPartyLocation(m, previous)
 	h.opts.OnChange()
 }
 
@@ -636,7 +776,7 @@ func (h *Hub) unplace(m *member, reason pb.LeaveReason) {
 }
 
 func (h *Hub) setContext(m *member, c *pb.Context, message *pb.ClientMessage) error {
-	wasPlaced := m.Placed()
+	wasPlaced, previous := m.Placed(), m.Context
 	change, err := m.SetContext(c)
 	if err != nil || change == world.ContextUnchanged {
 		return err
@@ -645,6 +785,7 @@ func (h *Hub) setContext(m *member, c *pb.Context, message *pb.ClientMessage) er
 	h.opts.OnChange()
 	m.forceNext = true
 	h.checkTradeForm(m)
+	h.refreshPartyLocation(m, previous)
 	if change == world.ContextMoved {
 		// The stored position belonged to the old space; the next checkpoint places the player
 		// in the new one.
@@ -653,6 +794,7 @@ func (h *Hub) setContext(m *member, c *pb.Context, message *pb.ClientMessage) er
 			h.unplace(m, pb.LeaveReason_LEAVE_REASON_OUT_OF_RANGE)
 		}
 		h.checkTradeRange(m)
+		h.partyMemberMoved(m)
 		return nil
 	}
 	if !m.Placed() || len(m.subscribers) == 0 {
@@ -734,6 +876,7 @@ func (h *Hub) setAppearance(m *member, a *pb.Appearance, message *pb.ClientMessa
 	h.record(m.Slot, message)
 	h.opts.OnChange()
 	h.relayAppearance(m)
+	h.refreshPartyAppearance(m)
 	return nil
 }
 
@@ -798,6 +941,8 @@ func chatRejection(err error) pb.ChatRejection {
 		return pb.ChatRejection_CHAT_REJECTION_NOT_IN_WORLD
 	case errors.Is(err, ErrUnknownRecipient):
 		return pb.ChatRejection_CHAT_REJECTION_UNKNOWN_RECIPIENT
+	case errors.Is(err, ErrNotInParty):
+		return pb.ChatRejection_CHAT_REJECTION_NOT_IN_PARTY
 	}
 	return pb.ChatRejection_CHAT_REJECTION_INVALID
 }
@@ -816,6 +961,10 @@ func (h *Hub) chat(m *member, request *pb.ChatSend) error {
 			recipient = h.members[request.GetRecipient()]
 			if recipient == nil || recipient.outbox == nil {
 				err = ErrUnknownRecipient
+			}
+		case pb.ChatChannel_CHAT_CHANNEL_PARTY:
+			if m.party == nil {
+				err = ErrNotInParty
 			}
 		}
 	}
@@ -848,6 +997,8 @@ func (h *Hub) chat(m *member, request *pb.ChatSend) error {
 		if recipient != m {
 			recipient.outbox.AppendGlobal(bytes)
 		}
+	case pb.ChatChannel_CHAT_CHANNEL_PARTY:
+		h.relayToParty(m.party, nil, bytes)
 	default:
 		for _, r := range h.recipients {
 			r.outbox.AppendGlobal(bytes)
@@ -1221,6 +1372,7 @@ func sameSample(a, b *pb.Checkpoint) bool {
 	return a != nil && wholeUnits(a.X) == wholeUnits(b.X) && wholeUnits(a.Y) == wholeUnits(b.Y) &&
 		wholeUnits(a.Z) == wholeUnits(b.Z) && a.Heading == b.Heading && a.Pitch == b.Pitch &&
 		a.Speed == b.Speed && a.Direction == b.Direction && a.Flags == b.Flags && a.LookPitch == b.LookPitch &&
+		a.CastTarget == b.CastTarget && a.AimX == b.AimX && a.AimY == b.AimY && a.AimZ == b.AimZ &&
 		bytes.Equal(a.Skeleton, b.Skeleton)
 }
 

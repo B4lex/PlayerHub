@@ -262,7 +262,6 @@ namespace UI::InputCapture
                 if (a_state.gameplay && !s_inputHeldElsewhere && keyLike
                     && s_overlayActive.load(std::memory_order_acquire) && WindowManager::FocusByKey(key))
                 {
-                    logs::debug("UI input: a window took focus with key code {:#05x}", key);
                     a_state.focused = true;
                     if (keyboard)
                     {
@@ -273,7 +272,6 @@ namespace UI::InputCapture
                 }
                 if (a_state.focused && keyLike && WindowManager::CaptureKey(key))
                 {
-                    logs::debug("UI input: a window captured key code {:#05x}", key);
                     *owner = Owner::kWindow;
                     return false;
                 }
@@ -281,7 +279,6 @@ namespace UI::InputCapture
                     && (ToImGuiKey(code) != ImGuiKey_None || TypesCharacter(code));
                 if (a_state.focused && keyLike && !editsText && WindowManager::ReleaseFocusByKey(key))
                 {
-                    logs::debug("UI input: a window released focus with key code {:#05x}", key);
                     a_state.focused = false;
                     *owner = Owner::kWindow;
                     return false;
@@ -520,8 +517,8 @@ namespace UI::InputCapture
                         _detours);
                     return;
                 }
-                logs::info("UI input: another plugin detoured input dispatch after this one; detoured it again "
-                           "({} of {})",
+                logs::debug("UI input: another plugin detoured input dispatch after this one; detoured it again "
+                            "({} of {})",
                     _detours, _previous.size());
             }
 
@@ -544,7 +541,7 @@ namespace UI::InputCapture
 
         InputDispatchHook::_site = REL::Relocation<std::uintptr_t>{ InputDispatchHook::GetCallerID() }.address()
             + InputDispatchHook::kCallOffset;
-        logs::debug("UI input capture hook installed={}", InputDispatchHook::Detour());
+        (void)InputDispatchHook::Detour();
     }
 
     bool ShowsCursor()

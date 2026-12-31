@@ -67,10 +67,7 @@ Connections, replays, and in-server bots enter through the same hub methods
   each placed viewer against the players in the 3×3 grid cells around it; the
   cell size is the leave radius, so every pair within it is found.
 - Events evaluate the affected pairs at once: a player becoming placed, hiding
-  or showing a player, adding or lifting an exclusion, and a `Vanish`. A lifted
-  vanish that finds the view full waits for the pass, as any newcomer does.
-- A checkpoint moves the player's view (`Space`, `X`, `Y`) in place; its slot,
-  session, radius, and vanished sessions are set on connect and by the hello.
+  or showing a player, adding or lifting an exclusion, and a `Vanish`.
 - A context that changes the space unplaces the player until its next
   checkpoint, since the stored position belongs to the old space: its
   subscribers get `PeerLeave(OUT_OF_RANGE)`, its own subscriptions end with
@@ -105,10 +102,17 @@ Connections, replays, and in-server bots enter through the same hub methods
    action after a new `PeerEnter` starts a new boundary.
 6. Appearance, equipment, and effects are latest-wins per (recipient, peer): a newer one
    drops the unsent one and is queued at the end, keeping the true order.
-7. Chat, results, roster and local player changes, inspections, and trade messages are
+7. Chat, results, roster and local player changes, inspections, and trade and party messages are
    ordered with everything else in the outbox, so a player receives the
    other player's report before its acceptance and both before a commit
    ([Trade](trade.md#commit)).
+8. An owner's [shared actors](shared-actors.md) reach each member in its scope
+   on the member's global stream, outside interest: `SharedActorScope` first,
+   then every `SharedActorInfo` of the epoch, then the owner's messages as they
+   arrive. `SharedActorInfo`, `SharedActorRemove`, and `SharedActorActions`
+   keep their order; `SharedActorStates` is latest-wins per (member, owner,
+   kind) (`delivery.ReplaceEnemyStates`, `ReplaceCompanionStates`), so actions
+   may arrive before any states as new as they are.
 
 ## Records per pair
 
@@ -152,31 +156,22 @@ the vanilla reproduction instead.
 
 - `world.Player` holds each posed checkpoint as two `wire.Entry` values,
   `Entry` with the pose and its [face](network.md#face-weights) and
-  `PlainEntry` without either (`wire.WithoutSkeleton`); a
-  plain checkpoint has one, shared by both. `distribute`, the checkpoint in
-  front of an action, and `PeerEnter` pick by the pair's `subscription.pose`.
+  `PlainEntry` without either; a plain checkpoint has one, shared by both.
   `PeerEnter` always carries the checkpoint without the pose; poses follow from
   the subscription's first ranking.
-- A posed `wire.Entry` keeps its fields encoded and its decoded pose
-  (`wire.Pose`: a `wire.SkeletonPose` and an optional `wire.FacePose`, shared
-  and immutable), and is encoded per recipient when the outbox drains it, the
+- A posed `wire.Entry` is encoded per recipient when the outbox drains it, the
   skeleton pose and face each as a change from the ones last written to that
   recipient (`Outbox.poses`). `Drain` encodes ordered items in order, dropping
   a peer's reference at its `PeerEnter` or `PeerLeave`, then the latest-wins
   entries. A latest-wins entry sets the reference only when written, so one the
-  budget holds back is re-encoded from the reference then current, and a
-  replaced entry is never a reference. Encodings live in the
-  `delivery.Batch`'s scratch buffer until written.
+  budget holds back is re-encoded from the reference then current.
 - `Hub.assignPoses` ranks a recipient's posed subscribed peers by horizontal
   distance, scaling a peer already sent poses by `poseSlotHysteresis` (0.8) so
-  peers at similar distances do not trade places and one at the edge keeps
-  poses up to 5120 units, drops those beyond the near distance, and sets
-  `pose` for the nearest `max_posed`. It runs at the end of each periodic pass,
-  at once for every subscriber of a peer whose checkpoint starts or stops
-  carrying a pose, and when an event subscribes the recipient to a posed peer.
-  `0` sends no poses.
-- A pair whose `pose` changes switches with the next distributed checkpoint;
-  one already waiting in the outbox keeps its encoding.
+  peers at similar distances do not trade places, and sets `pose` for the
+  nearest `max_posed`. It runs at the end of each periodic pass and at once for
+  every subscriber of a peer whose checkpoint starts or stops carrying a pose.
+  `0` sends no poses. A pair whose `pose` changes switches with the next
+  distributed checkpoint.
 
 ## Budget
 
@@ -269,67 +264,41 @@ written, a sign of a slow link), and every exclusion.
 ## Measurements
 
 Measured with `cmd/loadgen` on a 4-core host shared with the load generator,
-with whole-unit positions; quarter units add about 4% to each relayed entry
-([Network](network.md#checkpoint-and-context)). Latency runs from a
-checkpoint sent to a peer receiving it. 500 bots connected within 2 s without
-a failed bot or a server warning.
-
-250 walking bots at 20 Hz; the dense layout relayed 1.24M entries/s:
+with whole-unit positions; quarter units add about 4% to each relayed entry.
+Latency runs from a checkpoint sent to a peer receiving it. 250 walking bots at
+20 Hz:
 
 | Scenario | Spread | Server CPU | Egress | p50 / p99 |
 | --- | --- | --- | --- | --- |
-| Sparse | ±100000 | 27% | 0.22 MB/s | 14 / 26 ms |
-| Dense, all within one radius, no cap | ±3000 | 63–71% | 34 MB/s | 22 / 42 ms |
-| Churn, 2000 units/s | ±20000 | 40% | 5 MB/s | 18 / 31 ms |
+| Dense, no cap, far rate, or idle suppression | ±3000 | 63–71% | 34 MB/s | 22 / 42 ms |
+| Dense, defaults, all moving | ±3000 | 56% | 9.0 MB/s | 16 / 36 ms |
+| Dense, defaults, 54% of bots idle | ±3000 | 50% | 4.1 MB/s | 18 / 31 ms |
+| Wide, defaults, 54% idle | ±12000 | 48% | 2.4 MB/s | 21 / 58 ms |
 
-With the defaults (cap 64, far peers at 10 Hz) and idle suppression, "near
-p99" counting only peers within 4096 units:
-
-| Scenario | Spread | Server CPU | Egress | p50 / p99, near p99 |
-| --- | --- | --- | --- | --- |
-| Dense, all moving | ±3000 | 56% | 9.0 MB/s | 16 / 36 ms, 35 ms |
-| Dense, 54% of bots idle | ±3000 | 50% | 4.1 MB/s | 18 / 31 ms, 31 ms |
-| Wide, 54% idle | ±12000 | 48% | 2.4 MB/s | 21 / 58 ms, 34 ms |
-
-With the cap and far rate off, idle suppression alone took the dense layout
-with 54% idle bots from 34 to 15.7 MB/s. A far peer's latency includes its
-deliberate hold of up to 100 ms.
-
-With the budget for a 50 Mbit/s uplink (`budget.enabled`, 6250000 bytes/s),
-all bots moving, "near" within 1024 units, and "gap" the longest time a
+A far peer's latency includes its deliberate hold of up to 100 ms. With the
+budget for a 50 Mbit/s uplink, all bots moving, "gap" the longest time a
 visible peer went without an update:
 
-| Scenario | Cap | Server CPU | Egress | p50 / p99, near p99 | Gap p99 / max |
+| Scenario | Cap | Server CPU | Egress | p50 / p99 | Gap p99 / max |
 | --- | --- | --- | --- | --- | --- |
-| Dense ±3000 | 64 | 68% | 4.45 MB/s | 27 / 68 ms, 68 ms | 274 / 576 ms |
-| Dense ±3000 | 32 | 59% | 4.37 MB/s | 21 / 54 ms, 54 ms | 102 / 178 ms |
-| Wide ±12000 | 64 | 64% | 4.35 MB/s | 27 / 57 ms, 52 ms | 223 / 327 ms |
+| Dense ±3000 | 64 | 68% | 4.45 MB/s | 27 / 68 ms | 274 / 576 ms |
+| Dense ±3000 | 32 | 59% | 4.37 MB/s | 21 / 54 ms | 102 / 178 ms |
 | Dense ±3000, no cap or far rate | none | 104% | 4.89 MB/s | 36 / 80 ms | 602 ms / 1.2 s |
 
-Egress stays under the 5 MB/s the budget allows. With 64 peers in view, the
-nearest peers' p99 misses 60 ms by 8 ms because the budget is below demand; a
-cap of 32 meets it.
+Egress stays under the 5 MB/s the budget allows. With 64 peers in view the
+budget is below demand; a cap of 32 meets it.
 
-Send phases were measured with 100 bots replaying the recording
-`20261013-193225-f4d31e` over loopback with the 50 Mbit/s budget (cap 32),
-bucketing the bots' received bytes per millisecond and feeding them through a
-simulated FIFO uplink sized for each load:
-
-| Ticks per interval | Peak 1 ms | Queue delay at 70% load, mean / p99 | At 85% | Entry p50 / p99 | Server CPU |
-| --- | --- | --- | --- | --- | --- |
-| 1 | 54× mean | 11.3 / 35.5 ms | 17.1 / 44.4 ms | 25 / 51 ms | 11% |
-| 10 phases | 29× mean | 1.9 / 13.6 ms | 3.7 / 19.2 ms | 20 / 49 ms | 11% |
-
-Egress was 1.7 MB/s in both. A probe connection answering `Ping` stayed near
-0.1 ms throughout, so the server's reply path adds nothing; the gain is in the
-bytes queued ahead of other traffic on a real uplink, which was not measured.
+Send phases were measured with 100 bots under that budget (cap 32), feeding
+their received bytes through a simulated FIFO uplink at 70% load: one tick per
+interval gave a queue delay of 11.3 ms on average and 35.5 ms at p99, ten
+phases 1.9 and 13.6 ms, at the same CPU and egress.
 
 ## Engine assumptions
 
 1. A remote actor within 9830 units of the local player in the same worldspace
-   stands in a loaded cell, so it can be spawned (`ActorSpawner::IsSpawnLocationLoaded`).
-   A smaller `uGridsToLoad` than the default 5 may leave actors at the edge
-   unplaceable until they come closer.
+   stands in a loaded cell, so it can be spawned. A smaller `uGridsToLoad` than
+   the default 5 may leave actors at the edge unplaceable until they come
+   closer.
 
 ## Acceptance criteria
 
@@ -355,6 +324,4 @@ bytes queued ahead of other traffic on a real uplink, which was not measured.
 - Idle suppression compares the pose, so a posed peer standing still sends its
   unchanged plain checkpoint to recipients not sent its pose
   ([Skeleton poses](#skeleton-poses)).
-- Exclusions and hiding are keyed by slot and last only for a connection;
-  product rules such as block lists, parties, or instances would key them by
-  session.
+- Exclusions and hiding are keyed by slot and last only for a connection.

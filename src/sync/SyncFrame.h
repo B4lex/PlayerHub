@@ -6,6 +6,7 @@
 #include <RE/Skyrim.h>
 
 #include <cstdint>
+#include <optional>
 
 struct LocalFrame
 {
@@ -19,6 +20,8 @@ struct RemotePose
     float headingRate{ 0.0F };
     float pitch{ 0.0F };
     float lookPitch{ 0.0F };
+    // Where the player's aimed spell or shout would strike, while it casts or shouts one.
+    std::optional<RE::NiPoint3> aimPoint;
     float speed{ 0.0F };
     float sampledSpeed{ 0.0F };
     float direction{ 0.0F };

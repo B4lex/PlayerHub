@@ -46,6 +46,10 @@ namespace MainLoopHook
                 {
                     SyncCoordinator::OnFrame(RE::PlayerCharacter::GetSingleton(), delta);
                 }
+                else
+                {
+                    SyncCoordinator::OnPausedFrame();
+                }
                 Network::UpdateConnectionMonitor(advancing ? delta : 0.0F);
                 VoiceChatSync::Maintain();
                 DefaultLook::ServeRequests();
@@ -61,7 +65,5 @@ namespace MainLoopHook
             REL::VariantOffset(0x53, 0x6E, 0x68) };
         MainLoopUpdateHook::_original
             = SKSE::GetTrampoline().write_call<5>(mainLoopUpdateCall.address(), MainLoopUpdateHook::Thunk);
-
-        logs::debug("Installed authoritative Skyrim main-loop network frame hook");
     }
 }

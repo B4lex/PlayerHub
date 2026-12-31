@@ -58,7 +58,6 @@ namespace ActorSkeleton
         std::unordered_map<const RE::IAnimationGraphManagerHolder*, Entry> s_entries;
         // Lets the hook, which runs for every actor's graph, skip the lock while no pose is set.
         std::atomic<std::size_t> s_entryCount{ 0 };
-        std::atomic<std::uint32_t> s_mappingCount{ 0 };
 
         const RE::hkaSkeleton* GetAnimationSkeleton(const RE::BShkbAnimationGraph& a_graph)
         {
@@ -249,7 +248,7 @@ namespace ActorSkeleton
             }
 
             BoneIndices bones;
-            const auto mapped = MapBones(a_graph, bones);
+            (void)MapBones(a_graph, bones);
             std::unique_lock lock{ s_mutex };
             const auto entry = s_entries.find(holder);
             if (entry == s_entries.end())
@@ -260,12 +259,6 @@ namespace ActorSkeleton
             entry->second.skeleton = GetAnimationSkeleton(a_graph);
             entry->second.boneCount = a_graph.boneNodes.size();
             entry->second.bones = bones;
-            const auto count = s_mappingCount.fetch_add(1, std::memory_order_relaxed) + 1;
-            if (ShouldLogOccurrence(count))
-            {
-                logs::debug("Remote skeleton pose mapped a graph: actor={:08X} graphBones={} mapped={}/{} count={}",
-                    a_graph.holder->GetFormID(), a_graph.boneNodes.size(), mapped, kSkeletonBoneCount, count);
-            }
             WritePose(a_graph, entry->second);
         }
 
@@ -347,8 +340,6 @@ namespace ActorSkeleton
             return RootTransform{ .rotate = inverse * a_bone.world->rotate,
                 .translate = inverse * (a_bone.world->translate - a_actor.GetPosition()) / parentScale };
         }
-
-        std::optional<RootSpace> s_loggedRootSpace;
     }
 
     void InstallHooks()
@@ -357,8 +348,6 @@ namespace ActorSkeleton
             reinterpret_cast<std::uintptr_t>(&PoseCopyHook<0>::Thunk), "skeleton pose copy");
         PoseCopyHook<1>::_original = WriteCallDetour(REL::ID(RELOCATION_ID(62417, 63359)), REL::Relocate(0x66, 0x77),
             reinterpret_cast<std::uintptr_t>(&PoseCopyHook<1>::Thunk), "deferred skeleton pose copy");
-        logs::debug("Remote skeleton pose hooks: update={} deferred={}", PoseCopyHook<0>::_original.address() != 0,
-            PoseCopyHook<1>::_original.address() != 0);
     }
 
     std::optional<Network::SkeletonPose> ReadThirdPersonPose(RE::Actor& a_actor, RootSpace a_rootSpace)
@@ -429,15 +418,6 @@ namespace ActorSkeleton
 
             const auto referenceRoot
                 = a_rootSpace == RootSpace::kReference ? ReadReferenceRoot(a_actor, transforms) : std::nullopt;
-            const auto space = referenceRoot ? RootSpace::kReference : RootSpace::kParent;
-            if (s_loggedRootSpace != space)
-            {
-                s_loggedRootSpace = space;
-                logs::debug("Local skeleton pose root space: space={} requested={}",
-                    space == RootSpace::kReference ? "reference" : "parent",
-                    a_rootSpace == RootSpace::kReference ? "reference" : "parent");
-            }
-
             const auto rootTransform
                 = referenceRoot ? *referenceRoot : RootTransform{ .rotate = local->rotate, .translate = local->translate };
             pose.rotations[bone] = ReadRotation(rootTransform.rotate);

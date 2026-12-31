@@ -46,39 +46,29 @@ compatibility shims; a version mismatch is refused at the handshake.
   ([Voice](#voice)).
 - The server refuses with 403 an upgrade whose `Origin` scheme is not `ws` or
   `wss` (`session.playerOrigin`), so a web page cannot make its visitors'
-  browsers join (a browser sends the page's origin). IXWebSocket sends
-  `ws://host:port` or `wss://host:port` and Go clients none, so both join. The
-  origin's host is not compared with `Host`, since behind a proxy the plugin
-  names the public host.
-- The server address (`Config::GetServerAddress`: the official server through
-  the `[Advanced] Gateway`, [Configuration](configuration.md#gateways), or
-  `[Connection] ServerAddress` and `ServerTls` with `CustomServer` on,
-  [Configuration](configuration.md#official-and-custom-server)) is a host,
-  a port, and whether to use TLS. `Network::ToWebSocketURL` makes it
-  `wss://host:port/ws` or `ws://host:port/ws`, without the port when it is
-  the scheme's own, so `example.org` and `example.org:14201` give one URL.
-  The server is always reached at `/ws`; TLS is terminated by a reverse proxy
-  in front of it.
+  browsers join. IXWebSocket sends `ws://` or `wss://` and Go clients none, so
+  both join. The origin's host is not compared with `Host`, since behind a
+  proxy the plugin names the public host.
+- The server address (`Config::GetServerAddress`,
+  [Configuration](configuration.md#official-and-custom-server)) is a host, a
+  port, and whether to use TLS. `Network::ToWebSocketURL` makes it
+  `wss://host:port/ws` or `ws://host:port/ws`, without the port when it is the
+  scheme's own. TLS is terminated by a reverse proxy in front of the server.
 - The client's TLS is IXWebSocket 12 on mbedtls, pinned to 3.6 in `xmake.lua`,
-  verifying against the Windows certificate store. mbedtls 4 returns
-  `MBEDTLS_ERR_SSL_RECEIVED_NEW_SESSION_TICKET` for every TLS 1.3 session
-  ticket, which IXWebSocket treats as a failed read. The
-  `package.librarydeps.strict_compatibility` policy rebuilds IXWebSocket when
-  mbedtls changes, since it selects the mbedtls API at compile time.
-- IXWebSocket is built as the `ixwebsocket-patched` package: the xmake-repo
-  recipe with `patches/ixwebsocket/happy-eyeballs.patch`, which makes
-  `SocketConnect::connect` race the resolved addresses as in RFC 8305
-  (alternating families from the resolver's first, a new attempt every 250 ms
-  or at once when one fails, the first to connect wins), so a network that
+  verifying against the Windows certificate store. mbedtls 4 returns an error
+  for every TLS 1.3 session ticket, which IXWebSocket treats as a failed read.
+- IXWebSocket is built as the `ixwebsocket-patched` package, with
+  `patches/ixwebsocket/happy-eyeballs.patch`, which races the resolved
+  addresses as in RFC 8305 (a new attempt every 250 ms), so a network that
   drops configured IPv6 still reaches IPv4 within the handshake's 10 s
-  deadline, which covers resolving, every attempt, TLS, and the upgrade.
-- The nanopb runtime is built from the `lib/nanopb` submodule at tag `0.4.9`,
-  the generator version `proto/generate.sh` pins, since the xmake `nanopb`
-  package needs `protoc`, whose install fails under wine.
+  deadline.
+- The nanopb runtime is built from the `lib/nanopb` submodule at the generator
+  version `proto/generate.sh` pins, since the xmake `nanopb` package needs
+  `protoc`, whose install fails under wine.
 - The first client message must be
   `Hello{protocol_version, view_radius, session_token, display_name, vanished}`
   within `limits.hello_timeout_seconds` (5). A version other than
-  `Protocol.PROTOCOL_VERSION` (16) is closed with status 4001 and reason
+  `Protocol.PROTOCOL_VERSION` (17) is closed with status 4001 and reason
   `protocol <server version>`; anything else first is closed with 1008. The
   session fields are in [Sessions](#sessions).
 - The server answers a hello with
@@ -90,16 +80,12 @@ compatibility shims; a version mismatch is refused at the handshake.
   `liveness.ping_interval_seconds` (5) and closes a connection whose pong does
   not arrive within `liveness.timeout_seconds` (10). IXWebSocket answers pings
   on its own thread, so a paused game stays connected. The client sends no
-  WebSocket pings; its ping interval is -1, since IXWebSocket polls with the
-  interval as timeout and 0 spins its thread.
-- Boundary limits: 72 KiB per message (the largest valid `ClientMessage`, an
-  `Appearance` with every tint and overlay path at full length, a full
-  `default_face`, 128 body morphs, and 256 face sliders with 64-byte names, is
-  66,701 bytes, checked by `TestLargestAppearanceFitsTheReadLimit`);
-  `limits.messages_per_second` (120, burst 240) per connection,
-  over which the connection is closed with 4003, counting every message; a recipient whose unsent
-  ordered messages exceed `limits.ordered_backlog` (4096) is closed with 4002.
-  Compression is off on both ends.
+  WebSocket pings.
+- Boundary limits: 72 KiB per message, above the largest valid `Appearance`
+  (`TestLargestAppearanceFitsTheReadLimit`); `limits.messages_per_second` (120,
+  burst 240) per connection, over which the connection is closed with 4003; a
+  recipient whose unsent ordered messages exceed `limits.ordered_backlog`
+  (4096) is closed with 4002. Compression is off on both ends.
 
 | Close status | Meaning | Client |
 | --- | --- | --- |
@@ -131,19 +117,24 @@ retries. What a refusal means for the client is in [Connection](#connection).
 | `Enter`, `Exit` | World presence. `Exit` when not in the world does nothing |
 | `Context` | A checkpoint's space and graph epoch ([below](#checkpoint-and-context)) |
 | `Checkpoint` | One quantized sample |
-| `Action` | One attack, beast action, idle event, or power ([Actions](#actions)) |
+| `Action` | One attack, beast action, idle event, power, or shot ([Actions](#actions)) |
 | `Appearance`, `Equipment`, `Effects` | Latest-wins presentation ([below](#appearance-and-equipment)) |
 | `ChatSend` | `{request_id, text, channel, recipient}`, answered with a `ChatResult` ([Chat](#chat)) |
 | `Ping` | `{request_id}`, answered with `Pong{request_id}` by the connection at once; the latency probe |
 | `Vanish` | `{session_id, vanished}`: stop or resume receiving a session's player ([Vanish](#vanish)) |
-| `Inspect` | `{slot}`: ask for a player's level and place, answered with an `Inspection` ([Inspection](#inspection)) |
+| `Inspect` | `{slot}`: ask for a player's level and location, answered with an `Inspection` ([Inspection](#inspection)) |
 | `TradeRequest`, `TradeAnswer`, `TradeOffer`, `TradeReport`, `TradePluginQuery`, `TradePluginReply`, `TradeAccept`, `TradeCancel` | A trade between two players ([Trade](#trade)) |
+| `PartyRequest`, `PartyAnswer`, `PartyLeave`, `PartyKick`, `PartyVitals`, `PartySettings`, `PartyEnvironment`, `PartyTeleport` | A party's invitations, membership, health, settings, the leader's weather and time, and a teleport to a member ([Party](#party)) |
+| `ObjectDestruction` | A destruction stage the sender's side reached on an object ([Party](#party)) |
+| `MechanismState` | A door or mechanism the sender's side used, or the leader's state of one for a member it meets ([Party](#party)) |
+| `Hit` | A hit the sender dealt a party member, it or its companion its leader's shared enemy, or, from a leader, one of its enemies a member or a member's companion ([Hits](#hits)) |
+| `SharedActorInfo`, `SharedActorRemove`, `SharedActorStates`, `SharedActorActions` | A party leader's shared enemies, or a member's companions ([Shared actors](#shared-actors)) |
 
-A rejected message is dropped and logged on the server (at most one summary
-per connection every 5 s); only `ChatSend` gets a `ChatResult` (`Ping` gets
-its `Pong` from the connection), an accepted `Inspect` gets an `Inspection`,
-and a refused `TradeRequest` a `TradeClose`. Graph
-event names cross the network only as [idle events](#actions).
+A rejected message is dropped and logged on the server (at most one summary per
+connection every 5 s), without a reply but for a `ChatSend`, a `TradeRequest`,
+a `PartyRequest`, and a `PartyTeleport`. Graph event names cross the network
+only as [idle events](#actions) and shared actors'
+[graph events](#shared-actors).
 
 ## Checkpoint and context
 
@@ -161,11 +152,13 @@ context.
 | `heading` | `uint32`, 1/4096 turn | `0..4095` |
 | `pitch` | `sint32`, radians × 1024 | `|pitch| <= 1609` (π/2) |
 | `look_pitch` | `sint32`, radians × 1024: the player's view pitch while the weapon is drawn, 0 otherwise ([Combat presentation](combat-presentation.md#aim)) | `|look_pitch| <= 1609` (π/2) |
+| `aim_x`, `aim_y`, `aim_z` | `sint32`, units from the position, fields 16 to 18: where the player's aimed spell or shout would strike, all 0 for none ([Combat presentation](combat-presentation.md#strike-point)) | each within ±8192 (`validate.MaximumAimOffset`, `kMaximumAimOffset`), and only with `castingLeft`, `castingRight`, or `shouting` (`validate.aim`); the sender leaves out a farther one |
 | `speed` | `uint32`, units per second: the source graph's `Speed` while moving on foot, otherwise measured over the ground (3D while swimming) ([Locomotion](locomotion.md#source-capture)) | `<= 100000` |
 | `direction` | `uint32`, graph `Direction` × 256, wrapping | `0..255` |
-| `flags` | bits 0–2 movement state `0..6` (`idle`, `walking`, `running`, `sprinting`, `sneakingIdle`, `sneakingWalking`, `sneakingRunning`); bits 3–23 `grounded` (the carrier's controller is on the ground and the carrier is not ragdolled, [Locomotion](locomotion.md#ground-offset)), `weaponDrawn`, `jumping`, `blocking`, `bowDrawn`, `castingLeft`, `castingRight`, `swimming`, `mounted`, `dead`, `levitating`, `mistForm`, `bats`, `castReleasedLeft`, `castReleasedRight`, `dualCasting` ([Combat presentation](combat-presentation.md#spells)), `shouting`, `shoutReleased`, `shoutTwoWords`, `shoutThreeWords`, `shoutFailed` ([Combat presentation](combat-presentation.md#shouts-and-powers)); bit 24 `flyingMount` (the mount's race flies); bits 25–27 the flying mount's fly state `0..6` (`FlyState`: `none`, `takeOff`, `cruising`, `hovering`, `landing`, `perching`, `action`, Skyrim's `FLY_STATE`, [Native interactions](native-interactions.md#dragon-flight)); bits 28–29 its wing stroke while it cruises (`WingState`: `none`, `flapping`, `gliding`, `feathering`, [Native interactions](native-interactions.md#wing-strokes)) (`CheckpointFlag`, mirrored by `Network::CheckpointFlags` with `static_assert`s in `WireCodec.cpp`) | unknown bits rejected; `flyingMount` only with `mounted`, a nonzero fly state or wing stroke only with `flyingMount`, and the fly state at most `action` (`validate.mountFlags`, `IsValidQuantizedCheckpoint`); `levitating`, `mistForm`, and `bats` only in a `VAMPIRE_LORD` context (`validate.VampireLordFlags`, `incompatible animation checkpoint`); `castReleasedLeft` and `dualCasting` only with `castingLeft`, `castReleasedRight` only with `castingRight` (`validate.castFlags`, `IsValidQuantizedCheckpoint`); `shoutReleased` and the word flags only with `shouting`, at most one word flag, and `shoutFailed` only with `shoutReleased` (`validate.shoutFlags`, `IsValidQuantizedCheckpoint`) |
+| `flags` | bits 0–2 movement state `0..6` (`idle`, `walking`, `running`, `sprinting`, `sneakingIdle`, `sneakingWalking`, `sneakingRunning`); bits 3–23 `grounded` ([Locomotion](locomotion.md#ground-offset)), `weaponDrawn`, `jumping`, `blocking`, `bowDrawn`, `castingLeft`, `castingRight`, `swimming`, `mounted`, `dead`, `levitating`, `mistForm`, `bats`, `castReleasedLeft`, `castReleasedRight`, `dualCasting` ([Combat presentation](combat-presentation.md#spells)), `shouting`, `shoutReleased`, `shoutTwoWords`, `shoutThreeWords`, `shoutFailed` ([Combat presentation](combat-presentation.md#shouts-and-powers)); bit 24 `flyingMount`; bits 25–27 the flying mount's fly state `0..6` (`FlyState`: `none`, `takeOff`, `cruising`, `hovering`, `landing`, `perching`, `action`, [Native interactions](native-interactions.md#dragon-flight)); bits 28–29 its wing stroke while it cruises (`WingState`: `none`, `flapping`, `gliding`, `feathering`) (`CheckpointFlag`, mirrored by `Network::CheckpointFlags`) | unknown bits rejected; `flyingMount` only with `mounted`, a fly state or wing stroke only with `flyingMount` (`validate.mountFlags`); `levitating`, `mistForm`, and `bats` only in a `VAMPIRE_LORD` context (`validate.VampireLordFlags`); `castReleasedLeft` and `dualCasting` only with `castingLeft`, `castReleasedRight` only with `castingRight` (`validate.castFlags`); `shoutReleased` and the word flags only with `shouting`, at most one word flag, and `shoutFailed` only with `shoutReleased` (`validate.shoutFlags`). The plugin's half is `IsValidQuantizedCheckpoint` |
 | `time` | `uint32`, the sender's `steady_clock` in milliseconds when sampled, modulo 16384 | `0..16383` |
-| `skeleton` | `bytes`, behind every field but `face`, since the server writes each recipient's pose change behind the encoded others ([Interest and delivery](interest-and-delivery.md#skeleton-poses)): the sender's skeleton pose ([below](#skeleton-pose-encoding)); empty when not sent | empty, or a layout below: whole (`validate.SkeletonPose`) or a [change](#pose-changes) that resolves against the stream's previous pose |
+| `cast_target` | `uint64`, field 15: the session of the party member a casting hand's Target Actor spell targets, 0 for none ([Combat presentation](combat-presentation.md#spells)) | only with `castingLeft` or `castingRight` (`validate.castTarget`); an unknown session targets nothing |
+| `skeleton` | `bytes`, behind every field but `face`, since the server writes each recipient's pose change behind the encoded others ([Interest and delivery](interest-and-delivery.md#skeleton-poses)): the sender's [skeleton pose](#skeleton-pose-encoding); empty when not sent | empty, or a layout below: whole (`validate.SkeletonPose`) or a [change](#pose-changes) that resolves against the stream's previous pose |
 | `face` | `bytes`, the last field, written per recipient like `skeleton`: the sender's [face weights](#face-weights); empty when not sent | empty, or only with `skeleton`: whole (`validate.FacePose`) or a change that resolves against the stream's previous face |
 
 | `Context` field | Validation |
@@ -178,25 +171,21 @@ context.
 | `idle` | the idle event that entered the idle the player is held in ([Idle presentation](idle-presentation.md#state-and-actions)), empty for none; a held idle name ([Actions](#actions)), only without `furniture` and with `shapeshift` `NONE` |
 
 - The held idle is a context field: it changes only when an idle starts or
-  ends, so it costs the 20 Hz checkpoints nothing, and `PeerEnter` carries it
-  to late joiners. Each change forces the next checkpoint out past idle
-  suppression
-  ([Interest and delivery](interest-and-delivery.md#rate-classes-and-idle-suppression)).
+  ends, and `PeerEnter` carries it to late joiners. Each change forces the next
+  checkpoint out past idle suppression ([Interest and
+  delivery](interest-and-delivery.md#rate-classes-and-idle-suppression)).
 - Exterior cell IDs stay off the wire: nothing compares them, and each cell
-  crossing would resend the context and relay a `PeerContext`.
+  crossing would resend the context.
 - `protocol/Quantization.h` and `server/internal/wire/quantize.go` hold the
   same rules: positions round to quarter units (`kPositionScale`,
   `wire.PositionScale`, 4) and speed to whole units, heading is normalized to
-  [0, 2π), pitch and look pitch are clamped, and direction wraps (1.0 is 0).
-  Whole units changed a 50 ms walking segment's length by about 12%, which the
-  exactly followed path showed as speed changes; quarter units cost about 4%
-  more per relayed entry. The server reads positions in world units only
-  through `wire.Position` and `wire.Units`.
+  [0, 2π), pitch and look pitch are clamped, and direction wraps. Whole units
+  changed a 50 ms walking segment's length by about 12%, which showed as speed
+  changes; quarter units cost about 4% more per relayed entry.
 - `time` is wall time, not accumulated frame time, so a paused or hitching
   source does not stretch it; receivers play checkpoints at its spacing
-  ([Sync pipeline](sync-pipeline.md#checkpoint-playout)) and recover the wraps
-  from arrival times. The server does not interpret it. Virtual players and
-  `cmd/loadgen` bots stamp their own.
+  ([Sync pipeline](sync-pipeline.md#checkpoint-playout)). The server does not
+  interpret it.
 - Flag bits are ordered by how often they are set, so the movement state with
   `grounded` and `weaponDrawn` stays a one-byte varint on foot. The fly state
   and wing stroke ride in the flags rather than the context, since they must
@@ -235,19 +224,17 @@ of a whole pose:
    bits, then the other three, each scaled from ±1/√2 to `0..2^b − 1` in `b`
    bits. The largest is made positive and rebuilt from the unit length.
 
-`b` is 9 for bones 0–22 (COM through the hands), 8 for the twist bones
-(23–30), `Weapon`, and `Shield`, and 7 for the fingers (31–60)
-(`Network::GetSkeletonComponentBits`, `validate.SkeletonComponentBits`),
-since an error in the trunk and limbs moves every bone below them. On 941
-recorded poses these steps added at most 0.45° per bone in the trunk and limbs,
-0.9° in the 8-bit bones, and 1.4° in fingers, against 267 bytes a pose at 10
-bits throughout. Fingers move in these animations too, so they keep coarser
-steps rather than being dropped.
+`b` is 9 for bones 0–22 (COM through the hands), 8 for the twist bones (23–30),
+`Weapon`, and `Shield`, and 7 for the fingers (31–60)
+(`Network::GetSkeletonComponentBits`, `validate.SkeletonComponentBits`), since
+an error in the trunk and limbs moves every bone below them. On 941 recorded
+poses these steps added at most 0.45° per bone in the trunk and limbs, 0.9° in
+the 8-bit bones, and 1.4° in fingers.
 
-The length must be exactly the header plus the packed rotations of the
-present bones; a full pose is 211 bytes, and no pose exceeds 219
+The length must be exactly the header plus the packed rotations of the present
+bones; a full pose is 211 bytes, and no pose exceeds 219
 (`MaximumSkeletonPoseSize`, the nanopb `max_size`). Every bit pattern of a
-rotation is a valid one, so nothing else is checked.
+rotation is a valid one.
 
 #### Pose changes
 
@@ -267,41 +254,37 @@ accumulates; on a recorded window a change averaged 87 bytes against 211.
    `0` for a change: a 2-bit `k`, then the three stored components' changes,
    with the reference's largest-component index kept.
 
-Changes are signed Exp-Golomb codes of order `k`: zigzag `v` to
-`u = 2v` or `−2v − 1`, take `w = u + 2^k` of bit width `n`, and write
-`n − 1 − k` zero bits, a one bit, then the low `n − 1` bits of `w`. A reader
-refuses more than 20 zero bits. The encoder picks each `k` and each bone's
-form by size, and sends the whole pose instead when the change would not be
-smaller, so a change is never larger than its whole pose. A change is refused when it
-reads past its end or leaves bytes or nonzero padding bits, when it keeps or
-changes a bone the reference lacks, when a translation leaves `int16` or a
-component leaves `0..2^b − 1`, when it is longer than 219 bytes, and when the
-stream holds no reference.
+Changes are signed Exp-Golomb codes of order `k`: zigzag `v` to `u = 2v` or
+`−2v − 1`, take `w = u + 2^k` of bit width `n`, and write `n − 1 − k` zero
+bits, a one bit, then the low `n − 1` bits of `w`. A reader refuses more than
+20 zero bits. The encoder picks each `k` and each bone's form by size, and
+sends the whole pose instead when the change would not be smaller. A change is
+refused when it reads past its end or leaves bytes or nonzero padding bits,
+when it keeps or changes a bone the reference lacks, when a value leaves its
+range, when it is longer than 219 bytes, and when the stream holds no
+reference.
 
 A stream is one sender's poses in order on one connection, which delivers
 every message in order, so both ends hold the same reference without
 acknowledgements:
 
 - **Client to server.** The reference is the pose this client last sent on the
-  current socket (`ServerClient`'s `sentPose` and `sentFace`, reset when the
-  socket changes) and the pose its session last resolved
-  (`session.Server.read`, a `wire.Pose`). The session resolves each
-  checkpoint's pose and face (`wire.ResolvePose`) before validating anything
-  else, so a checkpoint rejected later still moves the reference, and replaces
-  them with whole ones: the hub, recordings, and replays see only whole poses
-  and faces. An unresolvable pose or face drops its checkpoint and leaves no
-  reference, so changes are refused until a whole pose.
+  current socket and the pose its session last resolved
+  (`session.Server.read`). The session resolves each checkpoint's pose and face
+  (`wire.ResolvePose`) before validating anything else, so a checkpoint
+  rejected later still moves the reference, and replaces them with whole ones:
+  the hub, recordings, and replays see only whole poses and faces. An
+  unresolvable pose or face drops its checkpoint and leaves no reference, so
+  changes are refused until a whole pose.
 - **Server to client.** The reference is the pose of the peer last written to
   this recipient: the outbox encodes posed entries per recipient as it drains
-  them, in write order ([Interest and delivery](interest-and-delivery.md#skeleton-poses)).
-  Both ends drop it at the peer's `PeerEnter` and `PeerLeave` and with the
-  connection; a checkpoint without a pose leaves it. The client resolves each
-  entry as it decodes the message, before anything may discard the
-  checkpoint, and passes whole layouts on (`ServerClient::ResolvePoseLocked`).
-  An unresolvable pose or face is dropped with the reference, and logged once
-  until one resolves (`Dropped an unresolvable skeleton pose`). A server
-  message that fails to decode drops every reference, since it may have
-  carried poses.
+  them, in write order. Both ends drop it at the peer's `PeerEnter` and
+  `PeerLeave` and with the connection; a checkpoint without a pose leaves it.
+  The client resolves each entry as it decodes the message, before anything may
+  discard the checkpoint (`ServerClient::ResolvePoseLocked`). An unresolvable
+  pose or face is dropped with the reference and logged once until one
+  resolves. A server message that fails to decode drops every reference, since
+  it may have carried poses.
 
 The reference is the whole pose, skeleton and face together: a posed
 checkpoint without a face leaves no face reference, so the next face is
@@ -337,44 +320,40 @@ A change is refused without a reference face.
 
 ## Actions
 
-`Action` carries one attack, beast action, idle event, or power as a separate
-ordered stream, since a checkpoint field would collapse repeated actions.
+`Action` carries one attack, beast action, idle event, power, or shot as a
+separate ordered stream, since a checkpoint field would collapse repeated
+actions.
 
 | Field | Validation |
 | --- | --- |
 | `action_sequence` | `>= 1`, exactly the previous plus one per player, shared by every kind; the first one a server sees sets the boundary |
 | `graph_epoch` | equal to the player's context epoch |
 | `checkpoint_sequence` | `>= 1`, a published checkpoint no newer than the latest |
-| `kind` | a oneof, required: `attack`, `beast`, `idle`, or `power` |
+| `kind` | a oneof, required: `attack`, `beast`, `idle`, `power`, or `shot` |
 | `attack.action` | `NORMAL`, `LEFT`, `DUAL`, or `BASH` |
 | `attack.direction` | `NONE` for an attack that is not a power attack, else `STANDING`, `FORWARD`, `BACKWARD`, `LEFT`, `RIGHT` |
 | `beast` | a `BeastAction`: the `WEREWOLF_` values `1..19` (also the werebear's) or the `VAMPIRE_LORD_` values `32..51`; any other value is rejected |
 | `idle` | an idle graph event name ([Idle presentation](idle-presentation.md#capture)): a held idle name, or `OffsetStop` in any case |
 | `power` | a [form reference](#form-references), required: the lesser or greater power the player cast ([Combat presentation](combat-presentation.md#shouts-and-powers)) |
+| `shot` | a `Shot{pitch, heading, power, origin_x, origin_y, origin_z}`, required: an arrow or bolt the player fired in a party ([Combat presentation](combat-presentation.md#shots)). `pitch` and `heading` have the units and ranges of a checkpoint's `look_pitch` and `heading`; `power` is per mille of a full draw, `1..1000` (`validate.MaximumShotPower`, `kMaximumQuantizedShotPower`); `origin_*` are units from the shooter's position, within ±1024 (`validate.MaximumShotOrigin`, `kMaximumShotOrigin`), to which the sender clamps them |
 
 A held idle name, in an action or the context, starts with `Idle` in any case
 and continues with at least one more character, all from `[A-Za-z0-9_]`, 5 to
-64 bytes in all (`Multiplayer::IsValidHeldIdleEvent`, Go
-`validate.HeldIdleEvent`). Receivers send it to an actor's graph, so the
-plugin also checks it when decoding a `PeerContext`, `PeerEnter`, or
-`PeerAction` and when encoding. nanopb holds it in a 65-byte array and refuses
-a longer string while decoding.
+64 bytes in all (`Multiplayer::IsValidHeldIdleEvent`,
+`validate.HeldIdleEvent`). Receivers send it to an actor's graph, so the plugin
+also checks it when decoding.
 
-For an attack, the server also requires the latest checkpoint to have the
-weapon drawn and the context to have no shapeshift. A beast action needs a
+For an attack or a shot, the server also requires the latest checkpoint to have
+the weapon drawn and the context to have no shapeshift. A beast action needs a
 context whose form plays that graph (`validate.SameBeastGraph`: a werebear
-plays the werewolf's), and not the weapon drawn, since a beast howls and feeds
-sheathed. An idle event or a power needs a context without shapeshift, with the
-weapon drawn or sheathed. Each needs a context without furniture, and the server allows
-`limits.actions_per_second` (10, burst 10) per player. A duplicate, stale, or
-gapped sequence is rejected rather than played out of order. Attacks and beast
-actions keep graph event names out of the wire: the plugin maps each value to
-its event. Idle events carry the name, because any vanilla idle from any
-source counts and a viewer's graph decides whether it knows it. The
-vocabularies' meaning is in
-[Combat presentation](combat-presentation.md#action-stream),
-[Combat presentation](combat-presentation.md#beast-actions), and
-[Idle presentation](idle-presentation.md).
+plays the werewolf's), with the weapon drawn or not. An idle event or a power
+needs a context without shapeshift. Each needs a context without furniture, and
+the server allows `limits.actions_per_second` (10, burst 10) per player. A
+duplicate, stale, or gapped sequence is rejected rather than played out of
+order. Attacks and beast actions keep graph event names out of the wire: the
+plugin maps each value to its event. Idle events carry the name, because any
+vanilla idle from any source counts and a viewer's graph decides whether it
+knows it.
 
 ## Appearance and equipment
 
@@ -394,8 +373,8 @@ match. Plugin names are 1..260 bytes and `form_id` is `0..0xFFFFFF`. Dynamic
 
 `FormLookup::GetDefiningFile` takes the plugin from the FormID's compile index
 (or light index under `FE`), the index the receiver's `LookupFormID` rebuilds.
-`TESForm::GetFile(0)` is not used: an overridden placed reference can list
-only the overriding file (Skyrim.esm's `000DDFB3` lists `Update.esm`).
+`TESForm::GetFile(0)` is not used: an overridden placed reference can list only
+the overriding file.
 
 ### `Appearance`
 
@@ -438,16 +417,14 @@ base-game plugin, so any receiver can build it.
 | `body_tint` | required, RGB `0..255` |
 | `face_morphs` | exactly 19 finite floats |
 | `face_parts` | exactly 4 `sint32`, each `-1..255`; the plugin clamps when parsing |
-| `tints` | at most 16 (the engine's tint render blends at most 16 non-zero layers); `index` `0..65535`, `type` `0..14`, a color, `alpha` `0..1`, and no `texture`: the receiver takes the texture of the race layer the index and type name |
+| `tints` | at most 16, the engine's tint render limit; `index` `0..65535`, `type` `0..14`, a color, `alpha` `0..1`, and no `texture`: the receiver takes the texture of the race layer the index and type name |
 
-`Appearance.default_face` (field 18) is additive, so the protocol stays 16:
-clients that predate it skip the field and show the race's default face, and
-servers that predate it relay it unvalidated. In nanopb it is an
-`FT_CALLBACK` field, since a static `DefaultFace`
-(about 7.5 KB) would push `PeerEnter` past the 16-bit field offsets; the
-`ServerMessage` oneof has `submsg_callback`, whose callback sets the
-`default_face` decoder of a `peer_enter` or `peer_appearance` member before it
-is decoded, and the face is decoded into the decoder's own buffer.
+In nanopb, `default_face`, `body_morphs`, and `face_sliders` are `FT_CALLBACK`
+fields decoded into the decoder's own buffers, since static ones would push
+`PeerEnter` past its 16-bit field offsets. The `ServerMessage` oneof has
+`submsg_callback`, whose callback sets their decoders before a `peer_enter` or
+`peer_appearance` member is decoded. A list over its limit or failing a rule
+rejects the message.
 
 #### `BodyMorph`
 
@@ -458,18 +435,6 @@ and the sum of its keys' values.
 | --- | --- |
 | `name` | 1..64 bytes of printable ASCII (`0x20..0x7E`) (`MaximumBodyMorphNameBytes`, `IsValidBodyMorphName`) |
 | `value` | thousandths, non-zero, within `±10000` (±10.0, `MaximumBodyMorphValue`); a guard against extreme shapes rather than a slider range, since SKEE sliders usually stay within `-1..2` |
-
-`Appearance.body_morphs` (field 17) is additive too, so the protocol stays 16.
-A client that predates it skips the field and shows its own body, and respawns
-the actor on each morph-only revision. A server that predates it relays it as
-an unknown field: Go's `proto.Unmarshal` keeps unknown fields and
-`wire.Marshal` writes them back (`TestAppearanceRelaysUnknownFields`), so only
-the receiving client validates it. In nanopb the field is
-`FT_CALLBACK`, so `PeerEnter` stays within the 16-bit field offsets: the
-oneof callback that sets the `default_face` decoder sets the morph decoder
-too, which decodes each element into the decoder's own buffer, reserved for
-128 morphs. A 129th sets an overflow flag, and a list that fails a rule
-rejects the message (`peer appearance bodyMorphs`).
 
 #### `FaceSlider`
 
@@ -482,22 +447,13 @@ name and its value. Body morphs and face sliders share the list rules
 | `name` | 1..64 bytes of printable ASCII (`MaximumFaceSliderNameBytes`, `IsValidFaceSliderName`) |
 | `value` | thousandths, non-zero, within `±255000` (`MaximumFaceSliderValue`): a preset slider's value is a preset index, and SKEE caps a slider at 255 presets |
 
-`Appearance.face_sliders` (field 19) is additive like `body_morphs`, so the
-protocol stays 16: a client that predates it skips the field and shows the
-face without the sliders, and a server that predates it relays it as an
-unknown field. In nanopb it is an `FT_CALLBACK` field decoded into the
-decoder's own buffer, reserved for 256 sliders; a 257th sets an overflow flag,
-and a list that fails a rule rejects the message (`peer appearance
-faceSliders`).
-
 #### Texture paths
 
 A tint's `texture` and an overlay's `texture` name a file the receiver opens,
-so both ends accept only a relative `.dds` path (suffix compared without case)
-of 1..260 bytes of printable ASCII (`0x20..0x7E`), without `:`, without a
-leading `\` or `/`, and without a `..` component (`IsValidTexturePath`, Go
-`texturePath`). The plugin drops a captured tint or overlay whose path fails
-rather than the whole appearance.
+so both ends accept only a relative `.dds` path of 1..260 bytes of printable
+ASCII (`0x20..0x7E`), without `:`, without a leading `\` or `/`, and without a
+`..` component (`IsValidTexturePath`, Go `texturePath`). The plugin drops a
+captured tint or overlay whose path fails rather than the whole appearance.
 
 ### `Equipment`
 
@@ -541,10 +497,10 @@ The lasting effects that show on the player's actor
 | Message | Fields |
 | --- | --- |
 | `Welcome` | `slot`, `session_id`, `display_name`, and `session_token` only when the session was issued for this connection ([Sessions](#sessions)); `voice`, a `VoiceAccess`, while the server carries voice ([Voice](#voice)) |
-| `ChatResult` | `request_id` and `rejection`: `NONE` accepts the `ChatSend`, else `INVALID`, `RATE_LIMITED`, `NOT_IN_WORLD`, or `UNKNOWN_RECIPIENT` ([Chat](#chat)) |
+| `ChatResult` | `request_id` and `rejection`: `NONE` accepts the `ChatSend`, else `INVALID`, `RATE_LIMITED`, `NOT_IN_WORLD`, `UNKNOWN_RECIPIENT`, or `NOT_IN_PARTY` ([Chat](#chat)) |
 | `Pong` | `request_id` of the `Ping` |
 | `PeerStates` | `repeated Checkpoint` with `player` set; the concatenation of entries encoded once per sender |
-| `PeerEnter` | `slot`, `appearance` and `equipment` when newer than what the recipient holds, `context`, `state` (the stored checkpoint). Effects are not a field: nanopb's static `PeerEnter`, about 63 KB with appearance and equipment, would exceed its 16-bit field limit without `PB_FIELD_32BIT` |
+| `PeerEnter` | `slot`, `appearance` and `equipment` when newer than what the recipient holds, `context`, `state` (the stored checkpoint). Effects are not a field, since they would exceed nanopb's 16-bit field limit |
 | `PeerContext` | `slot`, `context` |
 | `PeerLeave` | `slot`, `reason`: `OUT_OF_RANGE`, `EXCLUDED`, `EXITED`, `DISCONNECTED`, `VIEWER_UNPLACED` |
 | `PeerAction`, `PeerAppearance`, `PeerEquipment`, `PeerEffects` | `slot` and the message; `PeerEffects` also follows a `PeerEnter` when the recipient holds no newer revision |
@@ -554,6 +510,11 @@ The lasting effects that show on the player's actor
 | `NearbyPlayers` | `joined` and `left`, packed slots entering and leaving the recipient's Nearby chat reach ([Nearby players](#nearby-players)) |
 | `Inspection` | `slot`, `level`, `interior_cell`, `worldspace`, `location` of the player an `Inspect` named ([Inspection](#inspection)) |
 | `TradeInvite`, `TradeOpen`, `TradeOffer`, `TradeReport`, `TradePluginQuery`, `TradePluginReply`, `TradeAccept`, `TradeCommit`, `TradeClose` | A trade's progress ([Trade](#trade)) |
+| `PartyInvite`, `PartyInviteClose`, `PartyState`, `PartyVitals`, `PartyEnvironment`, `PartyDestination` | A party's invitations, membership, members' health, settings, the leader's weather and time, and where a member to teleport to stands ([Party](#party)) |
+| `ObjectDestruction` | A destruction stage a party member's side reached on an object ([Party](#party)) |
+| `MechanismState` | A door or mechanism a party member's side used, or the leader's state of one ([Party](#party)) |
+| `Hit` | A hit a party member or a shared enemy dealt the recipient, or a member dealt the recipient's shared enemy ([Hits](#hits)) |
+| `SharedActorAudience`, `SharedActorScope`, `SharedActorInfo`, `SharedActorRemove`, `SharedActorStates`, `SharedActorActions` | Shared enemies and companions ([Shared actors](#shared-actors)) |
 
 When each is sent and in what order is
 [Interest and delivery](interest-and-delivery.md#ordering).
@@ -563,23 +524,21 @@ When each is sent and in what order is
 - A player is in the world between `Enter` and `Exit`, and placed once it also
   has a context and a checkpoint. `Exit` forgets the context, checkpoint,
   sequences, and action stream; appearance, equipment, and effects are kept.
-- A connection that closes, for any reason, is removed from the hub: its
-  capture ends, and every recipient that received it or holds its presentation
-  gets `PeerLeave` with `DISCONNECTED`.
+- A connection that closes, for any reason, is removed from the hub, and every
+  recipient that received it or holds its presentation gets `PeerLeave` with
+  `DISCONNECTED`.
 - Messages are decoded and validated on the connection's reader goroutine and
   applied in arrival order by the hub. `Ping` is answered by the connection
   itself.
-- The server reports each joined connection, why it ended, and each refusal
-  to the metrics recorder, and counts the payload bytes it reads and writes
+- Joins, ends, refusals, and payload bytes are reported to the metrics recorder
   ([Recording](metrics.md#recording)).
 
 ### Sessions
 
 Goal: every connection belongs to a player the server can recognize again. A
-session is that identity on one server: a public ID players can refer to
-whatever the player is called, a secret only the player's client holds, and a
-display name no other session has. Non-goals: accounts, passwords, recovering a
-lost session, permissions.
+session is that identity on one server: a public ID, a secret only the player's
+client holds, and a display name no other session has. Non-goals: accounts,
+passwords, recovering a lost session, permissions.
 
 | Part | |
 | --- | --- |
@@ -589,16 +548,14 @@ lost session, permissions.
 | Last use | Set by every hello, when a connection closes, and hourly for connected sessions (`session.Server.Maintain`) |
 
 - `auth.Store` keeps sessions in SQLite (`modernc.org/sqlite`) at
-  `sessions.database` (`sessions.db`; empty keeps them in memory), with a
-  write-ahead log and `user_version` 4; older databases are migrated in place
-  when opened. Its one connection serializes transactions, which the display
-  name checks rely on. Store calls run on a connection's goroutine, never the
-  hub's.
-- A session lives `sessions.lifetime_days` (30) after its last use, so one that
-  keeps connecting never expires and none expires while connected. A banned
-  session never expires ([Kicks and bans](#kicks-and-bans)). Expired
-  sessions are deleted before every display name comparison and hourly, which
-  frees their display names; their tokens then match nothing.
+  `sessions.database` (`sessions.db`; empty keeps them in memory); older
+  databases are migrated in place when opened. Its one connection serializes
+  transactions, which the display name checks rely on. Store calls run on a
+  connection's goroutine, never the hub's.
+- A session lives `sessions.lifetime_days` (30) after its last use, so none
+  expires while connected, and a banned session never does. Expired sessions
+  are deleted before every display name comparison and hourly, which frees
+  their display names; their tokens then match nothing.
 - The hello's `session_token` is empty or 32 bytes, else the connection is
   closed with 1008 `invalid session token`; a `display_name` that is not one is
   closed with 4005 `invalid display name`.
@@ -624,21 +581,17 @@ lost session, permissions.
   free, so a taken name does not spend the allowance.
 - The admin API's `POST /api/sessions` `{displayName, token?}` runs the same
   resume-or-issue without the allowance, for `cmd/loadgen`
-  ([Load testing](recording-and-replay.md#load-testing)). `token` is base64,
-  empty or 32 bytes, and `displayName` passes `validate.DisplayName`, else 422;
-  a held name answers 409, a banned session 403. It answers `{sessionId,
-  displayName, token}`, 201 for a new session or 200 for a resumed one. Such a
-  session is not abandoned; it expires.
+  ([Load testing](recording-and-replay.md#load-testing)). It answers
+  `{sessionId, displayName, token}`, 201 for a new session or 200 for a resumed
+  one, 422 for invalid fields, 409 for a held name, and 403 for a banned
+  session.
 - The admin API lists, renames, and deletes sessions
-  ([Recording and replay](recording-and-replay.md#admin-api)).
-  `session.Server.RenameSession` refuses a connected session
-  (`session.ErrConnected`); otherwise `Store.Rename` applies the hello's
-  uniqueness rule (`auth.ErrNoSession` for an expired or unknown one). The
-  player's next hello renames it back to the name it carries.
-  `session.Server.DeleteSession` deletes the session and its bans
-  (`Store.Delete`) and closes its connection with 4011 `kicked`; its token then
+  ([Recording and replay](recording-and-replay.md#admin-api)). `RenameSession`
+  refuses a connected session (`session.ErrConnected`); the player's next hello
+  renames it back to the name it carries. `DeleteSession` deletes the session
+  and its bans and closes its connection with 4011 `kicked`; its token then
   issues a new session with a new `session_id`, which ends friends, mutes, and
-  vanishes other clients keep. Logs: `session renamed`, `session deleted`.
+  vanishes other clients keep.
 - A client is named by its session everywhere: `Appearance.name`,
   `PlayerIdentity.name`, the admin state, and a recording's header. Replays and
   in-server bots keep their recorded names, compared with no one's.
@@ -650,25 +603,20 @@ connections or hellos cannot crowd out real players or squat display names.
 `admission.Gate` decides; `session.Server` asks it. Admin replays and
 in-server bots do not pass through it and do not count.
 
-- `limits.max_pending_hellos` (64) caps connections between the upgrade and
-  the end of their hello, which bounds the hellos queued on the store's one
+- `limits.max_pending_hellos` (64) caps connections between the upgrade and the
+  end of their hello, which bounds the hellos queued on the store's one
   connection. Over it, the upgrade answers HTTP 503 before a WebSocket exists.
 - `limits.max_pending_hellos_per_address` (8; 0 no cap) caps the same per
   address (IPv6 per /64, as everywhere here), checked first with HTTP 429, so
-  one host holding silent sockets cannot fill the shared cap. Eight leaves room
-  for players behind one NAT joining together. A flood over many addresses is
-  left to the proxy in front.
+  one host holding silent sockets cannot fill the shared cap. A flood over many
+  addresses is left to the proxy in front.
 - `limits.max_players` (100; 0 no cap) caps connected sessions, which also
   bounds the roster. A hello without a token on a full server closes with 4007
-  `server full` before the store is touched; otherwise the session is admitted
-  after authenticating unless the server is full and it is not already
-  connected (a session replacing its own connection is always admitted). A new
-  session issued in the race is deleted again.
+  `server full` before the store is touched; a session replacing its own
+  connection is always admitted.
 - `limits.max_players_per_address` (3; 0 no cap) caps sessions connected from
-  one address, checked the same way after `max_players`, closing with 4009
-  `too many players from address`; a session already connected from that
-  address is admitted, one connected elsewhere is not. Players behind
-  carrier-grade NAT share it with strangers; `cmd/loadgen` needs it off.
+  one address, closing with 4009 `too many players from address`. Players
+  behind carrier-grade NAT share it with strangers; `cmd/loadgen` needs it off.
 - `limits.new_sessions_per_address_per_month` (10; 0 no limit) is an in-memory
   token bucket per address, refilled at that many per 30 days, so a restart
   refills it. Resuming and the admin API never spend it. `Server.Maintain`
@@ -676,26 +624,21 @@ in-server bots do not pass through it and do not count.
 - The address is the TCP peer's, unless the peer is in `trusted_proxies`
   (addresses or CIDR prefixes, empty by default). A trusted peer may open the
   connection with a PROXY protocol header, v1 or v2
-  (`admission.ProxyListener` on `listen`, read within 10 s), for TCP tunnels
-  that cannot add HTTP headers; its source address then stands for the peer.
-  The header is optional, since neither signature can begin an HTTP request,
-  so an HTTP proxy and a tunnel can share one trusted address. A header from
-  any other peer refuses the connection. Without a header, the address is the
-  rightmost `X-Forwarded-For` hop not in `trusted_proxies`, since earlier hops
-  may be forged. An unparsable hop stops the walk at the last trusted address.
-  Behind an untrusted proxy every player shares the proxy's allowance.
-- Upgrades refused for either hello cap are logged as a throttled summary
-  (`refused connections`, with the cap as its reason), since a flood would
-  repeat them.
+  (`admission.ProxyListener`), for TCP tunnels that cannot add HTTP headers;
+  its source address then stands for the peer. The header is optional, so an
+  HTTP proxy and a tunnel can share one trusted address, and refused from any
+  other peer. Without one, the address is the rightmost `X-Forwarded-For` hop
+  not in `trusted_proxies`, since earlier hops may be forged. Behind an
+  untrusted proxy every player shares the proxy's allowance.
+- Upgrades refused for either hello cap are logged as a throttled summary,
+  since a flood would repeat them.
 
 ### Kicks and bans
 
-Goal: an admin can remove a connected player from the server, and keep one
-out, from the admin API
-([Recording and replay](recording-and-replay.md#admin-api)). Non-goals: timed
-bans, a reason the player sees (clients show only that the connection
-ended, [UI overlay](ui-overlay.md#notices)), banning a player who is not connected,
-and stopping a player who changes both session and address.
+Goal: an admin can remove a connected player from the server, and keep one out,
+from the admin API ([Recording and replay](recording-and-replay.md#admin-api)).
+Non-goals: timed bans, a reason the player sees, banning a player who is not
+connected, and stopping a player who changes both session and address.
 
 - `session.Server.Kick` closes the player's connection with 4011 `kicked`.
   The plugin takes it as a refusal, so the game stays disconnected until the
@@ -716,51 +659,42 @@ and stopping a player who changes both session and address.
   4010 by `Store.Authenticate` (`auth.ErrBanned`), before any rename. A
   session-only ban leaves the address free to issue a new session within its
   allowance.
-- `auth.Store` keeps bans in the `bans` table: `session_id`, the
-  `display_name` it was banned under, `address` as a prefix or NULL, and
-  `created_at`. A banned session never expires and `Store.Abandon` keeps it,
+- `auth.Store` keeps bans in the `bans` table. A banned session never expires,
   so its token keeps matching the ban and its display name stays held.
   `Store.Lift` deletes a ban and restarts its session's lifetime. Deleting a
   session deletes its bans, address bans included.
-- The server logs `player kicked` and `player banned` with the session and
-  display name, and the ban's ID and address.
 
 ### Chat
 
-`ChatChannel` is `GLOBAL` (0), `NEARBY`, or `WHISPER`.
+`ChatChannel` is `GLOBAL` (0), `NEARBY`, `WHISPER`, or `PARTY`.
 
 - The server trims surrounding spaces and rejects an unknown channel, empty
   text, control characters (line breaks included), more than 512 characters
   counted as code points (`validate.MaximumChatTextRune`,
-  `Multiplayer::kMaximumChatTextCharacters`) or 2048 UTF-8 bytes, a
-  `WHISPER` without a `recipient`, and a `recipient` on another channel
-  (`invalid chat message`, rejection `INVALID`); protobuf already guarantees
-  valid UTF-8.
+  `Multiplayer::kMaximumChatTextCharacters`) or 2048 UTF-8 bytes, a `WHISPER`
+  without a `recipient`, and a `recipient` on another channel (`INVALID`).
 - `GLOBAL` goes to every connected client.
-- `NEARBY` needs a placed sender (`not in world`, `NOT_IN_WORLD`, otherwise) and goes to every
+- `NEARBY` needs a placed sender (`NOT_IN_WORLD` otherwise) and goes to every
   placed client in the same space: in a worldspace within `chat.nearby_radius`
   (8192, horizontal like interest), and in an interior to the whole cell. It
   ignores exclusions, hiding, and the visible cap, which govern presentation
-  only. Recipients are found by a scan of connected clients, which the rate
-  limit keeps cheap; the interest grid does not bound an interior.
+  only.
 - `WHISPER` names its recipient by slot from the [roster](#roster), so a
   whisper never reaches whoever holds the name after the recipient left. A slot
-  that is not a connected client, replays and bots included, is `unknown
-  recipient` (`UNKNOWN_RECIPIENT`). It goes to sender and recipient (once when
-  the same).
-- 5 accepted messages per player in any 5 s over all channels
-  (`rate limited`, `RATE_LIMITED`); rejected messages do not count, and a disconnect forgets
-  the history.
-- Every `ChatSend` is answered with a `ChatResult` naming the rejection
-  (`hub.chatRejection`) or `NONE`; the client picks its own text from the value.
+  that is not a connected client, replays and bots included, is
+  `UNKNOWN_RECIPIENT`. It goes to sender and recipient.
+- `PARTY` goes to the connected members of the sender's [party](#party), the
+  sender included; a sender in no party gets `NOT_IN_PARTY`.
+- 5 accepted messages per player in any 5 s over all channels (`RATE_LIMITED`);
+  rejected messages do not count.
+- Every `ChatSend` is answered with a `ChatResult`; the client picks its own
+  text from the value.
 - Every channel includes the sender, so everyone sees one order and the
   sender's line confirms delivery. A speaker is the player's `PlayerIdentity`.
 - The client rejects a `ChatMessage` without a sender, with an unknown channel,
   or with a recipient present exactly when the channel is not `WHISPER`, and
   validates speakers like roster entries, and text like `ChatSend`
-  (`Multiplayer::IsValidChatText`). `ChatSend.text` and `ChatMessage.text`
-  are nanopb buffers of 2049 bytes, room for 512 four-byte characters. A
-  `ChatResult` with an unknown rejection is rejected.
+  (`Multiplayer::IsValidChatText`).
 - Chat does not require being in the world except for `NEARBY`, keeps no
   history, and is not recorded. The client side is in
   [UI overlay](ui-overlay.md#chat). Accepted `GLOBAL` lines are also pushed
@@ -777,7 +711,8 @@ Proximity does not limit it.
   listed.
 - `Hub.ConnectClient` sends the new client one `Roster` after its `Welcome`
   with every listed client in `joined`, itself included, and every other
-  listed client a `Roster` with the new one in `joined`.
+  listed client a `Roster` with the new one in `joined`. Its [party](#party)
+  state follows its own `Roster`.
 - A listed client that disconnects, also when its session connects again, is
   sent to every other listed client as `Roster{left}`. A display name changes
   only with a hello ([Sessions](#sessions)), so a rename is a leave and a
@@ -808,28 +743,20 @@ replays and bots.
 | `Role.color` | `0xRRGGBB` |
 | Holder | `sessions.role_id`, `NULL` without a role |
 
-- `auth.Store` keeps at most `validate.MaximumRoles` (32) roles
-  (`ErrTooManyRoles`, `ErrRoleNameTaken`, `ErrNoRole`). `Store.Roles` lists
-  them by ID with the number of live sessions holding each. `Store.SetRole`
-  gives a live session a role in place of its own, or with 0 none;
-  `Store.DeleteRole` leaves its holders without one in the same transaction.
-- A role does not keep its session alive; an expired or deleted session's role
-  goes with it.
+- `auth.Store` keeps at most `validate.MaximumRoles` (32) roles.
+  `Store.SetRole` gives a live session a role in place of its own, or with 0
+  none; `Store.DeleteRole` leaves its holders without one in the same
+  transaction. A role does not keep its session alive.
 - `Store.Authenticate` returns the session's role. The hub keeps it on the
   player (`world.Player.Role`) and sends it as `PlayerIdentity.role` wherever
   it names the player: roster entries, chat speakers, and trade invitations.
-- `Roles` carries every role. `Hub.SetRoles` keeps the marshalled message,
-  sends it to every client, and leaves a member whose role is not in it
-  without one. A connecting client is sent it between its `Welcome` and its
-  `Roster` while there is at least one role. `Hub.SetRole` sets the role of a
-  session's connected player and sends every listed client, the player
-  included, a `Roster` with the player's entry in `joined`, which replaces
-  the entry the client has.
-- `session.Server` changes roles (`CreateRole`, `UpdateRole`, `DeleteRole`,
-  `SetSessionRole`): each writes the store and then the hub under one mutex,
-  so the hub's roles follow the store's in order. `PublishRoles` gives a
-  starting server's hub the stored roles. The server logs `role created`,
-  `role changed`, `role deleted`, and `session role set`.
+- `Roles` carries every role. A connecting client is sent it between its
+  `Welcome` and its `Roster` while there is at least one role, and every client
+  after a change. `Hub.SetRole` sets the role of a session's connected player
+  and sends every listed client a `Roster` with the player's entry in `joined`,
+  which replaces the entry the client has.
+- `session.Server` changes roles: each change writes the store and then the hub
+  under one mutex, so the hub's roles follow the store's in order.
 - The client rejects a `Roles` with more than `kMaximumRoles` (32) roles, a
   repeated ID, or a role that fails `Multiplayer::IsValidRole`: no ID, an
   empty or too long name, a control character, or a color above `0xFFFFFF`.
@@ -840,7 +767,8 @@ replays and bots.
 ### Nearby players
 
 Every client knows which listed players its Nearby lines reach, so the
-[player list](ui-overlay.md#player-list) shows them in the Nearby color. The
+[player list](ui-overlay.md#player-list) shows them in the Nearby color and the
+[party panel](ui-overlay.md#party-panel) tells near members from distant ones. The
 client cannot work it out: it receives at most `max_visible` peers within its
 view radius, while Nearby reaches a whole interior.
 
@@ -849,21 +777,14 @@ view radius, while Nearby reaches a whole interior.
   `chat.nearby_radius`, and in an interior all of it. The rule is mutual, and
   like Nearby chat it ignores exclusions, hiding, vanish, and the cap.
 - `Hub.updateNearbyPlayers` runs after each interest pass and scans the listed
-  clients due, each a second after its previous scan
-  (`nearbyPlayersInterval`), so a crowd's scans spread out and a change shows
-  up to about 1.2 s late; scanning every viewer every pass cost 500 bots 23% of
-  relayed entries. A scan finds candidates in `nearbyGrid`, an `interest.Grid`
-  with `chat.nearby_radius` cells where an interior shares one cell
-  (`nearbyView`), and walks the previously sent slots only when one may have
-  left.
-- A change is sent as one `NearbyPlayers` with the joined and left slots,
-  through `Outbox.AppendGlobal` and so in order with the roster. An unplaced
-  client's set empties at its next scan. A disconnect is not sent: the
-  roster's `left` removes the slot on the client too, and the hub forgets it
-  in every set.
+  clients due, each a second after its previous scan (`nearbyPlayersInterval`),
+  so a change shows up to about 1.2 s late; scanning every viewer every pass
+  cost 500 bots 23% of relayed entries.
+- A change is sent as one `NearbyPlayers` in order with the roster. A
+  disconnect is not sent: the roster's `left` removes the slot on the client
+  too.
 - The client rejects a `NearbyPlayers` with a zero slot or with more than
-  `kMaximumRosterEntries` (4096) slots in either list, and accepts both the
-  packed and unpacked encoding.
+  `kMaximumRosterEntries` (4096) slots in either list.
 
 ### Vanish
 
@@ -876,45 +797,32 @@ is the client's alone and has no wire message.
 - A client names a player by session ID, not slot, so the player stays
   vanished when it connects again; a session ID names one player on one
   server only.
-- `Hello.vanished` holds at most `validate.MaximumVanished` (1024) session
-  IDs, none zero; otherwise the connection is closed with 1008
-  `invalid vanish`. `session.Server.serve` hands them to `Hub.SetVanished`
-  with the view radius, before the client can be placed.
-- `Vanish{session_id, vanished}` adds or removes one. A zero session is
-  dropped as `invalid vanish`, one more than 1024 as
-  `too many vanished players`, and a change to what is already so does
-  nothing. Neither gets a reply, and an unknown session is accepted: the
-  player may connect later.
-- The set belongs to the connection (`interest.View.Vanished`), lasts until
-  it closes, and is not recorded, since it is the receiver's choice rather
-  than the player's presentation. The client presents its whole set again in
-  every hello.
+- `Hello.vanished` holds at most `validate.MaximumVanished` (1024) session IDs,
+  none zero; otherwise the connection is closed with 1008 `invalid vanish`.
+- `Vanish{session_id, vanished}` adds or removes one, without a reply. An
+  unknown session is accepted: the player may connect later.
+- The set belongs to the connection and is not recorded, since it is the
+  receiver's choice rather than the player's presentation. The client presents
+  its whole set again in every hello.
 - The vanished player is not told and still receives the client, and chat is
   unaffected.
 
 ### Inspection
 
-A player's menu shows the player's level and place
+A player's menu shows the player's level and location
 ([UI overlay](ui-overlay.md#player-menu)), and a client holds them only for
 the players it receives. The server holds every connected player's
 appearance and context, so it answers for the others.
 
 - `Inspect{slot}` with a zero slot is dropped as `invalid inspect`.
-- `Hub.inspect` answers the asking connection alone, from its global queue,
-  with `Inspection{slot, level, interior_cell, worldspace, location}`, the
-  level from the named player's stored `Appearance` and the rest from its
-  stored `Context`. A slot that is not a listed client ([Roster](#roster))
-  gets `Inspection{slot}` alone, so the client stops waiting; a player
-  without an appearance yet leaves `level` zero, and one outside the world
-  (`Exit` clears the context) the place fields unset. Asking
-  about oneself is answered too.
-- Each connection may ask twice a second with a burst of 5
-  (`inspectsPerSecond`, `inspectBurst`, a `limit.TokenBucket`); one more is
-  dropped as `rate limited` without a reply. A reply is small and goes only
-  to the asker, so the limit guards the hub's work rather than anyone's
-  bandwidth.
-- Neither is recorded. Vanish and hiding do not change the reply, since the
-  name is on the roster anyway; the menu is the only reader.
+- `Hub.inspect` answers the asking connection alone with `Inspection{slot,
+  level, interior_cell, worldspace, location}`, the level from the named
+  player's stored `Appearance` and the rest from its stored `Context`. A slot
+  that is not a listed client ([Roster](#roster)) gets `Inspection{slot}`
+  alone, so the client stops waiting.
+- Each connection may ask twice a second with a burst of 5; one more is dropped
+  without a reply. Vanish and hiding do not change the reply, since the name is
+  on the roster anyway.
 
 ### Trade
 
@@ -960,10 +868,9 @@ Server messages:
 | `TradeCommit` | `trade_id`, `own_revision` (the recipient's), `peer_revision` |
 | `TradeClose` | `trade_id`, 0 for a refused request; `reason`: `DECLINED`, `EXPIRED`, `CANCELLED`, `BUSY`, `OUT_OF_RANGE`, `COMBAT`, `MENU`, `DISCONNECTED`, `FAILED`, `UNAVAILABLE`, `TRANSFORMED` |
 
-- Trade IDs are a `uint32` counter per server run, never 0. A trade is held
-  by the hub (`trade`, `member.trade`), and each player's pointer is set
-  only while it knows of it, so an invitation hidden by a vanish leaves the
-  invited player free.
+- Trade IDs are a `uint32` counter per server run, never 0. Each player's
+  pointer to its trade is set only while it knows of it, so an invitation
+  hidden by a vanish leaves the invited player free.
 - Each checkpoint, a context that moves to another space, and `Exit` of a
   player in a trade check the distance to the other player; over
   `trade.keep_radius`, in another space, or unplaced closes it with
@@ -972,10 +879,202 @@ Server messages:
   (`checkTradeForm`), since a beast form has no inventory.
 - `Hub.UpdateInterest` expires invitations older than
   `trade.invite_seconds` with `EXPIRED`.
-- A commit is logged (`trade completed`, both slots and item counts).
-  Trades are not recorded or replayed.
 - `[trade]` in the server's configuration: `request_radius` (400),
   `keep_radius` (1000, at least `request_radius`), `invite_seconds` (30).
+
+### Party
+
+The server's half of [Party](party.md): it holds each party, its seats by
+session, and the invitations, and relays states, health, party chat, the
+leader's weather and time, members' object destruction, and the doors and
+mechanisms they use. It keeps nothing of a party across a restart.
+
+Client messages:
+
+| Message | Fields | Validation and handling |
+| --- | --- | --- |
+| `PartyRequest` | `slot`, `settings` | `slot` non-zero; `settings`, a `PartySettings`, set and valid as one (`validate.PartySettings`): what the party the invitation forms starts with ([Party settings](party.md#party-settings)), unused when the sender is in a party. `friendly_fire` true is no error while `combat.party_damage` is false. Only a client with a session asks; replays and bots are ignored. 0.5 per s, burst 3 (`partyRequestsPerSecond`, `partyRequestBurst`). Refused with `PartyInviteClose{0, reason}`: `UNAVAILABLE` for an unlisted slot, oneself, a player the sender vanished, or over the rate limit; `BUSY` for a player in a party, one whose visible invitation waits, or one the sender already invited; `FULL` when the sender's party size (1 without one) and the invitations waiting to join it reach `validate.MaximumPartyMembers` (5). Otherwise both get `PartyInvite`, except that a target who vanished the sender is not told |
+| `PartyAnswer` | `invite_id`, `accept` | `invite_id` non-zero. From the invited player, for its visible invitation: declining closes it with `DECLINED`; accepting closes it with `ACCEPTED`, or `BUSY` when that player is in a party, `FULL` when the sender's party has five members, `UNAVAILABLE` when the sender is gone, and then seats the player. Anything else, also from the sender, is `unknown party invitation` |
+| `PartyLeave` | none | Leaves the sender's party; nothing outside one |
+| `PartyKick` | `session_id` | `session_id` non-zero; from the leader (`not the party leader`) for another member's seat, connected or not (`not a party member`) |
+| `PartyVitals` | `session_id`, `health`, `maximum_health` | `session_id` unset, `health` `0..1000` (`validate.MaximumPartyHealth`), and `maximum_health` in whole points `0..1000000` (`validate.MaximumHealthPoints`), 0 when unknown. 5 per s, burst 10 (`partyVitalsPerSecond`, `partyVitalsBurst`). Kept on the sender's seat while it is in a party and, when either changed, relayed to the other connected members |
+| `PartySettings` | `friendly_fire`, `shared_time`, `shared_weather`, `shared_enemies`, `enemy_health`, `shared_mechanisms` | `enemy_health` `0..100` percent (`validate.MaximumEnemyHealth`). All settings in each message. From the leader (`not the party leader`, `not in a party`); `friendly fire unavailable` for `friendly_fire` true while `combat.party_damage` is false, which leaves friendly fire as it is otherwise. 5 per s, burst 10 (`partySettingsPerSecond`, `partySettingsBurst`), above what a leader changes by hand, each switch every 3 s ([cooldown](ui-overlay.md#party-preferences)) and the enemy health slider, since one over the limit is dropped without a reply. A change of any is logged (`party friendly fire`, `party shared time`, `party shared weather`, `party shared enemies`, `party enemy health`, `party shared mechanisms`) and sent to every member as a `PartyState` with change `NONE` and the leader as subject; a change of `shared_enemies` then updates the party's [enemy sharing](shared-enemies.md#sharing) at once |
+| `PartyEnvironment` | `hour`, `worldspace`, `weather`, `weather_class` | `hour` finite in `0..24` (24 excluded); `weather_class` `NONE`, `PLEASANT`, `CLOUDY`, `RAINY`, or `SNOW`; without a `worldspace` (the leader indoors, or its party not sharing weather) no `weather` and class `NONE`; `worldspace` and a set `weather` valid form references (`validate.PartyEnvironment`). From the leader (`not the party leader`, `not in a party`). 2 per s, burst 5 (`partyEnvironmentPerSecond`, `partyEnvironmentBurst`). Dropped without an error while the party shares neither time nor weather; otherwise relayed unchanged to the other connected members. Nothing is kept ([Shared weather and time](party.md#shared-weather-and-time)) |
+| `ObjectDestruction` | `session_id`, `object`, `health` | `session_id` unset; `object` a valid form reference, the placed reference; `health` `0..1000` per mille of the object's maximum (`validate.MaximumObjectHealth`), 0 only when none is left (`validate.ObjectDestruction`). From a member (`not in a party`). 8 per s, burst 16, since one explosion can move several objects (`objectDestructionsPerSecond`, `objectDestructionBurst`). Dropped without an error while the sender is not placed; otherwise relayed with the sender's `session_id` to the other connected members placed in its space. Nothing is kept ([Destruction stages](remote-actor.md#destruction-stages)) |
+| `MechanismState` | `session_id`, `recipient`, `object`, `activated`, `door`, `unlocked`, `scripts` | `session_id` unset; `recipient`, a session, or 0 for all other members; `object` a valid form reference, the placed reference; `door` `NONE`, `CLOSED`, or `OPEN`; at most 4 `MechanismScript{name, state}`, each non-empty printable ASCII without spaces of at most 64 and 32 characters; at least one of `activated`, `door`, `unlocked`, and `scripts` set (`validate.MechanismState`). From a member (`not in a party`). 50 per s, burst 100 (`mechanismStatesPerSecond`, `mechanismStateBurst`), above the 30 per s a leader hands to the members it meets. Dropped without an error while the party does not share mechanisms. Relayed with the sender's `session_id` to the other connected members, or to the `recipient` alone, wherever they are, since an unlocked door leads out of the sender's space. Nothing is kept ([Shared mechanisms](shared-mechanisms.md)) |
+| `PartyTeleport` | `session_id` | `session_id` non-zero, another member's (`not in a party`, `not a party member`). 1 per s, burst 3 (`partyTeleportsPerSecond`, `partyTeleportBurst`). Answered with a `PartyDestination`, also with an error once in a party, since the client waits for it. It names a place only while both players are placed and the member is not within the sender's Nearby reach (`Hub.hearsNearby`) ([Teleport](party.md#teleport)) |
+
+Server messages:
+
+| Message | Fields |
+| --- | --- |
+| `PartyInvite` | `invite_id`, `sender` and `recipient` as `PlayerIdentity`s; to both players |
+| `PartyInviteClose` | `invite_id`, 0 for a refused request; `reason`: `ACCEPTED`, `DECLINED`, `EXPIRED`, `BUSY`, `FULL`, `UNAVAILABLE`, `CANCELLED`, `DISCONNECTED`; to the sender and, while it was told, the invited player |
+| `PartyState` | `party_id`, 0 without a party; `leader`, a session; `members`, at most 5 `PartyMember{player, health, maximum_health, level, race, interior_cell, worldspace, location}` in joining order with the leader first, `player.slot` 0 while disconnected, `level` and `race` (`FormRef`) those of the member's latest `Appearance`, 0 and unset before one, `interior_cell`, `worldspace`, and `location` those of its latest `Context`, unset while it is out of the world or disconnected ([Location](party.md#location)), and refreshed with `NONE` when any of these changes; `change`: `NONE`, `JOINED`, `LEFT`, `KICKED`, `DISCONNECTED`, `RECONNECTED`, `TIMED_OUT`, `DISBANDED`; `subject`, the session the change is about; `friendly_fire`: `UNAVAILABLE` (0, also without a party) while `combat.party_damage` is false, otherwise `OFF` or `ON`; `shared_time`; `shared_weather`; `shared_enemies`; `enemy_health`, the extra health of the leader's enemies for each other connected member in percent ([Health scaling](shared-enemies.md#health-scaling)); `shared_mechanisms`. A new party has the settings of the `PartyRequest` that formed it. To every connected member after each change, and to each new connection after its roster |
+| `PartyVitals` | `session_id` of the member, its `health`, and its `maximum_health` |
+| `PartyEnvironment` | The leader's, as it sent it; to the other connected members while the party shares time or weather |
+| `ObjectDestruction` | The member's `object` and `health` with its `session_id`; to the other connected members placed in its space |
+| `MechanismState` | The member's fields with its `session_id` and without `recipient`; to the other connected members or the recipient |
+| `PartyDestination` | `session_id` of the member; `interior_cell` or `worldspace` of its latest `Context`, and `x`, `y`, `z`, and `heading` of its latest `Checkpoint`. Neither of the two when it cannot be teleported to; to the sender of the `PartyTeleport` only |
+
+- Party and invitation IDs are `uint32` counters per server run, never 0. The
+  hub keeps parties by ID and by session, so a connection of a session with a
+  seat rejoins it (`rejoinParty`). An invitation remembers the sender's party
+  when sent, which keeps `FULL` counting those waiting to join it.
+- A disconnect keeps the seat with slot 0 until `party.reconnect_seconds` pass;
+  `Hub.UpdateInterest` then removes it with `TIMED_OUT`, and expires
+  invitations older than `party.invite_seconds` with `EXPIRED`. A session
+  replaced by a new connection keeps its seat without a `DISCONNECTED` state.
+- Parties are not recorded or replayed.
+- The client validates each message as the server does, and encodes none that
+  fails the same check. It also rejects a `PartyInvite` without an ID or
+  without both identities, and a `PartyState` with members or a leader without
+  a party, fewer than 2 or more than 5 members, a repeated session, or a first
+  member other than the leader. A member's slot may be 0. Received
+  `ObjectDestruction`s wait in a queue of 64 and `MechanismState`s in one
+  of 512. `PartyTeleport` ignores a `PartyDestination` it did not ask for.
+- `[party]` in the server's configuration: `invite_seconds` (30),
+  `reconnect_seconds` (60), both positive.
+
+### Hits
+
+The server's half of [Damage](damage.md): it checks a hit between party members,
+applies the PvP curve, ages it, and relays it to the target; and it relays a
+member's hit on its leader's shared enemy to the leader, and a shared enemy's
+hit on a member from the leader to the member, and the same between shared
+enemies and members' companions ([Shared enemies](shared-enemies.md#hits),
+[Companions](companions.md#hits)). A hit is not recorded or replayed.
+
+`Hit` is one message both ways. Between players, from a client `session_id` is
+the target's session; from the server it is the attacker's. A member's hit on
+an enemy goes with `target_enemy_id` and `session_id` 0, and reaches the leader
+with the member's session. A leader's enemy's hit goes with
+`attacker_enemy_id` and the member's session, and reaches the member with the
+leader's. A hit by or on a member's companion is the member's hit on the enemy
+or the enemy's on the member, with the companion named too. The server sets
+`age_ms`.
+
+| Field | Type | Validation (`validate.Hit`, `ErrHit`) |
+| --- | --- | --- |
+| `sequence` | `uint32` | non-zero; per connection, each above the last accepted (hub) |
+| `session_id` | `uint64` | non-zero, except on a hit on an enemy, where it is 0 |
+| `target_enemy_id`, `attacker_enemy_id` | `uint32`, an enemy's `id` | at most one set; a hit with either is not a `HEAL` (`hitParties`) |
+| `target_companion_id`, `attacker_companion_id` | `uint32`, a companion's `id` in its owner's roster | `target_companion_id` only with `attacker_enemy_id`, `attacker_companion_id` only with `target_enemy_id` |
+| `kind` | `HitKind`: `MELEE`, `BASH`, `ARROW`, `SPELL` (spells, staves, and shouts), `HEAL` (health restored, [Damage](damage.md#heals)) | known, non-zero; a `SPELL` or `HEAL` hit has at least one effect and no `physical`, `flags`, `stagger`, `weapon`, `weapon_type`, or `items`; a `HEAL` hit's effects are `HEALTH` |
+| `flags` | `HitFlag` bits: `POWER_ATTACK` 1, `LEFT_HAND` 2, `TIMED_BASH` 4, `CRITICAL` 8, `SNEAK` 16 | no other bit; the server clears `SNEAK` |
+| `physical` | `uint32`, the share of the reference health ([Damage](damage.md#units)) × 10000 (`HitShareScale`) | at most `MaximumHitShare`, 10 reference healths |
+| `effects` | at most 4 (`MaximumHitEffects`, nanopb `max_count`) `HitEffect{type, amount, duration_ms}`; `type` `FIRE`, `FROST`, `SHOCK`, `POISON`, `HEALTH` | known type, `amount` 1..`MaximumHitShare` (the total over the duration, × 10000), `duration_ms` at most 60000 |
+| `stagger` | `uint32`, the engine's stagger magnitude × 1000 | at most 10000 |
+| `weapon`, `weapon_type` | `FormRef`, `uint32` | an optional valid form reference; `weapon_type` at most 9; the victim's impact only |
+| `items` | at most 2 (`MaximumHitItems`, nanopb `max_count`) `HitItem{poison, item, effects}`: the weapon's enchantment and poison that landed, which the victim casts natively ([Damage](damage.md#weapon-items)) | only on `MELEE` and `ARROW`; each either `item`, a valid form reference to the plugin's enchantment or poison, or 1..8 `effects` (`MaximumItemEffects`) of a player-made one, never both |
+| `items[].effects` | `ItemEffect{effect, magnitude, area, duration, cost}`, the item's own values | `effect` a valid form reference; `magnitude` and `cost` finite, 0..1e6; `area` and `duration` at most 1e6 (`MaximumItemEffectValue`) |
+| `age_ms` | `uint32` | 0 from a client |
+
+The hub's rules (`hub/combat.go`), in order, drop a hit with a reason counted
+through `Options.OnHitRejected` into [metrics](metrics.md#recording) and logged
+at most every 5 s (`rejected hits`): `stale_sequence`; `rate_limited`, per
+attacker, melee (swings and bashes) `melee_hits_per_second` (4) burst
+`melee_hit_burst` (6), arrows `arrow_hits_per_second` (2) burst
+`arrow_hit_burst` (3), spells `spell_hits_per_second` (6) burst
+`spell_hit_burst` (10), heals included; `unknown_target`,
+a session with no listed connection; `self`; `not_in_party`, unless both are
+in one party; `friendly_fire_off`, except for a heal; `not_placed`, unless both are in the world with a
+checkpoint; `other_space`; and `out_of_reach`, when the 3D distance between the
+two last checkpoints exceeds the kind's reach (`melee_reach` 400, `arrow_reach`
+10000, `spell_reach` 10000 for spells and heals) plus `reach_speed` (800 units/s) × (both one-way latencies + 0.25 s of
+checkpoint age). A hit that fails validation counts as `invalid`. Only a client
+with a session hits; replays and bots are ignored.
+
+A hit that passes loses `SNEAK`, is scaled by the [curve](damage.md#curve)
+unless it is a heal (its `items` are relayed unchanged),
+gets the attacker's session as `session_id`, and `age_ms` = the attacker's one-way
+latency plus the time between the session reading it and the hub handling it
+(`Hub.HandleReceived`). It goes to the target's global stream.
+
+Hits on and by shared enemies (`hub/rosters.go`) pass the same sequence
+check, are neither scaled by the curve nor stripped of `SNEAK`, and are aged
+the same way:
+
+- On an enemy, from a member: the member's rate for the kind, or for its
+  companion's hit 16 per s, burst 32, for all its companions
+  (`sharedActorHitsPerSecond`, `sharedActorHitBurst`), then
+  `not_in_scope` unless the member is in its leader's current scope,
+  `unknown_target` for an `id` the leader's roster does not hold,
+  `enemy_unplaced` for one without a state yet, `not_placed` for a member
+  without a checkpoint, and `out_of_reach` against the enemy's last state with
+  the kind's reach and both latencies. A companion's hit is judged from the
+  companion's last state instead of the member's checkpoint, with
+  `unknown_companion` for an `id` the member's roster does not hold and
+  `companion_unplaced` for one without a state. It goes to the leader with the
+  member's session.
+- By an enemy, from a leader: `rate_limited` over 16 per s, burst 32, for all
+  its enemies, and as many again for their hits on companions; `not_in_scope`
+  unless the session is a member in the leader's current scope; `unknown_target`
+  and `enemy_unplaced` for the attacking enemy; `not_placed`; and `out_of_reach`
+  from the enemy's last state to the member's checkpoint, or to its companion's
+  last state with the companion's two reasons as above. It goes to the member
+  with the leader's session.
+- Either way, an enemy with `flies` adds 600 units to the reach
+  (`flyingEnemyReach`): a dragon's head, tail, and wingtips are that far from
+  its position.
+
+Latency: each WebSocket ping of the session's keepalive
+(`liveness.ping_interval_seconds`) hands its round trip to the hub
+(`Hub.SetLatency`); one-way is half of it, at most 1 s. Until the first ping it
+is 0.
+
+The client validates a received `Hit` as above; `PublishHit` quantizes and
+clamps, and leaves out an effect that rounds to 0 and an item that fails the
+check. Received hits wait in a queue of 64 that drops the oldest.
+
+`[combat]` in the server's configuration: `party_damage` (true), `pvp_scale`
+(1), `pvp_exponent` (1), `pvp_pivot` (0.1), `pvp_hit_cap` (1, at most 10), all
+positive; `melee_reach`, `arrow_reach`, `spell_reach` positive, `reach_speed`
+at least 0; the rates positive and bursts at least 1. A concentration spell
+sends one hit per target every half second, so a spell rate counts targets as
+well as casts.
+
+### Shared actors
+
+The server's half of [Shared actors](shared-actors.md): from the party and
+the players' checkpoints it gives an owner an audience and its near members a
+scope ([Audience and scope](shared-actors.md#audience-and-scope)), keeps the
+owner's roster for the epoch with each actor's last position, and relays the
+owner's messages to the members in scope. An owner has a roster per
+`RosterKind`: `ENEMIES` 0, a leader's shared enemies, and `COMPANIONS` 1, a
+member's summons and followers. Nothing is kept across an audience, recorded, or
+replayed.
+
+Client messages, from an owner; each carries the `epoch` of the audience it was
+sent for, which also names the kind, and one whose epoch is not that of a current
+audience of the sender's is dropped without an error (`rosterOf`). The rates are
+per kind:
+
+| Message | Fields | Validation and handling |
+| --- | --- | --- |
+| `SharedActorInfo` | `epoch`, `id` (the reference's FormID in the owner's game), `reference` (unset for a reference created at run time), `base`, `race`, `female`, `level`, `scale`, `equipment`, `effects` (its presented effects, as `Effects.effects`), `furniture` (the placed furniture it sits or lies in, as `Context.furniture`; unset for none, from its stand-up or wake on, and for furniture created at run time, [Shared actors](shared-actors.md#owner)), `flies` (its race flies, [Shared enemies](shared-enemies.md#dragons)), `dragon_script` (`dragonActorScript` is bound to it, [Shared enemies](shared-enemies.md#dragons)), `summoned` (a conjured creature, [Shared actors](shared-actors.md#arrival-and-departure)) | `epoch` and `id` non-zero; `base` and `race` valid form references, `reference` and `furniture` optional; `level` at most `MaximumLevel`; `scale` finite in `0.01..10`; `equipment` valid as a player's ([Equipment](#equipment)) without `default_outfit`, beast hands or armor, or `shout`; `effects` as an `Effects` message's ([Effects](#effects)) (`validate.SharedActorInfo`). 20 per s, burst 128 with `SharedActorRemove` (`sharedActorMessagesPerSecond`, `sharedActorMessageBurst`). A new `id` past 64 enemies (`validate.MaximumSharedActors`) or 16 companions (`validate.MaximumCompanions`) is `too many shared actors`. Kept as the actor's info, replacing the last, and relayed to the members in scope |
+| `SharedActorRemove` | `epoch`, `id` | both non-zero; an `id` the roster does not hold is ignored; otherwise removed and relayed |
+| `SharedActorStates` | `epoch`, `time` (as `Checkpoint.time`), `paused`, `actors`: at most 64 `SharedActorState{id, x, y, z, heading, health, flags, shout, pitch, look_target, look_companion_id, speed, direction}` | `epoch` non-zero; `time` within the checkpoint's range; each `id` non-zero and once; `heading` within its steps; `health` per mille at most 1000 (`MaximumSharedActorHealth`); `flags` only `SharedActorFlag` bits `DEAD` 1, `WEAPON_DRAWN` 2, `IN_COMBAT` 4, `SNEAKING` 8, `CASTING_LEFT` 16, `CASTING_RIGHT` 32, `CAST_RELEASED_LEFT` 64, `CAST_RELEASED_RIGHT` 128, `DUAL_CASTING` 256, `SHOUTING` 512, `SHOUT_RELEASED` 1024, `SHOUT_TWO_WORDS` 2048, `SHOUT_THREE_WORDS` 4096, `SHOUT_FAILED` 8192, `IN_FURNITURE` 16384 (in furniture until its exit ends), `GHOST` 32768 (swings and projectiles pass through it), then a flying race's fly state in bits 16–18 and wing state in bits 19–20 with a checkpoint's values ([Checkpoint and context](#checkpoint-and-context)), the fly state at most `ACTION` and a wing state only with `CRUISING` or `ACTION` (`validate.sharedActorFlight`, `SharedActorFlags::IsValidFlight`), a release only with its hand's casting bit and `DUAL_CASTING` only with `CASTING_LEFT`, and the shout bits as a checkpoint's: `SHOUT_RELEASED` and the word bits only with `SHOUTING`, at most one word bit, `SHOUT_FAILED` only with `SHOUT_RELEASED` (`validate.sharedActorFlags`, `SharedActorFlags::IsValid`); `shout` a valid form reference, set exactly with `SHOUTING` (the shout it shouts, [Shared actors](shared-actors.md#owner)); `pitch` (a flying race's `data.angle.x`, 0 for others) as `look_pitch`, within ±`MaximumPitch`; `look_target` (the session of the party member a flying race's head follows, 0 for none, [Shared enemies](shared-enemies.md#dragons)) any session, not checked against the party, as `cast_target`, and `look_companion_id` (that member's companion instead of the member) only with it; `speed` and `direction` (the actor's graph `Speed` and `Direction`) as a checkpoint's, at most `MaximumSpeed` and `MaximumDirection`; positions in a checkpoint's quarter units, not checked. 25 per s, burst 40 (`sharedActorBatchesPerSecond`, `sharedActorBatchBurst`). An actor whose `id` the roster does not hold, such as one whose `SharedActorInfo` was refused, is taken out of the batch (`knownActors`), and a batch left without actors is dropped; each actor's position is kept for hit reach and the batch relayed latest-wins |
+| `SharedActorActions` | `epoch`, `time` (as `SharedActorStates.time`: its events were accepted, and its shots fired, up to it), `actors`: at most 64 `SharedActorGraphEvents{id, events, shots}` | `epoch` non-zero; `time` within the checkpoint's range; at least one actor, each `id` non-zero and once, with at least one event or shot: at most 16 `events` (`MaximumSharedActorGraphEvents`), each printable ASCII of 1..96 bytes (`SharedActorGraphEvent`: vanilla names have spaces and dots, up to 92), and at most 4 `shots` (`MaximumSharedActorShots`), each valid as an [action's](#actions). Its own 25 per s, burst 40. Actors the roster does not hold are taken out as for `SharedActorStates`; relayed in order |
+
+Server messages:
+
+| Message | Fields |
+| --- | --- |
+| `SharedActorAudience` | `epoch`, 0 when the kind is not shared or no member is near, and `kind`; to the owner when it changes |
+| `SharedActorScope` | `owner`, a session, `epoch`, 0 when it ends, and `kind`; to a member when it changes, followed by every `SharedActorInfo` of the epoch |
+| `SharedActorInfo`, `SharedActorRemove`, `SharedActorActions` | As the owner sent them, on the member's global stream |
+| `SharedActorStates` | As the owner sent it; a batch of the same owner and kind still queued for the member is replaced (`delivery.ReplaceEnemyStates`, `ReplaceCompanionStates`) |
+
+- The client validates each message as the server does. nanopb holds 64 states,
+  and 16 events of 96 bytes each and 4 shots per actor;
+  `SharedActorActions.actors` decodes one actor at a time.
+- Received messages of every roster wait for the game thread in one queue of
+  1024 that merges a states batch into the newest waiting message of its epoch
+  if that is a states batch too; graph event batches past 256 waiting are
+  dropped. A full queue is cleared with a warning.
+- `[enemies]` in the server's configuration: `share_distance` (12288, positive
+  game units), for both kinds.
 
 ### Voice
 
@@ -996,10 +1095,8 @@ receives them is in
 | `key` | the endpoint's key | 32 bytes |
 | `radius` | `voice.radius`, toward which clients fade a speaker out | `100..65535` |
 
-A welcome whose access fails validation is kept without voice, and the
-plugin logs the fields. The server checks its configuration the same way:
-`voice.radius` within `100..65535`, `voice.public_port` within `0..65535`, and
-`voice.public_host` a host without a port, path, or whitespace.
+A welcome whose access fails validation is kept without voice. The server
+checks its configuration the same way.
 
 Datagrams (`server/internal/voice/datagram.go`, `network/VoiceTransport`):
 
@@ -1044,8 +1141,6 @@ Datagrams (`server/internal/voice/datagram.go`, `network/VoiceTransport`):
 - `ServerClient` runs its callbacks on the IXWebSocket thread. `WireCodec`
   validates each message as the server does; a rejected one is logged with the
   offending field, and plain values are queued; nothing touches game objects.
-  The nanopb `ServerMessage` buffer is allocated once per thread, and
-  `PeerStates` is decoded entry by entry (at most 4096).
 - Nothing before `Welcome` is accepted. `Welcome` advances the connection
   generation and clears all receive history. A `Welcome` without a slot, a
   session ID, or a valid display name (`Multiplayer::IsValidDisplayName`), or
@@ -1062,25 +1157,15 @@ Datagrams (`server/internal/voice/datagram.go`, `network/VoiceTransport`):
   starts a fresh checkpoint and action stream. `PeerLeave` forgets the peer's
   context, checkpoint, and action stream; with `DISCONNECTED` it also forgets
   its presentation. Actions are queued in order and a gap is rejected.
-- `ChatMessage` payloads are queued, at most 128, dropping the oldest, and
-  kept across a lost connection. The transport marks a message `outgoing` when
-  its sender is the connection's own slot, so a whisper can show its
-  direction.
-- The transport keeps the roster: `Roster` is decoded entry by entry, like
-  `PeerStates`, and applied under its own lock, a join replacing an entry
-  with the same slot. A welcome and a disconnect empty it. Every change
-  advances a revision, and `Network::CopyRosterIfChanged` copies the list,
-  with the connection's own slot, only for a caller that holds an older one,
-  so readers pay for a copy when a player joins or leaves and not per frame.
-  The [roles](#roles) are kept with it (`Multiplayer::Roster::roles`):
-  `Roles` replaces them, a join for a known slot also takes the entry's
-  role, a welcome and a disconnect empty them, and each advances the same
-  revision.
-- The transport keeps the [nearby players](#nearby-players) sorted, with the
-  roster under its lock: `NearbyPlayers` adds and removes slots, a roster's
-  `left` removes one, and a welcome and a disconnect empty them.
-  `Network::CopyNearbyPlayers` appends them; chat orders its name list and
-  colors its player list by them.
+- `ChatMessage` payloads are queued, at most 128, dropping the oldest, and kept
+  across a lost connection. The transport marks a message `outgoing` when its
+  sender is the connection's own slot.
+- The transport keeps the roster and the [roles](#roles) under their own lock.
+  A welcome and a disconnect empty them. Every change advances a revision, and
+  `Network::CopyRosterIfChanged` copies the list only for a caller that holds
+  an older one, so readers pay for a copy when a player joins or leaves and not
+  per frame. The [nearby players](#nearby-players) are kept beside it
+  (`Network::CopyNearbyPlayers`).
 - `Network::DescribeServer` gives `the official server` or `a custom server`
   for a [server key](#server-keys). Every log line naming a server goes
   through it, so players can share logs without server addresses.
@@ -1088,48 +1173,32 @@ Datagrams (`server/internal/voice/datagram.go`, `network/VoiceTransport`):
   ([Voice chat](voice-chat.md#relay-link)); one without it, and every lost
   connection, stops it. Received frames go straight to the voice sink on the
   datagram thread, outside the remote changes the pass drains.
-- Trade messages are decoded like the rest, a `TradeOffer` entry by entry
-  and a `TradePluginQuery` name by name as for `PeerStates`, and validated
-  as the server does, plus a `TradeClose` with an unknown reason, a
-  `TradeInvite` without both speakers, and a report index of 15 or more are
-  rejected. A query is encoded only within
-  15 KiB by `EstimateTradePluginBytes`, under the server's message limit. `TradeInvite` is marked
-  `outgoing` when its sender is the connection's own slot. The events are
-  queued in arrival order and drained as
+- Trade events are queued in arrival order and drained as
   `RemotePlayerChanges::tradeEvents`; over 256 waiting they are dropped and
-  `tradeEventsLost` is set, so the trade ends rather than skip a message.
-  The queue empties with a lost connection. `Network::PublishTrade*` send
-  while connected; `PublishTradeRequest` reports whether it did.
+  `tradeEventsLost` is set, so the trade ends rather than skip a message. The
+  queue empties with a lost connection. A `TradePluginQuery` is encoded only
+  within 15 KiB by `EstimateTradePluginBytes`.
+- Party messages are queued the same way, at most 128, dropping the oldest,
+  since every `PartyState` carries the whole party.
 - `Network::RequestInspection` sends `Inspect` while connected and reports
-  whether it did. An `Inspection` without a slot, with a level above 65535,
-  or with both `interior_cell` and `worldspace` or an invalid place
-  reference is rejected, as a `Context` with them would be. The
-  newest per slot is queued with the remote changes, drained as
-  `RemotePlayerChanges::inspections`, and dropped with them when the
-  connection is lost.
+  whether it did. The newest `Inspection` per slot is queued with the remote
+  changes and dropped with them when the connection is lost.
 
 ### Server keys
 
 - `Network::ToServerKey` names a server in `PlayerHub.session` and
   `PlayerHub.players`: `official` for any of the build's official gateway
-  addresses (`Config::IsOfficialServerAddress`, also when a custom address
-  equals one), and the WebSocket URL for any other. The official server's
+  addresses, and the WebSocket URL for any other. The official server's
   sessions, friends, mutes, and vanishes therefore follow the player across
-  gateways and survive a build whose official address has another host, port,
-  or TLS setting. A URL always starts with
-  `ws://` or `wss://`, so it never equals `official`.
+  gateways and survive a build whose official address differs.
 - Migration from files that keyed the official server by its URL: each store,
   when it first reads its file, moves every line whose URL's host is the
-  `Primary` gateway's host or the host of the `legacy_server_address` build option
-  ([Configuration](configuration.md#official-and-custom-server)), with any
-  scheme and port, to `official` (`Network::IsLegacyOfficialServerKey`),
-  writes the file back, and logs the move. Hosts compare without case. A
-  session line already under `official` wins over moved ones, and of several
-  moved lines the last wins. Player lines that meet under `official` for one
-  session become one line with every flag and the latest line's name. The
-  migration and `legacy_server_address` are temporary: they go in the release
-  after the one that introduced the key, and a player who skips the release
-  with the migration starts a new session on the official server.
+  `Primary` gateway's host or the host of the `legacy_server_address` build
+  option ([Configuration](configuration.md#official-and-custom-server)) to
+  `official` (`Network::IsLegacyOfficialServerKey`). A session line already
+  under `official` wins over moved ones. The migration and
+  `legacy_server_address` are temporary: they go in the release after the one
+  that introduced the key.
 
 ### Session
 
@@ -1142,37 +1211,26 @@ Datagrams (`server/internal/voice/datagram.go`, `network/VoiceTransport`):
 - When the socket opens, the transport thread sends the hello with the token
   kept for the attempt's server key, or none, and `[Connection] DisplayName`.
 - A `Welcome` with a token saves it, also when the connection is already being
-  closed, since the session exists on the server either way. A failed save is
-  logged as an error: the token lasts until the game exits.
-- The welcome's session ID and display name are only logged; the roster
-  carries the local player's session ID too.
+  closed, since the session exists on the server either way.
 
 ### Player filters
 
-- `PlayerFilterStore` keeps the local player's friends, the players it
-  muted or vanished, and the [voice volumes](ui-overlay.md#player-voice-volume)
-  it set in `PlayerHub.players`: a tab-separated line per player and server
-  with any of `f`, `m`, and `v` in that order, the session ID, the
-  [server key](#server-keys), the name when last seen ([UI overlay](ui-overlay.md#friends)),
-  and the volume in percent (0 to `kMaximumVolume`, 200), left out at
-  `kDefaultVolume` (100).
-  `;` starts a comment, and a malformed line is skipped with a warning. Read
-  once on first use, written through `PlayerHub.players.tmp` on every change.
-  A player with no flag and the default volume has no line (`IsKept`). Moving
-  legacy official-server lines to the `official` key keeps the latest line's
-  volume other than the default.
-- The hello carries the sessions vanished on the attempt's server key, at most 1024
-  with a warning for the rest. `Network::PublishVanish` sends a change only
-  when the current socket's hello went to the server the change belongs to,
-  under the lock the hello is sent under: a `Vanish` before the hello would
-  end the connection, and the hello reads the file, which the caller updates
-  before publishing, so a change made meanwhile is in one or the other.
+- `PlayerFilterStore` keeps the local player's friends, the players it muted or
+  vanished, and the [voice volumes](ui-overlay.md#player-voice-volume) it set
+  in `PlayerHub.players`: a tab-separated line per player and server with any
+  of `f`, `m`, and `v` in that order, the session ID, the
+  [server key](#server-keys), the name when last seen, and the volume in
+  percent (0 to 200), left out at the default 100. `;` starts a comment, and a
+  malformed line is skipped with a warning. Read once on first use, written
+  through `PlayerHub.players.tmp` on every change. A player with no flag and
+  the default volume has no line.
+- The hello carries the sessions vanished on the attempt's server key, at
+  most 1024. `Network::PublishVanish` sends a change only when the current
+  socket's hello went to the server the change belongs to, under the lock the
+  hello is sent under, so a change made meanwhile is in one or the other.
 - `Network::GetServerKey` is the server key of the latest welcomed connection,
-  or of the configured server address before the first, or empty without one: the
-  server whose session IDs the roster and chat lines carry. `PlayerFilters`
-  reads the file for it again whenever the connection generation changes
-  ([UI overlay](ui-overlay.md#mute-and-vanish)), and changes nothing while it
-  is empty.
+  or of the configured server address before the first: the server whose
+  session IDs the roster and chat lines carry.
 
 ### Latest-wins publishers
 
@@ -1216,19 +1274,15 @@ client.
   ([UI overlay](ui-overlay.md#connection-controls)).
 - Opening skips the reconnect delay and resets the attempt count. Closing
   (`BeginClose`) marks the client disconnected at once, forgetting every remote
-  player, and stops the socket on a worker, which joins the socket's thread. It
-  shares the worker slot with `BeginReconnect`, so a busy attempt keeps the
-  monitor in its closing phase, retried each pass. A welcome that still
-  arrives after a close was requested is ignored.
+  player, and stops the socket on a worker, which joins the socket's thread.
 - `Network::GetConnectionState` never runs ahead of the transport: `kConnected`
   once welcomed, `kConnecting` while one is wanted but not welcomed,
   `kDisconnecting` while none is wanted but the socket is open, and
   `kDisconnected` otherwise.
-- `MakeProtocolRefusal` turns a 4001 into `kServerOutdated` when the
-  version in its `protocol <server version>` reason is below
-  `Wire::GetProtocolVersion`, and into `kClientOutdated` otherwise, also when
-  the reason does not parse, since an outdated client is the usual cause:
-  each release ships its server update. Both versions are logged.
+- `MakeProtocolRefusal` turns a 4001 into `kServerOutdated` when the version in
+  its `protocol <server version>` reason is below `Wire::GetProtocolVersion`,
+  and into `kClientOutdated` otherwise, also when the reason does not parse,
+  since an outdated client is the usual cause.
 - A close with status 4001 or 4004 through 4011 is a refusal: retrying cannot
   help, so the monitor disables the choice and closes the client.
   `Network::GetConnectionRefusal` returns its `Refusal{reason}` for the
@@ -1251,21 +1305,17 @@ including one that keeps MQ101 running or visits Helgen's attack; a cart ride
 begun later in the play-through (Alternate Perspective), since the player has
 already been online.
 
-- While `VanillaIntro::IsPlaying` holds ([Sync pipeline](sync-pipeline.md#vanilla-intro)),
-  no connection is wanted (`IsConnectionWanted`), the monitor closes any open
-  one with the reason `the vanilla intro is playing`, and
-  `Network::GetConnectionState` reports `kDisconnected` once the socket is
-  closed. The hold is evaluated in the client only; the server knows nothing
-  of it.
+- While `VanillaIntro::IsPlaying` holds
+  ([Sync pipeline](sync-pipeline.md#vanilla-intro)), no connection is wanted,
+  and the monitor closes any open one. The server knows nothing of it.
 - The end of the hold is the game start for the connection, so
   `ConnectAutomatically` connects then, and a refusal is cleared then, as at
   any game start.
 - Loading a save from the prisoner intro before the knockdown holds the
   connection again, and closes one that is open.
-- During the hold the settings window cannot connect, its disabled button
-  telling why ([UI overlay](ui-overlay.md#connection-controls)), the
-  [display name hint](ui-overlay.md#display-name-hint) stays hidden, and the
-  rest of the overlay behaves as while disconnected.
+- During the hold the settings window cannot connect
+  ([UI overlay](ui-overlay.md#connection-controls)), and the
+  [display name hint](ui-overlay.md#display-name-hint) stays hidden.
 
 ### Loss and recovery
 
@@ -1290,10 +1340,8 @@ already been online.
 
 The client sends `Ping` 1 s after the previous one was sent, with at most one
 outstanding. The round trip is measured with `std::chrono::steady_clock` from
-send to `Pong`, so frame rate does not affect it. Each ping has a request ID;
-a compare-exchange on the outstanding probe accepts only the current probe's
-answer, and requests are forgotten with their connection. A disconnect or new
-generation clears the sample.
+send to `Pong`, so frame rate does not affect it. Only the current probe's
+answer counts, and a disconnect or new generation clears the sample.
 
 ### Traffic
 
@@ -1302,75 +1350,51 @@ the wire (`wireSize`), in each direction, and each voice datagram with 28 bytes
 of IP and UDP headers. TLS, TCP, and ping frames are not counted. Rates are averaged over the latest complete one-second wall-clock
 window, and are empty after a long gap. The status panel shows them.
 
-## Engine assumptions
-
-- IXWebSocket's thread stops cleanly inside the game process at exit; only
-  starting it and closing a connection on request were observed.
-
 ## Acceptance criteria
 
 1. Two clients see each other move, attack, sit, ride, die, and change
-   appearance, equipment, and lasting effects.
-2. A client that joins while a peer's game is paused sees that peer at once.
-3. A client with another protocol version tells the player in the settings
-   window whether the server runs a newer or an older version of the mod, and
-   stays disconnected until Connect.
-4. A paused game (menu open) stays connected for minutes.
-5. Quantization shows no visible jitter in position or heading.
-6. A client without a display name opens no connection, whatever
-   `ConnectAutomatically` says, and cannot press Connect; applying one does not connect until Connect
-   is pressed.
-7. A first connection to a server writes its line to `PlayerHub.session`; later
+   appearance, equipment, and lasting effects. A client that joins while a
+   peer's game is paused sees that peer at once.
+2. A client with another protocol version learns in the settings window whether
+   the server runs a newer or an older version of the mod, and stays
+   disconnected until Connect.
+3. A paused game stays connected for minutes.
+4. A client without a display name opens no connection, whatever
+   `ConnectAutomatically` says; applying one does not connect until Connect is
+   pressed.
+5. A first connection to a server writes its line to `PlayerHub.session`; later
    games, and reconnects after a loss or a server restart, resume the same
-   session. A build whose official address differs from the previous
-   release's, with that address as `legacy_server_address`, resumes the
-   official session, friends, mutes, and vanishes saved under the old address.
-8. Two players never show the same display name, compared without case, also
+   session. A build whose official address differs from the previous release's,
+   with that address as `legacy_server_address`, resumes the official session,
+   friends, mutes, and vanishes.
+6. Two players never show the same display name, compared without case, also
    while one of them is offline; a session unused for 30 days frees its display
-   name.
-9. Connecting with a display name another session holds shows in the settings
-   window that another player has it and leaves the player disconnected;
-   applying a free display name and pressing Connect connects.
-10. The display name cannot be edited while a connection is wanted or open.
-    After Disconnect, applying another one and pressing Connect resumes the
-    same session under it, and peers see the player leave and enter with the
-    new display name.
-11. A second game started with a copy of `PlayerHub.session` takes the session;
-    the first shows that its session connected from another game and stays
-    down until Connect.
-12. A reconnect after a network loss is welcomed at once, without waiting for
-    the server to time out the dead connection.
-13. On a server with `max_players` connected players, a new player sees that
-    the server is full and stays disconnected until Connect, while a connected
-    player whose network dropped reconnects.
-14. A web page cannot open a player connection, and players behind a
-    configured reverse proxy are limited by their own address, not the
-    proxy's.
-15. A new vanilla game with `ConnectAutomatically` and a display name opens
-    no connection during the cart ride, the execution, or Alduin's attack,
-    and connects by itself when the player can move after the knockdown. The
-    display name hint does not show before then, and Connect is disabled.
-16. A new game whose start quest is not MQ101 (an alternate start), or a save
-    past the knockdown, connects at once; a save from the prisoner intro
-    before the knockdown loaded while connected disconnects until the player
-    can move.
-17. With Alternate Perspective, its own start connects when its race menu
-    closes, a save from it connects at once, and neither its Helgen visitor
-    path nor its cart branch taken after the start disconnects a connected
-    player.
-
-18. A role given to a connected player in the admin panel shows for every
-    connected player, themselves included, without reconnecting: its letter
-    mark before their name on chat lines, in the player list, and on their
-    nameplate, and its whole badge in their player menu. Taking it, changing
-    its name or color, and deleting it show the same way.
-19. A player given a role while offline shows it from their next connection,
-    and a session that expired or was deleted comes back without it.
+   name. Connecting with a held one tells the player and leaves it
+   disconnected.
+7. The display name cannot be edited while a connection is wanted or open.
+   After Disconnect, applying another one and pressing Connect resumes the same
+   session under it.
+8. A second game started with a copy of `PlayerHub.session` takes the session;
+   the first is told so and stays down until Connect.
+9. A reconnect after a network loss is welcomed at once, without waiting for
+   the server to time out the dead connection, also on a full server.
+10. A web page cannot open a player connection, and players behind a configured
+    reverse proxy are limited by their own address, not the proxy's.
+11. A new vanilla game with `ConnectAutomatically` and a display name opens no
+    connection during the cart ride, the execution, or Alduin's attack, and
+    connects by itself when the player can move after the knockdown. A save
+    from before the knockdown holds the connection too.
+12. A new game whose start quest is not MQ101, or a save past the knockdown,
+    connects at once. With Alternate Perspective, its own start connects when
+    its race menu closes, and neither its Helgen visitor path nor its cart
+    branch disconnects a connected player.
+13. A role given to a connected player in the admin panel shows for every
+    connected player without reconnecting; taking it, changing its name or
+    color, and deleting it show the same way. A player given a role while
+    offline shows it from their next connection.
 
 ## Known limitations
 
-- A role set in the instant between a connection's hello and its join in the
-  hub shows from the player's next connection.
 - Sessions authenticate players only. The admin API is served only on
   `admin_listen` and is guarded by its own password
   ([Admin login](recording-and-replay.md#admin-login)), or by nothing but its
@@ -1382,7 +1406,7 @@ window, and are empty after a long gap. The status panel shows them.
   its display name until it expires.
 - Display names can still be squatted from many addresses, slowly from one
   (`limits.new_sessions_per_address_per_month`), or by a program, which the
-  `Origin` rule does not stop. Resumed hellos are not limited per address.
+  `Origin` rule does not stop.
 - A full server or an exhausted allowance leaves the player disconnected until
   Connect; nothing retries when a place frees.
 - Display names compare by lower case only, so look-alikes such as `l` and
@@ -1392,20 +1416,17 @@ window, and are empty after a long gap. The status panel shows them.
   every font, and comparable without Unicode case folding.
 - The token is sent in the hello as it is, so a server address without TLS exposes it
   to the network; with `ServerTls` or `server_tls` it travels under TLS.
-- The official URL is kept out of the settings window and the log only: it is
-  a plain string in the DLL and the key of its lines in the client's files,
-  and IXWebSocket's reason for a failed connection, logged as given, may name
-  the host.
+- The official address is kept out of the settings window, the client's files,
+  and the log's server names only: it is a plain string in the DLL, and
+  IXWebSocket's reason for a failed connection, logged as given, may name the
+  host.
 - Admin exclusions and hiding are still keyed by slot
   ([Interest and delivery](interest-and-delivery.md#admin-controls)); only a
   player's own vanish follows the session.
 - Chat has no history for late joiners.
-- Body morphs ride inside `Appearance` to keep protocol 16, so a morph change
-  resends the whole appearance, and clients that predate them respawn the
-  actor for it. At the next protocol change they move to a message of their
-  own with its own revision, like `Effects`, and the callback field goes.
-  Face sliders also ride inside `Appearance` as a callback field; they change
-  the actor base, so they stay there, and only the callback goes.
+- Body morphs ride inside `Appearance`, so a morph change resends the whole
+  appearance. A message of their own with its own revision, like `Effects`, is
+  left for a later protocol change.
 - The roster tells every client the display name of every connected player,
   wherever they are, and its session ID. It carries no level.
 - Form references, spaces included, match only between peers that load the

@@ -93,7 +93,6 @@ namespace PresenceSync
         }
         ui->AddEventSink<RE::MenuOpenCloseEvent>(MenuEventSink::GetSingleton());
         registered = true;
-        logs::debug("Registered world presence menu sink");
     }
 
     void OnGameLoadStarted()

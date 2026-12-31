@@ -20,6 +20,7 @@
 #include <cstdint>
 #include <deque>
 #include <exception>
+#include <iterator>
 #include <limits>
 #include <memory>
 #include <mutex>
@@ -71,6 +72,26 @@ namespace Network
         constexpr std::size_t kMaximumPendingTradeEvents = 256;
         std::deque<Multiplayer::TradeEvent> pendingTradeEvents;
         bool tradeEventsLost = false;
+        // A PartyState carries the whole party, so a full queue drops its oldest events.
+        constexpr std::size_t kMaximumPendingPartyEvents = 128;
+        std::deque<Multiplayer::PartyEvent> pendingPartyEvents;
+        // The server's rate limits keep this far above what a party deals; a full queue drops the oldest.
+        constexpr std::size_t kMaximumPendingHits = 64;
+        std::deque<ReceivedHit> pendingHits;
+        // Members' stage changes come at the server's relay rate; a full queue drops the oldest.
+        constexpr std::size_t kMaximumPendingObjectDestructions = 64;
+        std::deque<Multiplayer::ObjectDestruction> pendingObjectDestructions;
+        // The leader's states for an arriving member wait here through its loading screen.
+        constexpr std::size_t kMaximumPendingMechanismStates = 512;
+        std::deque<Multiplayer::MechanismState> pendingMechanismStates;
+        // The game thread drains these every pass, but not during a loading screen: a roster's states
+        // batches merge while nothing else of it comes between, and graph events beyond
+        // kMaximumPendingSharedActorActions are dropped.
+        constexpr std::size_t kMaximumPendingSharedActorEvents = 1024;
+        constexpr std::size_t kMaximumPendingSharedActorActions = 256;
+        std::deque<Multiplayer::SharedActorEvent> pendingSharedActorEvents;
+        std::size_t pendingSharedActorActions = 0;
+        std::uint32_t droppedSharedActorActions = 0;
         std::unordered_set<PeerSlot> pendingExits;
         std::unordered_set<PeerSlot> pendingDisconnects;
         struct ReceivedPose
@@ -118,6 +139,40 @@ namespace Network
 
         std::mutex socketLock;
         std::shared_ptr<ix::WebSocket> socket;
+
+        // Drops the oldest entry of a full queue to make room; returns whether it did.
+        template <class T>
+        bool PushBounded(std::deque<T>& a_queue, std::size_t a_maximum, T a_entry)
+        {
+            const bool full = a_queue.size() >= a_maximum;
+            if (full)
+            {
+                a_queue.pop_front();
+            }
+            a_queue.push_back(std::move(a_entry));
+            return full;
+        }
+
+        template <class T>
+        std::vector<T> Drain(std::deque<T>& a_queue)
+        {
+            std::vector<T> drained{ std::make_move_iterator(a_queue.begin()), std::make_move_iterator(a_queue.end()) };
+            a_queue.clear();
+            return drained;
+        }
+
+        template <class T>
+        std::vector<T> Drain(std::unordered_map<PeerSlot, T>& a_entries)
+        {
+            std::vector<T> drained;
+            drained.reserve(a_entries.size());
+            for (auto& [slot, entry] : a_entries)
+            {
+                drained.push_back(std::move(entry));
+            }
+            a_entries.clear();
+            return drained;
+        }
 
         Config::ServerAddress GetAttemptAddress()
         {
@@ -291,6 +346,12 @@ namespace Network
             pendingInspections.clear();
             pendingTradeEvents.clear();
             tradeEventsLost = false;
+            pendingPartyEvents.clear();
+            pendingHits.clear();
+            pendingObjectDestructions.clear();
+            pendingMechanismStates.clear();
+            pendingSharedActorEvents.clear();
+            pendingSharedActorActions = 0;
             pendingExits.clear();
             pendingDisconnects.clear();
             receivedPoses.clear();
@@ -596,34 +657,6 @@ namespace Network
             }
 
             latestReceivedActionSequences.insert_or_assign(a_action.playerID, a_action.actionSequence);
-            if (a_action.idle)
-            {
-                logs::debug("Idle sync received idle action: player={} event={} actionSequence={} graphEpoch={} "
-                            "checkpointSequence={}",
-                    a_action.playerID, *a_action.idle, static_cast<unsigned long long>(a_action.actionSequence),
-                    static_cast<unsigned long long>(a_action.graphEpoch),
-                    static_cast<unsigned long long>(a_action.checkpointSequence));
-            }
-            else if (a_action.beast != Multiplayer::BeastAction::kNone)
-            {
-                logs::debug("Shapeshift sync received beast action: player={} action={} actionSequence={} "
-                            "graphEpoch={} checkpointSequence={}",
-                    a_action.playerID, static_cast<unsigned>(a_action.beast),
-                    static_cast<unsigned long long>(a_action.actionSequence),
-                    static_cast<unsigned long long>(a_action.graphEpoch),
-                    static_cast<unsigned long long>(a_action.checkpointSequence));
-            }
-            else
-            {
-                logs::debug(
-                    "Animation sync received attack: player={} action={} power={} direction={} actionSequence={} "
-                    "graphEpoch={} checkpointSequence={}",
-                    a_action.playerID, GetAttackActionName(a_action.attack.action), a_action.attack.power,
-                    GetPowerAttackDirectionName(a_action.attack.direction),
-                    static_cast<unsigned long long>(a_action.actionSequence),
-                    static_cast<unsigned long long>(a_action.graphEpoch),
-                    static_cast<unsigned long long>(a_action.checkpointSequence));
-            }
             pendingAnimationActions.push_back(std::move(a_action));
         }
 
@@ -632,11 +665,7 @@ namespace Network
             // Compared here, since the slot belongs to the connection the message arrived on.
             a_message.outgoing = a_message.sender.playerID == localSlot;
             std::scoped_lock lock{ chatMessagesLock };
-            if (pendingChatMessages.size() >= kMaximumPendingChatMessages)
-            {
-                pendingChatMessages.pop_front();
-            }
-            pendingChatMessages.push_back(std::move(a_message));
+            PushBounded(pendingChatMessages, kMaximumPendingChatMessages, std::move(a_message));
         }
 
         void OnTradeEvent(Multiplayer::TradeEvent&& a_event)
@@ -655,6 +684,113 @@ namespace Network
                 tradeEventsLost = true;
             }
             pendingTradeEvents.push_back(std::move(a_event));
+        }
+
+        void OnPartyEvent(Multiplayer::PartyEvent&& a_event)
+        {
+            std::scoped_lock lock{ remoteChangesLock };
+            if (auto* invite = std::get_if<Multiplayer::PartyInvite>(&a_event))
+            {
+                // Compared here, since the slot belongs to the connection the message arrived on.
+                invite->outgoing = invite->sender.playerID == localSlot;
+            }
+            if (PushBounded(pendingPartyEvents, kMaximumPendingPartyEvents, std::move(a_event)))
+            {
+                logs::warn("Dropped the oldest queued party message");
+            }
+        }
+
+        // A newer state of an actor replaces the older one; the batch keeps the newer time.
+        static void MergeSharedActorStates(
+            Multiplayer::SharedActorStates& a_older, Multiplayer::SharedActorStates&& a_newer)
+        {
+            for (auto& state : a_newer.actors)
+            {
+                const auto older = std::ranges::find(a_older.actors, state.id, &Multiplayer::SharedActorState::id);
+                if (older != a_older.actors.end())
+                {
+                    *older = std::move(state);
+                }
+                else
+                {
+                    a_older.actors.push_back(std::move(state));
+                }
+            }
+            a_older.sampleTime = a_newer.sampleTime;
+            a_older.paused = a_newer.paused;
+        }
+
+        void OnSharedActorEvent(Multiplayer::SharedActorEvent&& a_event)
+        {
+            std::scoped_lock lock{ remoteChangesLock };
+            if (auto* states = std::get_if<Multiplayer::SharedActorStates>(&a_event))
+            {
+                // The batches of up to five rosters alternate, so the newest event of this one is looked for.
+                const auto last = std::ranges::find_if(pendingSharedActorEvents.rbegin(),
+                    pendingSharedActorEvents.rend(), [states](const Multiplayer::SharedActorEvent& a_pending) {
+                        return std::visit([](const auto& a_value) { return a_value.epoch; }, a_pending)
+                            == states->epoch;
+                    });
+                auto* older = last != pendingSharedActorEvents.rend()
+                    ? std::get_if<Multiplayer::SharedActorStates>(std::addressof(*last))
+                    : nullptr;
+                if (older)
+                {
+                    MergeSharedActorStates(*older, std::move(*states));
+                    return;
+                }
+            }
+            if (std::holds_alternative<Multiplayer::SharedActorActions>(a_event))
+            {
+                if (pendingSharedActorActions >= kMaximumPendingSharedActorActions)
+                {
+                    // Log throttling only.
+                    if (++droppedSharedActorActions == 1 || droppedSharedActorActions % 100 == 0)
+                    {
+                        logs::debug("Dropped queued shared actor graph events: count={}", droppedSharedActorActions);
+                    }
+                    return;
+                }
+                ++pendingSharedActorActions;
+            }
+            if (pendingSharedActorEvents.size() >= kMaximumPendingSharedActorEvents)
+            {
+                logs::warn("Dropped {} queued shared actor messages; the party's shared enemies and companions may be "
+                           "incomplete",
+                    pendingSharedActorEvents.size());
+                pendingSharedActorEvents.clear();
+                pendingSharedActorActions = 0;
+            }
+            pendingSharedActorEvents.push_back(std::move(a_event));
+        }
+
+        void OnHit(Multiplayer::Hit&& a_hit)
+        {
+            const auto received = std::chrono::steady_clock::now();
+            std::scoped_lock lock{ remoteChangesLock };
+            if (PushBounded(
+                    pendingHits, kMaximumPendingHits, ReceivedHit{ .hit = std::move(a_hit), .received = received }))
+            {
+                logs::warn("Dropped the oldest queued hit");
+            }
+        }
+
+        void OnObjectDestruction(Multiplayer::ObjectDestruction&& a_destruction)
+        {
+            std::scoped_lock lock{ remoteChangesLock };
+            if (PushBounded(pendingObjectDestructions, kMaximumPendingObjectDestructions, std::move(a_destruction)))
+            {
+                logs::warn("Dropped the oldest queued object destruction");
+            }
+        }
+
+        void OnMechanismState(Multiplayer::MechanismState&& a_state)
+        {
+            std::scoped_lock lock{ remoteChangesLock };
+            if (PushBounded(pendingMechanismStates, kMaximumPendingMechanismStates, std::move(a_state)))
+            {
+                logs::warn("Dropped the oldest queued mechanism state");
+            }
         }
 
         void OnRosterChange(Wire::RosterChange&& a_change)
@@ -686,7 +822,6 @@ namespace Network
 
         void OnRoles(Wire::RoleList&& a_list)
         {
-            logs::debug("Roles changed: count={}", a_list.roles.size());
             const std::scoped_lock lock{ rosterLock };
             roster.roles = std::move(a_list.roles);
             rosterRevision.fetch_add(1, std::memory_order_acq_rel);
@@ -694,7 +829,6 @@ namespace Network
 
         void OnNearbyPlayersChange(const Wire::NearbyPlayersChange& a_change)
         {
-            logs::debug("Nearby players changed: joined={} left={}", a_change.joined.size(), a_change.left.size());
             const std::scoped_lock lock{ rosterLock };
             std::erase_if(nearbyPlayers, [&](PeerSlot a_slot) { return std::ranges::contains(a_change.left, a_slot); });
             for (const auto slot : a_change.joined)
@@ -788,6 +922,26 @@ namespace Network
                     {
                         OnTradeEvent(std::move(a_value));
                     }
+                    else if constexpr (std::is_same_v<T, Multiplayer::PartyEvent>)
+                    {
+                        OnPartyEvent(std::move(a_value));
+                    }
+                    else if constexpr (std::is_same_v<T, Multiplayer::Hit>)
+                    {
+                        OnHit(std::move(a_value));
+                    }
+                    else if constexpr (std::is_same_v<T, Multiplayer::SharedActorEvent>)
+                    {
+                        OnSharedActorEvent(std::move(a_value));
+                    }
+                    else if constexpr (std::is_same_v<T, Multiplayer::ObjectDestruction>)
+                    {
+                        OnObjectDestruction(std::move(a_value));
+                    }
+                    else if constexpr (std::is_same_v<T, Multiplayer::MechanismState>)
+                    {
+                        OnMechanismState(std::move(a_value));
+                    }
                 },
                 std::move(a_message));
         }
@@ -802,7 +956,6 @@ namespace Network
                 {
                     PROFILE_THREAD_NAME("Server connection");
                     transportOpen.store(true, std::memory_order_release);
-                    logs::debug("WebSocket connected");
                     if (const auto current = GetSocket())
                     {
                         SendHello(*current);
@@ -903,7 +1056,6 @@ namespace Network
                 const std::scoped_lock lock{ socketLock };
                 socket = next;
             }
-            logs::debug("Opening WebSocket connection");
             next->start();
         }
     }
@@ -1108,6 +1260,27 @@ namespace Network
         Send(Wire::EncodePowerAction(actionSequence, a_graphEpoch, a_checkpointSequence, a_power));
     }
 
+    void PublishLocalShotAction(
+        const Multiplayer::Shot& a_shot, std::uint64_t a_graphEpoch, std::uint64_t a_checkpointSequence)
+    {
+        PROFILE_FUNCTION();
+        if (!IsConnected() || a_graphEpoch == 0 || a_checkpointSequence == 0)
+        {
+            return;
+        }
+        std::uint64_t actionSequence;
+        {
+            const std::scoped_lock lock{ publishLock };
+            actionSequence = ++localActionSequence;
+        }
+        logs::debug("Animation sync publishing shot: pitch={:.3f} heading={:.3f} power={:.2f} "
+                    "origin=({:.0f},{:.0f},{:.0f}) actionSequence={} graphEpoch={} checkpointSequence={}",
+            a_shot.pitch, a_shot.heading, a_shot.power, a_shot.origin.x, a_shot.origin.y, a_shot.origin.z,
+            static_cast<unsigned long long>(actionSequence),
+            static_cast<unsigned long long>(a_graphEpoch), static_cast<unsigned long long>(a_checkpointSequence));
+        Send(Wire::EncodeShotAction(actionSequence, a_graphEpoch, a_checkpointSequence, a_shot));
+    }
+
     bool PublishChatMessage(Multiplayer::ChatChannel a_channel, PeerSlot a_recipient, std::string_view a_text,
         std::function<void(Multiplayer::ChatRejection)> a_onRejected)
     {
@@ -1145,6 +1318,128 @@ namespace Network
         }
         Send(Wire::EncodeInspect(a_playerID));
         return true;
+    }
+
+    bool PublishPartyRequest(PeerSlot a_playerID, const Multiplayer::PartySettings& a_settings)
+    {
+        if (!IsConnected())
+        {
+            return false;
+        }
+        Send(Wire::EncodePartyRequest(a_playerID, a_settings));
+        return true;
+    }
+
+    void PublishPartyAnswer(Multiplayer::PartyInviteID a_invite, bool a_accept)
+    {
+        if (IsConnected())
+        {
+            Send(Wire::EncodePartyAnswer(a_invite, a_accept));
+        }
+    }
+
+    void PublishPartyLeave()
+    {
+        if (IsConnected())
+        {
+            Send(Wire::EncodePartyLeave());
+        }
+    }
+
+    void PublishPartyKick(Multiplayer::SessionID a_session)
+    {
+        if (IsConnected())
+        {
+            Send(Wire::EncodePartyKick(a_session));
+        }
+    }
+
+    void PublishPartyVitals(std::uint16_t a_health, std::uint32_t a_maximumHealth)
+    {
+        if (IsConnected())
+        {
+            Send(Wire::EncodePartyVitals(a_health, a_maximumHealth));
+        }
+    }
+
+    void PublishPartySettings(const Multiplayer::PartySettings& a_settings)
+    {
+        if (IsConnected())
+        {
+            Send(Wire::EncodePartySettings(a_settings));
+        }
+    }
+
+    void PublishPartyEnvironment(const Multiplayer::PartyEnvironment& a_environment)
+    {
+        if (IsConnected())
+        {
+            Send(Wire::EncodePartyEnvironment(a_environment));
+        }
+    }
+
+    void PublishPartyTeleport(Multiplayer::SessionID a_session)
+    {
+        if (IsConnected())
+        {
+            Send(Wire::EncodePartyTeleport(a_session));
+        }
+    }
+
+    void PublishHit(const Multiplayer::Hit& a_hit)
+    {
+        if (IsConnected())
+        {
+            Send(Wire::EncodeHit(a_hit));
+        }
+    }
+
+    void PublishObjectDestruction(const Multiplayer::ObjectDestruction& a_destruction)
+    {
+        if (IsConnected())
+        {
+            Send(Wire::EncodeObjectDestruction(a_destruction));
+        }
+    }
+
+    void PublishMechanismState(const Multiplayer::MechanismState& a_state)
+    {
+        if (IsConnected())
+        {
+            Send(Wire::EncodeMechanismState(a_state));
+        }
+    }
+
+    void PublishSharedActorInfo(const Multiplayer::SharedActorInfo& a_info)
+    {
+        if (IsConnected())
+        {
+            Send(Wire::EncodeSharedActorInfo(a_info));
+        }
+    }
+
+    void PublishSharedActorRemove(const Multiplayer::SharedActorRemove& a_remove)
+    {
+        if (IsConnected())
+        {
+            Send(Wire::EncodeSharedActorRemove(a_remove));
+        }
+    }
+
+    void PublishSharedActorStates(const Multiplayer::SharedActorStates& a_states)
+    {
+        if (IsConnected())
+        {
+            Send(Wire::EncodeSharedActorStates(a_states));
+        }
+    }
+
+    void PublishSharedActorActions(const Multiplayer::SharedActorActions& a_actions)
+    {
+        if (IsConnected())
+        {
+            Send(Wire::EncodeSharedActorActions(a_actions));
+        }
     }
 
     bool PublishTradeRequest(PeerSlot a_playerID)
@@ -1288,7 +1583,6 @@ namespace Network
             try
             {
                 StopSocket();
-                logs::debug("Server connection closed on request");
             }
             catch (const std::exception& a_exception)
             {
@@ -1322,55 +1616,20 @@ namespace Network
             ForgetRemotePlayersLocked();
         }
 
-        changes.transforms.reserve(pendingTransforms.size());
-        for (auto& entry : pendingTransforms)
-        {
-            changes.transforms.push_back(std::move(entry.second));
-        }
-        pendingTransforms.clear();
-
-        changes.appearances.reserve(pendingAppearances.size());
-        for (auto& entry : pendingAppearances)
-        {
-            changes.appearances.push_back(std::move(entry.second));
-        }
-        pendingAppearances.clear();
-
-        changes.equipment.reserve(pendingEquipment.size());
-        for (auto& entry : pendingEquipment)
-        {
-            changes.equipment.push_back(std::move(entry.second));
-        }
-        pendingEquipment.clear();
-
-        changes.effects.reserve(pendingEffects.size());
-        for (auto& entry : pendingEffects)
-        {
-            changes.effects.push_back(std::move(entry.second));
-        }
-        pendingEffects.clear();
-
-        changes.animationActions.reserve(pendingAnimationActions.size());
-        while (!pendingAnimationActions.empty())
-        {
-            changes.animationActions.push_back(std::move(pendingAnimationActions.front()));
-            pendingAnimationActions.pop_front();
-        }
-
-        changes.inspections.reserve(pendingInspections.size());
-        for (auto& entry : pendingInspections)
-        {
-            changes.inspections.push_back(std::move(entry.second));
-        }
-        pendingInspections.clear();
-
-        changes.tradeEvents.reserve(pendingTradeEvents.size());
-        for (auto& event : pendingTradeEvents)
-        {
-            changes.tradeEvents.push_back(std::move(event));
-        }
-        pendingTradeEvents.clear();
+        changes.transforms = Drain(pendingTransforms);
+        changes.appearances = Drain(pendingAppearances);
+        changes.equipment = Drain(pendingEquipment);
+        changes.effects = Drain(pendingEffects);
+        changes.animationActions = Drain(pendingAnimationActions);
+        changes.inspections = Drain(pendingInspections);
+        changes.tradeEvents = Drain(pendingTradeEvents);
         changes.tradeEventsLost = std::exchange(tradeEventsLost, false);
+        changes.partyEvents = Drain(pendingPartyEvents);
+        changes.hits = Drain(pendingHits);
+        changes.objectDestructions = Drain(pendingObjectDestructions);
+        changes.mechanismStates = Drain(pendingMechanismStates);
+        changes.sharedActorEvents = Drain(pendingSharedActorEvents);
+        pendingSharedActorActions = 0;
 
         changes.exitedPlayerIDs.assign(pendingExits.begin(), pendingExits.end());
         pendingExits.clear();
@@ -1384,15 +1643,8 @@ namespace Network
 
     std::vector<Multiplayer::ChatMessage> DrainChatMessages()
     {
-        std::vector<Multiplayer::ChatMessage> messages;
         std::scoped_lock lock{ chatMessagesLock };
-        messages.reserve(pendingChatMessages.size());
-        for (auto& message : pendingChatMessages)
-        {
-            messages.push_back(std::move(message));
-        }
-        pendingChatMessages.clear();
-        return messages;
+        return Drain(pendingChatMessages);
     }
 
     void CopyNearbyPlayers(std::vector<PeerSlot>& a_players)

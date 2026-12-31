@@ -16,8 +16,11 @@ namespace Multiplayer
     {
         kGlobal,
         kNearby,
-        kWhisper
+        kWhisper,
+        kParty
     };
+
+    inline constexpr std::size_t kChatChannelCount = 4;
 
     enum class ChatRejection : std::uint8_t
     {
@@ -25,7 +28,8 @@ namespace Multiplayer
         kInvalid,
         kRateLimited,
         kNotInWorld,
-        kUnknownRecipient
+        kUnknownRecipient,
+        kNotInParty
     };
 
     [[nodiscard]] constexpr const char* GetChatRejectionName(ChatRejection a_rejection) noexcept
@@ -42,6 +46,8 @@ namespace Multiplayer
                 return "not in world";
             case ChatRejection::kUnknownRecipient:
                 return "unknown recipient";
+            case ChatRejection::kNotInParty:
+                return "not in party";
         }
         return "unknown";
     }

@@ -447,7 +447,7 @@ namespace DefaultLook
             latestOutcome = std::move(resolution.outcome);
         }
 
-        logs::info("Default look initialized: unusableItems={} preset={}", unusable, defaultFace.has_value());
+        logs::debug("Default look initialized: unusableItems={} preset={}", unusable, defaultFace.has_value());
     }
 
     void Refresh()

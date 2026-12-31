@@ -815,6 +815,14 @@ type Checkpoint struct {
 	Flags     uint32 `protobuf:"varint,10,opt,name=flags,proto3" json:"flags,omitempty"`
 	Time      uint32 `protobuf:"varint,11,opt,name=time,proto3" json:"time,omitempty"`
 	LookPitch int32  `protobuf:"zigzag32,12,opt,name=look_pitch,json=lookPitch,proto3" json:"look_pitch,omitempty"`
+	// The session whose actor a casting hand's Target Actor spell targets; 0 for none. Only with
+	// CHECKPOINT_FLAG_CASTING_LEFT or CHECKPOINT_FLAG_CASTING_RIGHT.
+	CastTarget uint64 `protobuf:"varint,15,opt,name=cast_target,json=castTarget,proto3" json:"cast_target,omitempty"`
+	// Where the player's aimed spell or shout would strike, in units from the position; all 0 for
+	// none. Only with a casting flag or CHECKPOINT_FLAG_SHOUTING.
+	AimX int32 `protobuf:"zigzag32,16,opt,name=aim_x,json=aimX,proto3" json:"aim_x,omitempty"`
+	AimY int32 `protobuf:"zigzag32,17,opt,name=aim_y,json=aimY,proto3" json:"aim_y,omitempty"`
+	AimZ int32 `protobuf:"zigzag32,18,opt,name=aim_z,json=aimZ,proto3" json:"aim_z,omitempty"`
 	// Last: the server writes each recipient's pose change behind the other fields.
 	Skeleton []byte `protobuf:"bytes,13,opt,name=skeleton,proto3" json:"skeleton,omitempty"`
 	// The face weights of a posed checkpoint, written per recipient like skeleton.
@@ -933,6 +941,34 @@ func (x *Checkpoint) GetTime() uint32 {
 func (x *Checkpoint) GetLookPitch() int32 {
 	if x != nil {
 		return x.LookPitch
+	}
+	return 0
+}
+
+func (x *Checkpoint) GetCastTarget() uint64 {
+	if x != nil {
+		return x.CastTarget
+	}
+	return 0
+}
+
+func (x *Checkpoint) GetAimX() int32 {
+	if x != nil {
+		return x.AimX
+	}
+	return 0
+}
+
+func (x *Checkpoint) GetAimY() int32 {
+	if x != nil {
+		return x.AimY
+	}
+	return 0
+}
+
+func (x *Checkpoint) GetAimZ() int32 {
+	if x != nil {
+		return x.AimZ
 	}
 	return 0
 }
@@ -1100,6 +1136,94 @@ func (x *Attack) GetDirection() PowerDirection {
 	return PowerDirection_POWER_DIRECTION_NONE
 }
 
+// An arrow or bolt an actor's bow or crossbow launched.
+type Shot struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Its direction, as Checkpoint.look_pitch and Checkpoint.heading.
+	Pitch   int32  `protobuf:"zigzag32,1,opt,name=pitch,proto3" json:"pitch,omitempty"`
+	Heading uint32 `protobuf:"varint,2,opt,name=heading,proto3" json:"heading,omitempty"`
+	// Per mille of a full draw's power, which sets its speed; never 0.
+	Power uint32 `protobuf:"varint,3,opt,name=power,proto3" json:"power,omitempty"`
+	// Where it left, in units from the shooter's position.
+	OriginX       int32 `protobuf:"zigzag32,4,opt,name=origin_x,json=originX,proto3" json:"origin_x,omitempty"`
+	OriginY       int32 `protobuf:"zigzag32,5,opt,name=origin_y,json=originY,proto3" json:"origin_y,omitempty"`
+	OriginZ       int32 `protobuf:"zigzag32,6,opt,name=origin_z,json=originZ,proto3" json:"origin_z,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Shot) Reset() {
+	*x = Shot{}
+	mi := &file_playerhub_v1_state_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Shot) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Shot) ProtoMessage() {}
+
+func (x *Shot) ProtoReflect() protoreflect.Message {
+	mi := &file_playerhub_v1_state_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Shot.ProtoReflect.Descriptor instead.
+func (*Shot) Descriptor() ([]byte, []int) {
+	return file_playerhub_v1_state_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *Shot) GetPitch() int32 {
+	if x != nil {
+		return x.Pitch
+	}
+	return 0
+}
+
+func (x *Shot) GetHeading() uint32 {
+	if x != nil {
+		return x.Heading
+	}
+	return 0
+}
+
+func (x *Shot) GetPower() uint32 {
+	if x != nil {
+		return x.Power
+	}
+	return 0
+}
+
+func (x *Shot) GetOriginX() int32 {
+	if x != nil {
+		return x.OriginX
+	}
+	return 0
+}
+
+func (x *Shot) GetOriginY() int32 {
+	if x != nil {
+		return x.OriginY
+	}
+	return 0
+}
+
+func (x *Shot) GetOriginZ() int32 {
+	if x != nil {
+		return x.OriginZ
+	}
+	return 0
+}
+
 type Action struct {
 	state              protoimpl.MessageState `protogen:"open.v1"`
 	ActionSequence     uint64                 `protobuf:"varint,1,opt,name=action_sequence,json=actionSequence,proto3" json:"action_sequence,omitempty"`
@@ -1111,6 +1235,7 @@ type Action struct {
 	//	*Action_Beast
 	//	*Action_Idle
 	//	*Action_Power
+	//	*Action_Shot
 	Kind          isAction_Kind `protobuf_oneof:"kind"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1118,7 +1243,7 @@ type Action struct {
 
 func (x *Action) Reset() {
 	*x = Action{}
-	mi := &file_playerhub_v1_state_proto_msgTypes[4]
+	mi := &file_playerhub_v1_state_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1130,7 +1255,7 @@ func (x *Action) String() string {
 func (*Action) ProtoMessage() {}
 
 func (x *Action) ProtoReflect() protoreflect.Message {
-	mi := &file_playerhub_v1_state_proto_msgTypes[4]
+	mi := &file_playerhub_v1_state_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1143,7 +1268,7 @@ func (x *Action) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Action.ProtoReflect.Descriptor instead.
 func (*Action) Descriptor() ([]byte, []int) {
-	return file_playerhub_v1_state_proto_rawDescGZIP(), []int{4}
+	return file_playerhub_v1_state_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *Action) GetActionSequence() uint64 {
@@ -1210,6 +1335,15 @@ func (x *Action) GetPower() *FormRef {
 	return nil
 }
 
+func (x *Action) GetShot() *Shot {
+	if x != nil {
+		if x, ok := x.Kind.(*Action_Shot); ok {
+			return x.Shot
+		}
+	}
+	return nil
+}
+
 type isAction_Kind interface {
 	isAction_Kind()
 }
@@ -1232,6 +1366,10 @@ type Action_Power struct {
 	Power *FormRef `protobuf:"bytes,7,opt,name=power,proto3,oneof"`
 }
 
+type Action_Shot struct {
+	Shot *Shot `protobuf:"bytes,8,opt,name=shot,proto3,oneof"`
+}
+
 func (*Action_Attack) isAction_Kind() {}
 
 func (*Action_Beast) isAction_Kind() {}
@@ -1239,6 +1377,8 @@ func (*Action_Beast) isAction_Kind() {}
 func (*Action_Idle) isAction_Kind() {}
 
 func (*Action_Power) isAction_Kind() {}
+
+func (*Action_Shot) isAction_Kind() {}
 
 type Color struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -1251,7 +1391,7 @@ type Color struct {
 
 func (x *Color) Reset() {
 	*x = Color{}
-	mi := &file_playerhub_v1_state_proto_msgTypes[5]
+	mi := &file_playerhub_v1_state_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1263,7 +1403,7 @@ func (x *Color) String() string {
 func (*Color) ProtoMessage() {}
 
 func (x *Color) ProtoReflect() protoreflect.Message {
-	mi := &file_playerhub_v1_state_proto_msgTypes[5]
+	mi := &file_playerhub_v1_state_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1276,7 +1416,7 @@ func (x *Color) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Color.ProtoReflect.Descriptor instead.
 func (*Color) Descriptor() ([]byte, []int) {
-	return file_playerhub_v1_state_proto_rawDescGZIP(), []int{5}
+	return file_playerhub_v1_state_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *Color) GetR() uint32 {
@@ -1310,7 +1450,7 @@ type HeadPart struct {
 
 func (x *HeadPart) Reset() {
 	*x = HeadPart{}
-	mi := &file_playerhub_v1_state_proto_msgTypes[6]
+	mi := &file_playerhub_v1_state_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1322,7 +1462,7 @@ func (x *HeadPart) String() string {
 func (*HeadPart) ProtoMessage() {}
 
 func (x *HeadPart) ProtoReflect() protoreflect.Message {
-	mi := &file_playerhub_v1_state_proto_msgTypes[6]
+	mi := &file_playerhub_v1_state_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1335,7 +1475,7 @@ func (x *HeadPart) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HeadPart.ProtoReflect.Descriptor instead.
 func (*HeadPart) Descriptor() ([]byte, []int) {
-	return file_playerhub_v1_state_proto_rawDescGZIP(), []int{6}
+	return file_playerhub_v1_state_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *HeadPart) GetForm() *FormRef {
@@ -1365,7 +1505,7 @@ type Tint struct {
 
 func (x *Tint) Reset() {
 	*x = Tint{}
-	mi := &file_playerhub_v1_state_proto_msgTypes[7]
+	mi := &file_playerhub_v1_state_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1377,7 +1517,7 @@ func (x *Tint) String() string {
 func (*Tint) ProtoMessage() {}
 
 func (x *Tint) ProtoReflect() protoreflect.Message {
-	mi := &file_playerhub_v1_state_proto_msgTypes[7]
+	mi := &file_playerhub_v1_state_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1390,7 +1530,7 @@ func (x *Tint) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Tint.ProtoReflect.Descriptor instead.
 func (*Tint) Descriptor() ([]byte, []int) {
-	return file_playerhub_v1_state_proto_rawDescGZIP(), []int{7}
+	return file_playerhub_v1_state_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *Tint) GetIndex() uint32 {
@@ -1442,7 +1582,7 @@ type Overlay struct {
 
 func (x *Overlay) Reset() {
 	*x = Overlay{}
-	mi := &file_playerhub_v1_state_proto_msgTypes[8]
+	mi := &file_playerhub_v1_state_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1454,7 +1594,7 @@ func (x *Overlay) String() string {
 func (*Overlay) ProtoMessage() {}
 
 func (x *Overlay) ProtoReflect() protoreflect.Message {
-	mi := &file_playerhub_v1_state_proto_msgTypes[8]
+	mi := &file_playerhub_v1_state_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1467,7 +1607,7 @@ func (x *Overlay) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Overlay.ProtoReflect.Descriptor instead.
 func (*Overlay) Descriptor() ([]byte, []int) {
-	return file_playerhub_v1_state_proto_rawDescGZIP(), []int{8}
+	return file_playerhub_v1_state_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *Overlay) GetArea() OverlayArea {
@@ -1542,7 +1682,7 @@ type Appearance struct {
 
 func (x *Appearance) Reset() {
 	*x = Appearance{}
-	mi := &file_playerhub_v1_state_proto_msgTypes[9]
+	mi := &file_playerhub_v1_state_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1554,7 +1694,7 @@ func (x *Appearance) String() string {
 func (*Appearance) ProtoMessage() {}
 
 func (x *Appearance) ProtoReflect() protoreflect.Message {
-	mi := &file_playerhub_v1_state_proto_msgTypes[9]
+	mi := &file_playerhub_v1_state_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1567,7 +1707,7 @@ func (x *Appearance) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Appearance.ProtoReflect.Descriptor instead.
 func (*Appearance) Descriptor() ([]byte, []int) {
-	return file_playerhub_v1_state_proto_rawDescGZIP(), []int{9}
+	return file_playerhub_v1_state_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *Appearance) GetRevision() uint64 {
@@ -1715,7 +1855,7 @@ type BodyMorph struct {
 
 func (x *BodyMorph) Reset() {
 	*x = BodyMorph{}
-	mi := &file_playerhub_v1_state_proto_msgTypes[10]
+	mi := &file_playerhub_v1_state_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1727,7 +1867,7 @@ func (x *BodyMorph) String() string {
 func (*BodyMorph) ProtoMessage() {}
 
 func (x *BodyMorph) ProtoReflect() protoreflect.Message {
-	mi := &file_playerhub_v1_state_proto_msgTypes[10]
+	mi := &file_playerhub_v1_state_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1740,7 +1880,7 @@ func (x *BodyMorph) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BodyMorph.ProtoReflect.Descriptor instead.
 func (*BodyMorph) Descriptor() ([]byte, []int) {
-	return file_playerhub_v1_state_proto_rawDescGZIP(), []int{10}
+	return file_playerhub_v1_state_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *BodyMorph) GetName() string {
@@ -1769,7 +1909,7 @@ type FaceSlider struct {
 
 func (x *FaceSlider) Reset() {
 	*x = FaceSlider{}
-	mi := &file_playerhub_v1_state_proto_msgTypes[11]
+	mi := &file_playerhub_v1_state_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1781,7 +1921,7 @@ func (x *FaceSlider) String() string {
 func (*FaceSlider) ProtoMessage() {}
 
 func (x *FaceSlider) ProtoReflect() protoreflect.Message {
-	mi := &file_playerhub_v1_state_proto_msgTypes[11]
+	mi := &file_playerhub_v1_state_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1794,7 +1934,7 @@ func (x *FaceSlider) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FaceSlider.ProtoReflect.Descriptor instead.
 func (*FaceSlider) Descriptor() ([]byte, []int) {
-	return file_playerhub_v1_state_proto_rawDescGZIP(), []int{11}
+	return file_playerhub_v1_state_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *FaceSlider) GetName() string {
@@ -1829,7 +1969,7 @@ type DefaultFace struct {
 
 func (x *DefaultFace) Reset() {
 	*x = DefaultFace{}
-	mi := &file_playerhub_v1_state_proto_msgTypes[12]
+	mi := &file_playerhub_v1_state_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1841,7 +1981,7 @@ func (x *DefaultFace) String() string {
 func (*DefaultFace) ProtoMessage() {}
 
 func (x *DefaultFace) ProtoReflect() protoreflect.Message {
-	mi := &file_playerhub_v1_state_proto_msgTypes[12]
+	mi := &file_playerhub_v1_state_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1854,7 +1994,7 @@ func (x *DefaultFace) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DefaultFace.ProtoReflect.Descriptor instead.
 func (*DefaultFace) Descriptor() ([]byte, []int) {
-	return file_playerhub_v1_state_proto_rawDescGZIP(), []int{12}
+	return file_playerhub_v1_state_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *DefaultFace) GetFemale() bool {
@@ -1923,7 +2063,7 @@ type Armor struct {
 
 func (x *Armor) Reset() {
 	*x = Armor{}
-	mi := &file_playerhub_v1_state_proto_msgTypes[13]
+	mi := &file_playerhub_v1_state_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1935,7 +2075,7 @@ func (x *Armor) String() string {
 func (*Armor) ProtoMessage() {}
 
 func (x *Armor) ProtoReflect() protoreflect.Message {
-	mi := &file_playerhub_v1_state_proto_msgTypes[13]
+	mi := &file_playerhub_v1_state_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1948,7 +2088,7 @@ func (x *Armor) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Armor.ProtoReflect.Descriptor instead.
 func (*Armor) Descriptor() ([]byte, []int) {
-	return file_playerhub_v1_state_proto_rawDescGZIP(), []int{13}
+	return file_playerhub_v1_state_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *Armor) GetForm() *FormRef {
@@ -1981,7 +2121,7 @@ type Hand struct {
 
 func (x *Hand) Reset() {
 	*x = Hand{}
-	mi := &file_playerhub_v1_state_proto_msgTypes[14]
+	mi := &file_playerhub_v1_state_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1993,7 +2133,7 @@ func (x *Hand) String() string {
 func (*Hand) ProtoMessage() {}
 
 func (x *Hand) ProtoReflect() protoreflect.Message {
-	mi := &file_playerhub_v1_state_proto_msgTypes[14]
+	mi := &file_playerhub_v1_state_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2006,7 +2146,7 @@ func (x *Hand) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Hand.ProtoReflect.Descriptor instead.
 func (*Hand) Descriptor() ([]byte, []int) {
-	return file_playerhub_v1_state_proto_rawDescGZIP(), []int{14}
+	return file_playerhub_v1_state_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *Hand) GetKind() HandKind {
@@ -2062,7 +2202,7 @@ type DefaultOutfit struct {
 
 func (x *DefaultOutfit) Reset() {
 	*x = DefaultOutfit{}
-	mi := &file_playerhub_v1_state_proto_msgTypes[15]
+	mi := &file_playerhub_v1_state_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2074,7 +2214,7 @@ func (x *DefaultOutfit) String() string {
 func (*DefaultOutfit) ProtoMessage() {}
 
 func (x *DefaultOutfit) ProtoReflect() protoreflect.Message {
-	mi := &file_playerhub_v1_state_proto_msgTypes[15]
+	mi := &file_playerhub_v1_state_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2087,7 +2227,7 @@ func (x *DefaultOutfit) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DefaultOutfit.ProtoReflect.Descriptor instead.
 func (*DefaultOutfit) Descriptor() ([]byte, []int) {
-	return file_playerhub_v1_state_proto_rawDescGZIP(), []int{15}
+	return file_playerhub_v1_state_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *DefaultOutfit) GetArmor() []*Armor {
@@ -2132,7 +2272,7 @@ type Equipment struct {
 
 func (x *Equipment) Reset() {
 	*x = Equipment{}
-	mi := &file_playerhub_v1_state_proto_msgTypes[16]
+	mi := &file_playerhub_v1_state_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2144,7 +2284,7 @@ func (x *Equipment) String() string {
 func (*Equipment) ProtoMessage() {}
 
 func (x *Equipment) ProtoReflect() protoreflect.Message {
-	mi := &file_playerhub_v1_state_proto_msgTypes[16]
+	mi := &file_playerhub_v1_state_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2157,7 +2297,7 @@ func (x *Equipment) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Equipment.ProtoReflect.Descriptor instead.
 func (*Equipment) Descriptor() ([]byte, []int) {
-	return file_playerhub_v1_state_proto_rawDescGZIP(), []int{16}
+	return file_playerhub_v1_state_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *Equipment) GetRevision() uint64 {
@@ -2241,7 +2381,7 @@ type ActiveEffect struct {
 
 func (x *ActiveEffect) Reset() {
 	*x = ActiveEffect{}
-	mi := &file_playerhub_v1_state_proto_msgTypes[17]
+	mi := &file_playerhub_v1_state_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2253,7 +2393,7 @@ func (x *ActiveEffect) String() string {
 func (*ActiveEffect) ProtoMessage() {}
 
 func (x *ActiveEffect) ProtoReflect() protoreflect.Message {
-	mi := &file_playerhub_v1_state_proto_msgTypes[17]
+	mi := &file_playerhub_v1_state_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2266,7 +2406,7 @@ func (x *ActiveEffect) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ActiveEffect.ProtoReflect.Descriptor instead.
 func (*ActiveEffect) Descriptor() ([]byte, []int) {
-	return file_playerhub_v1_state_proto_rawDescGZIP(), []int{17}
+	return file_playerhub_v1_state_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *ActiveEffect) GetEffect() *FormRef {
@@ -2293,7 +2433,7 @@ type Effects struct {
 
 func (x *Effects) Reset() {
 	*x = Effects{}
-	mi := &file_playerhub_v1_state_proto_msgTypes[18]
+	mi := &file_playerhub_v1_state_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2305,7 +2445,7 @@ func (x *Effects) String() string {
 func (*Effects) ProtoMessage() {}
 
 func (x *Effects) ProtoReflect() protoreflect.Message {
-	mi := &file_playerhub_v1_state_proto_msgTypes[18]
+	mi := &file_playerhub_v1_state_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2318,7 +2458,7 @@ func (x *Effects) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Effects.ProtoReflect.Descriptor instead.
 func (*Effects) Descriptor() ([]byte, []int) {
-	return file_playerhub_v1_state_proto_rawDescGZIP(), []int{18}
+	return file_playerhub_v1_state_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *Effects) GetRevision() uint64 {
@@ -2342,7 +2482,7 @@ const file_playerhub_v1_state_proto_rawDesc = "" +
 	"\x18playerhub/v1/state.proto\x12\fplayerhub.v1\":\n" +
 	"\aFormRef\x12\x16\n" +
 	"\x06plugin\x18\x01 \x01(\tR\x06plugin\x12\x17\n" +
-	"\aform_id\x18\x02 \x01(\rR\x06formId\"\xc7\x02\n" +
+	"\aform_id\x18\x02 \x01(\rR\x06formId\"\xa7\x03\n" +
 	"\n" +
 	"Checkpoint\x12\x16\n" +
 	"\x06player\x18\x01 \x01(\rR\x06player\x12\x1a\n" +
@@ -2358,7 +2498,12 @@ const file_playerhub_v1_state_proto_rawDesc = "" +
 	" \x01(\rR\x05flags\x12\x12\n" +
 	"\x04time\x18\v \x01(\rR\x04time\x12\x1d\n" +
 	"\n" +
-	"look_pitch\x18\f \x01(\x11R\tlookPitch\x12\x1a\n" +
+	"look_pitch\x18\f \x01(\x11R\tlookPitch\x12\x1f\n" +
+	"\vcast_target\x18\x0f \x01(\x04R\n" +
+	"castTarget\x12\x13\n" +
+	"\x05aim_x\x18\x10 \x01(\x11R\x04aimX\x12\x13\n" +
+	"\x05aim_y\x18\x11 \x01(\x11R\x04aimY\x12\x13\n" +
+	"\x05aim_z\x18\x12 \x01(\x11R\x04aimZ\x12\x1a\n" +
 	"\bskeleton\x18\r \x01(\fR\bskeleton\x12\x12\n" +
 	"\x04face\x18\x0e \x01(\fR\x04face\"\xd3\x02\n" +
 	"\aContext\x12:\n" +
@@ -2376,7 +2521,14 @@ const file_playerhub_v1_state_proto_rawDesc = "" +
 	"\blocation\x18\a \x01(\v2\x15.playerhub.v1.FormRefR\blocation\"x\n" +
 	"\x06Attack\x122\n" +
 	"\x06action\x18\x01 \x01(\x0e2\x1a.playerhub.v1.AttackActionR\x06action\x12:\n" +
-	"\tdirection\x18\x02 \x01(\x0e2\x1c.playerhub.v1.PowerDirectionR\tdirection\"\xb3\x02\n" +
+	"\tdirection\x18\x02 \x01(\x0e2\x1c.playerhub.v1.PowerDirectionR\tdirection\"\x9d\x01\n" +
+	"\x04Shot\x12\x14\n" +
+	"\x05pitch\x18\x01 \x01(\x11R\x05pitch\x12\x18\n" +
+	"\aheading\x18\x02 \x01(\rR\aheading\x12\x14\n" +
+	"\x05power\x18\x03 \x01(\rR\x05power\x12\x19\n" +
+	"\borigin_x\x18\x04 \x01(\x11R\aoriginX\x12\x19\n" +
+	"\borigin_y\x18\x05 \x01(\x11R\aoriginY\x12\x19\n" +
+	"\borigin_z\x18\x06 \x01(\x11R\aoriginZ\"\xdd\x02\n" +
 	"\x06Action\x12'\n" +
 	"\x0faction_sequence\x18\x01 \x01(\x04R\x0eactionSequence\x12\x1f\n" +
 	"\vgraph_epoch\x18\x02 \x01(\x04R\n" +
@@ -2385,7 +2537,8 @@ const file_playerhub_v1_state_proto_rawDesc = "" +
 	"\x06attack\x18\x04 \x01(\v2\x14.playerhub.v1.AttackH\x00R\x06attack\x121\n" +
 	"\x05beast\x18\x05 \x01(\x0e2\x19.playerhub.v1.BeastActionH\x00R\x05beast\x12\x14\n" +
 	"\x04idle\x18\x06 \x01(\tH\x00R\x04idle\x12-\n" +
-	"\x05power\x18\a \x01(\v2\x15.playerhub.v1.FormRefH\x00R\x05powerB\x06\n" +
+	"\x05power\x18\a \x01(\v2\x15.playerhub.v1.FormRefH\x00R\x05power\x12(\n" +
+	"\x04shot\x18\b \x01(\v2\x12.playerhub.v1.ShotH\x00R\x04shotB\x06\n" +
 	"\x04kind\"1\n" +
 	"\x05Color\x12\f\n" +
 	"\x01r\x18\x01 \x01(\rR\x01r\x12\f\n" +
@@ -2622,7 +2775,7 @@ func file_playerhub_v1_state_proto_rawDescGZIP() []byte {
 }
 
 var file_playerhub_v1_state_proto_enumTypes = make([]protoimpl.EnumInfo, 10)
-var file_playerhub_v1_state_proto_msgTypes = make([]protoimpl.MessageInfo, 19)
+var file_playerhub_v1_state_proto_msgTypes = make([]protoimpl.MessageInfo, 20)
 var file_playerhub_v1_state_proto_goTypes = []any{
 	(MovementState)(0),    // 0: playerhub.v1.MovementState
 	(CheckpointFlag)(0),   // 1: playerhub.v1.CheckpointFlag
@@ -2638,21 +2791,22 @@ var file_playerhub_v1_state_proto_goTypes = []any{
 	(*Checkpoint)(nil),    // 11: playerhub.v1.Checkpoint
 	(*Context)(nil),       // 12: playerhub.v1.Context
 	(*Attack)(nil),        // 13: playerhub.v1.Attack
-	(*Action)(nil),        // 14: playerhub.v1.Action
-	(*Color)(nil),         // 15: playerhub.v1.Color
-	(*HeadPart)(nil),      // 16: playerhub.v1.HeadPart
-	(*Tint)(nil),          // 17: playerhub.v1.Tint
-	(*Overlay)(nil),       // 18: playerhub.v1.Overlay
-	(*Appearance)(nil),    // 19: playerhub.v1.Appearance
-	(*BodyMorph)(nil),     // 20: playerhub.v1.BodyMorph
-	(*FaceSlider)(nil),    // 21: playerhub.v1.FaceSlider
-	(*DefaultFace)(nil),   // 22: playerhub.v1.DefaultFace
-	(*Armor)(nil),         // 23: playerhub.v1.Armor
-	(*Hand)(nil),          // 24: playerhub.v1.Hand
-	(*DefaultOutfit)(nil), // 25: playerhub.v1.DefaultOutfit
-	(*Equipment)(nil),     // 26: playerhub.v1.Equipment
-	(*ActiveEffect)(nil),  // 27: playerhub.v1.ActiveEffect
-	(*Effects)(nil),       // 28: playerhub.v1.Effects
+	(*Shot)(nil),          // 14: playerhub.v1.Shot
+	(*Action)(nil),        // 15: playerhub.v1.Action
+	(*Color)(nil),         // 16: playerhub.v1.Color
+	(*HeadPart)(nil),      // 17: playerhub.v1.HeadPart
+	(*Tint)(nil),          // 18: playerhub.v1.Tint
+	(*Overlay)(nil),       // 19: playerhub.v1.Overlay
+	(*Appearance)(nil),    // 20: playerhub.v1.Appearance
+	(*BodyMorph)(nil),     // 21: playerhub.v1.BodyMorph
+	(*FaceSlider)(nil),    // 22: playerhub.v1.FaceSlider
+	(*DefaultFace)(nil),   // 23: playerhub.v1.DefaultFace
+	(*Armor)(nil),         // 24: playerhub.v1.Armor
+	(*Hand)(nil),          // 25: playerhub.v1.Hand
+	(*DefaultOutfit)(nil), // 26: playerhub.v1.DefaultOutfit
+	(*Equipment)(nil),     // 27: playerhub.v1.Equipment
+	(*ActiveEffect)(nil),  // 28: playerhub.v1.ActiveEffect
+	(*Effects)(nil),       // 29: playerhub.v1.Effects
 }
 var file_playerhub_v1_state_proto_depIdxs = []int32{
 	10, // 0: playerhub.v1.Context.interior_cell:type_name -> playerhub.v1.FormRef
@@ -2665,52 +2819,53 @@ var file_playerhub_v1_state_proto_depIdxs = []int32{
 	13, // 7: playerhub.v1.Action.attack:type_name -> playerhub.v1.Attack
 	7,  // 8: playerhub.v1.Action.beast:type_name -> playerhub.v1.BeastAction
 	10, // 9: playerhub.v1.Action.power:type_name -> playerhub.v1.FormRef
-	10, // 10: playerhub.v1.HeadPart.form:type_name -> playerhub.v1.FormRef
-	15, // 11: playerhub.v1.Tint.color:type_name -> playerhub.v1.Color
-	8,  // 12: playerhub.v1.Overlay.area:type_name -> playerhub.v1.OverlayArea
-	15, // 13: playerhub.v1.Overlay.color:type_name -> playerhub.v1.Color
-	15, // 14: playerhub.v1.Overlay.glow_color:type_name -> playerhub.v1.Color
-	10, // 15: playerhub.v1.Appearance.race:type_name -> playerhub.v1.FormRef
-	16, // 16: playerhub.v1.Appearance.head_parts:type_name -> playerhub.v1.HeadPart
-	15, // 17: playerhub.v1.Appearance.hair_color:type_name -> playerhub.v1.Color
-	10, // 18: playerhub.v1.Appearance.face_details:type_name -> playerhub.v1.FormRef
-	15, // 19: playerhub.v1.Appearance.body_tint:type_name -> playerhub.v1.Color
-	17, // 20: playerhub.v1.Appearance.tints:type_name -> playerhub.v1.Tint
-	10, // 21: playerhub.v1.Appearance.default_race:type_name -> playerhub.v1.FormRef
-	18, // 22: playerhub.v1.Appearance.overlays:type_name -> playerhub.v1.Overlay
-	20, // 23: playerhub.v1.Appearance.body_morphs:type_name -> playerhub.v1.BodyMorph
-	22, // 24: playerhub.v1.Appearance.default_face:type_name -> playerhub.v1.DefaultFace
-	21, // 25: playerhub.v1.Appearance.face_sliders:type_name -> playerhub.v1.FaceSlider
-	16, // 26: playerhub.v1.DefaultFace.head_parts:type_name -> playerhub.v1.HeadPart
-	15, // 27: playerhub.v1.DefaultFace.hair_color:type_name -> playerhub.v1.Color
-	10, // 28: playerhub.v1.DefaultFace.face_details:type_name -> playerhub.v1.FormRef
-	15, // 29: playerhub.v1.DefaultFace.body_tint:type_name -> playerhub.v1.Color
-	17, // 30: playerhub.v1.DefaultFace.tints:type_name -> playerhub.v1.Tint
-	10, // 31: playerhub.v1.Armor.form:type_name -> playerhub.v1.FormRef
-	9,  // 32: playerhub.v1.Hand.kind:type_name -> playerhub.v1.HandKind
-	10, // 33: playerhub.v1.Hand.form:type_name -> playerhub.v1.FormRef
-	10, // 34: playerhub.v1.Hand.casting_art:type_name -> playerhub.v1.FormRef
-	10, // 35: playerhub.v1.Hand.casting_light:type_name -> playerhub.v1.FormRef
-	10, // 36: playerhub.v1.Hand.enchantment:type_name -> playerhub.v1.FormRef
-	23, // 37: playerhub.v1.DefaultOutfit.armor:type_name -> playerhub.v1.Armor
-	24, // 38: playerhub.v1.DefaultOutfit.hands:type_name -> playerhub.v1.Hand
-	10, // 39: playerhub.v1.DefaultOutfit.ammo:type_name -> playerhub.v1.FormRef
-	23, // 40: playerhub.v1.Equipment.armor:type_name -> playerhub.v1.Armor
-	24, // 41: playerhub.v1.Equipment.right_hand:type_name -> playerhub.v1.Hand
-	24, // 42: playerhub.v1.Equipment.left_hand:type_name -> playerhub.v1.Hand
-	10, // 43: playerhub.v1.Equipment.ammo:type_name -> playerhub.v1.FormRef
-	25, // 44: playerhub.v1.Equipment.default_outfit:type_name -> playerhub.v1.DefaultOutfit
-	24, // 45: playerhub.v1.Equipment.beast_right_hand:type_name -> playerhub.v1.Hand
-	24, // 46: playerhub.v1.Equipment.beast_left_hand:type_name -> playerhub.v1.Hand
-	23, // 47: playerhub.v1.Equipment.beast_armor:type_name -> playerhub.v1.Armor
-	10, // 48: playerhub.v1.Equipment.shout:type_name -> playerhub.v1.FormRef
-	10, // 49: playerhub.v1.ActiveEffect.effect:type_name -> playerhub.v1.FormRef
-	27, // 50: playerhub.v1.Effects.effects:type_name -> playerhub.v1.ActiveEffect
-	51, // [51:51] is the sub-list for method output_type
-	51, // [51:51] is the sub-list for method input_type
-	51, // [51:51] is the sub-list for extension type_name
-	51, // [51:51] is the sub-list for extension extendee
-	0,  // [0:51] is the sub-list for field type_name
+	14, // 10: playerhub.v1.Action.shot:type_name -> playerhub.v1.Shot
+	10, // 11: playerhub.v1.HeadPart.form:type_name -> playerhub.v1.FormRef
+	16, // 12: playerhub.v1.Tint.color:type_name -> playerhub.v1.Color
+	8,  // 13: playerhub.v1.Overlay.area:type_name -> playerhub.v1.OverlayArea
+	16, // 14: playerhub.v1.Overlay.color:type_name -> playerhub.v1.Color
+	16, // 15: playerhub.v1.Overlay.glow_color:type_name -> playerhub.v1.Color
+	10, // 16: playerhub.v1.Appearance.race:type_name -> playerhub.v1.FormRef
+	17, // 17: playerhub.v1.Appearance.head_parts:type_name -> playerhub.v1.HeadPart
+	16, // 18: playerhub.v1.Appearance.hair_color:type_name -> playerhub.v1.Color
+	10, // 19: playerhub.v1.Appearance.face_details:type_name -> playerhub.v1.FormRef
+	16, // 20: playerhub.v1.Appearance.body_tint:type_name -> playerhub.v1.Color
+	18, // 21: playerhub.v1.Appearance.tints:type_name -> playerhub.v1.Tint
+	10, // 22: playerhub.v1.Appearance.default_race:type_name -> playerhub.v1.FormRef
+	19, // 23: playerhub.v1.Appearance.overlays:type_name -> playerhub.v1.Overlay
+	21, // 24: playerhub.v1.Appearance.body_morphs:type_name -> playerhub.v1.BodyMorph
+	23, // 25: playerhub.v1.Appearance.default_face:type_name -> playerhub.v1.DefaultFace
+	22, // 26: playerhub.v1.Appearance.face_sliders:type_name -> playerhub.v1.FaceSlider
+	17, // 27: playerhub.v1.DefaultFace.head_parts:type_name -> playerhub.v1.HeadPart
+	16, // 28: playerhub.v1.DefaultFace.hair_color:type_name -> playerhub.v1.Color
+	10, // 29: playerhub.v1.DefaultFace.face_details:type_name -> playerhub.v1.FormRef
+	16, // 30: playerhub.v1.DefaultFace.body_tint:type_name -> playerhub.v1.Color
+	18, // 31: playerhub.v1.DefaultFace.tints:type_name -> playerhub.v1.Tint
+	10, // 32: playerhub.v1.Armor.form:type_name -> playerhub.v1.FormRef
+	9,  // 33: playerhub.v1.Hand.kind:type_name -> playerhub.v1.HandKind
+	10, // 34: playerhub.v1.Hand.form:type_name -> playerhub.v1.FormRef
+	10, // 35: playerhub.v1.Hand.casting_art:type_name -> playerhub.v1.FormRef
+	10, // 36: playerhub.v1.Hand.casting_light:type_name -> playerhub.v1.FormRef
+	10, // 37: playerhub.v1.Hand.enchantment:type_name -> playerhub.v1.FormRef
+	24, // 38: playerhub.v1.DefaultOutfit.armor:type_name -> playerhub.v1.Armor
+	25, // 39: playerhub.v1.DefaultOutfit.hands:type_name -> playerhub.v1.Hand
+	10, // 40: playerhub.v1.DefaultOutfit.ammo:type_name -> playerhub.v1.FormRef
+	24, // 41: playerhub.v1.Equipment.armor:type_name -> playerhub.v1.Armor
+	25, // 42: playerhub.v1.Equipment.right_hand:type_name -> playerhub.v1.Hand
+	25, // 43: playerhub.v1.Equipment.left_hand:type_name -> playerhub.v1.Hand
+	10, // 44: playerhub.v1.Equipment.ammo:type_name -> playerhub.v1.FormRef
+	26, // 45: playerhub.v1.Equipment.default_outfit:type_name -> playerhub.v1.DefaultOutfit
+	25, // 46: playerhub.v1.Equipment.beast_right_hand:type_name -> playerhub.v1.Hand
+	25, // 47: playerhub.v1.Equipment.beast_left_hand:type_name -> playerhub.v1.Hand
+	24, // 48: playerhub.v1.Equipment.beast_armor:type_name -> playerhub.v1.Armor
+	10, // 49: playerhub.v1.Equipment.shout:type_name -> playerhub.v1.FormRef
+	10, // 50: playerhub.v1.ActiveEffect.effect:type_name -> playerhub.v1.FormRef
+	28, // 51: playerhub.v1.Effects.effects:type_name -> playerhub.v1.ActiveEffect
+	52, // [52:52] is the sub-list for method output_type
+	52, // [52:52] is the sub-list for method input_type
+	52, // [52:52] is the sub-list for extension type_name
+	52, // [52:52] is the sub-list for extension extendee
+	0,  // [0:52] is the sub-list for field type_name
 }
 
 func init() { file_playerhub_v1_state_proto_init() }
@@ -2718,11 +2873,12 @@ func file_playerhub_v1_state_proto_init() {
 	if File_playerhub_v1_state_proto != nil {
 		return
 	}
-	file_playerhub_v1_state_proto_msgTypes[4].OneofWrappers = []any{
+	file_playerhub_v1_state_proto_msgTypes[5].OneofWrappers = []any{
 		(*Action_Attack)(nil),
 		(*Action_Beast)(nil),
 		(*Action_Idle)(nil),
 		(*Action_Power)(nil),
+		(*Action_Shot)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
@@ -2730,7 +2886,7 @@ func file_playerhub_v1_state_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_playerhub_v1_state_proto_rawDesc), len(file_playerhub_v1_state_proto_rawDesc)),
 			NumEnums:      10,
-			NumMessages:   19,
+			NumMessages:   20,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

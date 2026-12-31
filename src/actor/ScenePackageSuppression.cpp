@@ -97,18 +97,17 @@ namespace ScenePackageSuppression
                 LogRefusedScenePackage("update", *a_actor, *a_action, a_scene);
             }
 
-            static bool Install(REL::RelocationID a_caller, std::ptrdiff_t a_offset)
+            static void Install(REL::RelocationID a_caller, std::ptrdiff_t a_offset)
             {
                 const auto site = REL::Relocation<std::uintptr_t>{ a_caller }.address() + a_offset;
                 if (*reinterpret_cast<const std::uint8_t*>(site) != 0xE8)
                 {
                     logs::error("Did not install remote actor scene package hook: no call at ID {} + {:#x}",
                         a_caller.id(), a_offset);
-                    return false;
+                    return;
                 }
 
                 _original = SKSE::GetTrampoline().write_call<5>(site, reinterpret_cast<std::uintptr_t>(&Thunk));
-                return true;
             }
 
             static inline REL::Relocation<decltype(Thunk)> _original;
@@ -119,10 +118,7 @@ namespace ScenePackageSuppression
     {
         REL::Relocation<std::uintptr_t> actionVTable{ RE::VTABLE_BGSSceneActionPackage[0] };
         StartActionHook::_original = actionVTable.write_vfunc(0x10, StartActionHook::Thunk);
-        const bool firstUpdateSite
-            = UpdateActionHook<0>::Install(RELOCATION_ID(23709, 24130), REL::Relocate(0xB0, 0x9A));
-        const bool secondUpdateSite = UpdateActionHook<1>::Install(RELOCATION_ID(23704, 24173), 0x61);
-        logs::debug("Remote actor scene package suppression hooks: startAction=true updateAction={}/{}",
-            firstUpdateSite, secondUpdateSite);
+        UpdateActionHook<0>::Install(RELOCATION_ID(23709, 24130), REL::Relocate(0xB0, 0x9A));
+        UpdateActionHook<1>::Install(RELOCATION_ID(23704, 24173), 0x61);
     }
 }

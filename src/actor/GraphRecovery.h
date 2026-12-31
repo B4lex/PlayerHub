@@ -17,8 +17,6 @@ namespace GraphRecovery
         RE::BSAnimationGraphManager* graphBeforeRecovery{ nullptr };
         std::uint32_t observedHitEvents{ 0 };
         float hitReactionObservationRemaining{ 0.0F };
-        // Main-loop passes, only used to throttle logs.
-        std::uint32_t waitFrames{ 0 };
         float waitElapsed{ 0.0F };
         std::uint32_t stableFrames{ 0 };
         std::uint32_t count{ 0 };

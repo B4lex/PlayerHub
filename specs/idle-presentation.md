@@ -4,12 +4,11 @@
 
 A remote actor plays the vanilla idles its source plays: gestures, dances,
 sitting cross-legged, leaning, kneeling, meditating, instruments, and any other
-`Idle*` graph event the source's graph accepts, whether from the emote mod
-"Idle Animations Wheel Menu SSE" (`IdlePlayWheelMenu.esp`), the console,
-scripts, or other mods. Each viewer sends the event to the remote actor's own
-behavior graph, so a viewer's idle replacer applies. No pose crosses the wire,
-and nothing in the viewer's world changes. Modded `Idle*` events, which no
-vanilla behavior lists, are shown through
+`Idle*` graph event the source's graph accepts, whether from an emote mod such
+as "Idle Animations Wheel Menu SSE", the console, scripts, or other mods. Each
+viewer sends the event to the remote actor's own behavior graph, so a viewer's
+idle replacer applies. No pose crosses the wire. Modded `Idle*` events, which
+no vanilla behavior lists, are shown through
 [pose windows](remote-actor.md#source-window) instead.
 
 This system owns source capture of idle events, the source's held idle, the
@@ -53,12 +52,11 @@ files in `Skyrim - Animations.bsa` (`0_master.hkx`, `mt_behavior.hkx`,
 
 `PlayerGraphEventHook` passes every event the player's graph accepts to
 `IdleSync::ObserveLocalGraphEvent` on the raising thread. It ignores modded
-events (`PoseWindow::IsModdedEvent`) and non-human players (an atomic the main
-loop sets), and keeps names that start with `Idle` in any case or are
-`OffsetStop`, pass the [name rules](network.md#actions), and are not
-`IdleForceDefaultState` (the engine's reset that ends every idle) or
-`IdlePlayer` (sent at furniture entry to reset the idle machine). Kept events
-go into a fixed queue of 32 under a lock.
+events (`PoseWindow::IsModdedEvent`) and non-human players, and keeps names
+that start with `Idle` in any case or are `OffsetStop`, pass the
+[name rules](network.md#actions), and are not `IdleForceDefaultState` (the
+engine's reset that ends every idle) or `IdlePlayer` (sent at furniture entry).
+Kept events go into a fixed queue of 32 under a lock.
 
 `IdleSync::QueueLocalIdles` drains the queue each pass. While furniture (an
 occupied reference), a mount, death, swimming, midair, or a beast form owns the
@@ -74,14 +72,11 @@ relayed. The sit/sleep state does not count: a `FurnitureState` idle such as
   queued and ends the held idle only while one is held, since the engine and
   scripts also stop idles peers never received.
 - Any other event is **entering**: it is queued and becomes the held idle.
-- `OffsetStop` ends the carry-arm overlay (`CarryLeftArmBehavior`,
-  `CarryRightArmBehavior`) that some idle clips start through an annotation,
-  such as `IdleMQ201Drink`'s `OffsetCarryMQ201DrinkR`; the emote mod sends it
-  on its exits.
-- At most 2 events a second are queued, burst 4; more are dropped and logged
-  (`Idle sync dropped local idle event over the rate limit`). Idle actions share
-  the server's action allowance with attacks, and an action the server drops
-  leaves a sequence gap that rejects later actions.
+- `OffsetStop` ends the carry-arm overlay that some idle clips start through an
+  annotation, such as drinking.
+- At most 2 events a second are queued, burst 4; more are dropped and logged.
+  Idle actions share the server's action allowance with attacks, and an action
+  the server drops leaves a sequence gap that rejects later actions.
 - `CheckpointPublisher` samples the held idle with each checkpoint
   (`IdleSync::SampleLocalIdle`) and publishes queued events right after, anchored
   to it (`IdleSync::PublishLocalIdles`), so the context that first holds an idle
@@ -106,9 +101,8 @@ The held idle ends, and the next context clears it, when:
   this way through their clip's `IdleStop` annotation.
 
 A graph without any vanilla idle machine keeps the idle until an exit or a
-state change. Logs: `Idle sync holding local idle`, `Idle sync ended local held
-idle`, `Idle sync captured local idle event`, `Idle sync ignored local idle
-event`, each with its reason.
+state change. `Idle sync` lines log what was captured, held, ended, or ignored,
+with the reason.
 
 ## Receiver
 
@@ -136,20 +130,17 @@ epoch and anchor checkpoint, then for a start the actor can take
   the checkpoint holds no block, bow draw, or cast.
 
 `IdlePresentation::Dispatch` sends one event per pass through the firewall
-bypass under `GameThread::Require`. A rejected event is retried at most 4 times,
-0.25 s apart, then dropped with `Idle sync remote graph rejected idle event`
-(throttled per peer), so a graph lacking the event shows nothing. An exit while
-no idle plays is dropped. Accepted events log `Idle sync processed idle action`.
+bypass. A rejected event is retried at most 4 times, 0.25 s apart, then dropped
+with `Idle sync remote graph rejected idle event`, so a graph lacking the event
+shows nothing. An exit while no idle plays is dropped.
 
 ### Ownership
 
 An accepted entering event makes the idle own the graph
-(`IdlePresentation::IsPlaying`). `IdlePresentation::Advance`, at the start of
-each locomotion update, reads the [graph](#graph-reading) every 0.1 s and ends
-ownership once it is back in the default state after showing an idle, or showed
-none within 0.5 s (`Idle sync remote idle ended`). An accepted exit keeps
-ownership until its clip returns the graph. A graph without the vanilla idle
-machines keeps ownership until a release.
+(`IdlePresentation::IsPlaying`). `IdlePresentation::Advance` reads the
+[graph](#graph-reading) every 0.1 s and ends ownership once it is back in the
+default state after showing an idle, or showed none within 0.5 s. An accepted
+exit keeps ownership until its clip returns the graph.
 
 While an idle owns the graph, nothing the plugin does on its own ends it:
 
@@ -186,10 +177,9 @@ update path instead.
 
 When the held instance the actor was given ends without an exit the actor
 accepted, and none is queued, the idle is released 1 s later (`held-ended`):
-the source left it by itself, through events peers never receive, or the exit
-timed out. 1 s exceeds how far the actor's idle trails its source's, so a
-gesture ending on both graphs is not cut. Log: `Idle sync released remote idle`
-with the reason and event.
+the source left it by itself, or the exit timed out. 1 s exceeds how far the
+actor's idle trails its source's, so a gesture ending on both graphs is not
+cut.
 
 ### Re-entry
 
@@ -202,10 +192,9 @@ graph invalidation clears the record.
   instance; the source anchors the action to the checkpoint whose context first
   holds the idle, so the two match.
 - With no queued action, an instance the graph was not given is sent once held
-  0.3 s, under the same start rules and retries (`Idle sync re-entered held idle
-  from state`). This covers late joiners, respawns, graph replacement, hit
-  recovery, and dropped actions, and never replays an ended gesture. The idle
-  plays from its start.
+  0.3 s, under the same start rules and retries. This covers late joiners,
+  respawns, graph replacement, hit recovery, and dropped actions, and never
+  replays an ended gesture. The idle plays from its start.
 
 ## Graph reading
 

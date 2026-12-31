@@ -9,12 +9,6 @@
 
 namespace GraphProbe
 {
-    struct Snapshot
-    {
-        const RE::hkbBehaviorGraph* graph{ nullptr };
-        std::vector<std::uint32_t> words;
-    };
-
     struct TraceMachine
     {
         const RE::hkbStateMachine* machine{ nullptr };
@@ -42,7 +36,6 @@ namespace GraphProbe
         std::vector<std::string> moddedEventNames;
     };
 
-    [[nodiscard]] std::string Describe(RE::Actor& a_actor, Snapshot& a_snapshot);
     [[nodiscard]] std::string DescribeActiveClips(RE::Actor& a_actor);
     // Returns whether a graph was read.
     bool ReadTrace(RE::Actor& a_actor, TraceSample& a_sample);

@@ -20,7 +20,6 @@ namespace NameplateSync
     struct LabelRevision
     {
         std::uint64_t roster{ 0 };
-        std::uint64_t filters{ 0 };
         // A label without a name is localized.
         Text::Language language{ Text::Language::kEnglish };
 
@@ -34,11 +33,13 @@ namespace NameplateSync
         RE::NiPointer<RE::NiAVObject> head;
         std::string label;
         ChatRoster::RoleMark role;
-        bool isFriend{ false };
         std::optional<LabelRevision> labelRevision;
         bool inSight{ false };
         float sightCheckRemaining{ 0.0F };
+        // Counts down since the actor was last in sight; a party member's plate has the marker at 0.
+        float markerDelayRemaining{ 0.0F };
         float alpha{ 0.0F };
+        float markerAlpha{ 0.0F };
     };
 
     struct Plate
@@ -47,9 +48,13 @@ namespace NameplateSync
         const RE::NiAVObject* head{ nullptr };
         std::string_view label;
         ChatRoster::RoleMark role;
-        bool isFriend{ false };
+        bool isPartyMember{ false };
         float alpha{ 0.0F };
+        // The share of the plate's alpha that the distance under a party member's name has.
+        float markerAlpha{ 0.0F };
+        // Above 1 beyond the range, where only party members have a plate.
         float distanceFraction{ 0.0F };
+        std::uint32_t distanceMeters{ 0 };
         bool isSpeaking{ false };
     };
 

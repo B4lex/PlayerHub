@@ -322,9 +322,8 @@ msgid "Nameplates"
 msgstr "Имена над игроками"
 
 msgctxt "UINameplatesComment"
-msgid "Shows other players' names above their heads while they are in sight."
-msgstr ""
-"Показывает имена других игроков над их головами, пока они в поле зрения."
+msgid "Shows other players' names above their heads."
+msgstr "Показывает имена других игроков над их головами."
 
 msgctxt "UINameplateDistance"
 msgid "Nameplate distance"
@@ -410,26 +409,23 @@ msgstr ""
 "Открывает окно со списком ваших друзей и игроков, которых вы заглушили или "
 "скрыли."
 
-msgctxt "ControlsAcceptTrade"
-msgid "Accept trade"
-msgstr "Принять обмен"
+msgctxt "ControlsAcceptInvitation"
+msgid "Accept invitation"
+msgstr "Принять приглашение"
 
-msgctxt "ControlsAcceptTradeComment"
-msgid "Accepts another player's trade offer while it waits for an answer."
-msgstr "Принимает предложение обмена от другого игрока, пока оно ждёт ответа."
+msgctxt "ControlsAcceptInvitationComment"
+msgid "Accepts another player's trade or party invitation while it waits for an answer."
+msgstr "Принимает приглашение другого игрока к обмену или в группу, пока оно ждёт ответа."
 
-msgctxt "ControlsDeclineTrade"
-msgid "Decline trade"
-msgstr "Отклонить обмен"
+msgctxt "ControlsDeclineInvitation"
+msgid "Decline invitation"
+msgstr "Отклонить приглашение"
 
-msgctxt "ControlsDeclineTradeComment"
+msgctxt "ControlsDeclineInvitationComment"
 msgid ""
-"Declines another player's trade offer, or withdraws your own, while it "
-"waits\n"
-"for an answer."
-msgstr ""
-"Отклоняет предложение обмена от другого игрока или отзывает ваше, пока оно "
-"ждёт ответа."
+"Declines another player's trade or party invitation, or cancels your own\n"
+"trade offer, while it waits for an answer."
+msgstr "Отклоняет приглашение другого игрока к обмену или в группу либо отменяет ваше предложение обмена, пока оно ждёт ответа."
 
 msgctxt "GameplayGroupEffects"
 msgid "Effects"
@@ -441,9 +437,9 @@ msgstr "Показывать эффекты заклинаний"
 
 msgctxt "GameplayShowSpellEffectsComment"
 msgid ""
-"Shows what other players' spells do: projectiles, beams, and effects on the\n"
-"caster."
-msgstr "Показывает действие заклинаний других игроков: снаряды, лучи и эффекты на заклинателе."
+"Shows what the spells of players outside your party do: projectiles, beams,\n"
+"and effects on the caster."
+msgstr "Показывает действие заклинаний игроков вне вашей группы: снаряды, лучи и эффекты на заклинателе."
 
 msgctxt "GameplayShowShoutEffects"
 msgid "Show shout effects"
@@ -451,37 +447,21 @@ msgstr "Показывать эффекты криков"
 
 msgctxt "GameplayShowShoutEffectsComment"
 msgid ""
-"Shows the breath, wave, or projectile of other players' shouts, and what\n"
-"their shouts and powers do to them."
-msgstr "Показывает дыхание, волну или снаряд криков других игроков и действие их криков и сил на них самих."
+"Shows the breath, wave, or projectile of shouts by players outside your party,\n"
+"and what their shouts and powers do to them."
+msgstr "Показывает дыхание, волну или снаряд криков игроков вне вашей группы и действие их криков и сил на них самих."
 
-msgctxt "GameplayGroupIsolation"
-msgid "Isolation"
-msgstr "Изоляция"
+msgctxt "GameplayGroupParty"
+msgid "Party"
+msgstr "Группа"
 
-msgctxt "GameplayIsolateSpellEffects"
-msgid "Isolate spell effects"
-msgstr "Изолировать эффекты заклинаний"
+msgctxt "GameplayQuestingMode"
+msgid "Questing mode"
+msgstr "Режим заданий"
 
-msgctxt "GameplayIsolateSpellEffectsComment"
-msgid "Keeps other players' spells out of your world."
-msgstr "Не пускает заклинания других игроков в ваш мир."
-
-msgctxt "GameplayIsolateShoutEffects"
-msgid "Isolate shout effects"
-msgstr "Изолировать эффекты криков"
-
-msgctxt "GameplayIsolateShoutEffectsComment"
-msgid "Keeps other players' shouts and powers out of your world."
-msgstr "Не пускает крики и силы других игроков в ваш мир."
-
-msgctxt "GameplayDisableCollision"
-msgid "Disable collision"
-msgstr "Отключить столкновения"
-
-msgctxt "GameplayDisableCollisionComment"
-msgid "Lets you walk through other players."
-msgstr "Позволяет проходить сквозь других игроков."
+msgctxt "GameplayQuestingModeComment"
+msgid "Counts your party's kills as your own, for your quests and cleared locations."
+msgstr "Засчитывает убийства группы как ваши собственные для ваших заданий и зачищенных локаций."
 
 msgctxt "GameplayUnsyncedLocationsComment"
 msgid "Interiors where you see and hear no other players. They still see you there."
@@ -904,6 +884,12 @@ msgctxt "NoticeFriendOnline"
 msgid "{} is online"
 msgstr "{} в сети"
 
+#. {} is how far a party member is, in meters
+#, c++-format
+msgctxt "NameplateMeters"
+msgid "{} m"
+msgstr "{} м"
+
 #. {0} is the key that opens the settings, {1} the name of the Connection tab
 #, c++-format
 msgctxt "DisplayNameHint"
@@ -923,21 +909,21 @@ msgctxt "TradePromptInvited"
 msgid "{} wants to trade with you"
 msgstr "{} предлагает вам обмен"
 
-msgctxt "TradePromptWithdraw"
-msgid "Withdraw"
-msgstr "Отозвать"
+msgctxt "TradePromptCancel"
+msgid "Cancel"
+msgstr "Отмена"
 
-msgctxt "TradePromptAccept"
+msgctxt "PromptAccept"
 msgid "Accept"
 msgstr "Принять"
 
-msgctxt "TradePromptDecline"
+msgctxt "PromptDecline"
 msgid "Decline"
 msgstr "Отклонить"
 
 #. {} is the number of seconds left
 #, c++-format
-msgctxt "TradePromptSeconds"
+msgctxt "PromptSeconds"
 msgid "{} s"
 msgstr "{} с"
 
@@ -1057,12 +1043,12 @@ msgctxt "PlayerMenuLevel"
 msgid "lvl. {}"
 msgstr "ур. {}"
 
-#. The player's place, when it is not in the local load order
-msgctxt "PlayerMenuUnknownPlace"
+#. The player's location, when it is not in the local load order
+msgctxt "PlayerMenuUnknownLocation"
 msgid "Unknown"
 msgstr "Неизвестно"
 
-#. The player's place, when the player is not in the game world, as at the main menu or while loading
+#. The player's location, when the player is not in the game world, as at the main menu or while loading
 msgctxt "PlayerMenuOutOfWorld"
 msgid "Out of world"
 msgstr "Вне мира"
@@ -1471,9 +1457,9 @@ msgstr "Предложение обмена от {} истекло"
 
 #. {} is the other player's name
 #, c++-format
-msgctxt "TradeClosedWithdrawn"
-msgid "{} withdrew the trade offer"
-msgstr "{} отозвал предложение обмена"
+msgctxt "TradeClosedOfferCancelled"
+msgid "{} cancelled the trade offer"
+msgstr "{} отменил предложение обмена"
 
 #. {} is the other player's name
 #, c++-format
@@ -1753,3 +1739,249 @@ msgid "Hold to talk with push to talk. Not used with voice activation."
 msgstr ""
 "Удерживайте, чтобы говорить, в режиме «нажми и говори». При активации "
 "голосом не используется."
+
+msgctxt "ChatParty"
+msgid "Party"
+msgstr "Группа"
+
+msgctxt "ChatPartyTargetHint"
+msgid "Send to the members of your party."
+msgstr "Отправить участникам вашей группы."
+
+msgctxt "ChatPartyFilterHint"
+msgid "Messages from the members of your party."
+msgstr "Сообщения от участников вашей группы."
+
+msgctxt "ChatNotInParty"
+msgid "You are not in a party"
+msgstr "Вы не состоите в группе"
+
+msgctxt "PartyLeave"
+msgid "Leave"
+msgstr "Покинуть"
+
+msgctxt "PlayerMenuInviteParty"
+msgid "Invite to party"
+msgstr "Пригласить в группу"
+
+msgctxt "PlayerMenuInvitePartyHint"
+msgid "Ask them to join your party, or to form one with you as its leader."
+msgstr "Пригласить в вашу группу или создать группу, где лидером будете вы."
+
+msgctxt "PlayerMenuInvitePartyFull"
+msgid "Your party has no free place."
+msgstr "В вашей группе нет свободных мест."
+
+msgctxt "PlayerMenuInvitePartyWaiting"
+msgid "Your invitation is waiting for their answer."
+msgstr "Ваше приглашение ещё ждёт ответа."
+
+msgctxt "PlayerMenuAcceptParty"
+msgid "Accept party invitation"
+msgstr "Принять приглашение в группу"
+
+msgctxt "PlayerMenuDeclineParty"
+msgid "Decline party invitation"
+msgstr "Отклонить приглашение в группу"
+
+msgctxt "PartyRemoveMember"
+msgid "Remove from party"
+msgstr "Исключить из группы"
+
+msgctxt "PartyMemberDown"
+msgid "Downed"
+msgstr "Повержен"
+
+msgctxt "PartyTeleport"
+msgid "Teleport"
+msgstr "Телепортироваться"
+
+msgctxt "PartyTeleportControls"
+msgid "You cannot teleport right now"
+msgstr "Сейчас нельзя телепортироваться"
+
+#. {} is the other player's name
+#, c++-format
+msgctxt "PartyTeleportUnavailable"
+msgid "{} cannot be reached right now"
+msgstr "Сейчас нельзя переместиться к игроку {}"
+
+#. {} is the other player's name
+#, c++-format
+msgctxt "PartyTeleportMissingLocation"
+msgid "{} is in a location that is not in your game"
+msgstr "{} в месте, которого нет в вашей игре"
+
+#. {} is the other player's name
+#, c++-format
+msgctxt "PartyPromptInvited"
+msgid "{} invites you to a party"
+msgstr "{} приглашает вас в группу"
+
+msgctxt "PartyPreferences"
+msgid "Preferences"
+msgstr "Настройки"
+
+msgctxt "PartyPreferencesTitle"
+msgid "Party preferences"
+msgstr "Настройки группы"
+
+msgctxt "PartyGroupEnemies"
+msgid "Enemies"
+msgstr "Враги"
+
+msgctxt "PartyGroupWorld"
+msgid "World"
+msgstr "Мир"
+
+msgctxt "PartyGroupOther"
+msgid "Other"
+msgstr "Прочее"
+
+msgctxt "PartyFriendlyFire"
+msgid "Friendly fire"
+msgstr "Огонь по своим"
+
+msgctxt "PartyFriendlyFireHint"
+msgid "Party members can damage each other."
+msgstr "Участники группы могут наносить друг другу урон."
+
+msgctxt "PartySyncTimeOfDay"
+msgid "Sync time of day"
+msgstr "Синхронизировать время суток"
+
+msgctxt "PartySyncTimeOfDayHint"
+msgid "Party members follow the leader's time of day."
+msgstr "Участники группы видят время суток лидера."
+
+msgctxt "PartySyncWeather"
+msgid "Sync weather"
+msgstr "Синхронизировать погоду"
+
+msgctxt "PartySyncWeatherHint"
+msgid "Party members follow the leader's weather while both are outdoors in the same world."
+msgstr "Участники группы видят погоду лидера, когда находятся с ним снаружи в одном мире."
+
+msgctxt "PartySyncDoors"
+msgid "Sync doors and puzzles"
+msgstr "Синхронизировать двери и головоломки"
+
+msgctxt "PartySyncDoorsHint"
+msgid "The doors, levers, and puzzles a party member uses move for every member."
+msgstr "Двери, рычаги и головоломки, которые использует участник группы, срабатывают у всех участников."
+
+msgctxt "PartySyncEnemies"
+msgid "Sync enemies"
+msgstr "Синхронизировать врагов"
+
+msgctxt "PartySyncEnemiesHint"
+msgid "Party members near the leader see and fight its enemies."
+msgstr "Участники группы рядом с лидером видят его врагов и сражаются с ними."
+
+msgctxt "PartyEnemyHealth"
+msgid "Extra health per member"
+msgstr "Дополнительное здоровье за участника"
+
+msgctxt "PartyEnemyHealthHint"
+msgid "Extra health of the leader's enemies for each other connected member. They take less damage to match."
+msgstr "Дополнительное здоровье врагов лидера за каждого другого подключённого участника. Они получают соответственно меньше урона."
+
+msgctxt "PartyDisband"
+msgid "Disband"
+msgstr "Распустить"
+
+#. {} is the other player's name
+#, c++-format
+msgctxt "PartyInviteSent"
+msgid "Party invitation sent to {}"
+msgstr "Приглашение в группу отправлено: {}"
+
+#. {} is the other player's name
+#, c++-format
+msgctxt "PartyInviteUnavailable"
+msgid "{} cannot be invited right now"
+msgstr "Сейчас нельзя пригласить: {}"
+
+msgctxt "PartyFull"
+msgid "Your party is full"
+msgstr "Ваша группа заполнена"
+
+#. {} is the other player's name
+#, c++-format
+msgctxt "PartyInviteDeclined"
+msgid "{} declined your party invitation"
+msgstr "{} отклонил ваше приглашение в группу"
+
+#. {} is the other player's name
+#, c++-format
+msgctxt "PartyInviteNoAnswer"
+msgid "{} did not answer your party invitation"
+msgstr "{} не ответил на ваше приглашение в группу"
+
+#. {} is the other player's name
+#, c++-format
+msgctxt "PartyInviteDisconnected"
+msgid "The party invitation ended because {} disconnected"
+msgstr "Приглашение в группу отменено: {} отключился"
+
+#. {} is the other player's name
+#, c++-format
+msgctxt "PartyInvitationExpired"
+msgid "The party invitation from {} expired"
+msgstr "Приглашение в группу от {} истекло"
+
+#. {} is the other player's name
+#, c++-format
+msgctxt "PartyInvitationUnavailable"
+msgid "The party invitation from {} is no longer valid"
+msgstr "Приглашение в группу от {} больше недействительно"
+
+msgctxt "PartyJoined"
+msgid "You joined the party"
+msgstr "Вы вступили в группу"
+
+#. {} is the other player's name
+#, c++-format
+msgctxt "PartyMemberJoined"
+msgid "{} joined the party"
+msgstr "{} вступил в группу"
+
+#. {} is the other player's name
+#, c++-format
+msgctxt "PartyMemberLeft"
+msgid "{} left the party"
+msgstr "{} покинул группу"
+
+#. {} is the other player's name
+#, c++-format
+msgctxt "PartyMemberKicked"
+msgid "{} was removed from the party"
+msgstr "{} исключён из группы"
+
+#. {} is the other player's name
+#, c++-format
+msgctxt "PartyMemberDisconnected"
+msgid "{} disconnected"
+msgstr "{} отключился"
+
+msgctxt "PartyRejoined"
+msgid "You are back in your party"
+msgstr "Вы снова в своей группе"
+
+#. {} is the other player's name
+#, c++-format
+msgctxt "PartyMemberReconnected"
+msgid "{} is back in the party"
+msgstr "{} вернулся в группу"
+
+msgctxt "PartyYouLeft"
+msgid "You left the party"
+msgstr "Вы покинули группу"
+
+msgctxt "PartyYouKicked"
+msgid "You were removed from the party"
+msgstr "Вас исключили из группы"
+
+msgctxt "PartyDisbanded"
+msgid "The party was disbanded"
+msgstr "Группа распущена"

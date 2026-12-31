@@ -456,8 +456,6 @@ namespace UI::MenuFrame
                 PluginFiles::ToUTF8(path), problem);
             return;
         }
-        logs::debug("UI overlay: menu frame {} with {} polygons, {} points", PluginFiles::ToUTF8(path.filename()),
-            shape.polygons.size(), shape.points.size());
         s_shape = std::move(shape);
     }
 

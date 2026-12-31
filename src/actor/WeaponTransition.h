@@ -41,8 +41,8 @@ namespace WeaponTransition
 
     [[nodiscard]] Replay PlanReplay(State& a_state, const Multiplayer::AnimationState& a_target,
         const Multiplayer::AnimationState& a_latched, bool a_completed);
-    // Returns true once the replay restored the target and ended the transition.
-    bool OnReplayLatched(RE::Actor& a_actor, RemoteActor& a_remote, const Replay& a_replay, bool a_eventTimedOut);
+    // Ends the transition once the replay restored the target.
+    void OnReplayLatched(RE::Actor& a_actor, RemoteActor& a_remote, const Replay& a_replay, bool a_eventTimedOut);
 
     [[nodiscard]] bool IsPlaying(const RemoteActor& a_remote);
     [[nodiscard]] bool IsUnsettled(const RemoteActor& a_remote);

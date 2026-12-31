@@ -150,7 +150,7 @@ namespace Audio
             {
                 outputs.emplace_back(playbackInfos[i].name);
             }
-            logs::info("Voice found {} input and {} output devices", inputs.size(), outputs.size());
+            logs::debug("Voice found {} input and {} output devices", inputs.size(), outputs.size());
             const std::scoped_lock lock{ a_engine.namesLock };
             a_engine.inputNames = std::move(inputs);
             a_engine.outputNames = std::move(outputs);

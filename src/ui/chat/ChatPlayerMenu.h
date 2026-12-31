@@ -1,7 +1,9 @@
 #pragma once
 
 #include "protocol/ChatMessage.h"
+#include "sync/party/PartySync.h"
 
+#include <cstdint>
 #include <optional>
 #include <string>
 
@@ -19,13 +21,16 @@ namespace UI
     private:
         void DrawHeading();
         void DrawTradeItems() const;
+        void DrawPartyItems();
         void DrawFilterItems() const;
         void DrawManageItems() const;
 
         Multiplayer::PlayerIdentity player;
+        PartySync::View party;
+        std::uint64_t partyRevision{ 0 };
         std::optional<Multiplayer::Role> role;
         std::string level;
-        std::string place;
+        std::string location;
         float waited{ 0.0F };
         bool pending{ false };
         bool inTradeRange{ false };

@@ -64,6 +64,8 @@ namespace Config
 
             void Section(std::string_view a_name, Text::ID, Text::ID) override { section = a_name; }
 
+            void FileSection(std::string_view a_name, std::string_view) override { section = a_name; }
+
             void Comment(Text::ID) override {}
 
             void Bool(std::string_view a_key, Text::ID, bool& a_value, Text::ID) override
@@ -95,17 +97,7 @@ namespace Config
 
             void FinePercent(std::string_view a_key, Text::ID, float& a_value, Text::ID, float a_maximum) override
             {
-                const auto value = Take(a_key);
-                if (!value)
-                {
-                    return;
-                }
-                if (const auto parsed = ParseFloat(*value); parsed && *parsed >= 0.0F && *parsed <= a_maximum)
-                {
-                    a_value = *parsed;
-                    return;
-                }
-                WarnInvalid(a_key, *value, std::format("{}", a_value));
+                ReadFraction(a_key, a_value, a_maximum);
             }
 
             void String(std::string_view a_key, Text::ID, std::string& a_value, Text::ID,
@@ -219,6 +211,11 @@ namespace Config
                 ReadUnsigned(a_key, a_value, a_minimum, a_maximum);
             }
 
+            void LayoutPercent(std::string_view a_key, float& a_value, std::string_view, float a_maximum) override
+            {
+                ReadFraction(a_key, a_value, a_maximum);
+            }
+
             void ReportUnknownEntries() const
             {
                 CSimpleIniA::TNamesDepend sections;
@@ -273,6 +270,21 @@ namespace Config
                 WarnInvalid(a_key, *value, std::format("{}", a_value));
             }
 
+            void ReadFraction(std::string_view a_key, float& a_value, float a_maximum)
+            {
+                const auto value = Take(a_key);
+                if (!value)
+                {
+                    return;
+                }
+                if (const auto parsed = ParseFloat(*value); parsed && *parsed >= 0.0F && *parsed <= a_maximum)
+                {
+                    a_value = *parsed;
+                    return;
+                }
+                WarnInvalid(a_key, *value, std::format("{}", a_value));
+            }
+
             void WarnInvalid(std::string_view a_key, std::string_view a_value, std::string_view a_default) const
             {
                 logs::warn("Config {}: invalid value `{}` for [{}] {}; using `{}`", kFileName, a_value, section, a_key,
@@ -287,6 +299,11 @@ namespace Config
         class ValueVisitor : public SettingsVisitor
         {
         public:
+            void Section(std::string_view a_name, Text::ID, Text::ID a_comment) override
+            {
+                FileSection(a_name, Text::GetEnglish(a_comment));
+            }
+
             void Bool(std::string_view a_key, Text::ID, bool& a_value, Text::ID a_comment) override
             {
                 Write(a_key, a_value ? "true" : "false", Text::GetEnglish(a_comment));
@@ -350,6 +367,11 @@ namespace Config
                 Write(a_key, std::format("{}", a_value), a_comment);
             }
 
+            void LayoutPercent(std::string_view a_key, float& a_value, std::string_view a_comment, float) override
+            {
+                Write(a_key, std::format("{}", a_value), a_comment);
+            }
+
         protected:
             virtual void Write(std::string_view a_key, std::string_view a_value, std::string_view a_comment) = 0;
         };
@@ -359,10 +381,10 @@ namespace Config
         public:
             DefaultFileWriter() { file.SetUnicode(true); }
 
-            void Section(std::string_view a_name, Text::ID, Text::ID a_comment) override
+            void FileSection(std::string_view a_name, std::string_view a_comment) override
             {
                 section = a_name;
-                const auto comment = TakeComment(Text::GetEnglish(a_comment));
+                const auto comment = TakeComment(a_comment);
                 file.SetValue(section.c_str(), nullptr, nullptr, comment.empty() ? nullptr : comment.c_str());
             }
 
@@ -402,7 +424,7 @@ namespace Config
         class ValueCollector final : public ValueVisitor
         {
         public:
-            void Section(std::string_view, Text::ID, Text::ID) override {}
+            void FileSection(std::string_view, std::string_view) override {}
             void Comment(Text::ID) override {}
 
             std::vector<std::string> values;
@@ -423,10 +445,10 @@ namespace Config
             {
             }
 
-            void Section(std::string_view a_name, Text::ID, Text::ID a_comment) override
+            void FileSection(std::string_view a_name, std::string_view a_comment) override
             {
                 section = a_name;
-                sectionComment = Text::GetEnglish(a_comment);
+                sectionComment = a_comment;
             }
 
             void Comment(Text::ID) override {}

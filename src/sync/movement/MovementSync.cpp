@@ -1,6 +1,7 @@
 #include "sync/movement/MovementSync.h"
 #include "actor/ActorMovement.h"
 #include "actor/AimPresentation.h"
+#include "actor/ProjectileAim.h"
 #include "actor/RemoteActor.h"
 #include "forms/FormLookup.h"
 
@@ -30,8 +31,6 @@ namespace MovementSync
                 ? FormLookup::MakeFormReference(RE::TESForm::LookupByID(a_locationID))
                       .value_or(Multiplayer::FormReference{})
                 : Multiplayer::FormReference{};
-            logs::debug("Publishing local location: location={:08X} reference={}|{:06X}", a_locationID,
-                a_state.space.location.plugin, a_state.space.location.localFormID);
         }
     }
 
@@ -170,11 +169,6 @@ namespace MovementSync
                        "player in it",
                 cellID, a_sample.worldspaceID);
         }
-        else
-        {
-            logs::debug("Publishing local space: cell={:08X} worldspace={:08X} reference={}|{:06X}", cellID,
-                a_sample.worldspaceID, reference.plugin, reference.localFormID);
-        }
         a_state.space.interiorCell = cellID != 0 ? std::move(reference) : Multiplayer::FormReference{};
         a_state.space.worldspace = cellID != 0 ? Multiplayer::FormReference{} : std::move(reference);
         return a_state.space;
@@ -229,8 +223,9 @@ namespace MovementSync
             a_remote.pose.headingRate, a_remote.pose.pitch, a_remote.pose.speed);
     }
 
-    void SyncLookPitch(const RemoteFrame& a_remote, RemoteActor& a_actor)
+    void SyncAim(const RemoteFrame& a_remote, RemoteActor& a_actor, float a_delta)
     {
         AimPresentation::SetLookPitch(a_actor, a_remote.pose.lookPitch);
+        ProjectileAim::SetPoint(a_actor, a_remote.pose.aimPoint, a_delta);
     }
 }

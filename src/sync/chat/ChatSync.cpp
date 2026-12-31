@@ -3,6 +3,7 @@
 #include "sync/PlayerLabel.h"
 #include "sync/chat/ChatRoster.h"
 #include "sync/filters/PlayerFilters.h"
+#include "sync/party/PartySync.h"
 #include "text/Text.h"
 
 #include <mutex>
@@ -25,6 +26,8 @@ namespace ChatSync
                     return std::string{ Text::Get(Text::ID::kChatNotInWorld) };
                 case Multiplayer::ChatRejection::kUnknownRecipient:
                     return std::string{ Text::Get(Text::ID::kChatRecipientGone) };
+                case Multiplayer::ChatRejection::kNotInParty:
+                    return std::string{ Text::Get(Text::ID::kChatNotInParty) };
                 default:
                     return std::string{ Text::Get(Text::ID::kChatRejected) };
             }
@@ -61,6 +64,10 @@ namespace ChatSync
         if (!Multiplayer::IsValidChatText(text))
         {
             return std::unexpected{ std::string{ Text::Get(Text::ID::kChatInvalidText) } };
+        }
+        if (a_target.channel == Multiplayer::ChatChannel::kParty && !PartySync::IsInParty())
+        {
+            return std::unexpected{ std::string{ Text::Get(Text::ID::kChatNotInParty) } };
         }
         Multiplayer::PeerSlot recipient = 0;
         if (a_target.channel == Multiplayer::ChatChannel::kWhisper)

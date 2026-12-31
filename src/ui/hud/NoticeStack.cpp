@@ -5,6 +5,7 @@
 #include "sync/filters/PlayerFilters.h"
 #include "sync/notices/Notices.h"
 #include "text/Text.h"
+#include "ui/Fade.h"
 #include "ui/Theme.h"
 #include "ui/render/Backdrop.h"
 #include "ui/widgets/Controls.h"
@@ -165,8 +166,10 @@ namespace UI
                 auto top = std::floor(display.y * kTopFraction);
                 for (const auto& toast : toasts)
                 {
-                    const auto alpha = static_cast<float>(
-                        std::clamp((toast.postedAt + toast.seconds - a_now) / kFadeSeconds, 0.0, 1.0));
+                    const auto shownSeconds = a_now - toast.postedAt;
+                    const auto alpha = static_cast<float>(std::clamp(
+                        (std::min)(shownSeconds / Fade::kSeconds, (toast.seconds - shownSeconds) / kFadeSeconds), 0.0,
+                        1.0));
                     const auto* const text = toast.text.c_str();
                     const auto* const textEnd = text + toast.text.size();
                     const auto textSize = ImGui::CalcTextSize(text, textEnd, false, wrapWidth);

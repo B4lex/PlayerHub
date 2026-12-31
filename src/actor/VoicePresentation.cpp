@@ -11,6 +11,7 @@
 #include "runtime/GameThread.h"
 
 #include <algorithm>
+#include <atomic>
 
 namespace VoicePresentation
 {
@@ -28,6 +29,10 @@ namespace VoicePresentation
         // the playout delay; a release still held this long after the source's ended or
         // was followed by another lingers. A release in kPrecast waits as long for its fire.
         constexpr float kOutlastSeconds = 1.0F;
+
+        // Shared actors' stand-ins that hold voice ownership, so the IsInCombat condition skips its
+        // registry lookups while none does.
+        std::atomic_uint32_t s_sharedActorVoiceOwners{ 0 };
 
         float GetFloatSetting(const char* a_name, float a_default)
         {
@@ -94,8 +99,42 @@ namespace VoicePresentation
             {
                 voice.owned = a_owned;
                 ActorRegistry::SetVoiceAnimationOwned(a_remote, a_owned);
+                if (a_remote.IsSharedActor() && a_owned)
+                {
+                    s_sharedActorVoiceOwners.fetch_add(1);
+                }
+                else if (a_remote.IsSharedActor())
+                {
+                    s_sharedActorVoiceOwners.fetch_sub(1);
+                }
             }
         }
+
+        // The IsInCombat condition (ID 21576 on 1.7.104) answers Actor::IsInCombat (vfunc 0xE3,
+        // ID 38562): a combat controller that has not stopped, which a stand-in never has. A
+        // creature's voice start idle may require it (DraugrVoiceStart, Skyrim.esm 0x0C18FC);
+        // without the start, its graph refuses the release idle and the shout fails unfired. A
+        // parameter asks about a combat state, which is left to the original. Runs on any
+        // thread: TESConditionItem::IsTrue (ID 29924) reads the function from the script command
+        // table on each call.
+        struct IsInCombatCondition
+        {
+            static bool Thunk(RE::TESObjectREFR* a_subject, void* a_param1, void* a_param2, double& a_result)
+            {
+                const bool evaluated = _original(a_subject, a_param1, a_param2, a_result);
+                if (a_result == 0.0 && !a_param1 && s_sharedActorVoiceOwners.load(std::memory_order_relaxed) != 0)
+                {
+                    const auto* actor = a_subject ? a_subject->As<RE::Actor>() : nullptr;
+                    if (ActorRegistry::IsSharedActor(actor) && ActorRegistry::IsVoiceAnimationOwned(actor))
+                    {
+                        a_result = 1.0;
+                    }
+                }
+                return evaluated;
+            }
+
+            static inline RE::SCRIPT_FUNCTION::Condition_t* _original{ nullptr };
+        };
 
         void SetFireSuppressed(RemoteActor& a_remote, bool a_suppressed)
         {
@@ -106,12 +145,6 @@ namespace VoicePresentation
             }
             voice.fireSuppressed = a_suppressed;
             ActorRegistry::SetVoiceFireSuppressed(a_remote, a_suppressed);
-            if (a_suppressed)
-            {
-                logs::debug("Voice sync suppresses the fire of a shout that failed on its source: actor={:08X} "
-                            "shout={:08X}",
-                    a_remote.handle.native_handle(), voice.shout ? voice.shout->GetFormID() : 0);
-            }
         }
 
         // The voice reset (ID 39524, SE 38514) on the actor's process: with a_clear, it
@@ -144,17 +177,47 @@ namespace VoicePresentation
             a_high.voiceTimeElapsed = 0.0F;
         }
 
-        bool CanStart(const RemoteActor& a_remote, const RE::Actor& a_actor)
+        // A word said while the actor still speaks the one before is queued (ID 39337). The player's
+        // update always takes it off the queue (ID 40447), another actor's process update only while the
+        // actor or the player is in combat, among cases a remote actor is never in (ID 39632, SE 38601).
+        // So a release within the start word's sound would stay unheard. Calls what those updates call
+        // (ID 39338), which says the first queued word once the actor is not speaking (ID 37266).
+        void SayQueuedWord(RE::Actor& a_actor, const RE::HighProcessData& a_high)
+        {
+            using IsSpeaking = bool(const RE::Actor*);
+            using SayQueued = void(RE::AIProcess*, RE::Actor*);
+            static REL::Relocation<IsSpeaking> isSpeaking{ RELOCATION_ID(36277, 37266) };
+            static REL::Relocation<SayQueued> sayQueued{ RELOCATION_ID(38355, 39338) };
+            auto* process = a_actor.GetActorRuntimeData().currentProcess;
+            if (!process || a_high.queueofGreetings.empty() || isSpeaking(std::addressof(a_actor)))
+            {
+                return;
+            }
+            sayQueued(process, std::addressof(a_actor));
+        }
+
+        bool CanStart(const RemoteActor& a_remote, const RE::Actor& a_actor, bool a_ignoresWeapon)
         {
             const auto& state = a_remote.animation;
             if (!a_remote.ready || !a_remote.animationGraphHolder || !ActorAnimation::IsAnimationStateSettled(a_remote)
                 || state.recovery.inProgress || state.dispatch.reassertReason || AttackDispatch::IsPlaying(a_remote)
-                || IdlePresentation::IsPlaying(a_remote) || WeaponTransition::IsUnsettled(a_remote))
+                || IdlePresentation::IsPlaying(a_remote))
             {
                 return false;
             }
             const auto* actorState = a_actor.AsActorState();
             if (!actorState || actorState->IsSwimming())
+            {
+                return false;
+            }
+            // dragonbehavior.hkx finishes a draw only on the ground: a perch refuses equip, and flight
+            // takes it without a draw. A stand-in spawned on a perch or in flight stays in kWantToDraw
+            // or kDrawing until it first stands on the ground.
+            if (a_ignoresWeapon)
+            {
+                return true;
+            }
+            if (WeaponTransition::IsUnsettled(a_remote))
             {
                 return false;
             }
@@ -179,30 +242,32 @@ namespace VoicePresentation
         // The voice update (ID 38805) ends kPostcast once the actor is not speaking
         // (HighProcessData::unk467, else no queueofGreetings) and kSoundFileDone, the
         // voice caster holds no spell, and the graph's IsShouting is false; kRequest and
-        // kPrecast, and kPostcast otherwise, end at fShoutTimeout. Logs which condition
-        // held the voice.
-        void EndLingeringShout(RemoteActor& a_remote, RE::Actor& a_actor, const RE::HighProcessData& a_high,
-            VoiceState a_voiceState, const char* a_reason)
+        // kPrecast, and kPostcast otherwise, end at fShoutTimeout.
+        void EndLingeringShout(
+            RemoteActor& a_remote, RE::Actor& a_actor, VoiceState a_voiceState, const char* a_reason)
         {
-            auto* caster = a_actor.GetMagicCaster(RE::MagicSystem::CastingSource::kOther);
-            bool isShouting = false;
-            const bool hasIsShouting = a_actor.GetGraphVariableBool("IsShouting", isShouting);
-            logs::debug("Voice sync ending lingering shout: actor={:08X} reason={} voiceState={} unk467={} "
-                        "queuedGreetings={} soundFileDone={} casterSpell={:08X} casterState={} isShouting={}",
-                a_remote.handle.native_handle(), a_reason, static_cast<std::uint32_t>(a_voiceState), a_high.unk467,
-                a_high.queueofGreetings.size(),
-                a_actor.GetActorRuntimeData().boolBits.all(RE::Actor::BOOL_BITS::kSoundFileDone),
-                caster && caster->currentSpell ? caster->currentSpell->GetFormID() : 0,
-                caster ? static_cast<std::uint32_t>(caster->state.get()) : 0,
-                hasIsShouting ? (isShouting ? "true" : "false") : "missing");
             // As the voice update's own timeout: the caster finishes, then the voice resets.
-            if (caster)
+            if (auto* caster = a_actor.GetMagicCaster(RE::MagicSystem::CastingSource::kOther))
             {
                 caster->FinishCast();
             }
             ResetVoice(a_actor);
             EndShout(a_remote, a_reason, a_voiceState);
         }
+    }
+
+    void InstallHooks()
+    {
+        // Replacing the table's pointer keeps whatever another plugin put there as the original.
+        auto* command = RE::SCRIPT_FUNCTION::LocateScriptCommand("IsInCombat");
+        if (!command || !command->conditionFunction)
+        {
+            logs::warn("Voice presentation could not find the IsInCombat condition; creature voice idles that "
+                       "require combat will not play on shared actor stand-ins");
+            return;
+        }
+        IsInCombatCondition::_original = command->conditionFunction;
+        command->conditionFunction = IsInCombatCondition::Thunk;
     }
 
     void ApplyShout(RemoteActor& a_remote, const ShoutRequest& a_request, bool a_mayStart, float a_deltaTime)
@@ -241,6 +306,7 @@ namespace VoicePresentation
                 EndShout(a_remote, "timed-out", voiceState);
                 return;
             }
+            SayQueuedWord(actor, *high);
             const bool current = a_request.shouting && a_request.shoutID == voice.shoutID;
             // The release comes with its failure, before the actor's own fire.
             if (current && a_request.failed)
@@ -259,7 +325,7 @@ namespace VoicePresentation
                 if ((voice.outlastedElapsed >= kOutlastSeconds || (superseded && voiceState != VoiceState::kPrecast))
                     && !(actor.GetGraphVariableBool("IsShouting", graphShouting) && graphShouting))
                 {
-                    EndLingeringShout(a_remote, actor, *high, voiceState, superseded ? "superseded" : "outlasted");
+                    EndLingeringShout(a_remote, actor, voiceState, superseded ? "superseded" : "outlasted");
                 }
                 return;
             }
@@ -287,7 +353,7 @@ namespace VoicePresentation
 
         if (!a_request.shouting || !a_request.shout || a_request.shoutID == voice.shoutID || !a_mayStart
             || !SpellIsolation::IsolatesNativeCasts() || voice.startCooldown > 0.0F || !high
-            || voiceState != VoiceState::kNone || !CanStart(a_remote, actor))
+            || voiceState != VoiceState::kNone || !CanStart(a_remote, actor, a_request.ignoresWeapon))
         {
             return;
         }
@@ -349,14 +415,22 @@ namespace VoicePresentation
         EndShout(a_remote, "released", voiceState);
     }
 
+    void Forget(RemoteActor& a_remote)
+    {
+        if (GameThread::Require("ForgetShout"))
+        {
+            SetOwnership(a_remote, false);
+        }
+    }
+
     bool CastPower(RemoteActor& a_remote, RE::SpellItem& a_power)
     {
+        auto actorPtr = a_remote.handle.get();
         if (!GameThread::Require("CastPower") || !SpellIsolation::IsolatesNativeCasts()
-            || !GameplayPolicy::ShowsShoutEffects())
+            || !GameplayPolicy::ShowsShoutEffects(actorPtr.get()))
         {
             return false;
         }
-        auto actorPtr = a_remote.handle.get();
         auto* caster = actorPtr ? actorPtr->GetMagicCaster(RE::MagicSystem::CastingSource::kOther) : nullptr;
         if (!caster)
         {

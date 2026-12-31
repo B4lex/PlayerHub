@@ -25,9 +25,6 @@ namespace
     constexpr float kMinimumTravelSpeed = 1.0F;
     constexpr std::size_t kMaximumPending = 16;
     constexpr float kTwoPi = 6.28318530717958647692F;
-    // ActorAnimation cross-blends a Direction change of at least this much, as Skyrim does
-    // for the player, so stepping it there keeps the blend instead of sweeping the clips.
-    constexpr float kMaximumInterpolatedDirectionChange = 0.125F;
     constexpr double kDryLogSeconds = 0.02;
     // Above an idle player's drift of about 20 units per second.
     constexpr float kDryLogMinimumSpeed = 50.0F;
@@ -47,17 +44,19 @@ namespace
         {
             return a_from.direction;
         }
-        const float change = std::remainder(a_to.direction - a_from.direction, 1.0F);
-        if (std::abs(change) >= kMaximumInterpolatedDirectionChange)
-        {
-            return a_from.direction;
-        }
-        return Multiplayer::NormalizeMovementDirection(a_from.direction + change * a_fraction);
+        return Multiplayer::InterpolateMovementDirection(a_from.direction, a_to.direction, a_fraction);
     }
 
     RE::NiPoint3 GetPosition(const Network::PlayerTransform& a_checkpoint)
     {
         return { a_checkpoint.x, a_checkpoint.y, a_checkpoint.z };
+    }
+
+    std::optional<RE::NiPoint3> GetAimPoint(const Network::PlayerTransform& a_checkpoint)
+    {
+        return a_checkpoint.aim ? std::optional{ GetPosition(a_checkpoint)
+                                      + RE::NiPoint3{ a_checkpoint.aim->x, a_checkpoint.aim->y, a_checkpoint.aim->z } }
+                                : std::nullopt;
     }
 
     bool CanInterpolate(const Network::PlayerTransform& a_from, const Network::PlayerTransform& a_to)
@@ -68,11 +67,11 @@ namespace
     }
 }
 
-bool CheckpointPlayout::Push(Network::PlayerTransform&& a_checkpoint, Clock::time_point a_received)
+void CheckpointPlayout::Push(Network::PlayerTransform&& a_checkpoint, Clock::time_point a_received)
 {
     if (hasReceived && a_checkpoint.sequence <= receivedSequence)
     {
-        return false;
+        return;
     }
 
     const double arrival = ToSeconds(a_received);
@@ -120,7 +119,6 @@ bool CheckpointPlayout::Push(Network::PlayerTransform&& a_checkpoint, Clock::tim
         pending.erase(pending.begin());
     }
     pending.push_back(Entry{ .checkpoint = std::move(a_checkpoint), .time = time });
-    return true;
 }
 
 void CheckpointPlayout::Reset()
@@ -235,6 +233,7 @@ void CheckpointPlayout::UpdatePose()
         .heading = played.heading,
         .pitch = played.pitch,
         .lookPitch = played.lookPitch,
+        .aimPoint = GetAimPoint(played),
         .speed = played.speed,
         .sampledSpeed = played.speed,
         .direction = played.direction };
@@ -267,6 +266,10 @@ void CheckpointPlayout::UpdatePose()
     pose.headingRate = fraction < 1.0F ? static_cast<float>(turn / duration) : 0.0F;
     pose.pitch = played.pitch + (next.checkpoint.pitch - played.pitch) * fraction;
     pose.lookPitch = played.lookPitch + (next.checkpoint.lookPitch - played.lookPitch) * fraction;
+    if (const auto nextAim = GetAimPoint(next.checkpoint); nextAim && pose.aimPoint)
+    {
+        *pose.aimPoint += (*nextAim - *pose.aimPoint) * fraction;
+    }
     pose.speed = static_cast<float>(distance / duration);
     pose.sampledSpeed = played.speed + (next.checkpoint.speed - played.speed) * fraction;
     pose.direction = InterpolateDirection(played, next.checkpoint, fraction);

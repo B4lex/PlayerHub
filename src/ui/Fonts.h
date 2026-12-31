@@ -29,7 +29,8 @@ namespace UI::Fonts
     };
 
     // The outline's exact bounds, which a baked glyph's box widens to whole pixels.
-    // Empty when the heading font is not loaded or lacks the glyph, or the glyph has no outline.
+    // Empty when the font is not loaded or lacks the glyph, or the glyph has no outline.
+    [[nodiscard]] std::optional<GlyphBounds> FindTextBounds(char32_t a_code);
     [[nodiscard]] std::optional<GlyphBounds> FindHeadingBounds(char32_t a_code);
 
     // The current font size before the overlay scale, as ImGui::PushFont takes it.

@@ -18,8 +18,6 @@ namespace ActorMovement
         float groundedElapsed{ 0.0F };
         RE::NiPoint3 probePosition{};
         bool probed{ false };
-        bool hit{ false };
-        float loggedTarget{ 0.0F };
         // The last target a center ray or a miss gave, and how long edge rings have given
         // it since.
         float plainTarget{ 0.0F };
@@ -75,6 +73,8 @@ namespace ActorMovement
         float a_headingRate, float a_targetPitch, float a_pathSpeed);
 
     [[nodiscard]] RE::NiPoint3 GetPlacementTarget(const RemoteActor& a_remote);
+    // Where the actor's source stands: its position without the height its local ground adds.
+    [[nodiscard]] RE::NiPoint3 GetSourcePosition(const RE::Actor& a_actor, const RemoteActor& a_remote);
 
     [[nodiscard]] bool ShouldDeferLanding(RemoteActor& a_remote, bool a_landingPending, float a_deltaTime);
 
@@ -84,4 +84,8 @@ namespace ActorMovement
     // per-frame 3D update builds the body's rotation from it.
     // A flying actor is pitched whatever its controller's flags.
     void ApplyPitch(RE::Actor& a_actor, const RemoteActor& a_remote, float a_deltaTime, bool a_flying);
+
+    // For a stand-in of a flying race: in flight its body takes the target pitch, and on the ground
+    // it levels out while data.angle.x, which aims its breath, takes it.
+    void ApplyFlyerPitch(RE::Actor& a_actor, const RemoteActor& a_remote, float a_deltaTime, bool a_airborne);
 }

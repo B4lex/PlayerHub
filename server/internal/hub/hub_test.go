@@ -11,6 +11,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"playerhub/server/internal/clock"
+	"playerhub/server/internal/config"
 	"playerhub/server/internal/delivery"
 	"playerhub/server/internal/interest"
 	"playerhub/server/internal/validate"
@@ -253,6 +254,9 @@ func describe(m *pb.ServerMessage) string {
 		if idle := body.PeerAction.Action.GetIdle(); idle != "" {
 			s += " idle " + idle
 		}
+		if shot := body.PeerAction.Action.GetShot(); shot != nil {
+			s += fmt.Sprintf(" shot %d %d %d", shot.Pitch, shot.Heading, shot.Power)
+		}
 		return s
 	case *pb.ServerMessage_PeerAppearance:
 		return fmt.Sprintf("appearance %d:%d", body.PeerAppearance.Slot, body.PeerAppearance.Appearance.Revision)
@@ -319,6 +323,70 @@ func describe(m *pb.ServerMessage) string {
 			s += fmt.Sprintf(" -%d", slot)
 		}
 		return s
+	case *pb.ServerMessage_PartyInvite:
+		i := body.PartyInvite
+		return fmt.Sprintf("party invite %d %d>%d", i.InviteId, i.Sender.GetSlot(), i.Recipient.GetSlot())
+	case *pb.ServerMessage_PartyInviteClose:
+		c := body.PartyInviteClose
+		return fmt.Sprintf("party close %d %s", c.InviteId, strings.TrimPrefix(c.Reason.String(), "PARTY_INVITE_CLOSE_REASON_"))
+	case *pb.ServerMessage_PartyState:
+		return describeParty(body.PartyState)
+	case *pb.ServerMessage_PartyVitals:
+		s := fmt.Sprintf("party vitals %d %d", body.PartyVitals.SessionId, body.PartyVitals.Health)
+		if body.PartyVitals.MaximumHealth != 0 {
+			s += fmt.Sprintf("/%d", body.PartyVitals.MaximumHealth)
+		}
+		return s
+	case *pb.ServerMessage_PartyEnvironment:
+		e := body.PartyEnvironment
+		s := fmt.Sprintf("environment %g", e.Hour)
+		if e.Worldspace != nil {
+			s += fmt.Sprintf(" in %x", e.Worldspace.FormId)
+		}
+		if e.Weather != nil {
+			s += fmt.Sprintf(" weather %x", e.Weather.FormId)
+		}
+		if e.WeatherClass != pb.WeatherClass_WEATHER_CLASS_NONE {
+			s += " " + strings.ToLower(strings.TrimPrefix(e.WeatherClass.String(), "WEATHER_CLASS_"))
+		}
+		return s
+	case *pb.ServerMessage_Hit:
+		return describeHit(body.Hit)
+	case *pb.ServerMessage_PartyDestination:
+		d := body.PartyDestination
+		s := fmt.Sprintf("destination %d", d.SessionId)
+		if d.InteriorCell != nil {
+			s += fmt.Sprintf(" cell %x", d.InteriorCell.FormId)
+		}
+		if d.Worldspace != nil {
+			s += fmt.Sprintf(" world %x", d.Worldspace.FormId)
+		}
+		if d.InteriorCell != nil || d.Worldspace != nil {
+			s += fmt.Sprintf(" at %d %d %d heading %d", d.X, d.Y, d.Z, d.Heading)
+		}
+		return s
+	case *pb.ServerMessage_ObjectDestruction:
+		d := body.ObjectDestruction
+		return fmt.Sprintf("destruction %x from %d health %d", d.Object.FormId, d.SessionId, d.Health)
+	case *pb.ServerMessage_MechanismState:
+		st := body.MechanismState
+		s := fmt.Sprintf("mechanism %x from %d", st.Object.FormId, st.SessionId)
+		if st.Recipient != 0 {
+			s += fmt.Sprintf(" to %d", st.Recipient)
+		}
+		if st.Activated {
+			s += " activated"
+		}
+		if st.Door != pb.DoorState_DOOR_STATE_NONE {
+			s += " " + strings.ToLower(strings.TrimPrefix(st.Door.String(), "DOOR_STATE_"))
+		}
+		if st.Unlocked {
+			s += " unlocked"
+		}
+		for _, script := range st.Scripts {
+			s += " " + script.Name + "=" + script.State
+		}
+		return s
 	case *pb.ServerMessage_Roster:
 		s := "roster"
 		for _, e := range body.Roster.Joined {
@@ -329,7 +397,58 @@ func describe(m *pb.ServerMessage) string {
 		}
 		return s
 	}
-	return "unknown"
+	return describeSharedActors(m)
+}
+
+// describeParty lists members as slot:session, with the health unless full, the maximum
+// health once known, the level after ^ and the race's form ID after ~ once known, and
+// "off" while disconnected, the leader first; friendly fire shows only when it is not on.
+func describeParty(state *pb.PartyState) string {
+	change := strings.ToLower(strings.TrimPrefix(state.Change.String(), "PARTY_CHANGE_"))
+	if state.PartyId == 0 {
+		if state.Change == pb.PartyChange_PARTY_CHANGE_NONE {
+			return "party none"
+		}
+		return fmt.Sprintf("party none %s %d", change, state.Subject)
+	}
+	s := fmt.Sprintf("party %d leader %d", state.PartyId, state.Leader)
+	for _, m := range state.Members {
+		s += fmt.Sprintf(" %d:%d", m.Player.GetSlot(), m.Player.GetSessionId())
+		if m.Health != 1000 {
+			s += fmt.Sprintf("@%d", m.Health)
+		}
+		if m.MaximumHealth != 0 {
+			s += fmt.Sprintf("/%d", m.MaximumHealth)
+		}
+		if m.Level != 0 {
+			s += fmt.Sprintf("^%d", m.Level)
+		}
+		if m.Race != nil {
+			s += fmt.Sprintf("~%x", m.Race.FormId)
+		}
+	}
+	if state.Change != pb.PartyChange_PARTY_CHANGE_NONE {
+		s += fmt.Sprintf(" %s %d", change, state.Subject)
+	}
+	switch state.FriendlyFire {
+	case pb.FriendlyFire_FRIENDLY_FIRE_OFF:
+		s += " ff-off"
+	case pb.FriendlyFire_FRIENDLY_FIRE_UNAVAILABLE:
+		s += " ff-unavailable"
+	}
+	if !state.SharedTime {
+		s += " time-off"
+	}
+	if state.SharedWeather {
+		s += " weather-on"
+	}
+	if !state.SharedEnemies {
+		s += " enemies-off"
+	}
+	if !state.SharedMechanisms {
+		s += " mechanisms-off"
+	}
+	return s
 }
 
 func expect(t *testing.T, got []string, want ...string) {
@@ -549,6 +668,27 @@ func TestPowerActionsNeedTheHumanForm(t *testing.T) {
 	f.send(a, shapeshift(2, pb.Shapeshift_SHAPESHIFT_WEREWOLF))
 	f.send(a, sheathedCheckpointAt(2, 10))
 	f.reject(a, power(2, 2), world.ErrIncompatibleStep)
+}
+
+func TestShotsNeedADrawnWeapon(t *testing.T) {
+	shot := func(sequence, anchor uint64) *pb.ClientMessage {
+		return &pb.ClientMessage{Message: &pb.ClientMessage_Action{Action: &pb.Action{ActionSequence: sequence,
+			GraphEpoch: 1, CheckpointSequence: anchor,
+			Kind: &pb.Action_Shot{Shot: &pb.Shot{Pitch: -100, Heading: 2048, Power: 700}}}}}
+	}
+	f := newFixture(t)
+	a, b := f.connect(), f.connect()
+	for _, slot := range []uint32{a, b} {
+		f.send(slot, enter())
+		f.send(slot, idleContext(1, ""))
+		f.send(slot, checkpointAt(1, 10))
+	}
+	f.hub.UpdateInterest()
+	f.drain(a, b)
+	f.send(a, shot(1, 1))
+	expect(t, f.received(b), "action 1:1 shot -100 2048 700")
+	f.send(a, sheathedCheckpointAt(2, 10))
+	f.reject(a, shot(2, 2), world.ErrIncompatibleStep)
 }
 
 func TestIdleChangesTheContext(t *testing.T) {
@@ -828,17 +968,17 @@ func TestWhisper(t *testing.T) {
 	f.received(a)
 	f.clock.Advance(5.1)
 	f.reject(a, whisper(14, b, "hi"), ErrUnknownRecipient)
-	expect(t, f.received(again), fmt.Sprintf("welcome %d", again), "roster +1 Ulfric +3 Galmar +5 Ulfric Stormcloak")
+	expect(t, f.received(again), fmt.Sprintf("welcome %d", again), "roster +1 Ulfric +3 Galmar +5 Ulfric Stormcloak", "party none")
 }
 
 func TestRoster(t *testing.T) {
 	f := newFixture(t)
 	a := f.connectAs("Lydia")
-	expect(t, f.received(a), "welcome 1", "roster +1 Lydia")
+	expect(t, f.received(a), "welcome 1", "roster +1 Lydia", "party none")
 	v := f.hub.Connect(world.KindReplay, nil)
 	f.send(v, appearance(1, "Ghost"))
 	b := f.connectAs("Serana")
-	expect(t, f.received(b), "welcome 3", "roster +1 Lydia +3 Serana")
+	expect(t, f.received(b), "welcome 3", "roster +1 Lydia +3 Serana", "party none")
 	expect(t, f.received(a), "roster +3 Serana")
 
 	f.hub.Disconnect(v)
@@ -852,9 +992,9 @@ func TestRoster(t *testing.T) {
 	if replaced != a {
 		t.Fatalf("replaced %d", replaced)
 	}
-	expect(t, f.received(c), "welcome 4", "roster +4 Lydia")
+	expect(t, f.received(c), "welcome 4", "roster +4 Lydia", "party none")
 	d := f.connectAs("Aela")
-	expect(t, f.received(d), "welcome 5", "roster +4 Lydia +5 Aela")
+	expect(t, f.received(d), "welcome 5", "roster +4 Lydia +5 Aela", "party none")
 	expect(t, f.received(c), "roster +5 Aela")
 }
 
@@ -945,7 +1085,7 @@ func TestSessionConnectingAgainReplacesItsConnection(t *testing.T) {
 	f.reject(first, enter(), ErrUnknownPlayer)
 
 	f.send(b, whisper(1, second, "hi"))
-	expect(t, f.received(second), fmt.Sprintf("welcome %d", second), "roster +2 Serana +3 Lydia",
+	expect(t, f.received(second), fmt.Sprintf("welcome %d", second), "roster +2 Serana +3 Lydia", "party none",
 		"chat whisper 2 Serana to 3 Lydia: hi")
 
 	f.hub.Disconnect(first)
@@ -1006,7 +1146,7 @@ func TestExclusionsTakeEffectAtOnce(t *testing.T) {
 func TestRosterAndChatCarrySessions(t *testing.T) {
 	f := newFixture(t)
 	a, b := f.connectAs("Lydia"), f.connectAs("Serana")
-	if joined := f.messages(a)[2].GetRoster().GetJoined(); len(joined) != 1 || joined[0].GetSessionId() != 2 {
+	if joined := f.messages(a)[3].GetRoster().GetJoined(); len(joined) != 1 || joined[0].GetSessionId() != 2 {
 		t.Fatalf("join: %v", joined)
 	}
 	roster := f.messages(b)[1].GetRoster().GetJoined()
@@ -1042,7 +1182,7 @@ func TestVanishFollowsTheSessionAtOnce(t *testing.T) {
 	f.placeAt(again, 1, 0)
 	f.hub.UpdateInterest()
 	expect(t, f.received(b), "roster -1", "roster +3 Lydia")
-	expect(t, f.received(again), "welcome 3", "roster +2 Serana +3 Lydia", "enter 2 state 2", "nearby +2")
+	expect(t, f.received(again), "welcome 3", "roster +2 Serana +3 Lydia", "party none", "enter 2 state 2", "nearby +2")
 
 	f.send(b, vanish(1, false))
 	expect(t, f.received(b), "enter 3 state 1")
@@ -1054,7 +1194,7 @@ func TestVanishFollowsTheSessionAtOnce(t *testing.T) {
 	f.hub.SetVanished(c, []uint64{1})
 	f.placeAt(c, 1, 50)
 	f.hub.UpdateInterest()
-	expect(t, f.received(c), "welcome 4", "roster +2 Serana +3 Lydia +4 Aela", "enter 2 state 2", "nearby +2 +3")
+	expect(t, f.received(c), "welcome 4", "roster +2 Serana +3 Lydia +4 Aela", "party none", "enter 2 state 2", "nearby +2 +3")
 }
 
 func TestVanishedSessionsAreBounded(t *testing.T) {
@@ -1135,6 +1275,23 @@ func TestIdleCheckpointsAreSuppressedButAnchorsAreNot(t *testing.T) {
 	f.send(a, lookCheckpoint(13, 11*wire.PositionScale+2, 2, 300))
 	f.hub.Tick()
 	expect(t, f.received(b))
+	// So is a held cast's aim moving off a wall onto whoever stands before it.
+	f.send(a, aimCheckpoint(14, 11*wire.PositionScale+2, 900))
+	f.hub.Tick()
+	expect(t, f.received(b), "states 1:14+pose")
+	f.send(a, aimCheckpoint(15, 11*wire.PositionScale+2, 400))
+	f.hub.Tick()
+	expect(t, f.received(b), "states 1:15+pose")
+	f.send(a, aimCheckpoint(16, 11*wire.PositionScale+2, 400))
+	f.hub.Tick()
+	expect(t, f.received(b))
+}
+
+func aimCheckpoint(sequence uint64, x, aimY int32) *pb.ClientMessage {
+	message := lookCheckpoint(sequence, x, 2, 300)
+	message.GetCheckpoint().Flags |= uint32(pb.CheckpointFlag_CHECKPOINT_FLAG_CASTING_RIGHT)
+	message.GetCheckpoint().AimY = aimY
+	return message
 }
 
 func lookCheckpoint(sequence uint64, x int32, rotation byte, lookPitch int32) *pb.ClientMessage {
@@ -1255,9 +1412,9 @@ func quarterCheckpoint(sequence uint64, x int32) *pb.ClientMessage {
 
 func newFixtureWith(t *testing.T, change func(*interest.Config)) *fixture {
 	c := clock.NewFake()
-	config := interest.DefaultConfig()
-	change(&config)
-	return &fixture{t: t, clock: c, hub: New(Options{Clock: c, Interest: config}), boxes: make(map[uint32]*delivery.Outbox)}
+	settings := interest.Config(config.Default().Interest)
+	change(&settings)
+	return &fixture{t: t, clock: c, hub: New(Options{Clock: c, Interest: settings}), boxes: make(map[uint32]*delivery.Outbox)}
 }
 
 func TestCapKeepsTheNearestWithHysteresis(t *testing.T) {

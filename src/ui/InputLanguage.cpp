@@ -23,7 +23,6 @@ namespace UI::InputLanguage
         constexpr std::ptrdiff_t kAEToUnicodeCallOffset = 0x2CB;
 
         std::atomic<DWORD> s_windowThread{ 0 };
-        std::atomic<HKL> s_loggedLayout{ nullptr };
 
         HKL WindowLayout()
         {
@@ -56,22 +55,13 @@ namespace UI::InputLanguage
         {
             PROFILE_HOOK(s_keyboardLayoutProfile);
             const auto layout = WindowLayout();
-            const auto result = PROFILE_HOOK_ORIGINAL(
+            return PROFILE_HOOK_ORIGINAL(
                 ::ToUnicodeEx(a_virtualKey, a_scanCode, a_keyState, a_buffer, a_size, a_flags, layout));
-            if (s_loggedLayout.exchange(layout, std::memory_order_relaxed) != layout)
-            {
-                logs::debug("UI input: typing with keyboard layout {:#x} of the game window's thread; input thread "
-                            "{} has {:#x}; first character U+{:04X}",
-                    reinterpret_cast<std::uintptr_t>(layout), ::GetCurrentThreadId(),
-                    reinterpret_cast<std::uintptr_t>(::GetKeyboardLayout(0)),
-                    result > 0 ? static_cast<std::uint32_t>(a_buffer[0]) : 0U);
-            }
-            return result;
         }
 
         // Patches only a `call [rip+disp]` that still reads the user32 import,
         // so a site another plugin already took is left alone.
-        bool WriteImportCall(std::ptrdiff_t a_offset, std::uintptr_t a_import, std::uintptr_t a_thunk,
+        void WriteImportCall(std::ptrdiff_t a_offset, std::uintptr_t a_import, std::uintptr_t a_thunk,
             std::string_view a_name)
         {
             const auto site = REL::Relocation<std::uintptr_t>{ kPollID }.address() + a_offset;
@@ -80,7 +70,7 @@ namespace UI::InputLanguage
             {
                 logs::error("UI input: did not patch {}: no indirect call at ID {} + {:#x}", a_name, kPollID.id(),
                     a_offset);
-                return false;
+                return;
             }
             std::int32_t displacement = 0;
             std::memcpy(&displacement, bytes + 2, sizeof(displacement));
@@ -88,22 +78,19 @@ namespace UI::InputLanguage
             if (slot != a_import)
             {
                 logs::warn("UI input: did not patch {}: the call no longer reaches user32", a_name);
-                return false;
+                return;
             }
             SKSE::GetTrampoline().write_call<6>(site, a_thunk);
-            return true;
         }
     }
 
     void Install()
     {
-        const auto mapVirtualKey = WriteImportCall(kMapVirtualKeyCallOffset,
+        WriteImportCall(kMapVirtualKeyCallOffset,
             reinterpret_cast<std::uintptr_t>(&::MapVirtualKeyA), reinterpret_cast<std::uintptr_t>(&MapVirtualKeyThunk),
             "MapVirtualKeyA");
-        const auto toUnicode = WriteImportCall(REL::Relocate(kSEToUnicodeCallOffset, kAEToUnicodeCallOffset),
+        WriteImportCall(REL::Relocate(kSEToUnicodeCallOffset, kAEToUnicodeCallOffset),
             reinterpret_cast<std::uintptr_t>(&::ToUnicode), reinterpret_cast<std::uintptr_t>(&ToUnicodeThunk),
             "ToUnicode");
-        logs::debug("UI input: keyboard text follows the game window's layout: mapVirtualKey={} toUnicode={}",
-            mapVirtualKey, toUnicode);
     }
 }

@@ -1,10 +1,17 @@
 #include "actor/SurvivalPolicy.h"
 #include "actor/ActorConstants.h"
+#include "actor/ActorHealth.h"
 #include "actor/ActorRegistry.h"
+#include "actor/GameplayPolicy.h"
+#include "actor/HarmPresentation.h"
+#include "actor/HeldActors.h"
+#include "actor/HitCapture.h"
+#include "actor/RemoteActor.h"
+#include "runtime/CodeDetour.h"
+#include "runtime/GameThread.h"
 #include "runtime/Profiling.h"
 
 #include <atomic>
-#include <cmath>
 #include <memory>
 #include <string_view>
 #include <utility>
@@ -16,11 +23,14 @@ namespace SurvivalPolicy
     {
         using ActorConstants::ShouldLogOccurrence;
 
-        // A remote actor's own shout reaches itself only through its self effects,
-        // which SpellIsolation filters.
-        bool ShouldSuppressRemoteActorEffect(
-            const RE::MagicItem* a_magicItem, const RE::Effect* a_effect, bool a_castBySelf)
+        bool ShouldSuppressRemoteActorEffect(const RE::Actor* a_target, const RE::MagicItem* a_magicItem,
+            const RE::Effect* a_effect, bool a_castBySelf)
         {
+            if (a_castBySelf && ActorRegistry::IsSharedActor(a_target))
+            {
+                return false;
+            }
+
             // Effects propagated through projectiles or explosions do not always
             // retain a caster.
             if (!a_castBySelf && a_magicItem
@@ -43,7 +53,8 @@ namespace SurvivalPolicy
             const auto* caster = a_targetData.caster ? a_targetData.caster->As<RE::Actor>() : nullptr;
             const bool castBySelf = caster && caster->AsMagicTarget() == a_target;
             if (!a_target
-                || !ShouldSuppressRemoteActorEffect(a_targetData.magicItem, a_targetData.effect, castBySelf))
+                || !ShouldSuppressRemoteActorEffect(
+                    caster, a_targetData.magicItem, a_targetData.effect, castBySelf))
             {
                 return {};
             }
@@ -51,18 +62,18 @@ namespace SurvivalPolicy
             return ActorRegistry::BlockMagicEffect(a_target);
         }
 
-        std::uint32_t DispelSuppressedMagicEffects(RE::Actor& a_actor)
+        bool DispelSuppressedMagicEffects(RE::Actor& a_actor)
         {
             auto* magicTarget = a_actor.AsMagicTarget();
             if (!magicTarget)
             {
-                return 0;
+                return false;
             }
 
             auto* activeEffects = magicTarget->GetActiveEffectList();
             if (!activeEffects)
             {
-                return 0;
+                return false;
             }
 
             std::vector<RE::ActiveEffect*> effectsToDispel;
@@ -74,7 +85,15 @@ namespace SurvivalPolicy
                 }
 
                 const bool castBySelf = activeEffect->caster == a_actor.GetHandle();
-                if (ShouldSuppressRemoteActorEffect(activeEffect->spell, activeEffect->effect, castBySelf))
+                // Harmless whatever let it in, and the hit that brought it may no longer be judged:
+                // its projectile is gone, or friendly fire went off.
+                if (const auto* base = activeEffect->GetBaseObject();
+                    !castBySelf && base && HarmPresentation::IsPresentable(*base))
+                {
+                    continue;
+                }
+                if (ShouldSuppressRemoteActorEffect(
+                        std::addressof(a_actor), activeEffect->spell, activeEffect->effect, castBySelf))
                 {
                     effectsToDispel.push_back(activeEffect);
                 }
@@ -91,7 +110,7 @@ namespace SurvivalPolicy
                 activeEffect->Dispel(true);
             }
 
-            return static_cast<std::uint32_t>(effectsToDispel.size());
+            return !effectsToDispel.empty();
         }
 
         void LogBlockedHealthDamage(
@@ -129,15 +148,11 @@ namespace SurvivalPolicy
                 }
 
                 auto* actor = a_event->target->As<RE::Actor>();
-                const auto [actorHandle, requestCount] = ActorRegistry::RequestHitObservation(actor);
-                if (requestCount != 0 && ShouldLogOccurrence(requestCount))
+                if (ActorRegistry::ConsumePartyHitMark(actor))
                 {
-                    logs::debug(
-                        "Observed local hit on remote actor; watching for an animation reaction: actor={:08X} "
-                        "aggressor={:08X} source={:08X} projectile={:08X} count={}",
-                        actorHandle, a_event->cause ? a_event->cause->GetFormID() : 0, a_event->source,
-                        a_event->projectile, requestCount);
+                    return RE::BSEventNotifyControl::kContinue;
                 }
+                ActorRegistry::RequestHitObservation(actor);
 
                 return RE::BSEventNotifyControl::kContinue;
             }
@@ -171,15 +186,7 @@ namespace SurvivalPolicy
                 }
 
                 auto* actor = a_event->target->As<RE::Actor>();
-                const auto [actorHandle, requestCount] = ActorRegistry::RequestHitObservation(actor);
-                if (requestCount != 0 && ShouldLogOccurrence(requestCount))
-                {
-                    logs::debug(
-                        "Observed harmful magic effect on remote actor; watching for an animation reaction: "
-                        "actor={:08X} caster={:08X} effect={:08X} count={}",
-                        actorHandle, a_event->caster ? a_event->caster->GetFormID() : 0, a_event->magicEffect,
-                        requestCount);
-                }
+                ActorRegistry::RequestHitObservation(actor);
 
                 return RE::BSEventNotifyControl::kContinue;
             }
@@ -196,14 +203,26 @@ namespace SurvivalPolicy
                 const auto [actorHandle, blockedEffectCount] = BlockMagicEffect(a_target, a_targetData);
                 if (blockedEffectCount == 0)
                 {
-                    return PROFILE_HOOK_ORIGINAL(_original(a_target, a_targetData));
+                    const bool added = PROFILE_HOOK_ORIGINAL(_original(a_target, a_targetData));
+                    if (added && a_target)
+                    {
+                        HitCapture::CaptureHealEffect(*a_target, a_targetData);
+                    }
+                    return added;
+                }
+                HitCapture::CaptureSpellEffect(*a_target, a_targetData);
+                const bool presented = HarmPresentation::MayPresent(*a_target, a_targetData);
+                bool added = false;
+                if (presented)
+                {
+                    const HarmPresentation::SkillGuard guard{ *a_target };
+                    added = PROFILE_HOOK_ORIGINAL(_original(a_target, a_targetData));
                 }
 
-                if (ShouldLogOccurrence(blockedEffectCount))
+                if (!presented && ShouldLogOccurrence(blockedEffectCount))
                 {
-                    logs::debug(
-                        "Blocked magic effect before it reached remote actor: actor={:08X} caster={:08X} spell={:08X} "
-                        "effect={:08X} count={}",
+                    logs::debug("Blocked magic effect before it reached remote actor: actor={:08X} caster={:08X} "
+                                "spell={:08X} effect={:08X} count={}",
                         actorHandle, a_targetData.caster ? a_targetData.caster->GetFormID() : 0,
                         a_targetData.magicItem ? a_targetData.magicItem->GetFormID() : 0,
                         a_targetData.effect && a_targetData.effect->baseEffect
@@ -212,12 +231,32 @@ namespace SurvivalPolicy
                         blockedEffectCount);
                 }
 
-                // Archetypes and scripts, such as Ice Form's freeze, act through the ActiveEffect itself.
-                return false;
+                // Other archetypes and scripts, such as Ice Form's freeze, act through the ActiveEffect
+                // itself, so a refused effect gets none.
+                return added;
             }
 
             static inline REL::Relocation<decltype(Thunk)> _original;
         };
+
+        // A held actor's hits and harmful magic are dropped before they land; this keeps anything
+        // that reaches its health some other way out too.
+        bool BlockHeldActorDamage(RE::Actor* a_actor, RE::TESObjectREFR* a_attacker, float a_damage,
+            std::string_view a_path)
+        {
+            if (!HeldActors::IsHeld(a_actor))
+            {
+                return false;
+            }
+            static std::atomic_uint32_t heldCount{ 0 };
+            if (const auto count = ++heldCount; ShouldLogOccurrence(count))
+            {
+                logs::debug("Blocked health damage to held actor: actor={:08X} attacker={:08X} path={} "
+                            "damage={:.3f} count={}",
+                    a_actor->GetFormID(), a_attacker ? a_attacker->GetFormID() : 0, a_path, a_damage, count);
+            }
+            return true;
+        }
 
         struct HealthDamageHook
         {
@@ -230,8 +269,43 @@ namespace SurvivalPolicy
                     LogBlockedHealthDamage(actorHandle, blockedDamageCount, "HandleHealthDamage", a_damage);
                     return;
                 }
+                if (BlockHeldActorDamage(a_actor, a_attacker, a_damage, "HandleHealthDamage"))
+                {
+                    return;
+                }
 
                 PROFILE_HOOK_ORIGINAL(_original(a_actor, a_attacker, a_damage));
+            }
+
+            static inline REL::Relocation<decltype(Thunk)> _original;
+        };
+
+        // Actor::DoDamage (ID 37335, SE 36345), which every hit's health damage goes through, writes
+        // it with a direct call to the actor value modifier write (ID 38468, SE 37523: the actor,
+        // modifier, value, delta, attacker), past the ActorValueOwner vtable; HandleHealthDamage
+        // only follows the write.
+        struct DoDamageWriteHook
+        {
+            static void Thunk(RE::Actor* a_actor, RE::ACTOR_VALUE_MODIFIER a_modifier, RE::ActorValue a_actorValue,
+                float a_delta, RE::TESObjectREFR* a_attacker)
+            {
+                PROFILE_HOOK(s_healthDamageProfile);
+                if (a_modifier == RE::ACTOR_VALUE_MODIFIER::kDamage && a_actorValue == RE::ActorValue::kHealth
+                    && a_delta < 0.0F)
+                {
+                    const auto [actorHandle, blockedDamageCount] = ActorRegistry::BlockHealthDamage(a_actor);
+                    if (blockedDamageCount != 0)
+                    {
+                        LogBlockedHealthDamage(actorHandle, blockedDamageCount, "DoDamage", -a_delta);
+                        return;
+                    }
+                    if (BlockHeldActorDamage(a_actor, a_attacker, -a_delta, "DoDamage"))
+                    {
+                        return;
+                    }
+                }
+
+                PROFILE_HOOK_ORIGINAL(_original(a_actor, a_modifier, a_actorValue, a_delta, a_attacker));
             }
 
             static inline REL::Relocation<decltype(Thunk)> _original;
@@ -292,7 +366,16 @@ namespace SurvivalPolicy
                     return;
                 }
 
-                PROFILE_HOOK_ORIGINAL(_original(a_actor, a_attacker, a_damage, a_sendEvent, a_ragdollInstant));
+                // The kill handler (ID 37896, SE 36872) puts the player in a teammate's place the same
+                // way before anything reads the killer: the death event, kill statistics, the quest kill
+                // event, and the murder check. A stand-in's teammate flag is kept clear.
+                auto* killer = GameplayPolicy::GetCountedKiller(a_attacker);
+                if (killer != a_attacker)
+                {
+                    logs::debug("Counted remote player's kill for the local player: actor={:08X} attacker={:08X}",
+                        a_actor->GetFormID(), a_attacker->GetFormID());
+                }
+                PROFILE_HOOK_ORIGINAL(_original(a_actor, killer, a_damage, a_sendEvent, a_ragdollInstant));
             }
 
             static inline REL::Relocation<decltype(Thunk)> _original;
@@ -341,7 +424,7 @@ namespace SurvivalPolicy
             }
         }
 
-        void EnforceRemoteActorSurvival(RE::Actor& a_actor)
+        void EnforceRemoteActorSurvival(RE::Actor& a_actor, const ActorHealth::Target& a_health)
         {
             auto& runtimeData = a_actor.GetActorRuntimeData();
             runtimeData.boolFlags.set(RE::Actor::BOOL_FLAGS::kEssential, RE::Actor::BOOL_FLAGS::kProtected);
@@ -367,42 +450,26 @@ namespace SurvivalPolicy
                     break;
             }
 
-            auto* actorValueOwner = a_actor.AsActorValueOwner();
-            const float currentHealth
-                = actorValueOwner ? actorValueOwner->GetActorValue(RE::ActorValue::kHealth) : 0.0F;
-            const float maximumHealth = a_actor.GetActorValueMax(RE::ActorValue::kHealth);
-            const float missingHealth = maximumHealth - currentHealth;
-            const bool restoredHealth = actorValueOwner && std::isfinite(missingHealth) && missingHealth > 0.0F;
-            if (restoredHealth)
-            {
-                actorValueOwner->RestoreActorValue(RE::ActorValue::kHealth, missingHealth);
-            }
+            // A drop back to the share undoes regeneration and is not an intervention.
+            const auto health = ActorHealth::HoldTarget(a_actor, a_health);
+            const bool restoredHealth = health.change > 0.0F;
 
             if (recoveredLifeState || restoredHealth)
             {
                 const auto [actorHandle, interventionCount] = ActorRegistry::BlockHealthDamage(&a_actor);
-                std::uint32_t observationRequestCount = 0;
                 if (recoveredLifeState)
                 {
-                    const auto [observationActorHandle, requestCount] = ActorRegistry::RequestHitObservation(&a_actor);
-                    (void)observationActorHandle;
-                    observationRequestCount = requestCount;
+                    ActorRegistry::RequestHitObservation(&a_actor);
                 }
                 if (ShouldLogOccurrence(interventionCount))
                 {
                     logs::debug(
                         "Reasserted remote actor survival state: actor={:08X} previousLifeState={} "
-                        "health={:.3f}/{:.3f} resurrected={} observationRequest={}",
+                        "health={:.3f}/{:.3f} resurrected={}",
                         actorHandle, static_cast<std::underlying_type_t<RE::ACTOR_LIFE_STATE>>(previousLifeState),
-                        currentHealth, maximumHealth, recoveredLifeState, observationRequestCount);
+                        health.before, health.maximum, recoveredLifeState);
                 }
             }
-        }
-
-        RE::FormID GetProcessIdleID(const RE::AIProcess* a_process)
-        {
-            const auto* high = a_process ? a_process->high : nullptr;
-            return high && high->currentProcessIdle ? high->currentProcessIdle->GetFormID() : 0;
         }
 
         // The do-nothing package's procedure (ID 39268, case 28 of the procedure update
@@ -412,34 +479,14 @@ namespace SurvivalPolicy
         // completes and runs again on every update; without one it advances past its only
         // step (ID 39158). Its target resolution (ID 39799) sets none for this package
         // type, so a cleared target stays cleared.
-        void ClearDoNothingProcedureTarget(RE::Actor& a_actor, RE::WEAPON_STATE a_weaponState)
+        void ClearDoNothingProcedureTarget(RE::Actor& a_actor)
         {
             auto* process = a_actor.GetActorRuntimeData().currentProcess;
             const auto* package = a_actor.GetCurrentPackage();
-            if (!process || process->target == 0 || !package
-                || package->packData.packType.get() != RE::PACKAGE_TYPE::kDoNothing)
+            if (process && package && package->packData.packType.get() == RE::PACKAGE_TYPE::kDoNothing)
             {
-                return;
+                process->target = 0;
             }
-            const auto targetHandle = process->target;
-            process->target = 0;
-
-            // Main-loop thread only, like the caller.
-            static std::uint32_t s_clearedTargetCount = 0;
-            const auto clearedCount = ++s_clearedTargetCount;
-            if (!ShouldLogOccurrence(clearedCount))
-            {
-                return;
-            }
-            const auto target = RE::TESObjectREFR::LookupByHandle(targetHandle);
-            const auto* targetBase = target ? target->GetBaseObject() : nullptr;
-            logs::debug(
-                "Cleared local AI target from remote actor: actor={:08X} target={:08X} targetBase={:08X} "
-                "weaponState={} processIdle={:08X} count={}",
-                a_actor.GetHandle().native_handle(), target ? target->GetFormID() : 0,
-                targetBase ? targetBase->GetFormID() : 0,
-                static_cast<std::underlying_type_t<RE::WEAPON_STATE>>(a_weaponState), GetProcessIdleID(process),
-                clearedCount);
         }
     }
 
@@ -467,10 +514,13 @@ namespace SurvivalPolicy
         REL::Relocation<std::uintptr_t> characterActorValueOwnerVTable{ RE::VTABLE_Character[5] };
         ActorValueHook::_original = characterActorValueOwnerVTable.write_vfunc(0x6, ActorValueHook::Thunk);
 
+        DoDamageWriteHook::_original = CodeDetour::WriteCalleeDetour(REL::ID(RELOCATION_ID(36345, 37335)),
+            REL::ID(RELOCATION_ID(37523, 38468)), reinterpret_cast<std::uintptr_t>(&DoDamageWriteHook::Thunk),
+            "remote actor damage write");
+
         // Actor::CheckForCurrentAliasPackage. Its index is below the first entry
         // VR shifts, so it is the same on every runtime.
         AliasPackageHook::_original = characterVTable.write_vfunc(0x49, AliasPackageHook::Thunk);
-        logs::debug("Remote actor package suppression hook: aliasPackage=true");
     }
 
     void RegisterEventSinks()
@@ -491,10 +541,9 @@ namespace SurvivalPolicy
         eventSources->AddEventSink(HitEventSink::GetSingleton());
         eventSources->AddEventSink(MagicEffectEventSink::GetSingleton());
         registered = true;
-        logs::debug("Registered remote-replica hit and magic observation event sinks");
     }
 
-    void ApplyRemoteReplicaPolicy(RE::Actor& a_actor)
+    void ApplyRemoteReplicaPolicy(RE::Actor& a_actor, const ActorHealth::Target& a_health)
     {
         PROFILE_FUNCTION();
         // This reference-local flag reduces normal friendly-hit presentation.
@@ -504,15 +553,10 @@ namespace SurvivalPolicy
         // The hostility decision treats a player teammate as the player, so every
         // enemy of the local player would also attack the remote actor.
         a_actor.GetActorRuntimeData().boolBits.reset(RE::Actor::BOOL_BITS::kPlayerTeammate);
-        EnforceRemoteActorSurvival(a_actor);
-        const auto dispelledEffects = DispelSuppressedMagicEffects(a_actor);
-        if (dispelledEffects != 0)
+        EnforceRemoteActorSurvival(a_actor, a_health);
+        if (DispelSuppressedMagicEffects(a_actor))
         {
-            const auto [actorHandle, requestCount] = ActorRegistry::RequestHitObservation(&a_actor);
-            logs::debug(
-                "Removed suppressed magic from remote actor; watching for an animation reaction: actor={:08X} "
-                "effects={} request={}",
-                actorHandle, dispelledEffects, requestCount);
+            ActorRegistry::RequestHitObservation(&a_actor);
         }
 
         auto& runtimeData = a_actor.GetActorRuntimeData();
@@ -566,6 +610,38 @@ namespace SurvivalPolicy
         {
             process->SetRunOncePackage(doNothingPackage, std::addressof(a_actor));
         }
+    }
+
+    void DispelScriptedAbilities(const RemoteActor& a_remote)
+    {
+        if (!GameThread::Require("DispelScriptedAbilities"))
+        {
+            return;
+        }
+        const auto actor = a_remote.handle.get();
+        auto* magicTarget = actor ? actor->AsMagicTarget() : nullptr;
+        auto* activeEffects = magicTarget ? magicTarget->GetActiveEffectList() : nullptr;
+        if (!activeEffects)
+        {
+            return;
+        }
+        std::vector<RE::ActiveEffect*> scripted;
+        for (auto* activeEffect : *activeEffects)
+        {
+            const auto* base = activeEffect ? activeEffect->GetBaseObject() : nullptr;
+            if (base && base->GetArchetype() == RE::EffectSetting::Archetype::kScript && activeEffect->spell
+                && activeEffect->spell->GetSpellType() == RE::MagicSystem::SpellType::kAbility
+                && activeEffect->flags.none(RE::ActiveEffect::Flag::kDispelled))
+            {
+                scripted.push_back(activeEffect);
+            }
+        }
+        for (auto* activeEffect : scripted)
+        {
+            activeEffect->Dispel(true);
+        }
+        logs::debug("Ended {} scripted abilities before a companion stand-in's death: actor={:08X}", scripted.size(),
+            a_remote.handle.native_handle());
     }
 
     void SanitizeRemoteCombatState(RE::Actor& a_actor, bool a_mayResetPackage)
@@ -625,72 +701,23 @@ namespace SurvivalPolicy
         {
             AssertDoNothingPackage(a_actor);
         }
-        if (unownedPackage)
-        {
-            // Main-loop thread only, like the rest of this function.
-            static std::uint32_t s_packageTakeoverCount = 0;
-            const auto takeoverCount = ++s_packageTakeoverCount;
-            if (ShouldLogOccurrence(takeoverCount))
-            {
-                logs::debug("Took back local actor package: actor={:08X} package={} packageForm={:08X} count={}",
-                    a_actor.GetHandle().native_handle(),
-                    static_cast<std::underlying_type_t<RE::PACKAGE_TYPE>>(packageType), currentPackage->GetFormID(),
-                    takeoverCount);
-            }
-        }
-
-        const auto* actorState = a_actor.AsActorState();
-        const auto weaponState = actorState ? actorState->GetWeaponState() : RE::WEAPON_STATE::kSheathed;
-        const bool authoritativeWeaponDrawn = ActorRegistry::GetAuthoritativeWeaponDrawnState(a_actor).value_or(false);
-        const bool weaponTransitionPending = actorState
-            && (authoritativeWeaponDrawn ? weaponState != RE::WEAPON_STATE::kDrawn
-                                         : weaponState != RE::WEAPON_STATE::kSheathed);
-
-        const bool weaponStateOpposed = actorState
-            && (authoritativeWeaponDrawn
-                    ? weaponState == RE::WEAPON_STATE::kWantToSheathe || weaponState == RE::WEAPON_STATE::kSheathing
-                    : weaponState == RE::WEAPON_STATE::kWantToDraw || weaponState == RE::WEAPON_STATE::kDrawing);
-        if (weaponStateOpposed)
-        {
-            // Main-loop thread only, like the rest of this function.
-            static std::uint32_t s_opposedWeaponStateCount = 0;
-            const auto opposedCount = ++s_opposedWeaponStateCount;
-            if (ShouldLogOccurrence(opposedCount))
-            {
-                const auto* process = runtimeData.currentProcess;
-                const auto* package = a_actor.GetCurrentPackage();
-                logs::debug(
-                    "Remote actor weapon state opposes the network: actor={:08X} weaponState={} "
-                    "desiredWeaponDrawn={} package={} aiTargetHandle={:08X} processIdle={:08X} count={}",
-                    a_actor.GetHandle().native_handle(),
-                    static_cast<std::underlying_type_t<RE::WEAPON_STATE>>(weaponState), authoritativeWeaponDrawn,
-                    package ? static_cast<std::underlying_type_t<RE::PACKAGE_TYPE>>(package->packData.packType.get())
-                            : -1,
-                    process ? process->target : 0, GetProcessIdleID(process), opposedCount);
-            }
-        }
-        ClearDoNothingProcedureTarget(a_actor, weaponState);
-        std::uint32_t observationRequestCount = 0;
+        ClearDoNothingProcedureTarget(a_actor);
         if (cowerRequests != 0)
         {
-            const auto [actorHandle, requestCount] = ActorRegistry::RequestHitObservation(&a_actor);
-            (void)actorHandle;
-            observationRequestCount = requestCount;
+            ActorRegistry::RequestHitObservation(&a_actor);
         }
 
-        if (needsAIReset || unownedPackage || weaponTransitionPending)
+        if (needsAIReset || unownedPackage)
         {
             const auto [actorHandle, sanitizationCount] = ActorRegistry::RecordCombatSanitization(a_actor);
             if (cowerRequests != 0 || ShouldLogOccurrence(sanitizationCount))
             {
                 logs::debug(
                     "Sanitized local actor combat presentation: actor={:08X} cowerEvents={} package={} "
-                    "unownedPackage={} combat={} target={} fleeing={} weaponState={} desiredWeaponDrawn={} "
-                    "sanitization={} observationRequest={}",
+                    "packageForm={:08X} combat={} target={} fleeing={} count={}",
                     actorHandle, cowerRequests, static_cast<std::underlying_type_t<RE::PACKAGE_TYPE>>(packageType),
-                    unownedPackage, wasInCombat, hadCombatTarget, wasFleeing,
-                    static_cast<std::underlying_type_t<RE::WEAPON_STATE>>(weaponState), authoritativeWeaponDrawn,
-                    sanitizationCount, observationRequestCount);
+                    currentPackage ? currentPackage->GetFormID() : 0, wasInCombat, hadCombatTarget, wasFleeing,
+                    sanitizationCount);
             }
         }
     }

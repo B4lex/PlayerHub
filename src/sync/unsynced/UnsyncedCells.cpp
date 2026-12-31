@@ -194,7 +194,7 @@ namespace UnsyncedCells
             }
             s_entries.push_back(s_localCell->entry);
             ChangedLocked();
-            logs::info("Unsynced cells added {} ({})", s_localCell->entry.name,
+            logs::debug("Unsynced cells added {} ({})", s_localCell->entry.name,
                 Config::FormatFormReference(s_localCell->entry.cell));
             saved = WriteLocked();
         }
@@ -215,7 +215,7 @@ namespace UnsyncedCells
             {
                 return;
             }
-            logs::info("Unsynced cells removed {} ({})", entry->name, Config::FormatFormReference(entry->cell));
+            logs::debug("Unsynced cells removed {} ({})", entry->name, Config::FormatFormReference(entry->cell));
             s_entries.erase(entry);
             ChangedLocked();
             saved = WriteLocked();

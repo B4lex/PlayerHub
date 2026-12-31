@@ -59,7 +59,7 @@ namespace CheckpointPublisher
         }
         const auto sequence = ++a_state.sequence;
 
-        const auto mount = MountSync::SampleLocalMount(a_local, sequence, snapshotElapsed);
+        const auto mount = MountSync::SampleLocalMount(a_local, sequence);
         const auto movement = MovementSync::SampleLocalMovement(
             a_state.movement, a_local, mount.actor ? *mount.actor : a_local.player, *cell, snapshotElapsed);
         const auto animationState = AnimationSync::SampleLocalAnimation(a_animation, a_local, sequence, movement);
@@ -76,6 +76,12 @@ namespace CheckpointPublisher
             .swimming = movement.swimming,
             .transformed = form != Multiplayer::Shapeshift::kNone });
 
+        const auto voice = VoiceSync::SampleLocalVoice();
+        // A rider's stand-in shows no cast or shout.
+        const auto aim = mount.actor
+            ? std::nullopt
+            : CombatSync::SampleLocalAim(a_local, handPresentation, voice, movement.position);
+
         const auto pose = SkeletonSync::SampleLocalPose(a_local, VoiceChatSync::IsLocalMouthOpen());
 
         const Network::PlayerTransform checkpoint{ .x = movement.position.x,
@@ -84,11 +90,12 @@ namespace CheckpointPublisher
             .heading = movement.heading,
             .pitch = movement.pitch,
             .lookPitch = MovementSync::GetCheckpointLookPitch(movement, animationState),
+            .aim = aim,
             .speed = MovementSync::GetCheckpointSpeed(movement, animationState.movementState),
             .direction = movement.direction,
             .animationState = animationState,
             .handPresentation = handPresentation,
-            .voice = VoiceSync::SampleLocalVoice(),
+            .voice = voice,
             .dead = dead,
             .mounted = static_cast<bool>(mount.actor),
             .flyingMount = mount.flying,

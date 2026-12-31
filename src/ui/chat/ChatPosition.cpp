@@ -100,10 +100,7 @@ namespace UI
         {
             return;
         }
-        const auto horizontal = config.ui.chatPositionHorizontal;
-        const auto vertical = config.ui.chatPositionVertical;
-        const bool saved = Config::Apply(std::move(config));
-        logs::debug("Chat moved to {:.2f}% across and {:.2f}% up{}", horizontal, vertical, saved ? "" : "; not saved");
+        (void)Config::Apply(std::move(config));
     }
 
     void ChatPosition::Store(Config::UISettings& a_ui, const ImVec2& a_corner)

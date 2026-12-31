@@ -43,8 +43,7 @@ namespace AppearanceSync
         RE::NiPointer<RE::NiSourceTexture> faceTintTexture;
     };
 
-    void AcceptRemoteAppearance(
-        RemoteState& a_remote, Multiplayer::PeerSlot a_playerID, Multiplayer::PlayerAppearance&& a_appearance);
+    void AcceptRemoteAppearance(RemoteState& a_remote, Multiplayer::PlayerAppearance&& a_appearance);
 
     void SyncAppearance(RemoteState& a_remote, float a_delta);
 

@@ -16,7 +16,6 @@ namespace GraphRecovery
         // Main-loop passes: the reverted graph and controller stay available across consecutive passes.
         constexpr std::uint32_t kStableFrames = 2;
         constexpr float kFallbackSeconds = 2.0F;
-        constexpr std::uint32_t kWaitLogInterval = 120;
 
         bool RevertAnimationGraphManager(RE::Actor& a_actor)
         {
@@ -26,15 +25,27 @@ namespace GraphRecovery
             return func(holder);
         }
 
-        bool IsActorInHitReaction(RE::Actor& a_actor)
+        bool IsActorInHitReaction(RE::Actor& a_actor, const RemoteActor& a_remote)
         {
+            const auto* actorState = a_actor.AsActorState();
+            if (a_actor.IsInRagdollState()
+                || (actorState && actorState->GetKnockState() != RE::KNOCK_STATE_ENUM::kNormal)
+                || a_actor.GetActorRuntimeData().boolBits.all(RE::Actor::BOOL_BITS::kParalyzed))
+            {
+                return true;
+            }
+            if (a_remote.IsSharedActor())
+            {
+                // IsStaggering and IsRecoiling are graph variables, which a shared actor's stand-in's
+                // replayed staggerStart and recoilStart set as its source reacts. A
+                // revert would cut that reaction and leave the graph in its sheathed default
+                // state while ActorState stays drawn, so the graph refuses every later attack.
+                return false;
+            }
             static const RE::BSFixedString isRecoilingVariable{ "IsRecoiling" };
             bool isRecoiling = false;
             const bool recoilAvailable = a_actor.GetGraphVariableBool(isRecoilingVariable, isRecoiling);
-            const auto* actorState = a_actor.AsActorState();
-            return a_actor.IsStaggering() || (recoilAvailable && isRecoiling) || a_actor.IsInRagdollState()
-                || (actorState && actorState->GetKnockState() != RE::KNOCK_STATE_ENUM::kNormal)
-                || a_actor.GetActorRuntimeData().boolBits.all(RE::Actor::BOOL_BITS::kParalyzed);
+            return a_actor.IsStaggering() || (recoilAvailable && isRecoiling);
         }
 
         void Begin(RE::Actor& a_actor, RemoteActor& a_remote, std::uint32_t a_observedHitEvents)
@@ -54,7 +65,6 @@ namespace GraphRecovery
             state.localInterruptionLatched = true;
             state.inProgress = true;
             state.graphBeforeRecovery = graphBeforeRecovery;
-            state.waitFrames = 0;
             state.waitElapsed = 0.0F;
             state.stableFrames = 0;
             ActorAnimation::InvalidateAnimationDispatch(a_remote.animation);
@@ -103,7 +113,7 @@ namespace GraphRecovery
         PROFILE_FUNCTION();
         auto& state = a_remote.animation.recovery;
         const auto pendingHitObservations = ActorRegistry::ConsumeHitObservations(a_remote);
-        const bool isInterrupted = a_actor.Is3DLoaded() && IsActorInHitReaction(a_actor);
+        const bool isInterrupted = a_actor.Is3DLoaded() && IsActorInHitReaction(a_actor, a_remote);
 
         if (pendingHitObservations != 0)
         {
@@ -143,7 +153,6 @@ namespace GraphRecovery
             return false;
         }
 
-        ++state.waitFrames;
         state.waitElapsed += deltaTime;
         RE::BSTSmartPointer<RE::BSAnimationGraphManager> graphManager;
         const bool graphReady = a_actor.Is3DLoaded() && a_actor.GetCharController()
@@ -154,20 +163,11 @@ namespace GraphRecovery
             if (!state.used3DReset && state.waitElapsed >= kFallbackSeconds)
             {
                 state.used3DReset = true;
-                state.waitFrames = 0;
                 state.waitElapsed = 0.0F;
                 a_actor.DoReset3D(false);
-                logs::warn("Actor graph revert did not become ready; escalating to 3D reset: actor={:08X} recovery={}",
+                logs::debug("Actor graph revert did not become ready; escalating to 3D reset: actor={:08X} recovery={}",
                     a_remote.handle.native_handle(), state.count);
                 return true;
-            }
-            if (state.waitFrames == 1 || state.waitFrames % kWaitLogInterval == 0)
-            {
-                logs::debug(
-                    "Waiting for recovered actor animation graph: actor={:08X} loaded3D={} controller={} graph={} "
-                    "waitedFrames={} recovery={}",
-                    a_remote.handle.native_handle(), a_actor.Is3DLoaded(), a_actor.GetCharController() != nullptr,
-                    graphManager != nullptr, state.waitFrames, state.count);
             }
             return true;
         }

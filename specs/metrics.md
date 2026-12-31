@@ -9,9 +9,8 @@ Statistics page reads it as a report over a range ([Panel pages](recording-and-r
 
 Goal: an operator sees how many people play, when, for how long, whether they
 come back, and how the server held up, without outside tooling. Non-goals:
-anonymized history (the connection log keeps session IDs and display names, so
-the page can rank players and measure returns), voice traffic, per-player
-traffic history, alerting, and export to Prometheus or similar.
+anonymized history (the connection log keeps session IDs and display names),
+voice traffic, per-player traffic history, alerting, and export to other tools.
 
 The session server ([Server](network.md#server)) reports connections and
 refusals; the hub loop measures its own work; `cmd/server` wires both into the
@@ -31,11 +30,9 @@ recorder and gives the admin API the store.
 ## Recording
 
 - **Connections:** `Recorder.Connected` runs once a joined player is in the
-  hub and returns an ID the recorder assigns (continuing from the stored
-  maximum); `Recorder.Ended` runs as the connection's goroutine finishes, with
-  the end time and reason. Both only queue (4096 events); a full queue drops the
-  event and logs a warning with the count at the next write. Events are written
-  in one transaction a second.
+  hub; `Recorder.Ended` runs as the connection's goroutine finishes, with the
+  end time and reason. Both only queue (4096 events); a full queue drops the
+  event and logs a warning. Events are written in one transaction a second.
 - **End reasons**, the first one given wins (`connection.end`): `kicked`,
   `banned`, `replaced` from the close status the server sent (4011, 4010, 4006;
   deleting a session closes as a kick); `timeout` when a liveness ping hits its
@@ -50,28 +47,24 @@ recorder and gives the admin API the store.
   oldest session the store kept.
 - **Refusals** are counted in memory per reason and added to their hour with
   each sample. A WebSocket refusal takes its reason from the close status
-  ([Transport](network.md#transport)): `protocol_mismatch` (4001),
-  `display_name_taken` (4004), `display_name_invalid` (4005), `server_full`
-  (4007), `too_many_new_sessions` (4008), `address_full` (4009), `banned`
-  (4010), `invalid_hello` (1008), `server_error` (1011). A connection that
-  sends no hello before `limits.hello_timeout_seconds` or closes first is
-  `no_hello`; an upgrade refused by the pending hello caps (429/503) is
-  `joining_busy`.
-- **Samples:** at each whole minute the recorder reads `Gauges` through a probe
-  that counts `KindClient` players in the hub and those in the world (one
-  `Loop.Call`), `session.Server.Traffic`, and `Loop.Load`. A row keeps the
-  window's length in seconds, the player counts, payload bytes read and
-  written, loop busy time, and the longest pass. Windows shorter than 5 s
-  (just after start) are folded into the next; a failed probe skips one. On
-  stop it writes the partial window, or only the refusals when it is shorter.
-- `Loop.Load` times each submitted function, `Tick`, and `UpdateInterest`; the
-  longest pass is kept with compare-and-swap so the reader's reset is not lost.
+  ([Transport](network.md#transport)). A connection that sends no hello in time
+  or closes first is `no_hello`; an upgrade refused by the pending hello caps
+  is `joining_busy`.
+- **Hit rejections** are counted the same way (`Recorder.HitRejected`): the
+  hub's reasons from `hub.Hit*` through `Options.OnHitRejected`, and `invalid`
+  (`metrics.HitInvalid`) for a `Hit` that fails validation
+  ([Hits](network.md#hits)). They show inflated hits before open PvP exists.
+- **Samples:** at each whole minute the recorder reads the connected players
+  and those in the world, `session.Server.Traffic`, and `Loop.Load`. A row
+  keeps the window's length, the player counts, payload bytes read and written,
+  loop busy time, and the longest pass. Windows shorter than 5 s are folded
+  into the next.
 
 ## Storage
 
 `[metrics] database` (default `metrics.db` in the working directory; empty
-keeps it in memory), SQLite in WAL mode with one connection, `user_version` 1;
-`meta.created_at` records when it was made.
+keeps it in memory), SQLite in WAL mode with one connection; `meta.created_at`
+records when it was made.
 
 | Table | Rows |
 | --- | --- |
@@ -80,9 +73,10 @@ keeps it in memory), SQLite in WAL mode with one connection, `user_version` 1;
 | `samples` | One per minute, keyed by the minute it starts |
 | `hourly` | Each hour's sums and maxima over its samples, rewritten with every sample |
 | `refusals` | Count per hour and reason |
+| `hit_rejections` | Count per hour and reason |
 
 Times are Unix milliseconds. Every hour the recorder deletes samples older
-than 14 days, and hourly rows, refusals, and ended connections older than
+than 14 days, and hourly rows, refusals, hit rejections, and ended connections older than
 `[metrics] retention_days` (default 365, at least 1). Players are kept, so a
 returning session is never counted as new.
 
@@ -127,39 +121,29 @@ midnights.
   the range's sample or hourly rows.
 - **Top players:** the 10 longest play times in the range with the latest
   display name and connection count. **Disconnects:** connections that ended
-  in the range by reason. **Refusals:** per reason, a total and counts per
-  coarse bucket.
+  in the range by reason. **Refusals** and **hit rejections**
+  (`hitRejections`): per reason, a total and counts per coarse bucket. The
+  Statistics page does not show hit rejections yet.
 
-The report reads the range's connections into memory (two indexed halves,
-ended after the start and still open) and walks them once in Go, so its cost
-grows with the connections overlapping the range: on a synthetic year of
-368,000 connections from 8,000 players, 7 days took 16 ms, 90 days 240 ms, and
-`all` about a second.
+The report reads the range's connections into memory and walks them once in Go,
+so its cost grows with the connections overlapping the range: on a synthetic
+year of 368,000 connections, 7 days took 16 ms, 90 days 240 ms, and `all` about
+a second.
 
 ## Statistics page
 
 `features/statistics/StatisticsPage`: a range control in the address
-(`?range=`, `7d` when absent) above everything, stat tiles, then charts. It
-fetches on range change and every 60 s and keeps the last report dimmed while
-the next loads. It is not in the event feed snapshot.
+(`?range=`, `7d` when absent), stat tiles, then charts: players online and per
+day, a weekday and hour `Heatmap`, session lengths, the top players, linking to
+the Sessions page, and under server health bandwidth with the uplink, the
+loop's busy share and longest pass, refused joins, and disconnect reasons. It
+fetches on range change and every 60 s and keeps the last report while the next
+loads; it is not in the event feed snapshot.
 
-- The online tile counts the snapshot's connected players; the rest come from
-  the summary.
-- `TimeChart` wraps uPlot: lines with a crosshair tooltip listing every series
-  in the bucket, or bars stacked by drawing running totals tallest first. Its
-  y axis starts at zero; a reference line (the uplink) widens the axis only
-  when it is within twice the data's maximum, and the legend carries its
-  value. Each chart's panel switches to a table of its buckets.
-- Players online and players per day (stacked new and returning) for the
-  population; `Heatmap` with a readout of the hovered or busiest cell;
-  session lengths, refusal and disconnect reasons as `BarList`s; the top
-  players link to the Sessions page searching for their session ID.
-- Under server health: bandwidth with the uplink, the loop's busy share and
-  longest pass as separate charts (no shared axis), refused joins per bucket
-  with their reasons, and disconnect reasons.
-- Series colors are the `--series-1..3` tokens in a fixed order, the heatmap
-  ramp `--heat-low`/`--heat-high`; `useChartTheme` resolves them for the canvas
-  and follows the color scheme.
+`TimeChart` wraps uPlot: lines with a crosshair tooltip listing every series in
+the bucket, or stacked bars. Its reference line (the uplink) widens the axis
+only when it is within twice the data's maximum. Each chart's panel switches to
+a table of its buckets.
 
 ## Acceptance criteria
 

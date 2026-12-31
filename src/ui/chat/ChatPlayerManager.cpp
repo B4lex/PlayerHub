@@ -154,7 +154,7 @@ namespace UI
         ImGui::SetCursorPosY((std::max)(titleBottom, ImGui::GetCursorPosY()));
 
         DrawTabs();
-        ChatStyle::DrawRule(style.ItemSpacing.y);
+        Controls::Rule();
 
         if (!rows.empty())
         {

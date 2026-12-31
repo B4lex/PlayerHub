@@ -10,6 +10,7 @@
 #include <cmath>
 #include <cstdint>
 #include <limits>
+#include <optional>
 
 namespace Network
 {
@@ -17,6 +18,10 @@ namespace Network
     inline constexpr std::uint32_t kHeadingSteps = 4096;
     inline constexpr float kPitchScale = 1024.0F;
     inline constexpr std::int32_t kMaximumQuantizedPitch = 1609;
+    inline constexpr std::uint32_t kMaximumQuantizedShotPower = 1000;
+    // Units along one axis.
+    inline constexpr std::int32_t kMaximumAimOffset = 8192;
+    inline constexpr std::int32_t kMaximumShotOrigin = 1024;
     inline constexpr std::uint32_t kMaximumQuantizedSpeed = 100000;
     inline constexpr std::uint32_t kDirectionSteps = 256;
     inline constexpr std::uint32_t kSampleTimeModulus = 16384;
@@ -53,6 +58,29 @@ namespace Network
         inline constexpr std::uint32_t kKnown = 0x3FFFFFFF;
     }
 
+    // In whole units.
+    struct QuantizedOffset
+    {
+        std::int32_t x{ 0 };
+        std::int32_t y{ 0 };
+        std::int32_t z{ 0 };
+
+        constexpr bool operator==(const QuantizedOffset&) const noexcept = default;
+
+        [[nodiscard]] constexpr bool IsWithin(std::int32_t a_maximum) const noexcept
+        {
+            return x >= -a_maximum && x <= a_maximum && y >= -a_maximum && y <= a_maximum && z >= -a_maximum
+                && z <= a_maximum;
+        }
+
+        [[nodiscard]] constexpr QuantizedOffset Clamped(std::int32_t a_maximum) const noexcept
+        {
+            return { .x = std::clamp(x, -a_maximum, a_maximum),
+                .y = std::clamp(y, -a_maximum, a_maximum),
+                .z = std::clamp(z, -a_maximum, a_maximum) };
+        }
+    };
+
     struct QuantizedCheckpoint
     {
         std::uint64_t sequence{ 0 };
@@ -62,6 +90,9 @@ namespace Network
         std::uint32_t heading{ 0 };
         std::int32_t pitch{ 0 };
         std::int32_t lookPitch{ 0 };
+        // All zero for none.
+        QuantizedOffset aim;
+        std::uint64_t castTarget{ 0 };
         std::uint32_t speed{ 0 };
         std::uint32_t direction{ 0 };
         std::uint32_t flags{ 0 };
@@ -124,18 +155,76 @@ namespace Network
             .idle = a_transform.idle };
     }
 
-    [[nodiscard]] inline QuantizedCheckpoint Quantize(const PlayerTransform& a_transform)
+    [[nodiscard]] inline std::uint32_t QuantizeHeading(float a_heading) noexcept
     {
-        using namespace CheckpointFlags;
         constexpr float kTwoPi = 6.28318530717958647692F;
-        float heading = std::isfinite(a_transform.heading) ? std::fmod(a_transform.heading, kTwoPi) : 0.0F;
+        float heading = std::isfinite(a_heading) ? std::fmod(a_heading, kTwoPi) : 0.0F;
         if (heading < 0.0F)
         {
             heading += kTwoPi;
         }
-        const float speed = std::isfinite(a_transform.speed) ? a_transform.speed : 0.0F;
-        const float direction = Multiplayer::NormalizeMovementDirection(a_transform.direction);
+        return static_cast<std::uint32_t>(std::lround(heading / kTwoPi * kHeadingSteps)) % kHeadingSteps;
+    }
 
+    [[nodiscard]] constexpr float DequantizeHeading(std::uint32_t a_heading) noexcept
+    {
+        constexpr float kTwoPi = 6.28318530717958647692F;
+        return static_cast<float>(a_heading) * kTwoPi / static_cast<float>(kHeadingSteps);
+    }
+
+    [[nodiscard]] inline std::uint32_t QuantizeSpeed(float a_speed) noexcept
+    {
+        const float speed = std::isfinite(a_speed) ? a_speed : 0.0F;
+        return static_cast<std::uint32_t>(
+            std::clamp(std::round(speed), 0.0F, static_cast<float>(kMaximumQuantizedSpeed)));
+    }
+
+    [[nodiscard]] inline std::uint32_t QuantizeDirection(float a_direction) noexcept
+    {
+        const float direction = Multiplayer::NormalizeMovementDirection(a_direction);
+        return static_cast<std::uint32_t>(std::lround(direction * kDirectionSteps)) % kDirectionSteps;
+    }
+
+    [[nodiscard]] constexpr float DequantizeDirection(std::uint32_t a_direction) noexcept
+    {
+        return static_cast<float>(a_direction) / static_cast<float>(kDirectionSteps);
+    }
+
+    [[nodiscard]] inline QuantizedOffset Quantize(const Multiplayer::Offset& a_offset) noexcept
+    {
+        return { .x = Detail::RoundToInt32(a_offset.x),
+            .y = Detail::RoundToInt32(a_offset.y),
+            .z = Detail::RoundToInt32(a_offset.z) };
+    }
+
+    [[nodiscard]] constexpr Multiplayer::Offset Dequantize(const QuantizedOffset& a_offset) noexcept
+    {
+        return { .x = static_cast<float>(a_offset.x),
+            .y = static_cast<float>(a_offset.y),
+            .z = static_cast<float>(a_offset.z) };
+    }
+
+    // A shot always has some power; 0 is refused on the wire.
+    [[nodiscard]] inline std::uint32_t QuantizeShotPower(float a_power) noexcept
+    {
+        const float scaled = std::isfinite(a_power) ? a_power * static_cast<float>(kMaximumQuantizedShotPower) : 0.0F;
+        return static_cast<std::uint32_t>(
+            std::clamp(std::round(scaled), 1.0F, static_cast<float>(kMaximumQuantizedShotPower)));
+    }
+
+    [[nodiscard]] inline std::int32_t QuantizePosition(float a_units) noexcept
+    {
+        return Detail::RoundToInt32(a_units * kPositionScale);
+    }
+
+    [[nodiscard]] constexpr float DequantizePosition(std::int32_t a_quarterUnits) noexcept
+    {
+        return static_cast<float>(a_quarterUnits) / kPositionScale;
+    }
+
+    [[nodiscard]] inline QuantizedCheckpoint Quantize(const PlayerTransform& a_transform)
+    {
+        using namespace CheckpointFlags;
         std::uint32_t flags = static_cast<std::uint32_t>(a_transform.animationState.movementState) & kMovementStateMask;
         const auto set = [&flags](bool a_value, std::uint32_t a_flag) {
             if (a_value)
@@ -172,16 +261,23 @@ namespace Network
         set(a_transform.bats, kBats);
         set(a_transform.grounded, kGrounded);
 
+        const auto aim = a_transform.aim && (flags & (kCastingLeft | kCastingRight | kShouting)) != 0
+            ? Quantize(*a_transform.aim)
+            : QuantizedOffset{};
+
         return QuantizedCheckpoint{ .sequence = a_transform.sequence,
-            .x = Detail::RoundToInt32(a_transform.x * kPositionScale),
-            .y = Detail::RoundToInt32(a_transform.y * kPositionScale),
-            .z = Detail::RoundToInt32(a_transform.z * kPositionScale),
-            .heading = static_cast<std::uint32_t>(std::lround(heading / kTwoPi * kHeadingSteps)) % kHeadingSteps,
+            .x = QuantizePosition(a_transform.x),
+            .y = QuantizePosition(a_transform.y),
+            .z = QuantizePosition(a_transform.z),
+            .heading = QuantizeHeading(a_transform.heading),
             .pitch = Detail::QuantizePitch(a_transform.pitch),
             .lookPitch = Detail::QuantizePitch(a_transform.lookPitch),
-            .speed = static_cast<std::uint32_t>(std::clamp(std::round(speed), 0.0F,
-                static_cast<float>(kMaximumQuantizedSpeed))),
-            .direction = static_cast<std::uint32_t>(std::lround(direction * kDirectionSteps)) % kDirectionSteps,
+            .aim = aim.IsWithin(kMaximumAimOffset) ? aim : QuantizedOffset{},
+            .castTarget = (a_transform.handPresentation.castingLeft || a_transform.handPresentation.castingRight)
+                ? a_transform.handPresentation.castTarget
+                : 0,
+            .speed = QuantizeSpeed(a_transform.speed),
+            .direction = QuantizeDirection(a_transform.direction),
             .flags = flags,
             .time = a_transform.sampleTime % kSampleTimeModulus,
             .skeleton = a_transform.skeleton,
@@ -200,6 +296,10 @@ namespace Network
             && ((a_checkpoint.flags & kCastReleasedLeft) == 0 || (a_checkpoint.flags & kCastingLeft) != 0)
             && ((a_checkpoint.flags & kCastReleasedRight) == 0 || (a_checkpoint.flags & kCastingRight) != 0)
             && ((a_checkpoint.flags & kDualCasting) == 0 || (a_checkpoint.flags & kCastingLeft) != 0)
+            && (a_checkpoint.castTarget == 0 || (a_checkpoint.flags & (kCastingLeft | kCastingRight)) != 0)
+            && (a_checkpoint.aim == QuantizedOffset{}
+                || (a_checkpoint.aim.IsWithin(kMaximumAimOffset)
+                    && (a_checkpoint.flags & (kCastingLeft | kCastingRight | kShouting)) != 0))
             && ((a_checkpoint.flags & (kShoutReleased | kShoutTwoWords | kShoutThreeWords)) == 0
                 || (a_checkpoint.flags & kShouting) != 0)
             && (a_checkpoint.flags & (kShoutTwoWords | kShoutThreeWords)) != (kShoutTwoWords | kShoutThreeWords)
@@ -217,16 +317,16 @@ namespace Network
         const QuantizedCheckpoint& a_checkpoint, const CheckpointContext& a_context)
     {
         using namespace CheckpointFlags;
-        constexpr float kTwoPi = 6.28318530717958647692F;
         const auto flags = a_checkpoint.flags;
-        return PlayerTransform{ .x = static_cast<float>(a_checkpoint.x) / kPositionScale,
-            .y = static_cast<float>(a_checkpoint.y) / kPositionScale,
-            .z = static_cast<float>(a_checkpoint.z) / kPositionScale,
-            .heading = static_cast<float>(a_checkpoint.heading) * kTwoPi / static_cast<float>(kHeadingSteps),
+        return PlayerTransform{ .x = DequantizePosition(a_checkpoint.x),
+            .y = DequantizePosition(a_checkpoint.y),
+            .z = DequantizePosition(a_checkpoint.z),
+            .heading = DequantizeHeading(a_checkpoint.heading),
             .pitch = static_cast<float>(a_checkpoint.pitch) / kPitchScale,
             .lookPitch = static_cast<float>(a_checkpoint.lookPitch) / kPitchScale,
+            .aim = a_checkpoint.aim == QuantizedOffset{} ? std::nullopt : std::optional{ Dequantize(a_checkpoint.aim) },
             .speed = static_cast<float>(a_checkpoint.speed),
-            .direction = static_cast<float>(a_checkpoint.direction) / static_cast<float>(kDirectionSteps),
+            .direction = DequantizeDirection(a_checkpoint.direction),
             .animationState = Multiplayer::AnimationState{
                 .movementState = static_cast<Multiplayer::MovementState>(flags & kMovementStateMask),
                 .jumping = (flags & kJumping) != 0,
@@ -237,7 +337,8 @@ namespace Network
                 .castReleasedLeft = (flags & kCastReleasedLeft) != 0,
                 .castReleasedRight = (flags & kCastReleasedRight) != 0,
                 .dualCasting = (flags & kDualCasting) != 0,
-                .blocking = (flags & kBlocking) != 0 },
+                .blocking = (flags & kBlocking) != 0,
+                .castTarget = a_checkpoint.castTarget },
             .voice = Multiplayer::VoicePresentation{ .shouting = (flags & kShouting) != 0,
                 .released = (flags & kShoutReleased) != 0,
                 .failed = (flags & kShoutFailed) != 0,

@@ -418,12 +418,7 @@ namespace AppearanceSync
             // Rounded so float noise in a recomputed transform does not publish a revision.
             const float scale
                 = std::isfinite(nodeScale) && nodeScale > 0.0F ? std::round(nodeScale * 100.0F) / 100.0F : 1.0F;
-            if (scale != lastScale)
-            {
-                logs::debug("Appearance sync skeleton height scale changed: {} -> {} node={}", lastScale, scale,
-                    node != nullptr);
-                lastScale = scale;
-            }
+            lastScale = scale;
             return scale;
         }
 
@@ -454,8 +449,6 @@ namespace AppearanceSync
                     pendingSeconds += a_interval;
                     if (pendingSeconds >= kBodyMorphSettleSeconds)
                     {
-                        logs::debug("Body morphs settled: morphs {} -> {} after {:.0f}s", settled.size(),
-                            pending->size(), unsettledSeconds);
                         settled = std::move(*pending);
                         Reset();
                     }
@@ -1171,7 +1164,7 @@ namespace AppearanceSync
         // render the engine uses (ID 27040, SE 26454) from the remote actor base's
         // tint layers. The SE IDs were matched against the 1.5.97 disassembly by their
         // code and callers.
-        std::size_t QueueFaceTintRender(const RE::TESNPC& a_base, std::span<const RE::BSFixedString> a_layerTextures,
+        void QueueFaceTintRender(const RE::TESNPC& a_base, std::span<const RE::BSFixedString> a_layerTextures,
             RE::NiSourceTexture& a_texture)
         {
             PROFILE_FUNCTION();
@@ -1213,7 +1206,6 @@ namespace AppearanceSync
             // The job copies the textures and colors, so the masks may go out of scope.
             renderTintMasks(std::addressof(maskList), std::addressof(a_texture));
             QueuePlayerFaceTintRestore(renderTintMasks);
-            return maskList.size();
         }
 
         void ApplyBodyMorphs(RemoteState& a_remote, RE::Actor& a_actor)
@@ -1252,8 +1244,6 @@ namespace AppearanceSync
             publishedConnectionGeneration = generation;
             if (published)
             {
-                logs::debug("Appearance sync republishing after connect: revision={} connectionGeneration={}",
-                    static_cast<unsigned long long>(published->revision), static_cast<unsigned long long>(generation));
                 Network::PublishLocalAppearance(*published);
                 publishElapsed = 0.0F;
             }
@@ -1341,8 +1331,7 @@ namespace AppearanceSync
         invalidReported.clear();
     }
 
-    void AcceptRemoteAppearance(
-        RemoteState& a_remote, Multiplayer::PeerSlot a_playerID, Multiplayer::PlayerAppearance&& a_appearance)
+    void AcceptRemoteAppearance(RemoteState& a_remote, Multiplayer::PlayerAppearance&& a_appearance)
     {
         if (a_remote.latest && a_appearance.revision <= a_remote.latest->revision)
         {
@@ -1353,13 +1342,6 @@ namespace AppearanceSync
         // spawned actor without a respawn.
         const bool inPlace = a_remote.latest && a_remote.latest->HasSameBase(a_appearance);
         const bool sameBody = a_remote.latest && a_remote.latest->HasSameBody(a_appearance);
-        logs::debug(
-            "Appearance sync accepted remote appearance: player={} revision={} name=\"{}\" level={} race={}|{:06X} "
-            "female={} headParts={} tints={} overlays={} bodyMorphs={} faceSliders={} inPlace={} sameBody={}",
-            a_playerID, static_cast<unsigned long long>(a_appearance.revision), a_appearance.name, a_appearance.level,
-            a_appearance.race.plugin, a_appearance.race.localFormID, a_appearance.female, a_appearance.headParts.size(),
-            a_appearance.tints.size(), a_appearance.overlays.size(), a_appearance.bodyMorphs.size(),
-            a_appearance.faceSliders.size(), inPlace, sameBody);
 
         if (inPlace)
         {
@@ -1534,11 +1516,6 @@ namespace AppearanceSync
             return;
         }
         a_remote.faceTintTexture.reset(tintTexture);
-        const auto renderedTints = QueueFaceTintRender(*a_remote.spawnedBase, a_remote.baseTintTextures, *tintTexture);
-        logs::debug(
-            "Appearance sync queued actor face tint: player={} actor={:08X} base={:08X} revision={} tints={}/{}",
-            a_playerID, a_actor.GetHandle().native_handle(), a_remote.spawnedBase->GetFormID(),
-            static_cast<unsigned long long>(a_remote.spawnedRevision), renderedTints,
-            a_remote.spawnedBase->tintLayers ? a_remote.spawnedBase->tintLayers->size() : 0);
+        QueueFaceTintRender(*a_remote.spawnedBase, a_remote.baseTintTextures, *tintTexture);
     }
 }

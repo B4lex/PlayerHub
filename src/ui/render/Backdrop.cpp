@@ -3,6 +3,7 @@
 #include "runtime/Profiling.h"
 #include "ui/Theme.h"
 #include "ui/render/GPU.h"
+#include "ui/render/WindowFade.h"
 
 #include <imgui_internal.h>
 
@@ -98,6 +99,7 @@ float4 BlurVertical(Vertex input) : SV_Target
         bool unavailable{ false };
         bool requested{ false };
         int drawnFrame{ -1 };
+        float drawnAlpha{ 0.0F };
         int blurredFrame{ -1 };
         bool frameBlurred{ false };
         bool uiLayerLogged{ false };
@@ -207,24 +209,50 @@ float4 BlurVertical(Vertex input) : SV_Target
             passes.Draw(*shaders.vertical.Get(), blurredView, reduced, reduced.width, reduced.height);
             return true;
         }
+
+        bool IsBlurredPopup(const ImGuiWindow& a_window)
+        {
+            constexpr ImGuiWindowFlags kBlurred = ImGuiWindowFlags_Popup | ImGuiWindowFlags_Tooltip;
+            constexpr ImGuiWindowFlags kSkipped = ImGuiWindowFlags_ChildWindow | ImGuiWindowFlags_NoBackground;
+            return (a_window.Flags & kBlurred) != 0 && (a_window.Flags & kSkipped) == 0
+                && Theme::GetBackgroundOpacity() < 1.0F;
+        }
+
+        ImDrawList& DrawPopupBlur(std::size_t a_index, const ImGuiWindow& a_window, const Blur& a_blur, float a_alpha)
+        {
+            while (a_index >= popupLists.size())
+            {
+                popupLists.push_back(std::make_unique<ImDrawList>(ImGui::GetDrawListSharedData()));
+            }
+            auto& list = *popupLists[a_index];
+            list._ResetForNewFrame();
+            list.PushClipRectFullScreen();
+            const ImVec2 max{ a_window.Pos.x + a_window.Size.x, a_window.Pos.y + a_window.Size.y };
+            list.AddImageRounded(a_blur.texture, a_window.Pos, max, a_blur.ToUV(a_window.Pos), a_blur.ToUV(max),
+                ImGui::GetColorU32(a_blur.tint, a_alpha), a_window.WindowRounding);
+            list._PopUnusedDrawCmd();
+            return list;
+        }
     }
 
-    void Draw()
+    void Draw(float a_alpha)
     {
         const int frame = ImGui::GetFrameCount();
         if (std::exchange(drawnFrame, frame) == frame)
         {
             return;
         }
+        drawnAlpha = a_alpha;
         auto& drawList = *ImGui::GetBackgroundDrawList();
         const ImVec2 origin{ 0.0F, 0.0F };
         const auto& display = ImGui::GetIO().DisplaySize;
         if (const auto blur = GetBlur())
         {
-            drawList.AddImage(blur->texture, origin, display, blur->ToUV(origin), blur->ToUV(display), blur->tint);
+            drawList.AddImage(blur->texture, origin, display, blur->ToUV(origin), blur->ToUV(display),
+                ImGui::GetColorU32(kTint, a_alpha));
             return;
         }
-        drawList.AddRectFilled(origin, display, kDim);
+        drawList.AddRectFilled(origin, display, ImGui::GetColorU32(kDim, a_alpha));
     }
 
     std::optional<Blur> GetBlur()
@@ -249,7 +277,8 @@ float4 BlurVertical(Vertex input) : SV_Target
         // Half a texel in, so filtering never wraps to the opposite edge.
         const ImVec2 inset{ 0.5F / static_cast<float>(reduced.width), 0.5F / static_cast<float>(reduced.height) };
         return Blur{ .texture = ImTextureRef{ texture },
-            .tint = drawnFrame == frame ? kTint : IM_COL32_WHITE,
+            .tint = drawnFrame == frame ? ImAlphaBlendColors(IM_COL32_WHITE, ImGui::GetColorU32(kTint, drawnAlpha))
+                                        : IM_COL32_WHITE,
             .uvOrigin = inset,
             .uvPerPixel = ImVec2{ (1.0F - 2.0F * inset.x) / display.x, (1.0F - 2.0F * inset.y) / display.y } };
     }
@@ -269,17 +298,11 @@ float4 BlurVertical(Vertex input) : SV_Target
 
     void BlurPopups(ImDrawData& a_drawData)
     {
-        if (Theme::GetBackgroundOpacity() >= 1.0F)
-        {
-            return;
-        }
-        constexpr ImGuiWindowFlags kBlurred = ImGuiWindowFlags_Popup | ImGuiWindowFlags_Tooltip;
-        constexpr ImGuiWindowFlags kSkipped = ImGuiWindowFlags_ChildWindow | ImGuiWindowFlags_NoBackground;
         std::optional<Blur> blur;
         std::size_t used = 0;
         for (auto* const window : GImGui->Windows)
         {
-            if (!window->Active || window->Hidden || (window->Flags & kBlurred) == 0 || (window->Flags & kSkipped) != 0)
+            if (!window->Active || window->Hidden || !IsBlurredPopup(*window))
             {
                 continue;
             }
@@ -292,22 +315,22 @@ float4 BlurVertical(Vertex input) : SV_Target
             {
                 return;
             }
-            if (used == popupLists.size())
-            {
-                popupLists.push_back(std::make_unique<ImDrawList>(ImGui::GetDrawListSharedData()));
-            }
-            auto& list = *popupLists[used++];
-            list._ResetForNewFrame();
-            list.PushClipRectFullScreen();
-            const ImVec2 max{ window->Pos.x + window->Size.x, window->Pos.y + window->Size.y };
-            list.AddImageRounded(blur->texture, window->Pos, max, blur->ToUV(window->Pos), blur->ToUV(max), blur->tint,
-                window->WindowRounding);
-            list._PopUnusedDrawCmd();
+            auto& list = DrawPopupBlur(used++, *window, *blur, WindowFade::GetAlpha(*window));
             // Drawn just before the popup's own list, so over every window under it.
             a_drawData.CmdLists.insert(position, &list);
             a_drawData.TotalVtxCount += list.VtxBuffer.Size;
             a_drawData.TotalIdxCount += list.IdxBuffer.Size;
         }
+    }
+
+    ImDrawList* BlurPopup(const ImGuiWindow& a_window, float a_alpha)
+    {
+        if (!IsBlurredPopup(a_window))
+        {
+            return nullptr;
+        }
+        const auto blur = GetBlur();
+        return blur ? &DrawPopupBlur(0, a_window, *blur, a_alpha) : nullptr;
     }
 
     void Update()

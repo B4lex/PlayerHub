@@ -46,7 +46,6 @@ namespace ActorMovement
         constexpr float kPosedEdgeLeadSeconds = 0.5F;
         constexpr float kGroundOffsetSmoothingSeconds = 0.15F;
         constexpr float kGroundOffsetResetDistance = 256.0F;
-        constexpr float kGroundOffsetLogChange = 16.0F;
         constexpr std::uint32_t kMaximumGroundRaysPerPass = 24;
 
         std::uint32_t s_groundRaysThisPass = 0;
@@ -109,17 +108,6 @@ namespace ActorMovement
             s_groundRaysThisPass += probe.rays;
             const auto& hit = probe.ground;
             const float target = hit ? hit->z - a_sourcePosition.z : 0.0F;
-            if (!ground.probed || hit.has_value() != ground.hit
-                || std::abs(target - ground.loggedTarget) >= kGroundOffsetLogChange)
-            {
-                logs::debug(
-                    "Remote actor ground offset target changed: actor={:08X} target={:.1f} previous={:.1f} "
-                    "ground={} layer={} edge={} source=({:.1f},{:.1f},{:.1f})",
-                    a_remote.handle.native_handle(), target, ground.target, hit.has_value(),
-                    hit ? static_cast<int>(hit->layer) : -1, probe.edge, a_sourcePosition.x, a_sourcePosition.y,
-                    a_sourcePosition.z);
-                ground.loggedTarget = target;
-            }
             if (!ground.probed)
             {
                 ground.offset = target;
@@ -139,7 +127,6 @@ namespace ActorMovement
             }
             ground.afterPose = false;
             ground.target = target;
-            ground.hit = hit.has_value();
             ground.probed = true;
             ground.probeElapsed = 0.0F;
             ground.probePosition = a_sourcePosition;
@@ -193,11 +180,7 @@ namespace ActorMovement
         }
         if (a_posed && !movement.sourcePosed && ground.edgeRun && ground.edgeRunElapsed < kPosedEdgeLeadSeconds)
         {
-            logs::debug("Remote actor ground offset dropped edge probes before a pose: actor={:08X} target={:.1f} "
-                        "restored={:.1f} edgeSeconds={:.3f}",
-                a_remote.handle.native_handle(), ground.target, ground.plainTarget, ground.edgeRunElapsed);
             ground.target = ground.plainTarget;
-            ground.loggedTarget = ground.plainTarget;
             ground.edgeRun = false;
         }
         if (!a_posed && movement.sourcePosed)
@@ -258,6 +241,17 @@ namespace ActorMovement
         return target;
     }
 
+    RE::NiPoint3 GetSourcePosition(const RE::Actor& a_actor, const RemoteActor& a_remote)
+    {
+        auto position = a_actor.GetPosition();
+        // A rider's is its mount's, and its own still holds the last one from before it mounted.
+        if (!a_actor.IsOnMount())
+        {
+            position.z -= a_remote.movement.ground.offset;
+        }
+        return position;
+    }
+
     bool ShouldDeferLanding(RemoteActor& a_remote, bool a_landingPending, float a_deltaTime)
     {
         auto& movement = a_remote.movement;
@@ -300,9 +294,6 @@ namespace ActorMovement
             // Land on the latest sample instead, as without an approach.
             movement.landingPosition.reset();
         }
-        logs::debug("Movement landing approach ended: actor={:08X} result={} elapsed={:.3f} distance={:.1f}",
-            a_remote.handle.native_handle(), arrived ? "arrived" : "timed-out", movement.landingApproachElapsed,
-            distanceToTravel);
         return false;
     }
 
@@ -399,5 +390,26 @@ namespace ActorMovement
         {
             a_actor.data.angle.x = pitch;
         }
+    }
+
+    void ApplyFlyerPitch(RE::Actor& a_actor, const RemoteActor& a_remote, float a_deltaTime, bool a_airborne)
+    {
+        if (a_airborne)
+        {
+            ApplyPitch(a_actor, a_remote, a_deltaTime, true);
+            return;
+        }
+        const float deltaTime = FrameTime::Clamp(a_deltaTime);
+        const float blend = 1.0F - std::exp(-deltaTime / kPitchSmoothingSeconds);
+        // A network-placed actor skips the movement update that would level it.
+        if (auto* controller = a_actor.GetCharController())
+        {
+            float& pitch = controller->pitchAngle;
+            pitch = std::isfinite(pitch) ? pitch * (1.0F - blend) : 0.0F;
+        }
+        // A spell projectile of any actor but the player launches along data.angle (IDs 34410 and
+        // 37609).
+        float& aim = a_actor.data.angle.x;
+        aim = std::isfinite(aim) ? aim + (a_remote.movement.targetPitch - aim) * blend : 0.0F;
     }
 }

@@ -34,13 +34,10 @@ namespace ActorMount
         // Between the 450 run of Horse_Default_MT and the 600 of Horse_Sprint_MT.
         constexpr float kGallopStartSpeed = 560.0F;
         constexpr float kGallopStopSpeed = 490.0F;
-        constexpr float kGaitDiagnosticSeconds = 2.0F;
         constexpr float kReconcileSeconds = 0.25F;
         constexpr float kGallopHoldSeconds = 0.3F;
         constexpr float kGallopStopHoldSeconds = 0.5F;
         constexpr float kStopHoldSeconds = 0.2F;
-        constexpr std::uint32_t kGraphProbeCorrections = 2;
-        constexpr std::uint32_t kGraphProbeCorrectionInterval = 240;
         constexpr float kMinimumCarryStep = 0.01F;
         constexpr float kMinimumCarryTurn = 0.0001F;
         constexpr float kTwoPi = 6.28318530717958647692F;
@@ -132,20 +129,9 @@ namespace ActorMount
             return a_actor.GetActorRuntimeData().boolFlags.any(RE::Actor::BOOL_FLAGS::kGettingOnOffMount);
         }
 
-        bool SendGaitEvent(RE::Actor& a_actor, Gait& a_gait, const char* a_eventName, const char* a_role)
+        bool SendGaitEvent(RE::Actor& a_actor, const char* a_eventName)
         {
-            const RE::BSFixedString eventName{ a_eventName };
-            const bool accepted = AnimationFirewall::NotifyNetworkAnimationGraph(a_actor, eventName);
-            if (!accepted)
-            {
-                const auto rejectedEvents = ++a_gait.rejectedEvents;
-                if (ShouldLogOccurrence(rejectedEvents))
-                {
-                    logs::debug("Remote {} graph rejected gait event: actor={:08X} event={} speed={:.1f} count={}",
-                        a_role, a_actor.GetHandle().native_handle(), a_eventName, a_gait.graphSpeed, rejectedEvents);
-                }
-            }
-            return accepted;
+            return AnimationFirewall::NotifyNetworkAnimationGraph(a_actor, RE::BSFixedString{ a_eventName });
         }
 
         float GetGraphFloat(RE::Actor& a_actor, const RE::BSFixedString& a_variable)
@@ -225,12 +211,7 @@ namespace ActorMount
 
     void AssertFlyingMount(RE::Actor& a_mount)
     {
-        auto& flags = a_mount.GetActorRuntimeData().boolFlags;
-        if (flags.none(RE::Actor::BOOL_FLAGS::kIsAMount))
-        {
-            flags.set(RE::Actor::BOOL_FLAGS::kIsAMount);
-            logs::debug("Marked remote flying mount as a mount: actor={:08X}", a_mount.GetHandle().native_handle());
-        }
+        a_mount.GetActorRuntimeData().boolFlags.set(RE::Actor::BOOL_FLAGS::kIsAMount);
     }
 
     bool Seat(RemoteActor& a_rider, const RemoteActor& a_mount, bool a_flying)
@@ -380,21 +361,21 @@ namespace ActorMount
             // The gallop is a state inside locomotion, which resumes it on its next moveStart.
             if (a_gait.sprinting && !sprinting)
             {
-                const bool accepted = SendGaitEvent(a_actor, a_gait, "SprintStop", a_role);
+                const bool accepted = SendGaitEvent(a_actor, "SprintStop");
                 a_gait.sprinting = false;
                 logs::debug("Remote {} gait changed: actor={:08X} sprinting=false accepted={} speed={:.1f}", a_role,
                     a_actor.GetHandle().native_handle(), accepted, a_speed);
             }
             if (moving != a_gait.moving)
             {
-                const bool accepted = SendGaitEvent(a_actor, a_gait, moving ? "moveStart" : "moveStop", a_role);
+                const bool accepted = SendGaitEvent(a_actor, moving ? "moveStart" : "moveStop");
                 a_gait.moving = moving;
                 logs::debug("Remote {} gait changed: actor={:08X} moving={} accepted={} speed={:.1f}", a_role,
                     a_actor.GetHandle().native_handle(), moving, accepted, a_speed);
             }
             if (a_gait.moving && sprinting && !a_gait.sprinting)
             {
-                const bool accepted = SendGaitEvent(a_actor, a_gait, "SprintStart", a_role);
+                const bool accepted = SendGaitEvent(a_actor, "SprintStart");
                 a_gait.sprinting = true;
                 logs::debug("Remote {} gait changed: actor={:08X} sprinting=true accepted={} speed={:.1f}", a_role,
                     a_actor.GetHandle().native_handle(), accepted, a_speed);
@@ -438,7 +419,7 @@ namespace ActorMount
                     }
                     if (correction)
                     {
-                        const bool accepted = SendGaitEvent(a_actor, a_gait, correction, a_role);
+                        const bool accepted = SendGaitEvent(a_actor, correction);
                         const auto corrections = ++a_gait.corrections;
                         if (ShouldLogOccurrence(corrections))
                         {
@@ -448,36 +429,9 @@ namespace ActorMount
                                 a_role, a_actor.GetHandle().native_handle(), correction, accepted, a_speed, graphMoving,
                                 graphSprinting, GetGraphFloat(a_actor, horseSpeedSampledVariable), corrections);
                         }
-#ifndef NDEBUG
-                        // Shows which state the graph is in while the check disagrees with it.
-                        if (corrections <= kGraphProbeCorrections || corrections % kGraphProbeCorrectionInterval == 0)
-                        {
-                            logs::debug("Remote {} graph probe: actor={:08X} event={} count={} {}", a_role,
-                                a_actor.GetHandle().native_handle(), correction, corrections,
-                                GraphProbe::Describe(a_actor, a_gait.graphProbeSnapshot));
-                        }
-#endif
                     }
                 }
             }
-        }
-
-        if (!a_gait.moving)
-        {
-            a_gait.diagnosticElapsed = 0.0F;
-            return;
-        }
-        a_gait.diagnosticElapsed += deltaTime;
-        if (a_gait.diagnosticElapsed >= kGaitDiagnosticSeconds)
-        {
-            a_gait.diagnosticElapsed = 0.0F;
-            const auto* controller = a_actor.GetCharController();
-            logs::debug(
-                "Remote {} gait sample: actor={:08X} speed={:.1f} graphSpeed={:.1f} horseSpeedSampled={:.1f} "
-                "sprinting={} pitch={:.3f} targetPitch={:.3f}",
-                a_role, a_actor.GetHandle().native_handle(), a_speed, GetGraphFloat(a_actor, speedVariable),
-                GetGraphFloat(a_actor, horseSpeedSampledVariable), a_gait.sprinting,
-                controller ? controller->pitchAngle : 0.0F, a_remote.movement.targetPitch);
         }
     }
 }
